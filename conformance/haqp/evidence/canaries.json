@@ -139,7 +139,7 @@
     "gate": "markdown",
     "violation": "remove packet digest",
     "expected_failure": "review packet markdown missing packet digest",
-    "observed_failure": "review packet markdown missing packet digest c25120378e33cc3a305016fc2121b189933263062f36d2fa1f6b05a11032063f",
+    "observed_failure": "review packet markdown missing packet digest 3f946eca82139f2c8468a19f2db775487ba8a47c1105db719309f73bb1c3c297: the authority table's packet digest row reads \"``\"",
     "caught": true,
     "mutation_semantics": "remove baseline packet digest from markdown"
   },

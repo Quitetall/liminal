@@ -25,8 +25,8 @@ authorization, suite ratification, or access to locked acceptance inputs.
 | intended campaign ceiling | 8 hours |
 | complete post-fix qualification rerun | NOT_RUN |
 | machine inventory | `conformance/haqp/packet.json` (`cargo run -p liminal-xtask -- haq verify-inventory`) |
-| machine inventory BLAKE3 | `085c1c7628eff2c86c5a51a06c34f5ba171743b3aa30c0803dca9cfc4ad220c4` |
-| packet digest | `c25120378e33cc3a305016fc2121b189933263062f36d2fa1f6b05a11032063f` |
+| machine inventory BLAKE3 | `534b97436ea6dd97f14bcc359918e9a4068d7dbd3fa7047c3b237dbcc1aab7b6` |
+| packet digest | `3f946eca82139f2c8468a19f2db775487ba8a47c1105db719309f73bb1c3c297` |
 | machine status tuple | qualification_state=not-run; qualification_stage=1a; requirements=55; tests=38; mutants=65; canaries=33; generated=5; crash_boundaries=8; reviews=2 |
 
 ## Execution lanes

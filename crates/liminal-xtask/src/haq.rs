@@ -10073,6 +10073,63 @@ fn verify_mutant_inventory(packet: &Packet) -> Result<()> {
         }
     }
     verify_mutation_plan_balance(&by_family, &by_operator)?;
+    // After the shape rules: a relabelled plan is reported by the rule it
+    // breaks first, which canary C08 relies on.
+    for mutant in &packet.mutants {
+        verify_defect_names_its_operator(mutant)?;
+    }
+    Ok(())
+}
+
+/// Verbs that name an operator's own action, beyond its name.
+const OPERATOR_ACTION_WORDS: [(&str, &[&str]); 2] = [
+    (
+        "predicate-deletion",
+        &["delete", "deleted", "deletes", "deleting", "deletion"],
+    ),
+    (
+        "predicate-inversion",
+        &["invert", "inverted", "inverts", "inverting", "inversion"],
+    ),
+];
+
+/// A mutant's defect prose may not describe a different operator than the one
+/// it declares.
+///
+/// Blind pass 1 at `503caee8` (A04): P1-M053 declared
+/// success-error-substitution and described deleting an invalidation
+/// predicate, prose left over from an earlier anchor, because the inventory
+/// checked only that the prose was nonempty. Three more rows had drifted the
+/// same way (P1-M054, P1-M061, P1-M065). Prose that names another operator, by
+/// its name or by the verb that is its action, is refused.
+fn verify_defect_names_its_operator(mutant: &Mutant) -> Result<()> {
+    let words = mutant
+        .defect
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>();
+    for operator in MUTANT_OPERATORS {
+        if operator == mutant.operator {
+            continue;
+        }
+        let name = operator.split('-').collect::<Vec<_>>();
+        let names_it = words
+            .windows(name.len())
+            .any(|window| window.iter().zip(&name).all(|(word, part)| word == part));
+        let acts_it = OPERATOR_ACTION_WORDS
+            .iter()
+            .filter(|(named, _)| *named == operator)
+            .flat_map(|(_, verbs)| verbs.iter())
+            .any(|verb| words.iter().any(|word| word == verb));
+        anyhow::ensure!(
+            !names_it && !acts_it,
+            "{} declares operator {:?} but its defect prose describes {operator:?}: {:?}",
+            mutant.id,
+            mutant.operator,
+            mutant.defect
+        );
+    }
     Ok(())
 }
 
@@ -11683,7 +11740,52 @@ fn verify_reviews_inventory(packet: &Packet) -> Result<()> {
 fn verify_markdown_surface(root: &Utf8Path, packet: &Packet) -> Result<()> {
     let path = root.join("docs/execution/phase1-suite-review.md");
     let text = fs::read_to_string(&path).with_context(|| format!("read {path}"))?;
-    verify_markdown_surface_text(&text, packet)
+    verify_markdown_surface_text(&text, packet)?;
+    let inventory = root.join("conformance/haqp/packet.json");
+    let bytes = fs::read(&inventory).with_context(|| format!("read {inventory}"))?;
+    verify_inventory_hash_row(&text, &blake3::hash(&bytes).to_hex())
+}
+
+/// The conclusion line each closed qualification state renders, exactly as
+/// `scripts/haqp_flip_packet.py` writes it.
+///
+/// Blind pass 1 at `503caee8` (A09): the qualified branch tested
+/// `contains("QUALIFIED")`, which `NOT QUALIFIED` satisfies. Exact lines mean
+/// a drifted flip script stops the flip loudly instead of shipping a
+/// conclusion that contradicts the packet.
+const NOT_RUN_CONCLUSION: &str =
+    "Current conclusion: `NOT_RUN`. Packet remains proposed and unqualified.";
+const QUALIFIED_CONCLUSION: &str = "Current conclusion: `QUALIFIED` for HAQP-1a (ADR-0021). The packet stays `proposed` and `unratified`: qualification is evidence, ratification is Brian's separate T1 decision, and stage 1b's mutation requirement is deferred to M24.";
+
+/// The section holding the review markdown's authority table. `| Field | Value
+/// |` is a generic header the document spells five times, so the table is
+/// found by its section.
+const AUTHORITY_HEADING: &str = "## Packet authority and bounds";
+
+/// One `| Field | Value |` row of the review markdown's authority table.
+fn authority_row(text: &str, field: &str) -> Option<String> {
+    let section = text.find(AUTHORITY_HEADING)?;
+    let tables = markdown_tables(&text[section..], "| Field | Value |");
+    let (_, rows) = tables.first()?;
+    rows.iter()
+        .find(|row| row.first().is_some_and(|cell| cell.trim() == field))
+        .and_then(|row| row.get(1))
+        .map(|cell| (*cell).trim().to_owned())
+}
+
+/// The authority table's `machine inventory BLAKE3` row must be the BLAKE3 of
+/// the committed inventory file. Nothing read this row: it was last written at
+/// `e4906714` (2026-09-09), when it matched, went stale at the next packet
+/// change, and nothing noticed. Found while fixing A10 of blind pass 1 at
+/// `503caee8`, which is the same unbound-row defect.
+fn verify_inventory_hash_row(text: &str, inventory_blake3: &str) -> Result<()> {
+    let recorded = authority_row(text, "machine inventory BLAKE3").unwrap_or_default();
+    anyhow::ensure!(
+        recorded.trim_matches('`') == inventory_blake3,
+        "review packet markdown machine inventory BLAKE3 reads {recorded:?}; the committed \
+         inventory hashes to {inventory_blake3}"
+    );
+    Ok(())
 }
 
 /// Read one `key: value` line from the packet markdown's frontmatter.
@@ -11714,22 +11816,15 @@ fn verify_markdown_surface_text(text: &str, packet: &Packet) -> Result<()> {
     // table and its rows are read from it.
     // `| Field | Value |` is a generic header this document spells five times,
     // so the authority table is found by its section instead.
-    let heading = "## Packet authority and bounds";
+    let heading = AUTHORITY_HEADING;
     let section = text
         .find(heading)
         .with_context(|| format!("review packet markdown has no {heading:?} section"))?;
-    let authority = markdown_tables(&text[section..], "| Field | Value |");
-    let authority = authority
-        .first()
-        .with_context(|| format!("{heading:?} renders no table"))?;
-    let row_value = |field: &str| -> Option<String> {
-        authority
-            .1
-            .iter()
-            .find(|row| row.first().is_some_and(|cell| cell.trim() == field))
-            .and_then(|row| row.get(1))
-            .map(|cell| (*cell).trim().to_owned())
-    };
+    anyhow::ensure!(
+        !markdown_tables(&text[section..], "| Field | Value |").is_empty(),
+        "{heading:?} renders no table"
+    );
+    let row_value = |field: &str| authority_row(text, field);
     let ratification = row_value("ratification decision")
         .context("the authority table has no ratification decision row")?;
     // A09 from the fresh M17.5 blind pass: checking only the negative prefix
@@ -11783,13 +11878,18 @@ fn verify_markdown_surface_text(text: &str, packet: &Packet) -> Result<()> {
         .qualification_state
         .replace('-', "_")
         .to_ascii_uppercase();
-    let state_marker = format!("| qualification state | {expected_state} |");
-    if !text.contains(&state_marker) {
-        anyhow::bail!(
-            "review packet markdown qualification state disagrees with packet {:?}",
-            packet.qualification_state
-        );
-    }
+    // Blind pass 1 at `503caee8` (A10): the state marker was searched for in
+    // the WHOLE document, so the right row in a paragraph or another table
+    // passed while the authority table's own row said something else. The
+    // state, the packet digest and the status tuple are authority-table rows,
+    // and each is read from its row.
+    let state = row_value("qualification state").unwrap_or_default();
+    anyhow::ensure!(
+        state == expected_state,
+        "review packet markdown qualification state disagrees with packet {:?}: the \
+         authority table reads {state:?}",
+        packet.qualification_state
+    );
     // M17.5 F-33 / blind pass 1 A09: `fixed_review_base` appeared ONLY in docs
     // — no Rust file read it. The markdown declared which tree was reviewed and
     // nothing bound that declaration to the tree the packet points at, so the
@@ -11826,11 +11926,11 @@ fn verify_markdown_surface_text(text: &str, packet: &Packet) -> Result<()> {
         .unwrap_or_default();
     match packet.qualification_state.as_str() {
         "not-run" => anyhow::ensure!(
-            conclusion == "Current conclusion: `NOT_RUN`. Packet remains proposed and unqualified.",
+            conclusion == NOT_RUN_CONCLUSION,
             "review packet markdown conclusion disagrees with qualification state not-run: {conclusion:?}"
         ),
         "complete" => anyhow::ensure!(
-            conclusion.contains("QUALIFIED"),
+            conclusion == QUALIFIED_CONCLUSION,
             "review packet markdown conclusion disagrees with qualification state complete: {conclusion:?}"
         ),
         state => anyhow::bail!(
@@ -11844,11 +11944,15 @@ fn verify_markdown_surface_text(text: &str, packet: &Packet) -> Result<()> {
     )
     .to_hex()
     .to_string();
-    if !text.contains(&digest) {
-        anyhow::bail!("review packet markdown missing packet digest {digest}");
+    let recorded_digest = row_value("packet digest").unwrap_or_default();
+    if recorded_digest.trim_matches('`') != digest {
+        anyhow::bail!(
+            "review packet markdown missing packet digest {digest}: the authority table's \
+             packet digest row reads {recorded_digest:?}"
+        );
     }
     let status_tuple = format!(
-        "| machine status tuple | qualification_state={}; qualification_stage={}; requirements={}; tests={}; mutants={}; canaries={}; generated={}; crash_boundaries={}; reviews={} |",
+        "qualification_state={}; qualification_stage={}; requirements={}; tests={}; mutants={}; canaries={}; generated={}; crash_boundaries={}; reviews={}",
         packet.qualification_state,
         packet.qualification_stage,
         packet.requirements.len(),
@@ -11859,9 +11963,11 @@ fn verify_markdown_surface_text(text: &str, packet: &Packet) -> Result<()> {
         packet.crash_boundaries.len(),
         packet.reviews.len(),
     );
+    let recorded_tuple = row_value("machine status tuple").unwrap_or_default();
     anyhow::ensure!(
-        text.contains(&status_tuple),
-        "review packet markdown machine status tuple disagrees with packet"
+        recorded_tuple == status_tuple,
+        "review packet markdown machine status tuple disagrees with packet: the authority \
+         table reads {recorded_tuple:?}"
     );
     let markdown_canaries = text
         .lines()
@@ -17943,6 +18049,154 @@ mod tests {
         assert!(err.to_string().contains("canary target"), "{err}");
     }
 
+    /// Blind pass 1 at `503caee8` (A09): `NOT QUALIFIED` contains `QUALIFIED`,
+    /// so a complete packet accepted a conclusion that denied it.
+    #[test]
+    fn a_negated_conclusion_does_not_pass_as_qualified() {
+        let root = repo_root();
+        let mut packet = packet_from_repo();
+        let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
+            .expect("review markdown");
+        let old_digest = packet_digest(&packet).expect("packet digest");
+        packet.qualification_state = "complete".to_owned();
+        let new_digest = packet_digest(&packet).expect("complete packet digest");
+        // A surface consistent with the complete packet in every row the
+        // check reads, so the conclusion is the only thing that differs.
+        let mut complete = markdown
+            .replace(&old_digest, &new_digest)
+            .replace(
+                "| qualification state | NOT_RUN |",
+                "| qualification state | COMPLETE |",
+            )
+            .replace(
+                "qualification_state=not-run;",
+                "qualification_state=complete;",
+            );
+        // Adjacent `| NOT_RUN | NOT_RUN |` cells share a pipe, so one pass
+        // leaves every second one behind.
+        while complete.contains("| NOT_RUN |") {
+            complete = complete.replace("| NOT_RUN |", "| NOT_RUN (fixture) |");
+        }
+        assert!(complete.contains(NOT_RUN_CONCLUSION), "fixture conclusion");
+        verify_markdown_surface_text(
+            &complete.replace(NOT_RUN_CONCLUSION, QUALIFIED_CONCLUSION),
+            &packet,
+        )
+        .expect("the exact qualified conclusion holds on a complete surface");
+        let negated = complete.replace(
+            NOT_RUN_CONCLUSION,
+            "Current conclusion: `NOT QUALIFIED`. The packet failed qualification.",
+        );
+        let err = verify_markdown_surface_text(&negated, &packet)
+            .expect_err("a negated conclusion contradicts a complete packet");
+        assert!(err.to_string().contains("conclusion disagrees"), "{err}");
+    }
+
+    /// Blind pass 1 at `503caee8` (A10): the state marker, the packet digest
+    /// and the status tuple were each found anywhere in the document, so a
+    /// true copy outside the authority table hid a wrong authority row.
+    #[test]
+    fn authority_rows_are_read_from_the_authority_table() {
+        let root = repo_root();
+        let packet = packet_from_repo();
+        let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
+            .expect("review markdown");
+        verify_markdown_surface_text(&markdown, &packet).expect("the committed surface holds");
+        let digest = packet_digest(&packet).expect("packet digest");
+        let tuple_row = markdown
+            .lines()
+            .find(|line| line.starts_with("| machine status tuple |"))
+            .expect("status tuple row")
+            .to_owned();
+        let cases = [
+            (
+                "| qualification state | NOT_RUN |".to_owned(),
+                "| qualification state | COMPLETE |".to_owned(),
+                "qualification state",
+            ),
+            (
+                format!("| packet digest | `{digest}` |"),
+                format!("| packet digest | `{}` |", "0".repeat(64)),
+                "missing packet digest",
+            ),
+            (
+                tuple_row.clone(),
+                tuple_row.replace("reviews=2", "reviews=3"),
+                "machine status tuple",
+            ),
+        ];
+        for (row, wrong, reason) in cases {
+            assert!(markdown.contains(&row), "fixture row {row:?} must exist");
+            // The true row survives in a later table; the authority row lies.
+            let displaced = format!(
+                "{}\n\n| Field | Value |\n|---|---|\n{row}\n",
+                markdown.replacen(&row, &wrong, 1)
+            );
+            let err = verify_markdown_surface_text(&displaced, &packet)
+                .expect_err("a row outside the authority table may not stand in for it");
+            assert!(err.to_string().contains(reason), "{reason}: {err}");
+        }
+    }
+
+    /// The `machine inventory BLAKE3` row went stale after `e4906714` because
+    /// nothing read it. It is now bound to the committed inventory's hash.
+    #[test]
+    fn the_inventory_hash_row_is_the_committed_inventory_hash() {
+        let root = repo_root();
+        let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
+            .expect("review markdown");
+        let inventory = fs::read(root.join("conformance/haqp/packet.json")).expect("inventory");
+        verify_inventory_hash_row(&markdown, &blake3::hash(&inventory).to_hex())
+            .expect("the committed row is the committed inventory's hash");
+        let earlier = blake3::hash(b"an earlier inventory").to_hex();
+        let err = verify_inventory_hash_row(&markdown, &earlier)
+            .expect_err("a row naming another inventory is refused");
+        assert!(
+            err.to_string().contains("machine inventory BLAKE3"),
+            "{err}"
+        );
+    }
+
+    /// Blind pass 1 at `503caee8` (A04): P1-M053's prose described deleting a
+    /// predicate under success-error-substitution, and three more rows named
+    /// another operator. The inventory checked only that prose was nonempty.
+    #[test]
+    fn a_mutant_defect_may_not_name_another_operator() {
+        let mut packet = packet_from_repo();
+        for mutant in &packet.mutants {
+            verify_defect_names_its_operator(mutant)
+                .unwrap_or_else(|err| panic!("committed prose must name its own operator: {err}"));
+        }
+        let row = |packet: &Packet, id: &str| {
+            packet
+                .mutants
+                .iter()
+                .find(|row| row.id == id)
+                .unwrap_or_else(|| panic!("{id} is declared"))
+                .clone()
+        };
+        let mut by_verb = row(&packet, "P1-M053");
+        by_verb.defect = "delete invalidation predicate".to_owned();
+        let err = verify_defect_names_its_operator(&by_verb)
+            .expect_err("a deletion verb under success-error-substitution");
+        assert!(err.to_string().contains("predicate-deletion"), "{err}");
+        let mut by_name = row(&packet, "P1-M065");
+        by_name.defect = "predicate inversion seeded at the anchored site".to_owned();
+        let err = verify_defect_names_its_operator(&by_name)
+            .expect_err("another operator's name under broadened-allow-list");
+        assert!(err.to_string().contains("predicate-inversion"), "{err}");
+        // The inventory gate runs the check, not only this helper.
+        packet
+            .mutants
+            .iter_mut()
+            .find(|row| row.id == "P1-M053")
+            .expect("P1-M053 is declared")
+            .defect = "delete invalidation predicate".to_owned();
+        let err =
+            verify_mutant_inventory(&packet).expect_err("the inventory refuses drifted prose");
+        assert!(err.to_string().contains("P1-M053"), "{err}");
+    }
+
     /// Each evidence binder must actually READ its artifact. Replacing any of
     /// them with `Ok(())` was invisible because the qualified gate's
     /// `qualification_state` check fires first and they were never reached.
@@ -18693,6 +18947,10 @@ mod tests {
             } else {
                 others[(index - 16) % others.len()].clone()
             };
+            // Relabelled rows keep prose written for their old operator, which
+            // `verify_defect_names_its_operator` refuses; neutral prose keeps
+            // the ceiling the only rule under test.
+            mutant.defect = format!("fixture defect {index}");
         }
         verify_mutant_inventory(&packet).expect("exactly 16 is at the ceiling, not above it");
 

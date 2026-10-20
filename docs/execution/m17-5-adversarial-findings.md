@@ -5368,9 +5368,9 @@ class was checked at its cited source:
 |---|---|---|---|---|
 | A02 | S1 | `haq.rs:275` | The oracle closure followed only `fn` and `macro_rules!` items, so a production parser bound to a `const` or `static` function pointer was reachable but never scanned | Fixed |
 | A08 | S1 | `haq.rs:3344` | An open S2 left the blocking count and appeared nowhere else, so the packet reported zero while the record held one | Fixed |
-| A04 | S3 | `packet.json:1800` | A mutant's defect prose describes predicate deletion under a success-error-substitution operator | Recorded |
-| A09 | S3 | `haq.rs:11731` | The rendered-conclusion check accepts `NOT QUALIFIED` because it contains `QUALIFIED` | Recorded |
-| A10 | S3 | `haq.rs:11685` | The authority-state marker is found anywhere in the document, not bound to its table row | Recorded |
+| A04 | S3 | `packet.json:1800` | A mutant's defect prose describes predicate deletion under a success-error-substitution operator | Recorded; fixed 2026-10-20 |
+| A09 | S3 | `haq.rs:11731` | The rendered-conclusion check accepts `NOT QUALIFIED` because it contains `QUALIFIED` | Recorded; fixed 2026-10-20 |
+| A10 | S3 | `haq.rs:11685` | The authority-state marker is found anywhere in the document, not bound to its table row | Recorded; fixed 2026-10-20 |
 
 **A02.** `value_item_name` recognizes `const`, `static` and `static mut`
 items, but not `const fn`, which remains a function. `initializer_from_start`
@@ -5396,3 +5396,45 @@ maintenance. Milestone: the first AM-17.20 batch, due before M18 closes.
 
 All 327 `liminal-xtask` tests pass, and clippy and fmt are clean. A new lane
 on the fixed base is next.
+
+**2026-10-20: the three S3s fixed.** Brian's build-first plan of 2026-10-20
+fixes them before the qualifier goes dormant, so its baseline carries no
+known defect.
+
+- **A04.** P1-M053's prose now describes success-error substitution at its
+  anchor, `return Err(PerspectiveError::NoFederationFrontier);`. Three more
+  rows had drifted the same way:
+  - P1-M054: an inversion verb under broadened-allow-list.
+  - P1-M061: the predicate-deletion template under stale-basis-acceptance.
+  - P1-M065: the predicate-inversion template under broadened-allow-list.
+
+  The inventory gate had checked only that prose was nonempty.
+  `verify_defect_names_its_operator` now refuses prose that names another
+  operator, either by its name or by the verb that is its action. It runs
+  after the plan-shape rules, so canary C08 still reports the balance failure
+  it targets. `a_mutant_defect_may_not_name_another_operator` fails when the
+  check is removed.
+- **A09.** Each closed qualification state now requires its exact
+  conclusion line, the one `haqp_flip_packet.py` writes.
+  `a_negated_conclusion_does_not_pass_as_qualified` fails under the old
+  substring test.
+- **A10.** Three values were each found anywhere in the document. Each is now
+  read from its own authority-table row:
+  - the qualification state;
+  - the packet digest;
+  - the machine status tuple.
+
+  The fix also turned up a fourth row, `machine inventory BLAKE3`. Nothing
+  read it, and it had been stale since `e4906714`. It is now bound to the
+  committed inventory's hash. Each binding is tested, and each test fails
+  when its binding is reverted:
+  - `authority_rows_are_read_from_the_authority_table`;
+  - `the_inventory_hash_row_is_the_committed_inventory_hash`.
+
+**What else changed with the packet.**
+
+- The packet prose changed, so its two mirrors in `phase1-suite-review.md`
+  were updated from `haq packet-digest` and `haq hash`.
+- `haq run-canaries` regenerated `canaries.json`; only C16's observed text
+  changed, and all 33 canaries are caught.
+- All 331 `liminal-xtask` tests pass, and clippy and fmt are clean.
