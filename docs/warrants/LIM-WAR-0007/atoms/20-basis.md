@@ -21,7 +21,7 @@ classification: internal
 - `docs/adr/0024-phase-0-go-no-go-build-all-phases.md` — Brian's M17.6 GO under ADR-0023.
 - `docs/migration/sas-0.2.0-acceptance-receipt.md` and `docs/migration/sas-0.2.0-impact-analysis.md` — the acceptance of SAS `0.2.0-proposed.1` and this Warrant's disposition.
 - `docs/roadmap/PRODUCTION_ROADMAP.md` — the central roadmap, which ADR-0023 makes the stage index (S0–S19, then the use period U and the pass Q).
-- `docs/adr/0025-close-the-phase-0-amendment-ledger.md` — proposed; its Table B asks Brian to rule on AM-23.2.
+- `docs/adr/0025-close-the-phase-0-amendment-ledger.md` — accepted 2026-10-20; Brian ratified AM-23.2 in its Table B.
 
 ## Authority
 
@@ -60,7 +60,7 @@ This revision applies the build-first order. On 2026-10-20 Brian accepted ADR-00
 - its scope is unchanged;
 - the unified pass qualifies it.
 
-Stage S5's fuzz and bench gates are per-dialect; they leave the frozen M23 inventory unchanged. That inventory's seven fuzz targets rest on AM-23.2, which waits for Brian's ruling in ADR-0025's Table B.
+Stage S5's fuzz and bench gates are per-dialect; they leave the frozen M23 inventory unchanged. That inventory's seven fuzz targets rest on AM-23.2, which Brian ratified in ADR-0025's Table B on 2026-10-20.
 
 The revision updates the Authority, Prerequisites and Assumptions above, and the matching statements in the intent, work order and assurance atoms. It signs, authorizes, accepts and resolves nothing. The GO authorizes building this work; it is not an authorization of this Warrant, and none is supplied here. This Warrant remains an unauthorized draft. The journal is unchanged: this build of `war` journals notes only on light Warrants and items, and appends no event by hand.
 

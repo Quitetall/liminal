@@ -23,9 +23,9 @@ Writing it is not an amendment. Changing it after Brian accepts the packet is.
 | Any other accepted ADR | A new ADR (`docs/adr/README.md`). Two checks limit how a pinned ADR may change: `conformance/tests/phase0.rs` requires ADR-0015 to ADR-0019 to stay accepted with their decision text, and `crates/liminal-xtask/src/formal.rs` hash-pins line ranges in ADR-0020 and ADR-0021, so only their status lines change | — |
 | A new golden | Not an amendment (Rule 5) | — |
 
-- The Phase 0 ledger, `docs/execution/phase0-amendments.md`, stays open until
-  Brian accepts the ADR that closes it. ADR-0023 and ADR-0024 name that ADR as
-  a follow-up.
+- The Phase 0 ledger, `docs/execution/phase0-amendments.md`, is closed by
+  [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md), accepted
+  2026-10-20.
 - Under `docs/execution/00-protocol.md` §2, Phase 1's ledger is
   `docs/execution/phase1-amendments.md`, which S0 creates. The stage index
   lists the Phase 1 amendment ledger among the decisions at S5's entry.
@@ -120,13 +120,10 @@ No entries yet.
 
 ## Open amendments outside this ledger
 
-At commit `68b629c8`, two amendments to Phase 1 work orders sit in no ledger.
-They amend work orders, so they are not entries here.
-
-| ID | Where | Record |
-|---|---|---|
-| AM-20.1 | `docs/execution/M20.md` | "proposed; ratified only with the Phase 1 suite". M20's exit criteria say it "is ratified with the suite before implementation begins". Under ADR-0023, suite ratification is delivered by the unified pass (SAS §98, Phase 1), after M20 is built, so that cannot happen as written |
-| AM-23.2 | `docs/execution/M23.md` | Only a label on D23.1. M23's **Amendments** section has no AM-23.2 entry, and no status is recorded |
-
-ADR-0023 item 8 lets no amendment survive a stage exit unratified, and S0's
-exit is the next one. Where and how each is disposed is Brian's decision (T1).
+AM-20.1 (M20) and AM-23.2 (M23), the two Phase 1 work-order amendments that sat
+in no ledger at commit `68b629c8`, were ratified by Brian in ADR-0025, Table B, on
+2026-10-20. AM-23.2's text is now in M23.md's **Amendments** section. AM-20.2,
+the follow-up that restates M20's exit criterion, is in M20.md and
+`docs/execution/phase1-amendments.md`, proposed under AM-17.16 and awaiting
+Brian's ratification before stage S0 exits. They amend work orders, so they are
+not entries here.

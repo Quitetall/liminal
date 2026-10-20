@@ -2,7 +2,7 @@ schema: "oh.war/milestones/v1"
 
 milestones:
   - id: "M1"
-    title: "Stage S0: GO, repository verification and meter, done under AM-17.21; ADR-0025, which closes the Phase 0 amendment ledger, is proposed and awaits Brian's Table B rulings"
+    title: "Stage S0: GO, repository verification and meter, done under AM-17.21; ADR-0025, accepted 2026-10-20, closes the Phase 0 amendment ledger"
     stage_refs: ["STAGE-002", "STAGE-003", "STAGE-004"]
     obligation_refs: ["OBL-003"]
 

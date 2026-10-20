@@ -61,7 +61,7 @@ The decision now comes first: Brian gave the M17.6 GO on 2026-10-20 (ADR-0024). 
 
 M17.5–M17.9 closeout of Phase 0, split by ADR-0023:
 
-- **Stage S0:** M17.6, M17.7 and M17.8, done under AM-17.21, and the reconciliation of the Phase 0 amendment ledger. Its closing ADR, ADR-0025, is proposed; it is accepted only after Brian rules on every row of its Table B.
+- **Stage S0:** M17.6, M17.7 and M17.8, done under AM-17.21, and the reconciliation of the Phase 0 amendment ledger. Its closing ADR, ADR-0025, was accepted on 2026-10-20 with Brian's ruling on every row of its Table B.
 - **The unified pass (stage Q):** M17.5 and M17.9, on the pass's eligible fixed clean base. The pass runs HAQP-1a and HAQP-1b together over the whole system; this Warrant covers only M17.5's and M17.9's part of it.
 
 Prior M17.1–M17.4 evidence is reviewed for applicability, not recreated as an approval.
@@ -163,7 +163,7 @@ ADR-0023 splits this work between stage S0 and the unified pass (stage Q); AM-17
    - Brian gave the separate M17.6 decision on 2026-10-20: GO under ADR-0023. ADR-0024 records it. Its final-gate table shows 17 PASS and the packet gate `DEFERRED (ADR-0023)`, and `phase0_go_no_go_adr_recorded` is un-ignored and passes.
    - M17.7: `just ci` passed all 18 merge gates, with retries disabled, on clean source commit `68b629c82ddd54988d24187c7174f7beee3610f8`, the tree that records ADR-0024. The receipt is `docs/execution/reviews/2026-10-20-merge-nXSsI5NC/receipt.json`; it records `qualification_established: false`.
    - M17.8: on that tree `just gates` reads 709 active, `Phase 0 M17: 1 deferred` and 46 total deferred, matching ADR-0024's results table.
-3. Still due in stage S0: reconcile the Phase 0 amendment ledger. ADR-0025, the follow-up that ADR-0023 and ADR-0024 name, is recorded as proposed. It closes the ledger only once Brian has ruled on every row of its Table B and accepted it; until then the ledger stays open, and S0 cannot exit (ADR-0023 §8).
+3. Done in stage S0: the Phase 0 amendment ledger is reconciled. ADR-0025, the follow-up that ADR-0023 and ADR-0024 name, was accepted on 2026-10-20 with Brian's ruling on every row of its Table B, and it closes the ledger.
 4. In the unified pass, complete HAQP-1a from the pass's fixed clean base, including every accepted ADR-0020 obligation except §3's mutation clauses. ADR-0021 assigns those clauses to HAQP-1b, which runs in the same pass; gate canaries remain HAQP-1a evidence.
 5. In the pass, obtain two fresh blind adversarial passes from distinct model families, verify each finding at its cited coordinate, judge it by AM-17.20's severity bar, fix verified defects and rerun in full after the last verified defect.
 6. In the pass, produce the proposed, unratified stage-1a packet and flip the packet gate (M17.5); the meter's `Phase 0 M17: 1 deferred` clears with that flip (ADR-0024). Then deliver the proposed suite for Brian's adversarial review (M17.9).
@@ -210,7 +210,7 @@ schema: "oh.war/milestones/v1"
 
 milestones:
   - id: "M1"
-    title: "Stage S0: GO, repository verification and meter, done under AM-17.21; ADR-0025, which closes the Phase 0 amendment ledger, is proposed and awaits Brian's Table B rulings"
+    title: "Stage S0: GO, repository verification and meter, done under AM-17.21; ADR-0025, accepted 2026-10-20, closes the Phase 0 amendment ledger"
     stage_refs: ["STAGE-002", "STAGE-003", "STAGE-004"]
     obligation_refs: ["OBL-003"]
 
@@ -275,7 +275,7 @@ Under ADR-0023, OBL-003 is evidenced in stage S0, and OBL-001 and OBL-002 only b
 ### OBL-003 — Phase GO and repository closeout remain separately evidenced
 
 - **scope:** M17.6–M17.8, the historical amendment ledger and the actual named-test inventory. M17.9 moved to the unified pass and is evidenced under OBL-001.
-- **evidence:** Brian's actual GO/NO-GO record (received: the GO in ADR-0024); `just ci` and `just gates` from the tree that records it (the M17.7 receipt and the M17.8 meter, clean source commit `68b629c8`); exact delta reconciliation against ADR-0024's results table, with the packet gate as the one named deferral; the ledger's disposition by ADR-0025 (proposed; accepted only after Brian rules on every Table B row); and proposed suite status. A missing GO or an undisposed blocking amendment prevents Phase 1 dispatch and Phase 0's build exit.
+- **evidence:** Brian's actual GO/NO-GO record (received: the GO in ADR-0024); `just ci` and `just gates` from the tree that records it (the M17.7 receipt and the M17.8 meter, clean source commit `68b629c8`); exact delta reconciliation against ADR-0024's results table, with the packet gate as the one named deferral; the ledger's disposition by ADR-0025 (accepted 2026-10-20, with Brian's ruling on every Table B row); and proposed suite status. A missing GO or an undisposed blocking amendment prevents Phase 1 dispatch and Phase 0's build exit.
 
 ### OBL-004 — Independent evidence and scoped decisions control completion
 
@@ -395,7 +395,7 @@ ADR-0023 takes effect only with SAS revision `0.2.0-proposed.1` accepted by dige
 ## Prerequisites
 
 - Done: ADR-0023 and SAS `0.2.0-proposed.1` accepted, and the GO recorded in ADR-0024.
-- Stage S1 enters through its T1 entry packet once S0's dormancy step (LIM-SAS-RQ-020; LIM-WAR-0014) has landed and the superseding Warrants are recorded, so that ADR-0023 is in effect (ADR-0024, Consequences; ADR-0023, last paragraph; SAS §101). That is the stage index's condition. S0's other exit items, among them Brian's acceptance of ADR-0025, which closes the Phase 0 amendment ledger (LIM-WAR-0001), are due by S0's exit, not by S1's entry. S1 builds groundwork under its own Warrant; Phase 1's delivery Warrants, LIM-WAR-0002 to LIM-WAR-0008, are dispatched at S5 and need Phase 0's build exit (LIM-WAR-0001).
+- Stage S1 enters through its T1 entry packet once S0's dormancy step (LIM-SAS-RQ-020; LIM-WAR-0014) has landed and the superseding Warrants are recorded, so that ADR-0023 is in effect (ADR-0024, Consequences; ADR-0023, last paragraph; SAS §101). That is the stage index's condition. S0's other exit items are due by S0's exit, not by S1's entry. Brian accepted ADR-0025, which closes the Phase 0 amendment ledger (LIM-WAR-0001), on 2026-10-20. S1 builds groundwork under its own Warrant; Phase 1's delivery Warrants, LIM-WAR-0002 to LIM-WAR-0008, are dispatched at S5 and need Phase 0's build exit (LIM-WAR-0001).
 - Each later stage starts after the previous stage's build exit, unless the stage index records that two stages may overlap.
 
 Dependency readiness requires the exact applicable deliverables, independent evidence and actual scoped authorization; the existence of a dependency manifest or green structural check is insufficient. A build exit is not qualification and does not make a dependency qualified.
@@ -2276,7 +2276,7 @@ This migration drafts the intervention; it does not execute M20, authorize a pha
 - `docs/adr/0023-build-all-phases-first-and-qualify-once.md` — build every phase first, then use Liminal, then qualify once.
 - `docs/adr/0024-phase-0-go-no-go-build-all-phases.md` — Brian's M17.6 GO under ADR-0023.
 - `docs/execution/M17.md` AM-17.21 — records ADR-0023's changes to M17, including the end of AM-17.2's Phase 1 test quarantine.
-- `docs/adr/0025-close-the-phase-0-amendment-ledger.md` — proposed; its Table B asks Brian to rule on AM-20.1.
+- `docs/adr/0025-close-the-phase-0-amendment-ledger.md` — accepted 2026-10-20; Brian ratified AM-20.1 in its Table B.
 - `docs/execution/phase1-amendments.md` — the Phase 1 amendment ledger, which takes any follow-up M20 amendment.
 
 ## Authority
@@ -2301,7 +2301,7 @@ Dependency readiness requires the exact applicable deliverables, their evidence 
 - Candidate baseline, required reviews, actual gate outcomes and evidence eligibility must be observed at dispatch.
 - Frozen-source conflicts and stale absolute test-count predictions follow the accepted SAS's explicit gap dispositions; otherwise escalate to Brian. Preserve exact named tests, per-step deltas and thresholds.
 - Missing accepted amendments, unavailable evidence, unexamined independence or unqualified dependency outcomes block their affected claim. Until the unified pass no dependency is qualified and no blind review runs (ADR-0023 §§2 and 11), so unqualified outcomes and unexamined independence block qualification and completion claims, not the S5 build exit.
-- AM-20.1 (adding `lim fmt` and `lim expand` and extending `lim check`) is recorded in M20.md as proposed, to be ratified only with the Phase 1 suite, and M20's exit criteria require it ratified with the suite before implementation begins. Under ADR-0023 the suite is ratified only after the unified pass, so that criterion cannot hold as written. GAP-002 and GAP-009 reconcile M20's introductory prerequisite, not this criterion. The commands already exist: `ee3d3823` (2026-08-11) added them to `crates/liminal-cli/src/main.rs` while AM-20.1 was still proposed. ADR-0023 §8 lets no amendment survive a stage exit unratified, so AM-20.1 needs Brian's ruling before S0 exits. ADR-0025, proposed, asks for that ruling in its Table B, and `docs/execution/phase1-amendments.md` takes any follow-up M20 amendment. Owner: Brian (T1). Evidence needed: his ruling on AM-20.1 in ADR-0025, and the follow-up M20 amendment that restates the exit criterion to match it. Affected requirement: LIM-SAS-RQ-008. Blocked: S0's exit, and this Warrant's STAGE-001 until both exist.
+- AM-20.1 (adding `lim fmt` and `lim expand` and extending `lim check`) is recorded in M20.md as proposed, to be ratified only with the Phase 1 suite, and M20's exit criteria require it ratified with the suite before implementation begins. Under ADR-0023 the suite is ratified only after the unified pass, so that criterion cannot hold as written. GAP-002 and GAP-009 reconcile M20's introductory prerequisite, not this criterion. The commands already exist: `ee3d3823` (2026-08-11) added them to `crates/liminal-cli/src/main.rs` while AM-20.1 was still proposed. ADR-0023 §8 lets no amendment survive a stage exit unratified, so AM-20.1 needs Brian's ruling before S0 exits. Brian ratified it in ADR-0025's Table B on 2026-10-20. The follow-up AM-20.2, which restates the exit criterion to match, is in M20.md and `docs/execution/phase1-amendments.md`, proposed under AM-17.16. Owner: Brian (T1). Evidence needed: his ratification of AM-20.2. Affected requirement: LIM-SAS-RQ-008. Blocked: S0's exit, and this Warrant's STAGE-001 until AM-20.2 is ratified.
 
 ## Draft allocation provenance
 
@@ -2892,7 +2892,7 @@ Stage S5 ends in a non-qualifying build exit: it qualifies, ratifies and release
 - `docs/adr/0024-phase-0-go-no-go-build-all-phases.md` — Brian's M17.6 GO under ADR-0023.
 - `docs/migration/sas-0.2.0-acceptance-receipt.md` and `docs/migration/sas-0.2.0-impact-analysis.md` — the acceptance of SAS `0.2.0-proposed.1` and this Warrant's disposition.
 - `docs/roadmap/PRODUCTION_ROADMAP.md` — the central roadmap, which ADR-0023 makes the stage index (S0–S19, then the use period U and the pass Q).
-- `docs/adr/0025-close-the-phase-0-amendment-ledger.md` — proposed; its Table B asks Brian to rule on AM-23.2.
+- `docs/adr/0025-close-the-phase-0-amendment-ledger.md` — accepted 2026-10-20; Brian ratified AM-23.2 in its Table B.
 
 ## Authority
 
@@ -2931,7 +2931,7 @@ This revision applies the build-first order. On 2026-10-20 Brian accepted ADR-00
 - its scope is unchanged;
 - the unified pass qualifies it.
 
-Stage S5's fuzz and bench gates are per-dialect; they leave the frozen M23 inventory unchanged. That inventory's seven fuzz targets rest on AM-23.2, which waits for Brian's ruling in ADR-0025's Table B.
+Stage S5's fuzz and bench gates are per-dialect; they leave the frozen M23 inventory unchanged. That inventory's seven fuzz targets rest on AM-23.2, which Brian ratified in ADR-0025's Table B on 2026-10-20.
 
 The revision updates the Authority, Prerequisites and Assumptions above, and the matching statements in the intent, work order and assurance atoms. It signs, authorizes, accepts and resolves nothing. The GO authorizes building this work; it is not an authorization of this Warrant, and none is supplied here. This Warrant remains an unauthorized draft. The journal is unchanged: this build of `war` journals notes only on light Warrants and items, and appends no event by hand.
 
@@ -2957,7 +2957,7 @@ Full M23 work order including AM-23.2 inventory: cst_parse, format_idempotent, c
 
 The complete source obligation is retained even when this summary does not repeat its field list. Any missing implementation, test or accepted amendment is a recorded prerequisite gap, not permission to narrow scope.
 
-Stage S5's per-dialect fuzz and bench gates do not widen or rename this inventory. It stays exactly the seven D23.1 targets and the seven D23.3 benchmarks, with M23's seed rule, sample count and thresholds. Changing any of them needs an explicit amendment, never a silent edit; it may proceed as proposed but must be ratified before S5 exits (ADR-0023 §8). The seven-target inventory itself rests on AM-23.2, which M23.md records only as the label "D23.1 (AM-23.2)", with no amendment text or status. ADR-0025, proposed, asks Brian to rule on it in its Table B before S0 exits (ADR-0023 §8), and the seven-target inventory stands or falls with that ruling.
+Stage S5's per-dialect fuzz and bench gates do not widen or rename this inventory. It stays exactly the seven D23.1 targets and the seven D23.3 benchmarks, with M23's seed rule, sample count and thresholds. Changing any of them needs an explicit amendment, never a silent edit; it may proceed as proposed but must be ratified before S5 exits (ADR-0023 §8). The seven-target inventory itself rests on AM-23.2, which Brian ratified in ADR-0025's Table B on 2026-10-20; its text is now in M23.md's **Amendments** section.
 
 ## Stage Responsibilities
 

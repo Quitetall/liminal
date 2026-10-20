@@ -1,7 +1,6 @@
 # Phase 0 execution amendments
 
-**Status:** open ledger. Created at the M12 gate; closed by the M17 Phase 0
-amendment-disposition ADR.
+**Status:** closed by [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md). Created at the M12 gate. Add nothing here; ADR-0025's "After closure" section says where later amendments go.
 
 Each entry is `AM-<milestone>.<number> (M<nn>): <one sentence>`. Entries are
 append-only while Phase 0 is active. M17 ratifies or reverts every entry in one

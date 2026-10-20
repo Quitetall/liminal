@@ -42,7 +42,7 @@ cannot name its own kill-condition is not a decision, it is a hope.
 | [0022](0022-maintain-assurance-without-requalifying.md) | Maintain assurance without requalifying it | implementation authorized; activation requires human enrollment |
 | [0023](0023-build-all-phases-first-and-qualify-once.md) | Build all phases first; qualify once | accepted |
 | [0024](0024-phase-0-go-no-go-build-all-phases.md) | Phase 0 go/no-go: build all phases under ADR-0023 | accepted |
-| [0025](0025-close-the-phase-0-amendment-ledger.md) | Close the Phase 0 amendment ledger | proposed |
+| [0025](0025-close-the-phase-0-amendment-ledger.md) | Close the Phase 0 amendment ledger | accepted |
 
 ## Writing a new ADR
 

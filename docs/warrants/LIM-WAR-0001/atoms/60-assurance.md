@@ -26,7 +26,7 @@ Under ADR-0023, OBL-003 is evidenced in stage S0, and OBL-001 and OBL-002 only b
 ### OBL-003 — Phase GO and repository closeout remain separately evidenced
 
 - **scope:** M17.6–M17.8, the historical amendment ledger and the actual named-test inventory. M17.9 moved to the unified pass and is evidenced under OBL-001.
-- **evidence:** Brian's actual GO/NO-GO record (received: the GO in ADR-0024); `just ci` and `just gates` from the tree that records it (the M17.7 receipt and the M17.8 meter, clean source commit `68b629c8`); exact delta reconciliation against ADR-0024's results table, with the packet gate as the one named deferral; the ledger's disposition by ADR-0025 (proposed; accepted only after Brian rules on every Table B row); and proposed suite status. A missing GO or an undisposed blocking amendment prevents Phase 1 dispatch and Phase 0's build exit.
+- **evidence:** Brian's actual GO/NO-GO record (received: the GO in ADR-0024); `just ci` and `just gates` from the tree that records it (the M17.7 receipt and the M17.8 meter, clean source commit `68b629c8`); exact delta reconciliation against ADR-0024's results table, with the packet gate as the one named deferral; the ledger's disposition by ADR-0025 (accepted 2026-10-20, with Brian's ruling on every Table B row); and proposed suite status. A missing GO or an undisposed blocking amendment prevents Phase 1 dispatch and Phase 0's build exit.
 
 ### OBL-004 — Independent evidence and scoped decisions control completion
 

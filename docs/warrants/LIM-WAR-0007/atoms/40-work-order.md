@@ -23,7 +23,7 @@ Full M23 work order including AM-23.2 inventory: cst_parse, format_idempotent, c
 
 The complete source obligation is retained even when this summary does not repeat its field list. Any missing implementation, test or accepted amendment is a recorded prerequisite gap, not permission to narrow scope.
 
-Stage S5's per-dialect fuzz and bench gates do not widen or rename this inventory. It stays exactly the seven D23.1 targets and the seven D23.3 benchmarks, with M23's seed rule, sample count and thresholds. Changing any of them needs an explicit amendment, never a silent edit; it may proceed as proposed but must be ratified before S5 exits (ADR-0023 §8). The seven-target inventory itself rests on AM-23.2, which M23.md records only as the label "D23.1 (AM-23.2)", with no amendment text or status. ADR-0025, proposed, asks Brian to rule on it in its Table B before S0 exits (ADR-0023 §8), and the seven-target inventory stands or falls with that ruling.
+Stage S5's per-dialect fuzz and bench gates do not widen or rename this inventory. It stays exactly the seven D23.1 targets and the seven D23.3 benchmarks, with M23's seed rule, sample count and thresholds. Changing any of them needs an explicit amendment, never a silent edit; it may proceed as proposed but must be ratified before S5 exits (ADR-0023 §8). The seven-target inventory itself rests on AM-23.2, which Brian ratified in ADR-0025's Table B on 2026-10-20; its text is now in M23.md's **Amendments** section.
 
 ## Stage Responsibilities
 

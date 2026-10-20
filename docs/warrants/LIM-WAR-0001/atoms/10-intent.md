@@ -25,7 +25,7 @@ The decision now comes first: Brian gave the M17.6 GO on 2026-10-20 (ADR-0024). 
 
 M17.5–M17.9 closeout of Phase 0, split by ADR-0023:
 
-- **Stage S0:** M17.6, M17.7 and M17.8, done under AM-17.21, and the reconciliation of the Phase 0 amendment ledger. Its closing ADR, ADR-0025, is proposed; it is accepted only after Brian rules on every row of its Table B.
+- **Stage S0:** M17.6, M17.7 and M17.8, done under AM-17.21, and the reconciliation of the Phase 0 amendment ledger. Its closing ADR, ADR-0025, was accepted on 2026-10-20 with Brian's ruling on every row of its Table B.
 - **The unified pass (stage Q):** M17.5 and M17.9, on the pass's eligible fixed clean base. The pass runs HAQP-1a and HAQP-1b together over the whole system; this Warrant covers only M17.5's and M17.9's part of it.
 
 Prior M17.1–M17.4 evidence is reviewed for applicability, not recreated as an approval.

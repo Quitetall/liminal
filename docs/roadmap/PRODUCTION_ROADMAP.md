@@ -150,7 +150,7 @@ latest change:
 | 2 | Fix F-96's three S3 findings (A04, A09, A10), each with a regression test | Done at `4218d76b`. The dormant pin is `68b629c8`, whose instrument inputs are byte-identical to `4218d76b`'s and which the M17.7 merge receipt shows green |
 | 3 | Dormancy: `inventory`, `canaries` and the two live-tree census tests verify the pinned baseline (commit, tree, packet digest), with wrong-pin, tampered-baseline and HEAD-drift controls; held-out checks keep reading HEAD; new workspace-wide censuses classify; the production APIs that `haq.rs` calls are frozen in behaviour, and new behaviour goes alongside them (AM-17.3) | Open; S1 waits for it. Brian's decisions, 2026-10-20: pin `68b629c8` ("68b629c8 (Recommended)"); the tests that read the pinned baseline run in the Linux host job ("Linux host job (Recommended)"); `CrashPoint::all()` stays the frozen eight and later crash points go in a separate registry ("Separate registry (Recommended)"); `scripts/haqp_*` freeze with packet v2, the new censuses report and never refuse, and the pin is tagged `haqp/dormant-baseline` ("Freeze scripts/haqp_* (Recommended), Census reports only (Recommended), Tag haqp/dormant-baseline") |
 | 4 | ADR housekeeping: ADR-0021's status line only; index rows from ADR-0021 on | Done: rows for ADR-0021 to ADR-0023 at `2df914bf`; ADR-0021's status line, the 0021 and 0023 status updates and the 0024 row at `68b629c8` |
-| 5 | M17 closeout, except M17.5 and M17.9, which move to Q: AM-17.21; ADR-0024; `phase0_go_no_go_adr_recorded` implemented and flipped; M17.8 meter; M17.7 `just ci` receipt; an ADR closing the Phase 0 ledger (planned as ADR-0025) | Done except the ledger ADR: four items at `68b629c8`, the M17.7 receipt at `a2b75386`. [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md) is proposed and waits for Brian's ruling on each row of its Table B |
+| 5 | M17 closeout, except M17.5 and M17.9, which move to Q: AM-17.21; ADR-0024; `phase0_go_no_go_adr_recorded` implemented and flipped; M17.8 meter; M17.7 `just ci` receipt; an ADR closing the Phase 0 ledger (planned as ADR-0025) | Done: four items at `68b629c8`, the M17.7 receipt at `a2b75386`, and [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md), accepted 2026-10-20 with Brian's ruling on every Table B row ("Accept all ten as recommended"), which closes the ledger |
 | 6 | Superseding Warrants via `war`; warrant index and crosswalk updated | Done 2026-10-20: LIM-WAR-0001–0012 revised and LIM-WAR-0013–0016 created, all committed as unauthorized drafts on Brian's ruling ("Commit as drafts"); `docs/migration/warrant-index.json` lists all sixteen. The crosswalk stays the 0.1.0 record (see Warrants) |
 | 7 | This index; an overlay in `docs/execution/phases.md`; status banners on M18–M24 outside their wording-bound clauses; a dormant banner on `docs/execution/phase1-suite-review.md`; a new `docs/execution/phase1-amendments.md` | Partly done: this index, the overlay and `phase1-amendments.md` have landed, with `docs/execution/build-amendments.md` proposed for stage-plan amendments. The M18–M24 and `phase1-suite-review.md` banners come after step 3 |
 | 8 | README banner: "PRE-ALPHA — BUILD-FIRST (ADR-0023); nothing qualified, ratified or released" | Done |
@@ -161,8 +161,8 @@ The local HAQP lane waiter (the `liminal-haqp-wait` user unit) was retired on
 **S0 exit:** `just ci` is green on the dormant tooling; the GO gate passes;
 `just gates` shows Phase 0 closed except for the named deferral
 `Phase 0 M17: 1 deferred`; Brian has accepted the ADR closing the Phase 0
-amendment ledger; the superseding Warrants are recorded (done 2026-10-20); and
-Brian acknowledges the exit.
+amendment ledger (done: ADR-0025) and settled its follow-ups; the superseding
+Warrants are recorded (done 2026-10-20); and Brian acknowledges the exit.
 
 ## Actuals
 
@@ -273,7 +273,7 @@ the use period's exit criteria hold and Brian calls it.
 | Blocker | Blocks | Owner | Evidence that removes it |
 |---|---|---|---|
 | Dormancy retarget (S0 step 3) | S1 entry | S0 performer; Brian at S0 exit | Inventory, canaries and both census tests verify the pinned baseline; wrong-pin and tampered-baseline controls refuse; HEAD drift leaves the verdict unchanged; the held-out aliasing and manifest checks still read HEAD (RQ-020); new workspace-wide durable-transition, concurrency and runtime-dependency censuses classify what the build adds; the production APIs that `haq.rs` calls stay frozen in behaviour; `just ci` green |
-| Phase 0 amendment ledger open (S0 step 5) | S0 exit | Brian, T1 | [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md) accepted, with Brian's ruling on each Table B row, so that every Phase 0 amendment is ratified or reverted |
+| ADR-0025's open follow-ups | S0 exit | Brian, T1 | AM-20.2 (M20's exit criterion restated after AM-20.1's ruling) ratified; Brian's answer on whether `same-file` (DG17.4) and `vstd` (DG17.5) need ADR-0019 admission ADRs; Brian's answer on where amendments to M17.5 and M17.9 are recorded; status banners on M18–M24 outside their bound clauses (after step 3) |
 | OpenWarrant registration of the accepted SAS revisions | Tool ingestion; authoritative phase status | Brian, T1 | A human-authored authority register and signed acceptance responses, ingested as each receipt describes; generated views verified |
 | Program-specific OpenWarrant phases | Authoritative status of all fourteen LIM phases (RQ-004) | OpenWarrant compatibility Warrant performer and independent reviewer | Signed references for all fourteen phases; OW compatibility; duplicate, malformed, undeclared and wrong-program refusals; missing, ambiguous or drifted authority returns unavailable. Adoption status: `docs/migration/VERIFICATION.md`. Known tool defect: `war` 1.0.0-alpha.4's generated `CORPUS_STATUS` omits the draft-inspection caveat and the `LIM-PHASE--1` objective, and lists completed LIM-WAR-0001 stages as next actionable |
 | Integration interfaces absent | S6 adapter (RQ-013, GAP-007) | Integration T1 design owner; Brian accepts | Reviewed protocol, canonical IR and document semantics before implementation; profile before pins; observable list before parity |
@@ -328,3 +328,6 @@ Append-only. Add each entry at the bottom; never edit an earlier one.
 - Brian decided S0 step 3's open points: pin `68b629c8`, baseline tests in the
   Linux host job, a separate registry for later crash points, `scripts/haqp_*`
   frozen, report-only censuses, and the `haqp/dormant-baseline` tag.
+- Brian accepted ADR-0025 with one ruling on all ten Table B rows ("Accept all
+  ten as recommended"). The Phase 0 amendment ledger is closed. AM-23.2's text
+  is in M23.md; AM-20.2, which restates M20's exit criterion, is proposed.
