@@ -1,0 +1,23 @@
+schema = "oh.war/sas-acceptance-request/v1"
+version = "0.2.0-proposed.1"
+source = "docs/sas/LIMINAL_Software_Architecture_Specification.md"
+sha256 = "b97917f641fbcfd5b7fb39436472644b1fdb64e533de8989d24c8a12de31f8e1"
+predecessor = "0.1.0-proposed.1"
+architecture_changing = true
+adr_required = true
+requirement_count = 785
+eligible_acceptors = []
+
+[diff]
+added = [
+  "LIM-SAS-RQ-019",
+  "LIM-SAS-RQ-020",
+  "LIM-SAS-RQ-021",
+  "LIM-SAS-RQ-022",
+  "LIM-SAS-RQ-023",
+  "LIM-SAS-RQ-024",
+  "LIM-SAS-RQ-025",
+  "LIM-SAS-RQ-026",
+]
+removed = []
+retitled = []

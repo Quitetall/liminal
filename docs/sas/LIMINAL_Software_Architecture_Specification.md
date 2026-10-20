@@ -55,13 +55,14 @@ acceptance remain required.
 | Gap | Source coordinates | Operative interpretation / remaining action |
 |---|---|---|
 | GAP-001 | README status; spec/README topical-file description | README is navigation. Phase 0 remains open at M17.5 at baseline `0d8c32a`. Three topical chapters are normative Phase 0 text; two remain indexes. No retrospective checkbox changes. |
-| GAP-002 | M17.9 and M18–M24 introductory suite-ratification prerequisite; ADR-0021 Decision; phase0-amendments AM-17.4 | M17.5 HAQP-1a establishes eligibility for Brian's separate M17.6 GO. That GO authorizes Phase 1 execution. HAQP-1b executes at M24; both stages and independent review precede final suite ratification. Ratification cannot be a prerequisite for the work that qualifies it. |
+| GAP-002 | M17.9 and M18–M24 introductory suite-ratification prerequisite; ADR-0021 Decision; phase0-amendments AM-17.4 | M17.5 HAQP-1a establishes eligibility for Brian's separate M17.6 GO. That GO authorizes Phase 1 execution. HAQP-1b executes at M24; both stages and independent review precede final suite ratification. Ratification cannot be a prerequisite for the work that qualifies it. Its ordering is superseded by GAP-009; the three separate decisions stand. |
 | GAP-003 | M17 and M24 meter predictions; ADR-0014 Decision; AM-17.4 | Historical absolute totals describe their authored inventories. Preserve named tests, ignore policy, exact per-step deltas, and no-retry rules. At dispatch, record the actual baseline inventory and reconcile every delta against named requirements; unexplained differences block. Do not manufacture replacement future totals or weaken a test to match a number. This proposed migration explicitly reconciles the stale numeric projection, not semantic gate coverage. |
 | GAP-004 | phase0-amendments open ledger; M17 Amendments; ADR-0021 Consequences | Explicit user-ratified rows retain their attributed scope. Other open ledger rows remain pending M17's disposition; incorporation does not ratify them. Any disputed implementation/authority mismatch blocks the affected qualification claim. |
 | GAP-005 | M24 Scope/Data schemas/No new test language; ADR-0021 HAQP-1b | The seven-test aggregate remains exact. HAQP-1b is additional required qualification work at M24; old aggregate-only wording cannot erase it. Any missing killing test, changed frozen API, or persisted-format activation needs its own explicit amendment before execution. |
 | GAP-006 | historical work-order checkboxes, reports, accepted prior phase decisions | Preserve all records. Requirement status derives from linked Warrants and exact evidence, never boxes or source-code existence. Prior Phase -1 acceptance does not accept later phases. |
 | GAP-007 | integration profile, process protocol, canonical IR, pinned corpus | Interfaces and corpus observables must be designed and reviewed before implementation/parity. No invented version pins, byte channels, semantic field lists, or permissive compatibility promises. Named design deliverables block dependent work until accepted. |
 | GAP-008 | active HAQP campaign and migration branch | Campaign source checkout and evidence remain untouched. Preserve final campaign commit and raw evidence. Evaluate the merged candidate against exact HAQP parent/tree and metadata rules; source changes that invalidate eligibility require a fresh full qualification. Migration CI does not qualify HAQP. |
+| GAP-009 | ADR-0023; GAP-002; §3; §98 Phase 0 and Phase 1 exits; §100; RQ-005; RQ-012; AM-17.2; AM-17.4; AM-17.11; AM-17.20 clauses 1–4 | Build first, qualify once (ADR-0023). Brian's M17.6 GO is given under ADR-0023 before HAQP-1a and authorizes building Phases 1–12; it qualifies, ratifies and releases nothing. Every phase is built, then Liminal is used, then HAQP-1a and HAQP-1b run together in one unified pass over the whole system. RQ-005 and RQ-012 keep their text: M17.5, M17.9 and HAQP-1b are delivered by that pass, and until then each stage ends with a non-qualifying build exit. The HAQP instrument stays dormant at a pinned baseline (RQ-020), AM-17.2's quarantine lifts test by test with recorded fail-proof, and GAP-008's preservation applies to the dormant baseline. |
 
 ## 3. Acceptance and qualification
 
@@ -69,9 +70,12 @@ SAS acceptance, M17.6 Phase 1 GO, and final Phase 1 suite ratification are three
 separate human decisions. No agent may supply their signatures, acting roles,
 dispositions, or resolutions. Proposed Warrants describe work; they do not
 authorize phase execution. A required unknown result blocks acceptance of the
-affected delivery claim.
+affected delivery claim. Under ADR-0023 the M17.6 GO authorizes building
+Phases 1–12; it does not qualify, ratify or release anything.
 
-HAQP thresholds remain those of accepted ADR-0020 as staged by ADR-0021:
+HAQP thresholds remain those of accepted ADR-0020, staged by ADR-0021 and
+sequenced by ADR-0023 into one unified pass after the build and use period.
+In that pass every threshold below is a minimum for every family:
 
 - Fixed clean source commit/tree, two execution lanes, full rerun after the last
   verified defect, exact command/toolchain/seed/artifact provenance.
@@ -80,7 +84,8 @@ HAQP thresholds remain those of accepted ADR-0020 as staged by ADR-0021:
 - At least 64 semantic mutants; at least eight per critical family; no operator
   above 25%; 100% applicable nonduplicate nonequivalent kills; one survivor
   blocks; exclusions need proof and both review concurrences. Mutation clauses
-  execute at HAQP-1b/M24; gate canaries remain in HAQP-1a.
+  execute in the unified pass (formerly HAQP-1b at M24); gate canaries remain
+  HAQP-1a evidence, run in the same pass.
 - Five families each have at least 100,000 accepted deterministic generated
   cases, discard rate at most 1%, independent metamorphic evidence, a
   30-minute sanitizer fuzz campaign and at least 16 predeclared seeds; at least
@@ -92,16 +97,20 @@ HAQP thresholds remain those of accepted ADR-0020 as staged by ADR-0021:
 - Two blind adversarial passes, distinct identities and model families when
   automated, at least 12 attempts each, exact prompt/identity provenance, zero
   unresolved verified findings; retain false-positive evidence.
-- Eight-hour intended campaign ceiling; exceeding it twice blocks ratification
-  and requires the recorded corrective process. Fully coordinated residual risks
-  and protected held-out corpora; no new corpus access permission.
+- Eight-hour intended campaign ceiling, applied to each shard when a
+  pass-entry ADR divides the unified pass into shards; exceeding it twice
+  blocks ratification and requires the recorded corrective process. Fully
+  coordinated residual risks and protected held-out corpora; no new corpus
+  access permission.
 
 ## 98. Implementation phases
 
 These are Liminal phases; OpenWarrant's phases retain their own namespace and
 declarations. Dependencies and current evidence belong in the central roadmap.
-Later phases receive mechanical Warrants at their preceding gates, after the
-earlier experiments have established their interfaces.
+Later phases receive mechanical Warrants at their stage entries, after the
+earlier stages have established their interfaces. Under ADR-0023 each exit
+below is first reached as a non-qualifying build exit; the unified pass then
+qualifies all of them, and ratification follows phase by phase.
 
 ### Phase -1 — Jurisdiction, identity, repair, and projection falsification
 
@@ -112,11 +121,13 @@ Exit:
 
 Exit:
 - Complete M13–M17 obligations, qualified HAQP-1a packet, fresh blind-review dispositions, repository gates, amendment reconciliation, and Brian's separate M17.6 GO/NO-GO.
+- Under ADR-0023: M17.5 and M17.9 (the qualified HAQP-1a packet and fresh blind-review dispositions) move to the unified pass; the remaining obligations and the GO close Phase 0's build exit.
 
 ### Phase 1 — External-file source-to-HTML compiler
 
 Exit:
 - Complete M18–M23 source/CST, full source maps/HIR/explicit syntax/graph, formatter/CLI, incremental compiler, HTML, fuzz and benchmarks; M24 aggregate, HAQP-1b, independent review, both-stage evidence and separate suite ratification.
+- Under ADR-0023: the M18–M24 deliverables close Phase 1's build exit; HAQP-1b, independent review, both-stage evidence and suite ratification are delivered by the unified pass.
 
 ### Phase 2 — Persistent daemon and Neovim workflow
 
@@ -175,7 +186,7 @@ Exit:
 
 ## 100. First compiler distribution acceptance
 
-After Phase 1 qualification, the first release must include restricted
+After the unified qualification pass (ADR-0023), the first release must include restricted
 OpenWarrant document/frontmatter support, a pinned compiler profile, a versioned
 process boundary and canonical IR, with their interfaces accepted before pins
 and observables are frozen. Compare the existing OpenWarrant compiler oracle
@@ -207,7 +218,9 @@ Warrants while retaining original requirements and evidence. Completion status
 derives only from Warrants, independent evidence and authorized resolutions.
 Normative text is never edited to tick a box. T1 decisions remain Brian's;
 T2 design stays centrally reviewed; T3/T4 transcription and checks are
-delegated. External LAMU review is required after every implementation commit.
+delegated. Model review runs when Brian requests it and as the unified pass's
+two blind reviews; per-commit model review is suspended by owner decision
+(ADR-0023). Human review and independent release gates remain required.
 
 ## 106. Migration and delivery requirements
 
@@ -231,6 +244,14 @@ delegated. External LAMU review is required after every implementation commit.
 | LIM-SAS-RQ-016 | Distribute a reproducible, version-pinned qualified compiler with usage docs, compatibility limits and retained evidence. |
 | LIM-SAS-RQ-017 | Preserve active campaign checkout/evidence and requalify the final baseline whenever eligibility is invalidated. |
 | LIM-SAS-RQ-018 | Retain every Phase -1–12 commitment; first compiler distribution does not satisfy the complete program. |
+| LIM-SAS-RQ-019 | Build Phases 1–12 before qualification in the order of the roadmap's stage index; end each stage with a non-qualifying build exit: demo on real data, gating tests flipped with recorded fail-proof, `just ci` receipt, accepted goldens and ADRs, and Brian's acknowledgement (ADR-0023). |
+| LIM-SAS-RQ-020 | Keep the HAQP instrument dormant during the build: packet v2 byte-frozen at a pinned baseline, merge gates verifying that baseline with negative controls, held-out protections reading HEAD, and workspace-wide censuses classifying new durable, concurrent and dependency surfaces. |
+| LIM-SAS-RQ-021 | Deliver one dialect contract for every format: a data manifest, a packed lossless event stream into Liminal-owned sinks, a span-covering adapter for ported parsers, declarative lowering to the eight syntax forms, namespaced versioned kinds, computed declared loss, and measured projection levels. |
+| LIM-SAS-RQ-022 | Parse every input: an opaque fallback keeps any bytes losslessly, and `lim survey` reports detection, lossless and canonical rates per dialect without reading the held-out corpus. |
+| LIM-SAS-RQ-023 | Deliver the chess domain (PGN, FEN, EPD, UCI, and Lichess CSV/JSONL lenses) behind a Liminal-owned rules interface verified by published perft counts and cross-format position identity. |
+| LIM-SAS-RQ-024 | Deliver CommonMark 0.31.2 twice, as an optimized native dialect and as a ported library behind the span-covering adapter, agreeing graph for graph on the spec examples and under differential fuzzing. |
+| LIM-SAS-RQ-025 | Use Liminal on real material before qualification, and start the unified pass only when the use period's exit criteria hold and Brian calls it. |
+| LIM-SAS-RQ-026 | Qualify the whole system once: HAQP-1a and HAQP-1b together at ADR-0020's thresholds as minimums for every family, judged by AM-17.20's severity bar, sharded within the eight-hour ceiling, then ratified phase by phase. |
 
 ## Incorporated source requirement registry
 

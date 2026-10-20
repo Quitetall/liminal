@@ -38,6 +38,9 @@ cannot name its own kill-condition is not a decision, it is a hope.
 | [0018](0018-preserve-interpretive-jurisdiction-oracles.md) | Preserve interpretive Jurisdiction oracles through Phase 1 | accepted |
 | [0019](0019-dispose-phase-0-prior-art-commitments.md) | Dispose Phase 0 prior-art commitments | accepted |
 | [0020](0020-require-high-assurance-phase-1-suite-qualification.md) | Require high-assurance Phase 1 suite qualification | accepted |
+| [0021](0021-stage-haqp-1-qualification-around-phase-1-authorization.md) | Stage HAQP-1 qualification around Phase 1 authorization | accepted |
+| [0022](0022-maintain-assurance-without-requalifying.md) | Maintain assurance without requalifying it | implementation authorized; activation requires human enrollment |
+| [0023](0023-build-all-phases-first-and-qualify-once.md) | Build all phases first; qualify once | proposed |
 
 ## Writing a new ADR
 
