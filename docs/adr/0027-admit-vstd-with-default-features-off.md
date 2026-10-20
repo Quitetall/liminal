@@ -1,8 +1,10 @@
 # 0027. Admit vstd with its default features off
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-10-20
 - **Deciders:** Brian
+- **Accepted:** 2026-10-20 by Brian ("accepted", in reply to the request to
+  accept ADR-0026 and ADR-0027).
 - **Related:** ADR-0019; AM-17.12 and its DG17.5 and DG17.6 supplements
   (`docs/execution/M17.md`); [ADR-0025](0025-close-the-phase-0-amendment-ledger.md)
   note A3; `crates/liminal-xtask/src/vstd_admission.rs`;

@@ -273,7 +273,7 @@ the use period's exit criteria hold and Brian calls it.
 | Blocker | Blocks | Owner | Evidence that removes it |
 |---|---|---|---|
 | Dormancy retarget (S0 step 3) | S1 entry | S0 performer; Brian at S0 exit | Inventory, canaries and both census tests verify the pinned baseline; wrong-pin and tampered-baseline controls refuse; HEAD drift leaves the verdict unchanged; the held-out aliasing and manifest checks still read HEAD (RQ-020); new workspace-wide durable-transition, concurrency and runtime-dependency censuses classify what the build adds; the production APIs that `haq.rs` calls stay frozen in behaviour; `just ci` green |
-| ADR-0025's open follow-ups | S0 exit | Brian, T1 | Brian accepts [ADR-0026](../adr/0026-admit-same-file-for-held-lock-identity.md) (`same-file`) and [ADR-0027](../adr/0027-admit-vstd-with-default-features-off.md) (`vstd`); status banners on M18–M24 outside their bound clauses (after step 3) |
+| ADR-0025's last follow-up | S0 exit | S0 performer | Status banners on M18–M24 outside their bound clauses, after step 3 |
 | OpenWarrant registration of the accepted SAS revisions | Tool ingestion; authoritative phase status | Brian, T1 | A human-authored authority register and signed acceptance responses, ingested as each receipt describes; generated views verified |
 | Program-specific OpenWarrant phases | Authoritative status of all fourteen LIM phases (RQ-004) | OpenWarrant compatibility Warrant performer and independent reviewer | Signed references for all fourteen phases; OW compatibility; duplicate, malformed, undeclared and wrong-program refusals; missing, ambiguous or drifted authority returns unavailable. Adoption status: `docs/migration/VERIFICATION.md`. Known tool defect: `war` 1.0.0-alpha.4's generated `CORPUS_STATUS` omits the draft-inspection caveat and the `LIM-PHASE--1` objective, and lists completed LIM-WAR-0001 stages as next actionable |
 | Integration interfaces absent | S6 adapter (RQ-013, GAP-007) | Integration T1 design owner; Brian accepts | Reviewed protocol, canonical IR and document semantics before implementation; profile before pins; observable list before parity |
@@ -337,3 +337,5 @@ Append-only. Add each entry at the bottom; never edit an earlier one.
   ruled at Q (Recommended)"). He chose admission ADRs for `same-file` and
   `vstd` ("Write admission ADRs (Recommended)"); ADR-0026 and ADR-0027 are
   proposed.
+- Brian accepted ADR-0026 (`same-file`) and ADR-0027 (`vstd`) ("accepted").
+  Brian pushed `main` through `e39b6b12`.
