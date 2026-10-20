@@ -2,13 +2,19 @@ schema: "oh.war/milestones/v1"
 
 milestones:
   - id: "M1"
-    title: "Aggregate and complete HAQP-1b evidence collected"
-    stage_refs: ["STAGE-001", "STAGE-002", "STAGE-003", "STAGE-004", "STAGE-005"]
-    obligation_refs: ["OBL-001", "OBL-002"]
+    title: "M24 aggregate build exit in stage S5"
+    stage_refs: ["STAGE-001", "STAGE-002", "STAGE-003", "STAGE-004", "STAGE-008"]
+    obligation_refs: ["OBL-005"]
 
   - id: "M2"
-    title: "Independent both-stage review and actual human decision"
+    title: "Complete HAQP-1b evidence collected with HAQP-1a in the unified pass (stage Q)"
     depends_on: ["M1"]
+    stage_refs: ["STAGE-005"]
+    obligation_refs: ["OBL-001", "OBL-002"]
+
+  - id: "M3"
+    title: "Independent both-stage review and actual human decision in the unified pass (stage Q)"
+    depends_on: ["M2"]
     stage_refs: ["STAGE-006", "STAGE-007"]
     obligation_refs: ["OBL-003", "OBL-004"]
 
@@ -32,6 +38,11 @@ stages:
     title: "Reconcile the final Phase 1 meter"
     executor_kind: "agent"
     responsibility_tier: "T4"
+
+  - id: "STAGE-008"
+    title: "Report suite authority separately from gate health at the S5 build exit"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
 
   - id: "STAGE-005"
     title: "Execute every frozen mutation clause with full rerun and exact exclusion proof"

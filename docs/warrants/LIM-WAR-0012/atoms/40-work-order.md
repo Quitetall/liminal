@@ -13,11 +13,11 @@ classification: internal
 
 1. Produce reproducible compiler builds from the exact accepted source/toolchain/dependency pins and record artifact hashes and replay commands.
 2. Package version/profile pins, supported invocation examples, installation/usage documentation, supported document limits and explicit unsupported-input behavior.
-3. Retain eligible Phase 0/1 and full-corpus parity evidence, obtain independent release verification and Brian's actual release decision before publication.
+3. Retain eligible Phase 0/1 qualification evidence, which the unified pass now produces (ADR-0023), and full-corpus parity evidence; after the pass, obtain independent release verification and Brian's actual release decision before publication.
 
 ## Frozen Surfaces
 
-No release claim without complete eligible upstream qualification and independent verification. Release version/artifact names are fixed only when actual release inputs exist. Distribution does not authorize daemon, later domains, AI, plugins or other roadmap phases.
+No release claim without complete eligible upstream qualification and independent verification. Under ADR-0023 that qualification is the unified pass: nothing is released before it, and a build exit never claims qualification or release. Release version/artifact names are fixed only when actual release inputs exist. Distribution does not authorize daemon, later domains, AI, plugins or other roadmap phases.
 
 The complete source obligation is retained even when this summary does not repeat its field list. Any missing implementation, test or accepted amendment is a recorded prerequisite gap, not permission to narrow scope.
 
@@ -32,7 +32,7 @@ The complete source obligation is retained even when this summary does not repea
 | STAGE-005 | sas://LIM-SAS-RQ-016 | T4 | Retain reproducible build comparisons, artifact hashes, exact pins and eligible both-stage and parity evidence |
 | STAGE-006 | sas://LIM-SAS-RQ-016 | T1 | Obtain independent release verification and Brian's actual release decision before publication |
 
-The design stages STAGE-001 and STAGE-002 must finish the M1 acceptance checkpoint before STAGE-003 implementation can be dispatched. M2 must finish positive/refusal evidence before STAGE-006 independent acceptance.
+No stage is dispatched before the Basis prerequisites hold, including the unified pass. The design stages STAGE-001 and STAGE-002 must finish the M1 acceptance checkpoint before STAGE-003 implementation can be dispatched. M2 must finish positive/refusal evidence before STAGE-006 independent acceptance.
 
 ## Autonomy and Escalation
 
@@ -40,7 +40,7 @@ Executor kind and responsibility tier are orthogonal (execution protocol §7). A
 
 T1 semantic, constitutional, golden/baseline and phase/release decisions remain Brian's; central/root review owns high-scrutiny reasoning and finding verification. T2 implementation remains centrally reviewed. T3/T4 agents may transcribe, run approved commands and check inventory within frozen scope. The source step's tier is retained; a mechanical executor cannot assume its decider's authority. Independent reviewers must record real identity and separation facts when selected; none are invented here.
 
-This draft authorizes no dispatch. After real authorization, stop on a frozen-API change, unresolved source conflict, missing qualifying evidence, locked-corpus access need or undeclared scope. Keep active campaign checkout untouched; qualification-invalidating changes require a fresh eligible baseline and full rerun.
+This draft authorizes no dispatch. After real authorization, stop on a frozen-API change, unresolved source conflict, missing qualifying evidence, locked-corpus access need or undeclared scope. Keep active campaign checkout untouched; under ADR-0023 this applies to the dormant HAQP baseline and to the unified pass (GAP-009, LIM-SAS-RQ-017). Qualification-invalidating changes require a fresh eligible baseline and full rerun.
 
 ## Rollback
 

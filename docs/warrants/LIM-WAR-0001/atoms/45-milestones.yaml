@@ -2,18 +2,24 @@ schema: "oh.war/milestones/v1"
 
 milestones:
   - id: "M1"
-    title: "Bounded delivery and refusal evidence collected"
-    stage_refs: ["STAGE-001", "STAGE-002", "STAGE-003", "STAGE-004", "STAGE-005"]
-    obligation_refs: ["OBL-001", "OBL-002", "OBL-003"]
+    title: "Stage S0: GO, repository verification and meter, done under AM-17.21; ADR-0025, which closes the Phase 0 amendment ledger, is proposed and awaits Brian's Table B rulings"
+    stage_refs: ["STAGE-002", "STAGE-003", "STAGE-004"]
+    obligation_refs: ["OBL-003"]
 
   - id: "M2"
-    title: "Independent evidence and actual scoped decisions established"
+    title: "Unified pass (stage Q): HAQP-1a packet, fresh blind findings and proposed suite, moved there by ADR-0023 to qualify once after the build"
     depends_on: ["M1"]
+    stage_refs: ["STAGE-001", "STAGE-005"]
+    obligation_refs: ["OBL-001", "OBL-002"]
+
+  - id: "M3"
+    title: "Independent evidence and actual scoped decisions established"
+    depends_on: ["M2"]
     obligation_refs: ["OBL-004"]
 
 stages:
   - id: "STAGE-001"
-    title: "Complete HAQP-1a, independently verify fresh blind findings and produce the proposed packet"
+    title: "In the unified pass, complete HAQP-1a, independently verify fresh blind findings, produce the proposed packet and flip the packet gate"
     executor_kind: "agent"
     responsibility_tier: "T1"
 
@@ -33,7 +39,7 @@ stages:
     responsibility_tier: "T4"
 
   - id: "STAGE-005"
-    title: "Deliver the proposed suite and report actual Phase GO separately; final suite ratification remains at M24"
+    title: "In the unified pass, deliver the proposed suite for Brian's adversarial review; final suite ratification follows the pass, phase by phase"
     executor_kind: "agent"
     responsibility_tier: "T1"
 

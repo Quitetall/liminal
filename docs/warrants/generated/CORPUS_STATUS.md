@@ -10,41 +10,38 @@ Source: every Warrant under the configured warrants path, its sidecar records, a
 ## Read this first
 
 - Gate runs are read ONLY from each Warrant's committed `gate-runs/` (§44.6 receipts minted by `war evidence record`, bound to the contract digest they ran against). The gitignored `docs/receipts/` scratch path is never read, so this projection reproduces from a fresh clone. §56.1 requirement 5 reads unmet for every Warrant that has not recorded a run, which is a true state, not a caveat.
-- DRAFT INSPECTION: SAS acceptance is not recorded; objectives cannot be achieved by this projection. Next-actionable entries are structural authoring hints, not execution authorization.
 
 ## Release
 
-- **SAS revision:** 0.1.0-proposed.1
-- **digest:** `sha256:53eb3ebf1616ae7017e2ed22e39acee9823c56f16b3c527f0035d769b582ec73`
-- Revision 0.1.0-proposed.1 is PROPOSED, not accepted. Every compiled Warrant is pinned to its digest; §101.2's acceptance is a human's, and has not happened.
+- **SAS revision:** 0.2.0-proposed.1
+- **digest:** `sha256:b97917f641fbcfd5b7fb39436472644b1fdb64e533de8989d24c8a12de31f8e1`
+- Revision 0.2.0-proposed.1 is PROPOSED, not accepted. Every compiled Warrant is pinned to its digest; §101.2's acceptance is a human's, and has not happened.
 
-**Requirements (777 in §106)** — strictest rung first:
+**Requirements (785 in §106)** — strictest rung first:
 
 | satisfied | in_progress | claimed | unaddressed | superseded |
 |---|---|---|---|---|
-| **0** | 0 | 12 | 765 | 0 |
+| **0** | 0 | 16 | 769 | 0 |
 
 ## Objectives (SAS §98 phases)
 
 | Objective | Exit Warrant | Achieved | invalid | draft | ready | would_satisfy | resolved |
 |---|---|---|---|---|---|---|---|
-| roadmap://LIM-PHASE--1: Jurisdiction, identity, repair, and projection falsification | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-0: Constitution, profiles, corpus, and conformance laws | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 1 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-1: External-file source-to-HTML compiler | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 11 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-2: Persistent daemon and Neovim workflow | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-3: Transform and macro infrastructure | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-4: Workspace and build graph | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-5: Core document domains and graph-native pilot | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-6: History and local-first synchronization | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-7: Intelligent external Relations | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-8: Multimodal resources and lecture stack | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-9: Rich web, phone and tablet clients | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-10: AI compiler and semantic operation loop | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-11: Stable plugin ecosystem | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| roadmap://LIM-PHASE-12: Advanced spatial, table and presentation runtimes | — | not derivable — SAS authority unavailable or draft; phase completion cannot be derived | 0 | 0 | 0 | 0 | 0 |
-| *unassigned — no declared phase in the selected program* | — | not derivable — no declared phase in the selected program can group this Warrant | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-0: Constitution, profiles, corpus, and conformance laws | — | not derivable — no member carries the `exit` slug | 0 | 5 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-1: External-file source-to-HTML compiler | — | not derivable — no member carries the `exit` slug | 0 | 11 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-2: Persistent daemon and Neovim workflow | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-3: Transform and macro infrastructure | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-4: Workspace and build graph | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-5: Core document domains and graph-native pilot | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-6: History and local-first synchronization | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-7: Intelligent external Relations | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-8: Multimodal resources and lecture stack | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-9: Rich web, phone and tablet clients | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-10: AI compiler and semantic operation loop | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-11: Stable plugin ecosystem | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| roadmap://LIM-PHASE-12: Advanced spatial, table and presentation runtimes | — | not derivable — no Warrant names this phase | 0 | 0 | 0 | 0 | 0 |
+| *unassigned — declares no [[roadmap]]* | — | not derivable — a Warrant naming no phase belongs to no Objective | 0 | 0 | 0 | 0 | 0 |
 
-- **roadmap://LIM-PHASE--1** exit: Preserve the complete v4 Phase -1 experiment obligations, R4 killer experiments, locked evidence, amendment dispositions, and attributed M12 decision without rewriting history.
 - **roadmap://LIM-PHASE-0** exit: Complete M13–M17 obligations, qualified HAQP-1a packet, fresh blind-review dispositions, repository gates, amendment reconciliation, and Brian's separate M17.6 GO/NO-GO.
 - **roadmap://LIM-PHASE-1** exit: Complete M18–M23 source/CST, full source maps/HIR/explicit syntax/graph, formatter/CLI, incremental compiler, HTML, fuzz and benchmarks; M24 aggregate, HAQP-1b, independent review, both-stage evidence and separate suite ratification.
 - **roadmap://LIM-PHASE-2** exit: Prove exact Basis synchronization through editing, saving, foreign modification and Git checkout, with persistent daemon/LDP, Neovim workflow and real-daemon crash handshake.
@@ -61,11 +58,18 @@ Source: every Warrant under the configured warrants path, its sidecar records, a
 
 ## Next actionable
 
-- `LIM-WAR-0001` / `M1` / `STAGE-001` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0001 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
 - `LIM-WAR-0001` / `M1` / `STAGE-002` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0001 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
 - `LIM-WAR-0001` / `M1` / `STAGE-003` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0001 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
 - `LIM-WAR-0001` / `M1` / `STAGE-004` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0001 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
-- `LIM-WAR-0001` / `M1` / `STAGE-005` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0001 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0013` / `M1` / `STAGE-001` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0013 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0014` / `M1` / `STAGE-001` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0014 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0014` / `M1` / `STAGE-002` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0014 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0014` / `M1` / `STAGE-003` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0014 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0014` / `M1` / `STAGE-004` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0014 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0014` / `M1` / `STAGE-005` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0014 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0015` / `M1` / `STAGE-001` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0015 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0015` / `M1` / `STAGE-002` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0015 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
+- `LIM-WAR-0016` / `M1` / `STAGE-001` (roadmap://LIM-PHASE-0) — M1 is unblocked; LIM-WAR-0016 is draft; roadmap://LIM-PHASE-0 is the lowest unachieved Objective
 
 ## What blocks resolution, by §56.1 requirement
 
@@ -73,21 +77,21 @@ Warrants blocked on each requirement. Names, not a score: this says what to fix.
 
 | requirement | Warrants blocked |
 |---|---|
-| artifact digests verify | 12 |
-| every required gate has admissible result | 12 |
-| every required obligation is dispositioned | 12 |
-| exact authorized Contract Revision | 12 |
-| independence requirements are met | 12 |
-| no blocker remains | 12 |
-| no required unknown remains | 12 |
-| required deliverables exist | 12 |
-| required judgments exist | 12 |
-| residual risks have sufficient authority | 12 |
-| resolver holds the role | 12 |
+| artifact digests verify | 16 |
+| every required gate has admissible result | 16 |
+| every required obligation is dispositioned | 16 |
+| exact authorized Contract Revision | 16 |
+| independence requirements are met | 16 |
+| no blocker remains | 16 |
+| no required unknown remains | 16 |
+| required deliverables exist | 16 |
+| required judgments exist | 16 |
+| residual risks have sufficient authority | 16 |
+| resolver holds the role | 16 |
 
 ## Requirements (SAS §106, §34.3)
 
-**Unaddressed (765)** — no Warrant names these. Several may be built; the gap is bookkeeping, and it is listed rather than hidden:
+**Unaddressed (769)** — no Warrant names these. Several may be built; the gap is bookkeeping, and it is listed rather than hidden:
 
 - `LIM-SAS-RQ-001` — Accept exactly one digest-bound SAS revision without conflating SAS acceptance, Phase GO, or suite ratification.
 - `LIM-SAS-RQ-002` — Preserve every original source obligation, source bytes, stable IDs, scope, tiers and explicit conflict/gap crosswalk.
@@ -95,6 +99,10 @@ Warrants blocked on each requirement. Names, not a score: this says what to fix.
 - `LIM-SAS-RQ-004` — Support all fourteen declared Liminal phases with canonical namespace-correct references and digest-bound authority.
 - `LIM-SAS-RQ-017` — Preserve active campaign checkout/evidence and requalify the final baseline whenever eligibility is invalidated.
 - `LIM-SAS-RQ-018` — Retain every Phase -1–12 commitment; first compiler distribution does not satisfy the complete program.
+- `LIM-SAS-RQ-021` — Deliver one dialect contract for every format: a data manifest, a packed lossless event stream into Liminal-owned sinks, a span-covering adapter for ported parsers, declarative lowering to the eight syntax forms, namespaced versioned kinds, computed declared loss, and measured projection levels.
+- `LIM-SAS-RQ-022` — Parse every input: an opaque fallback keeps any bytes losslessly, and `lim survey` reports detection, lossless and canonical rates per dialect without reading the held-out corpus.
+- `LIM-SAS-RQ-023` — Deliver the chess domain (PGN, FEN, EPD, UCI, and Lichess CSV/JSONL lenses) behind a Liminal-owned rules interface verified by published perft counts and cross-format position identity.
+- `LIM-SAS-RQ-024` — Deliver CommonMark 0.31.2 twice, as an optimized native dialect and as a ported library behind the span-covering adapter, agreeing graph for graph on the spec examples and under differential fuzzing.
 - `LIM-SAS-RQ-100` — [Liminal — Master Architecture and Infrastructure Plan](#source-d09b1241ec1bb709f540) (mixed-clause)
 - `LIM-SAS-RQ-101` — [0. Executive thesis](#source-cef5a6d86a79043f9eeb) (mixed-clause)
 - `LIM-SAS-RQ-102` — [1. Goals](#source-e865d1185f887026f650) (mixed-clause)
@@ -875,6 +883,14 @@ Warrants blocked on each requirement. Names, not a score: this says what to fix.
 | `LIM-SAS-RQ-016` | claimed | 0 | LIM-WAR-0012 (partial) |
 | `LIM-SAS-RQ-017` | unaddressed | 0 | — |
 | `LIM-SAS-RQ-018` | unaddressed | 0 | — |
+| `LIM-SAS-RQ-019` | claimed | 0 | LIM-WAR-0013 (partial) |
+| `LIM-SAS-RQ-020` | claimed | 0 | LIM-WAR-0014 (partial) |
+| `LIM-SAS-RQ-021` | unaddressed | 0 | — |
+| `LIM-SAS-RQ-022` | unaddressed | 0 | — |
+| `LIM-SAS-RQ-023` | unaddressed | 0 | — |
+| `LIM-SAS-RQ-024` | unaddressed | 0 | — |
+| `LIM-SAS-RQ-025` | claimed | 0 | LIM-WAR-0015 (partial) |
+| `LIM-SAS-RQ-026` | claimed | 0 | LIM-WAR-0016 (partial) |
 | `LIM-SAS-RQ-100` | unaddressed | 0 | — |
 | `LIM-SAS-RQ-101` | unaddressed | 0 | — |
 | `LIM-SAS-RQ-102` | unaddressed | 0 | — |
@@ -1635,22 +1651,26 @@ Warrants blocked on each requirement. Names, not a score: this says what to fix.
 | `LIM-SAS-RQ-857` | unaddressed | 0 | — |
 | `LIM-SAS-RQ-858` | unaddressed | 0 | — |
 
-## Warrants (12) — invalid 0 · draft 12 · ready_to_resolve 0 · would_satisfy 0 · resolved **0**
+## Warrants (16) — invalid 0 · draft 16 · ready_to_resolve 0 · would_satisfy 0 · resolved **0**
 
 | Warrant | rung | §38.6 | blocking unknowns | milestones evidenced | first unmet |
 |---|---|---|---|---|---|
-| `LIM-WAR-0001` Close M17 with HAQP-1a and a separate human Phase 0 decision | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
+| `LIM-WAR-0001` Close M17 with HAQP-1a and a separate human Phase 0 decision | draft | unknown | 0 | 0 of 3 | exact authorized Contract Revision |
 | `LIM-WAR-0002` Deliver M18 Holder source and bounded lossless CST | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
 | `LIM-WAR-0003` Deliver M19 source maps HIR explicit syntax and derived graph | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
 | `LIM-WAR-0004` Deliver M20 formatter and compiler CLI | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
 | `LIM-WAR-0005` Deliver M21 incremental compiler and full-reparse equivalence | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
 | `LIM-WAR-0006` Deliver M22 HTML and incremental rendering | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
 | `LIM-WAR-0007` Deliver M23 fuzz and benchmark evidence | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
-| `LIM-WAR-0008` Qualify M24 aggregate and HAQP-1b before final suite ratification | draft | unknown | 0 | 0 of 2 | exact authorized Contract Revision |
+| `LIM-WAR-0008` Qualify M24 aggregate and HAQP-1b before final suite ratification | draft | unknown | 0 | 0 of 3 | exact authorized Contract Revision |
 | `LIM-WAR-0009` Design and implement the restricted OpenWarrant compiler boundary | draft | unknown | 0 | 0 of 3 | exact authorized Contract Revision |
 | `LIM-WAR-0010` Freeze the accepted compiler profile and exact qualification pins | draft | unknown | 0 | 0 of 3 | exact authorized Contract Revision |
 | `LIM-WAR-0011` Prove complete pinned OpenWarrant corpus byte and semantic parity | draft | unknown | 0 | 0 of 3 | exact authorized Contract Revision |
 | `LIM-WAR-0012` Release a reproducible qualified OpenWarrant compiler | draft | unknown | 0 | 0 of 3 | exact authorized Contract Revision |
+| `LIM-WAR-0013` Build Liminal Phases 1-12 in stage order with non-qualifying build exits | draft | unknown | 0 | 0 of 6 | exact authorized Contract Revision |
+| `LIM-WAR-0014` Keep the HAQP instrument dormant at a pinned baseline | draft | unknown | 0 | 0 of 3 | exact authorized Contract Revision |
+| `LIM-WAR-0015` Use Liminal on real material before qualification | draft | unknown | 0 | 0 of 4 | exact authorized Contract Revision |
+| `LIM-WAR-0016` Qualify the whole system once in the unified pass | draft | unknown | 0 | 0 of 5 | exact authorized Contract Revision |
 
 ## Not reported here
 

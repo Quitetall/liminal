@@ -30,7 +30,7 @@ stages:
     responsibility_tier: "T1"
 
   - id: "STAGE-003"
-    title: "Capture real compiler/OpenWarrant source revisions, dependency locks, toolchains and complete corpus inventory digests"
+    title: "On the qualified base after the unified pass, capture real compiler/OpenWarrant source revisions, dependency locks, toolchains and complete corpus inventory digests"
     executor_kind: "agent"
     responsibility_tier: "T2"
 
@@ -45,7 +45,7 @@ stages:
     responsibility_tier: "T4"
 
   - id: "STAGE-006"
-    title: "Obtain independent profile/pin verification and Brian's actual scoped acceptance before parity"
+    title: "Obtain independent profile/pin verification and Brian's actual scoped acceptance before LIM-WAR-0011 parity evidence"
     executor_kind: "human"
     responsibility_tier: "T1"
 

@@ -18,7 +18,7 @@ classification: internal
 
 ### OBL-002 — Pin drift and undeclared inputs prevent qualification
 
-- **scope:** Missing/mutable pins, digest drift, a corpus omission/addition, unsupported profile/version and environment mismatch.
+- **scope:** Missing/mutable pins, digest drift, a corpus omission/addition, unsupported profile/version, environment mismatch, and a pin taken from any base other than the unified pass's qualified base.
 - **evidence:** Observed refusal controls for each applicable mismatch with exact expected/observed coordinates; no fallback profile or synthesized pin.
 
 ### OBL-003 — Independent evidence and scoped decisions control completion
@@ -29,7 +29,7 @@ classification: internal
 ### OBL-004 — Accepted interfaces and dependency evidence precede exact profile pinning
 
 - **scope:** The exact prerequisites and design contract of this bounded intervention.
-- **evidence:** The actual accepted LIM-WAR-0009 interface/design revision and independently assessed eligibility of its required deliverables; the concrete profile design and enumerated inputs carry Brian's actual semantic acceptance before exact pins are captured. Missing acceptance, unavailable dependency evidence or a changed design blocks the implementation/evidence milestone.
+- **evidence:** The actual accepted LIM-WAR-0009 interface/design revision and independently assessed eligibility of its required deliverables; the unified pass's recorded verdict and the exact qualified base (commit and tree) the pins are taken from (ADR-0023); the concrete profile design and enumerated inputs carry Brian's actual semantic acceptance before exact pins are captured. Missing acceptance, unavailable dependency evidence, a base the unified pass has not qualified or a changed design blocks the implementation/evidence milestone.
 
 ## Gate Adequacy
 
@@ -39,4 +39,4 @@ Contract-adequacy review and execution of these controls are pending. No reviewe
 
 ## Residual Risk
 
-Draft dependency and evidence references describe required future observations. Deterministic compilation establishes document structure only. Unavailable evidence remains unknown; independent review and actual authorized decisions remain required.
+Draft dependency and evidence references describe required future observations. Deterministic compilation establishes document structure only. Unavailable evidence remains unknown; independent review and actual authorized decisions remain required. Under ADR-0023 the pins wait for every build stage, the use period and the unified pass, so an interface or input accepted earlier may change before they are captured; a changed design then blocks capture until it is accepted again (OBL-004).

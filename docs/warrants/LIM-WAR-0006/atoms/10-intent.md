@@ -11,7 +11,7 @@ classification: internal
 
 ## Problem
 
-This bounded delivery remains to be qualified in the central roadmap. Historical checkboxes, implementation files and a compiled draft do not establish completion.
+This bounded delivery remains to be qualified in the central roadmap. Under ADR-0023 it is built in stage S5, the Phase 1 product scope, in the `backends/html` crate, and ends in that stage's non-qualifying build exit; it is qualified only in the unified pass. Historical checkboxes, implementation files and a compiled draft do not establish completion.
 
 ## Desired Outcome
 
@@ -23,7 +23,7 @@ M22 native deterministic escaped full HTML and Basis-bound minimal block patches
 
 ## Non-goals
 
-This migration drafts the intervention; it does not execute M22, authorize a phase, change campaign evidence, ratify a suite or close a Warrant. Later phases remain independent roadmap commitments.
+This migration drafts the intervention; it does not execute M22, authorize a phase, change campaign evidence, ratify a suite or close a Warrant. Later phases remain independent roadmap commitments. The unified pass, which delivers HAQP-1a, HAQP-1b and the two blind reviews, is not this Warrant's work.
 
 ## SAS and Roadmap Traceability
 

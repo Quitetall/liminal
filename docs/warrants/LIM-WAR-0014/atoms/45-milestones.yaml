@@ -1,0 +1,49 @@
+schema: "oh.war/milestones/v1"
+
+milestones:
+  - id: "M1"
+    title: "Stage S0: the dormancy step lands; just ci is green on the dormant tooling and every negative control refuses, which meets one of stage S1's entry conditions"
+    stage_refs: ["STAGE-001", "STAGE-002", "STAGE-003", "STAGE-004", "STAGE-005"]
+    obligation_refs: ["OBL-001", "OBL-002", "OBL-003"]
+
+  - id: "M2"
+    title: "Dormancy holds through stages S1-S19 and the use period, until the pass-entry ADR fixes the pass's profile"
+    depends_on: ["M1"]
+    stage_refs: ["STAGE-006"]
+    obligation_refs: ["OBL-004"]
+
+  - id: "M3"
+    title: "Independent evidence and actual scoped decisions established"
+    depends_on: ["M2"]
+    obligation_refs: ["OBL-005"]
+
+stages:
+  - id: "STAGE-001"
+    title: "Pin the dormant baseline: commit, tree and packet digest; packet v2 stays byte-frozen there"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-002"
+    title: "Retarget the inventory and canaries merge gates to the pinned baseline, with negative controls"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-003"
+    title: "Retarget the durable-surface and concurrency censuses to the pinned baseline, with negative controls"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-004"
+    title: "Add workspace-wide censuses that classify new durable transitions, concurrency sites and runtime dependencies; keep the held-out checks on HEAD"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-005"
+    title: "Freeze the behaviour of the production APIs haq.rs calls as a compatibility surface; new behaviour goes alongside"
+    executor_kind: "agent"
+    responsibility_tier: "T2"
+
+  - id: "STAGE-006"
+    title: "Keep the instrument dormant through the build and the use period: no lanes, blind reviews or packet flips; dry runs only at Brian's request"
+    executor_kind: "agent"
+    responsibility_tier: "T2"

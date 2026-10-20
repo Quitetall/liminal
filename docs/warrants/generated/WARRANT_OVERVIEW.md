@@ -5,28 +5,32 @@ Source: the Warrants under the configured warrants path.
 
 # Warrant Overview
 
-12 Warrant(s) in this repository.
+16 Warrant(s) in this repository.
 
 ## Summary
 
 | Warrant | Title | Phase | Currency | Standing | Assurance | Milestones |
 |---|---|---|---|---|---|---|
-| [LIM-WAR-0001](docs/warrants/LIM-WAR-0001/manifest.toml) | Close M17 with HAQP-1a and a separate human Phase 0 decision | `draft` | `current` | `valid` | `controlled` | 2M / 5S |
+| [LIM-WAR-0001](docs/warrants/LIM-WAR-0001/manifest.toml) | Close M17 with HAQP-1a and a separate human Phase 0 decision | `draft` | `current` | `valid` | `controlled` | 3M / 5S |
 | [LIM-WAR-0002](docs/warrants/LIM-WAR-0002/manifest.toml) | Deliver M18 Holder source and bounded lossless CST | `draft` | `current` | `valid` | `controlled` | 2M / 6S |
 | [LIM-WAR-0003](docs/warrants/LIM-WAR-0003/manifest.toml) | Deliver M19 source maps HIR explicit syntax and derived graph | `draft` | `current` | `valid` | `controlled` | 2M / 7S |
 | [LIM-WAR-0004](docs/warrants/LIM-WAR-0004/manifest.toml) | Deliver M20 formatter and compiler CLI | `draft` | `current` | `valid` | `controlled` | 2M / 4S |
 | [LIM-WAR-0005](docs/warrants/LIM-WAR-0005/manifest.toml) | Deliver M21 incremental compiler and full-reparse equivalence | `draft` | `current` | `valid` | `controlled` | 2M / 5S |
 | [LIM-WAR-0006](docs/warrants/LIM-WAR-0006/manifest.toml) | Deliver M22 HTML and incremental rendering | `draft` | `current` | `valid` | `controlled` | 2M / 5S |
 | [LIM-WAR-0007](docs/warrants/LIM-WAR-0007/manifest.toml) | Deliver M23 fuzz and benchmark evidence | `draft` | `current` | `valid` | `controlled` | 2M / 17S |
-| [LIM-WAR-0008](docs/warrants/LIM-WAR-0008/manifest.toml) | Qualify M24 aggregate and HAQP-1b before final suite ratification | `draft` | `current` | `valid` | `controlled` | 2M / 7S |
+| [LIM-WAR-0008](docs/warrants/LIM-WAR-0008/manifest.toml) | Qualify M24 aggregate and HAQP-1b before final suite ratification | `draft` | `current` | `valid` | `controlled` | 3M / 8S |
 | [LIM-WAR-0009](docs/warrants/LIM-WAR-0009/manifest.toml) | Design and implement the restricted OpenWarrant compiler boundary | `draft` | `current` | `valid` | `controlled` | 3M / 6S |
 | [LIM-WAR-0010](docs/warrants/LIM-WAR-0010/manifest.toml) | Freeze the accepted compiler profile and exact qualification pins | `draft` | `current` | `valid` | `controlled` | 3M / 6S |
 | [LIM-WAR-0011](docs/warrants/LIM-WAR-0011/manifest.toml) | Prove complete pinned OpenWarrant corpus byte and semantic parity | `draft` | `current` | `valid` | `controlled` | 3M / 6S |
 | [LIM-WAR-0012](docs/warrants/LIM-WAR-0012/manifest.toml) | Release a reproducible qualified OpenWarrant compiler | `draft` | `current` | `valid` | `controlled` | 3M / 6S |
+| [LIM-WAR-0013](docs/warrants/LIM-WAR-0013/manifest.toml) | Build Liminal Phases 1-12 in stage order with non-qualifying build exits | `draft` | `current` | `valid` | `controlled` | 6M / 20S |
+| [LIM-WAR-0014](docs/warrants/LIM-WAR-0014/manifest.toml) | Keep the HAQP instrument dormant at a pinned baseline | `draft` | `current` | `valid` | `controlled` | 3M / 6S |
+| [LIM-WAR-0015](docs/warrants/LIM-WAR-0015/manifest.toml) | Use Liminal on real material before qualification | `draft` | `current` | `valid` | `controlled` | 4M / 5S |
+| [LIM-WAR-0016](docs/warrants/LIM-WAR-0016/manifest.toml) | Qualify the whole system once in the unified pass | `draft` | `current` | `valid` | `controlled` | 5M / 7S |
 
 ## Claimed SAS requirement coverage
 
-12 distinct requirement(s) are claimed by at least one Warrant.
+16 distinct requirement(s) are claimed by at least one Warrant.
 
 > **Claimed, not verified.** A Warrant declaring `[[implements]]` is an assertion by its author. §34.3 treats requirement status as a separate record; nothing here checks that the requirement is actually met.
 
@@ -42,6 +46,10 @@ Source: the Warrants under the configured warrants path.
 - `LIM-SAS-RQ-014` — LIM-WAR-0010
 - `LIM-SAS-RQ-015` — LIM-WAR-0011
 - `LIM-SAS-RQ-016` — LIM-WAR-0012
+- `LIM-SAS-RQ-019` — LIM-WAR-0013
+- `LIM-SAS-RQ-020` — LIM-WAR-0014
+- `LIM-SAS-RQ-025` — LIM-WAR-0015
+- `LIM-SAS-RQ-026` — LIM-WAR-0016
 
 ## Relations
 
@@ -57,6 +65,10 @@ Source: the Warrants under the configured warrants path.
 - **LIM-WAR-0010** · roadmap: roadmap://LIM-PHASE-1/openwarrant-profile
 - **LIM-WAR-0011** · roadmap: roadmap://LIM-PHASE-1/openwarrant-parity
 - **LIM-WAR-0012** · roadmap: roadmap://LIM-PHASE-1/compiler-release
+- **LIM-WAR-0013** · roadmap: roadmap://LIM-PHASE-0/build-stages
+- **LIM-WAR-0014** · roadmap: roadmap://LIM-PHASE-0/haqp-dormancy
+- **LIM-WAR-0015** · roadmap: roadmap://LIM-PHASE-0/use-period
+- **LIM-WAR-0016** · roadmap: roadmap://LIM-PHASE-0/unified-pass
 
 ## Not reported here
 

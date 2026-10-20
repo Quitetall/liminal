@@ -1,0 +1,136 @@
+schema: "oh.war/milestones/v1"
+
+milestones:
+  - id: "M1"
+    title: "Stage S0: the stage index (S0-S19, U, Q), landed at dcfe08e8 outside this Warrant and kept current"
+    stage_refs: ["STAGE-001"]
+    obligation_refs: ["OBL-006"]
+
+  - id: "M2"
+    title: "Stages S1-S4: dialect contract, parse everything, chess and CommonMark, each through an acknowledged build exit"
+    depends_on: ["M1"]
+    stage_refs: ["STAGE-002", "STAGE-003", "STAGE-004", "STAGE-005"]
+    obligation_refs: ["OBL-007"]
+
+  - id: "M3"
+    title: "Stages S5-S6: Phase 1 product scope and the OpenWarrant adapter, each through an acknowledged build exit, nothing released"
+    depends_on: ["M2"]
+    stage_refs: ["STAGE-006", "STAGE-007"]
+    obligation_refs: ["OBL-008"]
+
+  - id: "M4"
+    title: "Stages S7-S19: Phases 2-12, each through an acknowledged build exit"
+    depends_on: ["M3"]
+    stage_refs: ["STAGE-008", "STAGE-009", "STAGE-010", "STAGE-011", "STAGE-012", "STAGE-013", "STAGE-014", "STAGE-015", "STAGE-016", "STAGE-017", "STAGE-018", "STAGE-019", "STAGE-020"]
+    obligation_refs: ["OBL-009"]
+
+  - id: "M5"
+    title: "The build is complete: every stage ran in order with entry packets, fail-proof flips and complete build exits, and none claims qualification"
+    depends_on: ["M4"]
+    obligation_refs: ["OBL-001", "OBL-002", "OBL-003", "OBL-004"]
+
+  - id: "M6"
+    title: "Independent evidence and actual scoped decisions established"
+    depends_on: ["M5"]
+    obligation_refs: ["OBL-005"]
+
+stages:
+  - id: "STAGE-001"
+    title: "S0: the stage index that replaced the roadmap at dcfe08e8, kept current with each stage's scope, phases, stage Warrants, entry decisions, actuals and an append-only changelog"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-002"
+    title: "S1 universal compiler skeleton: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-003"
+    title: "S2 parse everything: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-004"
+    title: "S3 chess domain: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-005"
+    title: "S4 CommonMark, native and ported: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-006"
+    title: "S5 Phase 1 product scope (M18-M24): entry packet, build under LIM-WAR-0002 to LIM-WAR-0008, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-007"
+    title: "S6 OpenWarrant adapter work: entry packet, build under LIM-WAR-0009, build exit acknowledged by Brian; no release"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-008"
+    title: "S7 Phase 4 part a, workspace core: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-009"
+    title: "S8 Phase 2, persistent daemon and Neovim workflow: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-010"
+    title: "S9 Phase 10 part a, AI projection without model calls: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-011"
+    title: "S10 Phase 3, transforms and macros: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-012"
+    title: "S11 Phase 4 part b, Cargo, LSP and Pandoc adapters: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-013"
+    title: "S12 Phase 5, core document domains and graph-native pilot: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-014"
+    title: "S13 Phase 6, history and local-first synchronization: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-015"
+    title: "S14 Phase 7, external relations and effect reactor: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-016"
+    title: "S15 Phase 10 part b, model operations: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-017"
+    title: "S16 Phase 8, multimodal resources and lecture stack: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-018"
+    title: "S17 Phase 9, web, phone and tablet clients: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-019"
+    title: "S18 Phase 11, stable plugin ecosystem: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-020"
+    title: "S19 Phase 12, advanced runtimes: entry packet, build under its stage Warrants, build exit acknowledged by Brian"
+    executor_kind: "agent"
+    responsibility_tier: "T1"

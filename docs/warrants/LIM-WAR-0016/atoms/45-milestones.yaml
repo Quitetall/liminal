@@ -1,0 +1,66 @@
+schema: "oh.war/milestones/v1"
+
+milestones:
+  - id: "M1"
+    title: "During the use period: the instrument generalized to shard and aggregate, and packet v3 predeclared with its families"
+    stage_refs: ["STAGE-001"]
+    obligation_refs: ["OBL-007"]
+
+  - id: "M2"
+    title: "Pass entry: Brian accepts the pass-entry ADR fixing packet v3, its families and shards within the eight-hour ceiling"
+    depends_on: ["M1"]
+    stage_refs: ["STAGE-002"]
+    obligation_refs: ["OBL-008"]
+
+  - id: "M3"
+    title: "One verdict: HAQP-1a and HAQP-1b over every family on one base, two blind reviews, findings judged by AM-17.20, full rerun after the last fix, packet gate flipped"
+    depends_on: ["M2"]
+    stage_refs: ["STAGE-003", "STAGE-004", "STAGE-005", "STAGE-006"]
+    obligation_refs: ["OBL-001", "OBL-002", "OBL-003", "OBL-004"]
+
+  - id: "M4"
+    title: "Evidence delivered for Brian's ratification, phase by phase"
+    depends_on: ["M3"]
+    stage_refs: ["STAGE-007"]
+    obligation_refs: ["OBL-005"]
+
+  - id: "M5"
+    title: "Independent evidence and actual scoped decisions established"
+    depends_on: ["M4"]
+    obligation_refs: ["OBL-006"]
+
+stages:
+  - id: "STAGE-001"
+    title: "During the use period, generalize the instrument (digest-bound registries, whole-workspace censuses, sharding and aggregation) and predeclare packet v3 and its families"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-002"
+    title: "Accept the pass-entry ADR: packet v3, its families, and shards that each fit the eight-hour ceiling"
+    executor_kind: "human"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-003"
+    title: "After Brian's call, run HAQP-1a and HAQP-1b together over every family on one fixed clean base, at ADR-0020's thresholds as minimums"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-004"
+    title: "Run two blind adversarial reviews from distinct model families and verify each finding at its cited coordinate"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-005"
+    title: "Rule disputed finding classes and sign any exact-coordinate ruling"
+    executor_kind: "human"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-006"
+    title: "Fix verified defects, rerun every shard in full after the last fix, aggregate one verdict, and flip the packet gate"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-007"
+    title: "Ratify phase by phase, each ratification a separate decision, once that phase's S2 findings are fixed"
+    executor_kind: "human"
+    responsibility_tier: "T1"

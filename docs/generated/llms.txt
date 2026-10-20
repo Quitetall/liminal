@@ -1,0 +1,1288 @@
+# Liminal
+
+> OpenWarrant index (openwarrant/1.0). Generated; do not edit. Read any line's record with `war context <id>`.
+
+## ARCHITECTURE.md
+> -
+- doc:ARCHITECTURE.md · document · - · Architecture · ARCHITECTURE.md:1
+
+## CONTRIBUTING.md
+> -
+- doc:CONTRIBUTING.md · document · - · Contributing · CONTRIBUTING.md:1
+
+## README.md
+> -
+- doc:README.md · document · - · Liminal · README.md:1
+
+## SECURITY.md
+> -
+- doc:SECURITY.md · document · - · Security Policy · SECURITY.md:1
+
+## THIRD_PARTY_NOTICES.md
+> -
+- doc:THIRD_PARTY_NOTICES.md · document · - · Third-party notices · THIRD_PARTY_NOTICES.md:1
+
+## docs/adr/0000-record-architecture-decisions.md
+> -
+- doc:docs/adr/0000-record-architecture-decisions.md · document · - · 0000. Record architecture decisions · docs/adr/0000-record-architecture-decisions.md:1
+
+## docs/adr/0001-apache-2.0-license.md
+> -
+- doc:docs/adr/0001-apache-2.0-license.md · document · - · 0001. License the project Apache-2.0, single license · docs/adr/0001-apache-2.0-license.md:1
+
+## docs/adr/0002-toolchain-edition-msrv-policy.md
+> -
+- doc:docs/adr/0002-toolchain-edition-msrv-policy.md · document · - · 0002. Pin exact stable toolchain; edition 2024; MSRV is not a promise pre-publish · docs/adr/0002-toolchain-edition-msrv-policy.md:1
+
+## docs/adr/0003-cargo-monorepo-workspace-layout.md
+> -
+- doc:docs/adr/0003-cargo-monorepo-workspace-layout.md · document · - · 0003. One Cargo monorepo workspace laid out per v4 §117 · docs/adr/0003-cargo-monorepo-workspace-layout.md:1
+
+## docs/adr/0004-justfile-task-runner.md
+> -
+- doc:docs/adr/0004-justfile-task-runner.md · document · - · 0004. Use just as the task runner; defer cargo-xtask until a task needs real logic · docs/adr/0004-justfile-task-runner.md:1
+
+## docs/adr/0005-test-stack-nextest-insta-proptest-divan.md
+> -
+- doc:docs/adr/0005-test-stack-nextest-insta-proptest-divan.md · document · - · 0005. Test stack: cargo-nextest, insta, proptest, divan · docs/adr/0005-test-stack-nextest-insta-proptest-divan.md:1
+
+## docs/adr/0006-cargo-deny-supply-chain.md
+> -
+- doc:docs/adr/0006-cargo-deny-supply-chain.md · document · - · 0006. cargo-deny as the single supply-chain policy tool · docs/adr/0006-cargo-deny-supply-chain.md:1
+
+## docs/adr/0007-hand-rolled-phase-minus-1-toy-store.md
+> -
+- doc:docs/adr/0007-hand-rolled-phase-minus-1-toy-store.md · document · - · 0007. Hand-roll the Phase -1 toy store per v4 §92 instead of embedding a database · docs/adr/0007-hand-rolled-phase-minus-1-toy-store.md:1
+
+## docs/adr/0008-phase-minus-1-execution-amendments.md
+> -
+- doc:docs/adr/0008-phase-minus-1-execution-amendments.md · document · - · 0008. Phase -1 execution amendments ledger · docs/adr/0008-phase-minus-1-execution-amendments.md:1
+
+## docs/adr/0009-cap-identity-promises-at-phase-minus-1-evidence.md
+> -
+- doc:docs/adr/0009-cap-identity-promises-at-phase-minus-1-evidence.md · document · - · 0009. Cap identity promises at Phase -1 evidence · docs/adr/0009-cap-identity-promises-at-phase-minus-1-evidence.md:1
+
+## docs/adr/0010-freeze-measured-projection-capability-levels.md
+> -
+- doc:docs/adr/0010-freeze-measured-projection-capability-levels.md · document · - · 0010. Freeze measured projection capability levels · docs/adr/0010-freeze-measured-projection-capability-levels.md:1
+
+## docs/adr/0011-freeze-jurisdiction-measurement-denominators.md
+> -
+- doc:docs/adr/0011-freeze-jurisdiction-measurement-denominators.md · document · - · 0011. Freeze Jurisdiction measurement denominators · docs/adr/0011-freeze-jurisdiction-measurement-denominators.md:1
+
+## docs/adr/0012-ratify-phase-minus-1-amendment-ledger.md
+> -
+- doc:docs/adr/0012-ratify-phase-minus-1-amendment-ledger.md · document · - · 0012. Ratify the Phase -1 amendment ledger · docs/adr/0012-ratify-phase-minus-1-amendment-ledger.md:1
+
+## docs/adr/0013-phase-0-go-no-go-after-falsification-laboratory.md
+> -
+- doc:docs/adr/0013-phase-0-go-no-go-after-falsification-laboratory.md · document · - · 0013. Phase 0 go/no-go after the falsification laboratory · docs/adr/0013-phase-0-go-no-go-after-falsification-laboratory.md:1
+
+## docs/adr/0014-correct-spec-debt-meter-active-counts.md
+> -
+- doc:docs/adr/0014-correct-spec-debt-meter-active-counts.md · document · - · 0014. Correct spec-debt meter active counts · docs/adr/0014-correct-spec-debt-meter-active-counts.md:1
+
+## docs/adr/0015-select-phase-1-source-grammar.md
+> -
+- doc:docs/adr/0015-select-phase-1-source-grammar.md · document · - · 0015. Select Phase 1 source grammar · docs/adr/0015-select-phase-1-source-grammar.md:1
+
+## docs/adr/0016-use-stable-debug-json-as-interim-graph-interchange.md
+> -
+- doc:docs/adr/0016-use-stable-debug-json-as-interim-graph-interchange.md · document · - · 0016. Use stable debug JSON as interim graph interchange · docs/adr/0016-use-stable-debug-json-as-interim-graph-interchange.md:1
+
+## docs/adr/0017-select-phase-1-incremental-engine.md
+> -
+- doc:docs/adr/0017-select-phase-1-incremental-engine.md · document · - · 0017. Select Phase 1 incremental engine · docs/adr/0017-select-phase-1-incremental-engine.md:1
+
+## docs/adr/0018-preserve-interpretive-jurisdiction-oracles.md
+> -
+- doc:docs/adr/0018-preserve-interpretive-jurisdiction-oracles.md · document · - · 0018. Preserve interpretive Jurisdiction oracles through Phase 1 · docs/adr/0018-preserve-interpretive-jurisdiction-oracles.md:1
+
+## docs/adr/0019-dispose-phase-0-prior-art-commitments.md
+> -
+- doc:docs/adr/0019-dispose-phase-0-prior-art-commitments.md · document · - · 0019. Dispose Phase 0 prior-art commitments · docs/adr/0019-dispose-phase-0-prior-art-commitments.md:1
+
+## docs/adr/0020-require-high-assurance-phase-1-suite-qualification.md
+> -
+- doc:docs/adr/0020-require-high-assurance-phase-1-suite-qualification.md · document · - · 0020. Require high-assurance Phase 1 suite qualification · docs/adr/0020-require-high-assurance-phase-1-suite-qualification.md:1
+
+## docs/adr/0021-stage-haqp-1-qualification-around-phase-1-authorization.md
+> -
+- doc:docs/adr/0021-stage-haqp-1-qualification-around-phase-1-authorization.md · document · - · 0021. Stage HAQP-1 qualification around Phase 1 authorization · docs/adr/0021-stage-haqp-1-qualification-around-phase-1-authorization.md:1
+
+## docs/adr/0022-maintain-assurance-without-requalifying.md
+> -
+- doc:docs/adr/0022-maintain-assurance-without-requalifying.md · document · - · 0022. Maintain assurance without requalifying it · docs/adr/0022-maintain-assurance-without-requalifying.md:1
+
+## docs/adr/0023-build-all-phases-first-and-qualify-once.md
+> -
+- doc:docs/adr/0023-build-all-phases-first-and-qualify-once.md · document · - · 0023. Build all phases first; qualify once · docs/adr/0023-build-all-phases-first-and-qualify-once.md:1
+
+## docs/adr/0024-phase-0-go-no-go-build-all-phases.md
+> -
+- doc:docs/adr/0024-phase-0-go-no-go-build-all-phases.md · document · - · 0024. Phase 0 go/no-go: build all phases under ADR-0023 · docs/adr/0024-phase-0-go-no-go-build-all-phases.md:1
+
+## docs/adr/0025-close-the-phase-0-amendment-ledger.md
+> -
+- doc:docs/adr/0025-close-the-phase-0-amendment-ledger.md · document · - · 0025. Close the Phase 0 amendment ledger · docs/adr/0025-close-the-phase-0-amendment-ledger.md:1
+
+## docs/adr/README.md
+> -
+- doc:docs/adr/README.md · document · - · Architecture Decision Records · docs/adr/README.md:1
+
+## docs/adr/template.md
+> -
+- doc:docs/adr/template.md · document · - · NNNN. Title (imperative, one decision) · docs/adr/template.md:1
+
+## docs/execution/00-concurrent-session-handoff.md
+> -
+- doc:docs/execution/00-concurrent-session-handoff.md · document · - · Working on Liminal alongside the M17.5 qualification · docs/execution/00-concurrent-session-handoff.md:1
+
+## docs/execution/00-protocol.md
+> -
+- doc:docs/execution/00-protocol.md · document · - · Execution protocol — the executor rulebook · docs/execution/00-protocol.md:1
+
+## docs/execution/M01.md
+> -
+- doc:docs/execution/M01.md · document · - · M01 — Injector lethality + lock hardening (v4 §92; R4 §10; implementation-plan §2 M1, §3) · docs/execution/M01.md:1
+
+## docs/execution/M02.md
+> -
+- doc:docs/execution/M02.md · document · - · M02 — Killer #1: ILRP coordinator + full crash matrix (v4 §7.8, §92; R4 §7, §10) · docs/execution/M02.md:1
+
+## docs/execution/M03.md
+> -
+- doc:docs/execution/M03.md · document · - · M03 — Interpretive Jurisdiction: two profiles, Contracts as data, silent checker (v4 §7.3, §7.6, §7.9; R4 §3; Law 3B/3E) · docs/execution/M03.md:1
+
+## docs/execution/M04.md
+> -
+- doc:docs/execution/M04.md · document · - · M04 — Killer #2: repair DAGs, determinism ≠ safety, revert, Promotion unification (v4 §7.7; R4 §4–6, §11.3) · docs/execution/M04.md:1
+
+## docs/execution/M05.md
+> -
+- doc:docs/execution/M05.md · document · - · M05 — Overlay lifecycle, Reconciliation Queue, offline Holder (v4 §7.10; R4 §2.3, §9; Law 3B/3I) · docs/execution/M05.md:1
+
+## docs/execution/M06.md
+> -
+- doc:docs/execution/M06.md · document · - · M06 — Killer #3: Basis Perspectives, anti-chimera, component invalidation (v4 §7.5; R4 §8, §10; Law 3D/3J) · docs/execution/M06.md:1
+
+## docs/execution/M07.md
+> -
+- doc:docs/execution/M07.md · document · - · M07 — Killer #4: persistent-identity torture corpus (v4 §19, §-1.1; Law 12/13) · docs/execution/M07.md:1
+
+## docs/execution/M08.md
+> -
+- doc:docs/execution/M08.md · document · - · M08 — Revision, Basis selection, and invalidation prototype (v4 §-1.3, §24/§24.1, §8.6) · docs/execution/M08.md:1
+
+## docs/execution/M09.md
+> -
+- doc:docs/execution/M09.md · document · - · M09 — Annotated-source + rich-editing spikes (v4 §-1.2, §8.4, §8.5; R4 §11.6) — HARD 2-WEEK BOX · docs/execution/M09.md:1
+
+## docs/execution/M10.md
+> -
+- doc:docs/execution/M10.md · document · - · M10 — Pandoc adapter-boundary spike (v4 §-1.4, §14, §8.4; Law 8) · docs/execution/M10.md:1
+
+## docs/execution/M11.md
+> -
+- doc:docs/execution/M11.md · document · - · M11 — Held-out ergonomics + adversarial trace harness (v4 §-1.5, §7.4; R4 §2) — the denominator freeze · docs/execution/M11.md:1
+
+## docs/execution/M12.md
+> -
+- doc:docs/execution/M12.md · document · - · M12 — Final Phase -1 gate review (v4 Part XXII final gate) · docs/execution/M12.md:1
+
+## docs/execution/M13.md
+> -
+- doc:docs/execution/M13.md · document · - · M13 — Constitutional kernel and governed examples (v4 §§1–8, §19, Part XXII Phase 0) · docs/execution/M13.md:1
+
+## docs/execution/M14.md
+> -
+- doc:docs/execution/M14.md · document · - · M14 — Repair, recovery, Overlay, and Basis laws (v4 §§7.5, 7.7–7.10; R4 §§4–9) · docs/execution/M14.md:1
+
+## docs/execution/M15.md
+> -
+- doc:docs/execution/M15.md · document · - · M15 — Identity, projection, transform contracts, and Phase 1 boundary ADRs (v4 §§8, 14, 19, 119–125) · docs/execution/M15.md:1
+
+## docs/execution/M16.md
+> -
+- doc:docs/execution/M16.md · document · - · M16 — Conformance law, corpus governance, threat model, and prior art (v4 §§7.4, 108, 112–118A) · docs/execution/M16.md:1
+
+## docs/execution/M17.md
+> -
+- doc:docs/execution/M17.md · document · - · M17 — Real-CST measurement and Phase 0 gate (v4 §§9, 119, 124; Part XXII Phase 0) · docs/execution/M17.md:1
+
+## docs/execution/M18.md
+> -
+- doc:docs/execution/M18.md · document · - · M18 — Rope-backed Holder source and bounded lossless CST (v4 §§9, 15, 22, 119; Part XXII Phase 1) · docs/execution/M18.md:1
+
+## docs/execution/M19.md
+> -
+- doc:docs/execution/M19.md · document · - · M19 — Source maps, Human IR, explicit syntax, and derived graph (v4 §§10–17, 21, 121; Part XXII Phase 1) · docs/execution/M19.md:1
+
+## docs/execution/M20.md
+> -
+- doc:docs/execution/M20.md · document · - · M20 — Deterministic formatter and Phase 1 source CLI (v4 §§20, 112, 119; Part XXII Phase 1) · docs/execution/M20.md:1
+
+## docs/execution/M21.md
+> -
+- doc:docs/execution/M21.md · document · - · M21 — Basis-explicit Salsa incremental compiler (v4 §§24, 112, 122, 125; Part XXII Phase 1) · docs/execution/M21.md:1
+
+## docs/execution/M22.md
+> -
+- doc:docs/execution/M22.md · document · - · M22 — Deterministic escaped HTML and incremental patches (v4 §§27, 110, 112; Part XXII Phase 1) · docs/execution/M22.md:1
+
+## docs/execution/M23.md
+> -
+- doc:docs/execution/M23.md · document · - · M23 — Fuzz regressions and benchmark gates (v4 §§9, 112–113, 116; Part XXII Phase 1) · docs/execution/M23.md:1
+
+## docs/execution/M24.md
+> -
+- doc:docs/execution/M24.md · document · - · M24 — Aggregate Phase 1 gate (v4 §§112–113, 116, 121; Part XXII Phase 1) · docs/execution/M24.md:1
+
+## docs/execution/build-amendments.md
+> -
+- doc:docs/execution/build-amendments.md · document · - · Build amendments · docs/execution/build-amendments.md:1
+
+## docs/execution/haqp-reference-maintenance.md
+> -
+- doc:docs/execution/haqp-reference-maintenance.md · document · - · HAQP reference-maintenance audit (AM-17.13) · docs/execution/haqp-reference-maintenance.md:1
+
+## docs/execution/lane-19-blocked.md
+> -
+- doc:docs/execution/lane-19-blocked.md · document · - · Lane 19 blocked: the review prompt crossed a hard 1 MiB limit · docs/execution/lane-19-blocked.md:1
+
+## docs/execution/m17-5-adversarial-findings.md
+> -
+- doc:docs/execution/m17-5-adversarial-findings.md · document · - · M17.5 — adversarial pass findings (round 1, sequential) · docs/execution/m17-5-adversarial-findings.md:1
+
+## docs/execution/m17-5-pass1-adversarial-review.md
+> -
+- doc:docs/execution/m17-5-pass1-adversarial-review.md · document · - · M17.5 — Adversarial review, PASS 1 (ADR-0020 §6) · docs/execution/m17-5-pass1-adversarial-review.md:1
+
+## docs/execution/m17-5-pass2-adversarial-review.md
+> -
+- doc:docs/execution/m17-5-pass2-adversarial-review.md · document · - · M17.5 — Adversarial review, PASS 2 (ADR-0020 §6) · docs/execution/m17-5-pass2-adversarial-review.md:1
+
+## docs/execution/phase0-amendments.md
+> -
+- doc:docs/execution/phase0-amendments.md · document · - · Phase 0 execution amendments · docs/execution/phase0-amendments.md:1
+
+## docs/execution/phase1-amendments.md
+> -
+- doc:docs/execution/phase1-amendments.md · document · - · Phase 1 execution amendments · docs/execution/phase1-amendments.md:1
+
+## docs/execution/phase1-suite-review.md
+> -
+- doc:docs/execution/phase1-suite-review.md · document · - · Phase 1 suite review packet · docs/execution/phase1-suite-review.md:1
+
+## docs/execution/phases.md
+> -
+- doc:docs/execution/phases.md · document · - · Phases 0–12 — work breakdown structure · docs/execution/phases.md:1
+
+## docs/execution/reference-maintenance/2026-09-13-ilrp-validation.md
+> -
+- doc:docs/execution/reference-maintenance/2026-09-13-ilrp-validation.md · document · - · ILRP validation reference maintenance · docs/execution/reference-maintenance/2026-09-13-ilrp-validation.md:1
+
+## docs/execution/reference-maintenance/2026-09-14-dg17-4.md
+> -
+- doc:docs/execution/reference-maintenance/2026-09-14-dg17-4.md · document · - · DG17.4 registry maintenance audit · docs/execution/reference-maintenance/2026-09-14-dg17-4.md:1
+
+## docs/execution/reference-maintenance/2026-09-14-storeowner-anchors.md
+> -
+- doc:docs/execution/reference-maintenance/2026-09-14-storeowner-anchors.md · document · - · StoreOwner and checked-repair reference maintenance · docs/execution/reference-maintenance/2026-09-14-storeowner-anchors.md:1
+
+## docs/execution/reference-maintenance/2026-09-14-storeowner-doc-supplement.md
+> -
+- doc:docs/execution/reference-maintenance/2026-09-14-storeowner-doc-supplement.md · document · - · StoreOwner documentation-only supplement · docs/execution/reference-maintenance/2026-09-14-storeowner-doc-supplement.md:1
+
+## docs/execution/reference-maintenance/2026-09-14-storeowner-review.md
+> -
+- doc:docs/execution/reference-maintenance/2026-09-14-storeowner-review.md · document · - · Independent StoreOwner coordinate audit · docs/execution/reference-maintenance/2026-09-14-storeowner-review.md:1
+
+## docs/execution/reference-maintenance/2026-09-24-f80-store-lock.md
+> -
+- doc:docs/execution/reference-maintenance/2026-09-24-f80-store-lock.md · document · - · F-80 store-lock fix: reference maintenance · docs/execution/reference-maintenance/2026-09-24-f80-store-lock.md:1
+
+## docs/execution/reference-maintenance/dg17-6-ordering-host-2026-09-16.md
+> -
+- doc:docs/execution/reference-maintenance/dg17-6-ordering-host-2026-09-16.md · document · - · DG17.6 ordering-host coordinate maintenance · docs/execution/reference-maintenance/dg17-6-ordering-host-2026-09-16.md:1
+
+## docs/execution/reviews/2026-09-10-lane-0a0b4b4/RECEIPTS-LOST.md
+> -
+- doc:docs/execution/reviews/2026-09-10-lane-0a0b4b4/RECEIPTS-LOST.md · document · - · Lane `0a0b4b4b` — provider receipts not retained · docs/execution/reviews/2026-09-10-lane-0a0b4b4/RECEIPTS-LOST.md:1
+
+## docs/execution/reviews/2026-09-29-lane-74154693-run-2-failed/README.md
+> -
+- doc:docs/execution/reviews/2026-09-29-lane-74154693-run-2-failed/README.md · document · - · Failed HAQP attempt: run=run-2 · docs/execution/reviews/2026-09-29-lane-74154693-run-2-failed/README.md:1
+
+## docs/execution/reviews/2026-09-29-merge-hTECWRbr/README.md
+> -
+- doc:docs/execution/reviews/2026-09-29-merge-hTECWRbr/README.md · document · - · Interim merge-profile receipt · docs/execution/reviews/2026-09-29-merge-hTECWRbr/README.md:1
+
+## docs/execution/reviews/2026-10-01-lane-59391d3-run-1-failed/README.md
+> -
+- doc:docs/execution/reviews/2026-10-01-lane-59391d3-run-1-failed/README.md · document · - · HAQP-1 run-1 archive · docs/execution/reviews/2026-10-01-lane-59391d3-run-1-failed/README.md:1
+
+## docs/execution/reviews/2026-10-07-lane-503caee8-run-1-failed/README.md
+> -
+- doc:docs/execution/reviews/2026-10-07-lane-503caee8-run-1-failed/README.md · document · - · HAQP-1 run-1 archive (first run under AM-17.20) · docs/execution/reviews/2026-10-07-lane-503caee8-run-1-failed/README.md:1
+
+## docs/execution/reviews/2026-10-20-merge-nXSsI5NC/README.md
+> -
+- doc:docs/execution/reviews/2026-10-20-merge-nXSsI5NC/README.md · document · - · M17.7 merge-profile receipt · docs/execution/reviews/2026-10-20-merge-nXSsI5NC/README.md:1
+
+## docs/execution/rulings/R-001-stage-reads-of-the-locked-corpus.md
+> -
+- doc:docs/execution/rulings/R-001-stage-reads-of-the-locked-corpus.md · document · - · R-001 — a qualification stage may read the locked corpus; it may never write it · docs/execution/rulings/R-001-stage-reads-of-the-locked-corpus.md:1
+
+## docs/execution/rulings/R-002-canonical-reparse-relation-is-declared.md
+> -
+- doc:docs/execution/rulings/R-002-canonical-reparse-relation-is-declared.md · document · - · R-002 — the packet declares the canonical reparse relation · docs/execution/rulings/R-002-canonical-reparse-relation-is-declared.md:1
+
+## docs/execution/rulings/R-003-the-verifier-is-not-traced-by-itself.md
+> -
+- doc:docs/execution/rulings/R-003-the-verifier-is-not-traced-by-itself.md · document · - · R-003 — the verifier is not traced by itself · docs/execution/rulings/R-003-the-verifier-is-not-traced-by-itself.md:1
+
+## docs/execution/rulings/R-004-a-change-to-the-gate-is-not-caught-by-the-gate.md
+> -
+- doc:docs/execution/rulings/R-004-a-change-to-the-gate-is-not-caught-by-the-gate.md · document · - · R-004 — a change to the gate is not caught by the gate · docs/execution/rulings/R-004-a-change-to-the-gate-is-not-caught-by-the-gate.md:1
+
+## docs/execution/rulings/R-005-the-qualified-path-does-check-packet-shape.md
+> -
+- doc:docs/execution/rulings/R-005-the-qualified-path-does-check-packet-shape.md · document · - · R-005 — the qualified path does check packet shape, and the doctored-tree test exists · docs/execution/rulings/R-005-the-qualified-path-does-check-packet-shape.md:1
+
+## docs/execution/rulings/R-006-a-per-file-census-has-no-order-to-drift.md
+> -
+- doc:docs/execution/rulings/R-006-a-per-file-census-has-no-order-to-drift.md · document · - · R-006 — a per-file census has no order to drift · docs/execution/rulings/R-006-a-per-file-census-has-no-order-to-drift.md:1
+
+## docs/execution/rulings/R-007-a-killer-mapping-for-an-unwritten-test-is-measured-at-m24.md
+> -
+- doc:docs/execution/rulings/R-007-a-killer-mapping-for-an-unwritten-test-is-measured-at-m24.md · document · - · R-007 — whether a named killer kills its mutant is measured at M24, not asserted at M17.5 · docs/execution/rulings/R-007-a-killer-mapping-for-an-unwritten-test-is-measured-at-m24.md:1
+
+## docs/execution/rulings/R-008-a-ruling-answers-a-claim-within-its-file.md
+> -
+- doc:docs/execution/rulings/R-008-a-ruling-answers-a-claim-within-its-file.md · document · - · R-008 — a file-scoped ruling is RISK-004, disclosed, not a defect · docs/execution/rulings/R-008-a-ruling-answers-a-claim-within-its-file.md:1
+
+## docs/execution/template.md
+> -
+- doc:docs/execution/template.md · document · - · Work-order template · docs/execution/template.md:1
+
+## docs/implementation-plan.md
+> -
+- doc:docs/implementation-plan.md · document · - · Liminal implementation plan · docs/implementation-plan.md:1
+
+## docs/migration/README.md
+> -
+- doc:docs/migration/README.md · document · - · SAS migration record · docs/migration/README.md:1
+
+## docs/migration/VERIFICATION.md
+> -
+- doc:docs/migration/VERIFICATION.md · document · - · SAS migration verification · docs/migration/VERIFICATION.md:1
+
+## docs/migration/adoption-decision.md
+> -
+- doc:docs/migration/adoption-decision.md · document · - · Decision: consolidate Liminal authority into one SAS · docs/migration/adoption-decision.md:1
+
+## docs/migration/baseline-consolidation-2026-09-13.md
+> -
+- doc:docs/migration/baseline-consolidation-2026-09-13.md · document · - · Baseline consolidation — 2026-09-13 · docs/migration/baseline-consolidation-2026-09-13.md:1
+
+## docs/migration/baseline-verification-2026-09-13.md
+> -
+- doc:docs/migration/baseline-verification-2026-09-13.md · document · - · Consolidated baseline verification — 2026-09-13 · docs/migration/baseline-verification-2026-09-13.md:1
+
+## docs/migration/consolidation-policy.md
+> -
+- doc:docs/migration/consolidation-policy.md · document · - · Liminal Software Architecture Specification · docs/migration/consolidation-policy.md:1
+
+## docs/migration/sas-0.2.0-acceptance-receipt.md
+> -
+- doc:docs/migration/sas-0.2.0-acceptance-receipt.md · document · - · Human acceptance of SAS 0.2.0-proposed.1 and ADR-0023 · docs/migration/sas-0.2.0-acceptance-receipt.md:1
+
+## docs/migration/sas-0.2.0-impact-analysis.md
+> -
+- doc:docs/migration/sas-0.2.0-impact-analysis.md · document · - · Impact analysis: SAS 0.2.0-proposed.1 · docs/migration/sas-0.2.0-impact-analysis.md:1
+
+## docs/migration/sas-acceptance-receipt.md
+> -
+- doc:docs/migration/sas-acceptance-receipt.md · document · - · Human acceptance of the Liminal SAS · docs/migration/sas-acceptance-receipt.md:1
+
+## docs/roadmap/PRODUCTION_ROADMAP.md
+> -
+- doc:docs/roadmap/PRODUCTION_ROADMAP.md · document · - · Liminal production roadmap · docs/roadmap/PRODUCTION_ROADMAP.md:1
+
+## docs/sas/LIMINAL_Software_Architecture_Specification.md
+> -
+- LIM-PHASE-0 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-1 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-10 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-11 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-12 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-2 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-3 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-4 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-5 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-6 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-7 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-8 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-PHASE-9 · phase · - · - · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-SAS · spec · - · Liminal Software Architecture Specification · docs/sas/LIMINAL_Software_Architecture_Specification.md:1
+- LIM-SAS-1 · section · - · Authority and incorporation · docs/sas/LIMINAL_Software_Architecture_Specification.md:9
+- LIM-SAS-2 · section · - · Reconciliations and unresolved authority · docs/sas/LIMINAL_Software_Architecture_Specification.md:53
+- LIM-SAS-3 · section · - · Acceptance and qualification · docs/sas/LIMINAL_Software_Architecture_Specification.md:67
+- LIM-SAS-98 · section · - · Implementation phases · docs/sas/LIMINAL_Software_Architecture_Specification.md:106
+- LIM-SAS-100 · section · - · First compiler distribution acceptance · docs/sas/LIMINAL_Software_Architecture_Specification.md:187
+- LIM-SAS-101 · section · - · Governance of this SAS · docs/sas/LIMINAL_Software_Architecture_Specification.md:207
+- LIM-SAS-106 · section · - · Migration and delivery requirements · docs/sas/LIMINAL_Software_Architecture_Specification.md:225
+- LIM-SAS-RQ-001 · requirement · - · Accept exactly one digest-bound SAS revision without conflating SAS acceptance, Phase GO, or suite ratification. · docs/sas/LIMINAL_Software_Architecture_Specification.md:229
+- LIM-SAS-RQ-002 · requirement · - · Preserve every original source obligation, source bytes, stable IDs, scope, tiers and explicit conflict/gap crosswalk. · docs/sas/LIMINAL_Software_Architecture_Specification.md:230
+- LIM-SAS-RQ-003 · requirement · - · Derive completion only from Warrants and evidence; preserve historical records and refuse unevidenced completion. · docs/sas/LIMINAL_Software_Architecture_Specification.md:231
+- LIM-SAS-RQ-004 · requirement · - · Support all fourteen declared Liminal phases with canonical namespace-correct references and digest-bound authority. · docs/sas/LIMINAL_Software_Architecture_Specification.md:232
+- LIM-SAS-RQ-005 · requirement · - · Close M17 with HAQP-1a, independent reviews, qualified provenance, amendment reconciliation and separate M17.6 human GO. · docs/sas/LIMINAL_Software_Architecture_Specification.md:233
+- LIM-SAS-RQ-006 · requirement · - · Deliver M18 source and lossless error-tolerant CST under its complete frozen work order. · docs/sas/LIMINAL_Software_Architecture_Specification.md:234
+- LIM-SAS-RQ-007 · requirement · - · Deliver full M19 source maps, HIR, explicit syntax and derived graph under its complete frozen work order. · docs/sas/LIMINAL_Software_Architecture_Specification.md:235
+- LIM-SAS-RQ-008 · requirement · - · Deliver M20 formatter and CLI under its complete frozen work order. · docs/sas/LIMINAL_Software_Architecture_Specification.md:236
+- LIM-SAS-RQ-009 · requirement · - · Deliver M21 incremental compiler and independent full-reparse equivalence under its complete frozen work order. · docs/sas/LIMINAL_Software_Architecture_Specification.md:237
+- LIM-SAS-RQ-010 · requirement · - · Deliver M22 HTML and incremental rendering under its complete frozen work order. · docs/sas/LIMINAL_Software_Architecture_Specification.md:238
+- LIM-SAS-RQ-011 · requirement · - · Deliver M23 fuzz and benchmark evidence under its complete frozen work order. · docs/sas/LIMINAL_Software_Architecture_Specification.md:239
+- LIM-SAS-RQ-012 · requirement · - · Complete M24 aggregate and unchanged HAQP-1b thresholds, independent review, both stages and separate final ratification. · docs/sas/LIMINAL_Software_Architecture_Specification.md:240
+- LIM-SAS-RQ-013 · requirement · - · Specify and accept restricted OpenWarrant document support, versioned process protocol and canonical IR before adapter implementation. · docs/sas/LIMINAL_Software_Architecture_Specification.md:241
+- LIM-SAS-RQ-014 · requirement · - · Freeze a compiler profile and exact source/toolchain/dependency/corpus pins only after its accepted interfaces exist. · docs/sas/LIMINAL_Software_Architecture_Specification.md:242
+- LIM-SAS-RQ-015 · requirement · - · Predeclare byte and semantic observables and prove zero differences over the entire pinned OpenWarrant corpus with refusal controls. · docs/sas/LIMINAL_Software_Architecture_Specification.md:243
+- LIM-SAS-RQ-016 · requirement · - · Distribute a reproducible, version-pinned qualified compiler with usage docs, compatibility limits and retained evidence. · docs/sas/LIMINAL_Software_Architecture_Specification.md:244
+- LIM-SAS-RQ-017 · requirement · - · Preserve active campaign checkout/evidence and requalify the final baseline whenever eligibility is invalidated. · docs/sas/LIMINAL_Software_Architecture_Specification.md:245
+- LIM-SAS-RQ-018 · requirement · - · Retain every Phase -1–12 commitment; first compiler distribution does not satisfy the complete program. · docs/sas/LIMINAL_Software_Architecture_Specification.md:246
+- LIM-SAS-RQ-019 · requirement · - · Build Phases 1–12 before qualification in the order of the roadmap's stage index; end each stage with a non-qualifying build exit: demo on real data, gating tests flipped with recorded fail-proof, `just ci` receipt, accepted goldens and ADRs, and Brian's acknowledgement (ADR-0023). · docs/sas/LIMINAL_Software_Architecture_Specification.md:247
+- LIM-SAS-RQ-020 · requirement · - · Keep the HAQP instrument dormant during the build: packet v2 byte-frozen at a pinned baseline, merge gates verifying that baseline with negative controls, held-out protections reading HEAD, and workspace-wide censuses classifying new durable, concurrent and dependency surfaces. · docs/sas/LIMINAL_Software_Architecture_Specification.md:248
+- LIM-SAS-RQ-021 · requirement · - · Deliver one dialect contract for every format: a data manifest, a packed lossless event stream into Liminal-owned sinks, a span-covering adapter for ported parsers, declarative lowering to the eight syntax forms, namespaced versioned kinds, computed declared loss, and measured projection levels. · docs/sas/LIMINAL_Software_Architecture_Specification.md:249
+- LIM-SAS-RQ-022 · requirement · - · Parse every input: an opaque fallback keeps any bytes losslessly, and `lim survey` reports detection, lossless and canonical rates per dialect without reading the held-out corpus. · docs/sas/LIMINAL_Software_Architecture_Specification.md:250
+- LIM-SAS-RQ-023 · requirement · - · Deliver the chess domain (PGN, FEN, EPD, UCI, and Lichess CSV/JSONL lenses) behind a Liminal-owned rules interface verified by published perft counts and cross-format position identity. · docs/sas/LIMINAL_Software_Architecture_Specification.md:251
+- LIM-SAS-RQ-024 · requirement · - · Deliver CommonMark 0.31.2 twice, as an optimized native dialect and as a ported library behind the span-covering adapter, agreeing graph for graph on the spec examples and under differential fuzzing. · docs/sas/LIMINAL_Software_Architecture_Specification.md:252
+- LIM-SAS-RQ-025 · requirement · - · Use Liminal on real material before qualification, and start the unified pass only when the use period's exit criteria hold and Brian calls it. · docs/sas/LIMINAL_Software_Architecture_Specification.md:253
+- LIM-SAS-RQ-026 · requirement · - · Qualify the whole system once: HAQP-1a and HAQP-1b together at ADR-0020's thresholds as minimums for every family, judged by AM-17.20's severity bar, sharded within the eight-hour ceiling, then ratified phase by phase. · docs/sas/LIMINAL_Software_Architecture_Specification.md:254
+- LIM-SAS-RQ-100 · requirement · - · [Liminal — Master Architecture and Infrastructure Plan](#source-d09b1241ec1bb709f540) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:262
+- LIM-SAS-RQ-101 · requirement · - · [0. Executive thesis](#source-cef5a6d86a79043f9eeb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:263
+- LIM-SAS-RQ-102 · requirement · - · [1. Goals](#source-e865d1185f887026f650) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:264
+- LIM-SAS-RQ-103 · requirement · - · [2. Non-goals](#source-017361444163fe723c65) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:265
+- LIM-SAS-RQ-104 · requirement · - · [Law 1 — Only Nodes and Relations are semantically fundamental](#source-043c166269d7c62dc43c) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:266
+- LIM-SAS-RQ-105 · requirement · - · [Law 2 — Semantic minimalism does not imply physical uniformity](#source-39cad791442c201c3e26) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:267
+- LIM-SAS-RQ-106 · requirement · - · [Law 2A — A tiny kernel does not make the total system simple](#source-9da5c7f09e0ffa7f8d0a) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:268
+- LIM-SAS-RQ-107 · requirement · - · [Law 3 — Jurisdiction resolves every independently governable semantic address at a Workspace Basis](#source-6760e72e3324e4d204dd) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:269
+- LIM-SAS-RQ-108 · requirement · - · [Law 3A — No accidental Jurisdiction](#source-fea578b650a0a3093df5) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:270
+- LIM-SAS-RQ-109 · requirement · - · [Law 3B — Capture is never rejected](#source-eb1965efb9fd45ad0ac9) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:271
+- LIM-SAS-RQ-110 · requirement · - · [Law 3C — No silent acceptance or Holder change](#source-24479ba00406dc1f588e) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:272
+- LIM-SAS-RQ-111 · requirement · - · [Law 3D — One immutable Workspace Basis per computation](#source-2a94316582ffb6538e6e) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:273
+- LIM-SAS-RQ-112 · requirement · - · [Law 3E — The common case requires zero Jurisdiction authoring and zero sound-state noise](#source-772760ed6395851e239e) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:274
+- LIM-SAS-RQ-113 · requirement · - · [Law 3F — Cross-Jurisdiction repair is mutation-local](#source-b8e02d51fed597fc390a) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:275
+- LIM-SAS-RQ-114 · requirement · - · [Law 3G — Promotion is repair, and determinism is not safety](#source-7e2b1f36e9ef19d18d9f) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:276
+- LIM-SAS-RQ-115 · requirement · - · [Law 3H — Cross-Holder repair is intent-logged, ordered, idempotent, and resumable](#source-03736bb9ab55ab771f9f) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:277
+- LIM-SAS-RQ-116 · requirement · - · [Law 3I — Overlay debt remains visible until resolved](#source-85ac05133e32bcccbfae) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:278
+- LIM-SAS-RQ-117 · requirement · - · [Law 3J — Independent dirty buffers never form a chimeric Basis](#source-769038552ccdebca0146) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:279
+- LIM-SAS-RQ-118 · requirement · - · [Law 4 — Personalization may change representation, never interpretation](#source-e5cb09debdca2558023c) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:280
+- LIM-SAS-RQ-119 · requirement · - · [Law 5 — Effects are explicit](#source-fa8fa119bc9d626ea944) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:281
+- LIM-SAS-RQ-120 · requirement · - · [Law 6 — High-level abstraction towers disappear before hot execution](#source-945f22966e532f6ccac9) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:282
+- LIM-SAS-RQ-121 · requirement · - · [Law 7 — Existing tools may hold Jurisdiction, not merely integrate](#source-80b9d51b1e85353d434f) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:283
+- LIM-SAS-RQ-122 · requirement · - · [Law 8 — Every conversion declares loss](#source-1d1d8101142b9acf62d4) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:284
+- LIM-SAS-RQ-123 · requirement · - · [Law 9 — Offline is a normal operating condition](#source-ba653118e303f01fcca1) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:285
+- LIM-SAS-RQ-124 · requirement · - · [Law 10 — Human and AI projections are separate compiler targets](#source-308f75b793c7558ee641) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:286
+- LIM-SAS-RQ-125 · requirement · - · [Law 11 — Unix modularity is an interface property, not a demand for process overhead](#source-16af92f3603e3df9ff6f) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:287
+- LIM-SAS-RQ-126 · requirement · - · [Law 12 — Identity strength must match Relation durability](#source-93fa172b8dc7bde66348) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:288
+- LIM-SAS-RQ-127 · requirement · - · [Law 13 — Logical entity identity and immutable version identity are distinct](#source-5ffe928788f34675f62a) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:289
+- LIM-SAS-RQ-128 · requirement · - · [Law 14 — Risk-retirement order precedes dependency order](#source-216c7e4e026728582906) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:290
+- LIM-SAS-RQ-129 · requirement · - · [Law 15 — Generated information carries provenance](#source-d6862b9460bb52a3a510) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:291
+- LIM-SAS-RQ-130 · requirement · - · [Law 16 — The system remains recoverable without its richest runtime](#source-f75f14df38d46b24f587) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:292
+- LIM-SAS-RQ-131 · requirement · - · [4. Node](#source-af2ecc1f840fc7733785) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:293
+- LIM-SAS-RQ-132 · requirement · - · [4.1 Identity](#source-21672f14b701cdeafa22) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:294
+- LIM-SAS-RQ-133 · requirement · - · [4.2 Payload](#source-63f5f1f44685e2a04fa3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:295
+- LIM-SAS-RQ-134 · requirement · - · [4.3 Logical versus physical granularity](#source-4035e403b01dc202f94e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:296
+- LIM-SAS-RQ-135 · requirement · - · [5. Relation](#source-7d161d0217b8a1014cea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:297
+- LIM-SAS-RQ-136 · requirement · - · [5.1 Binary edges and higher-order relationships](#source-4704b51c3e5506e2cdd8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:298
+- LIM-SAS-RQ-137 · requirement · - · [5.2 Containment and order](#source-d326abb6ae7a123246b8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:299
+- LIM-SAS-RQ-138 · requirement · - · [5.3 Anchored Relations](#source-12ca1717de2e80aecd36) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:300
+- LIM-SAS-RQ-139 · requirement · - · [5.4 Relation as maintained invariant](#source-3580781ffbc6c4c2b86d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:301
+- LIM-SAS-RQ-140 · requirement · - · [Document](#source-77b624f7cee6fc2dd5ea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:302
+- LIM-SAS-RQ-141 · requirement · - · [Workspace](#source-c9b9b96e2beb1ab2c822) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:303
+- LIM-SAS-RQ-142 · requirement · - · [Text](#source-4bdeb9227df7c271e520) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:304
+- LIM-SAS-RQ-143 · requirement · - · [Resource](#source-3e2c3342c3b969f3595d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:305
+- LIM-SAS-RQ-144 · requirement · - · [Schema](#source-fa5e045164f5e58f62cc) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:306
+- LIM-SAS-RQ-145 · requirement · - · [Transformation](#source-c5c746469c3448a9957b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:307
+- LIM-SAS-RQ-146 · requirement · - · [Macro](#source-8a979dc541bba3717cbb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:308
+- LIM-SAS-RQ-147 · requirement · - · [Compiler](#source-656acae78d18a4c38234) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:309
+- LIM-SAS-RQ-148 · requirement · - · [Formatter](#source-10a7dbd318373005fc2f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:310
+- LIM-SAS-RQ-149 · requirement · - · [View](#source-49c11bcdfd127ff096e4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:311
+- LIM-SAS-RQ-150 · requirement · - · [History](#source-7ea786a37d13eafc7491) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:312
+- LIM-SAS-RQ-151 · requirement · - · [Synchronization](#source-c24afc52097ff92d483a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:313
+- LIM-SAS-RQ-152 · requirement · - · [7. Jurisdiction: the deliberate complexity sink](#source-d1e0c053f415a8dd0992) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:314
+- LIM-SAS-RQ-153 · requirement · - · [7.1 Vocabulary tiers](#source-28d6a20971233c36be23) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:315
+- LIM-SAS-RQ-154 · requirement · - · [Everyday interface vocabulary](#source-66cf5acf63973cbe1391) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:316
+- LIM-SAS-RQ-155 · requirement · - · [Advanced user and infrastructure vocabulary](#source-541a0ae9d5a6d6ae724f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:317
+- LIM-SAS-RQ-156 · requirement · - · [7.2 Jurisdiction subjects and the reduction of facets](#source-20e1dbe2a052105c8dcf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:318
+- LIM-SAS-RQ-157 · requirement · - · [7.3 Jurisdiction Contracts are internal policy, not common-case authoring](#source-9a5c1f232bd9687c97fc) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:319
+- LIM-SAS-RQ-158 · requirement · - · [7.4 Profile coverage and ergonomics conformance](#source-b59f42cdc9f2007bfa80) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:320
+- LIM-SAS-RQ-159 · requirement · - · [7.5 Workspace Basis Perspectives and buffer-granular revisions](#source-96b19d5ec489bb710ed8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:321
+- LIM-SAS-RQ-160 · requirement · - · [External-file profile](#source-a8a2081ccd882a81e255) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:322
+- LIM-SAS-RQ-161 · requirement · - · [Graph-native profile](#source-a2c6e35ef1e6ecf3a0ee) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:323
+- LIM-SAS-RQ-162 · requirement · - · [Immutable-resource profile](#source-9222456041bb2741a998) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:324
+- LIM-SAS-RQ-163 · requirement · - · [External-service profile](#source-3ce655b988c3b986dc56) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:325
+- LIM-SAS-RQ-164 · requirement · - · [Derived profile](#source-c95ea6a9ce631aaa7cbb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:326
+- LIM-SAS-RQ-165 · requirement · - · [Federated profile](#source-4bbc2f098060ee262747) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:327
+- LIM-SAS-RQ-166 · requirement · - · [Annotated-source candidate profile](#source-881ffc6d284c1afb6241) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:328
+- LIM-SAS-RQ-167 · requirement · - · [7.7 Repair plans, Promotion, and safety](#source-b64ca3580d90eba40eff) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:329
+- LIM-SAS-RQ-168 · requirement · - · [7.8 Intent-Logged Repair Protocol](#source-d33aeefaed41fd2ae9af) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:330
+- LIM-SAS-RQ-169 · requirement · - · [7.9 Jurisdiction Checker](#source-66028f99d7db42c01e78) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:331
+- LIM-SAS-RQ-170 · requirement · - · [7.10 Overlay lifecycle and Jurisdiction debt](#source-1a5a91d8a64227e43134) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:332
+- LIM-SAS-RQ-171 · requirement · - · [7.11 Initial domain Jurisdiction matrix](#source-801f842eb54beabe8678) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:333
+- LIM-SAS-RQ-172 · requirement · - · [8.1 Portable file mode](#source-e3aabdf9f8e99f502fde) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:334
+- LIM-SAS-RQ-173 · requirement · - · [8.2 Managed textual projection mode](#source-f884427319b192e06036) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:335
+- LIM-SAS-RQ-174 · requirement · - · [8.3 Rich graph mode](#source-0a9344bfbfbd85a69371) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:336
+- LIM-SAS-RQ-175 · requirement · - · [8.4 Projection capability levels](#source-773281cda25aace1706d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:337
+- LIM-SAS-RQ-176 · requirement · - · [8.5 Exact source preservation and foreign edits](#source-6bbdea746d5944c079af) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:338
+- LIM-SAS-RQ-177 · requirement · - · [8.6 Pure incremental engine and effect reactor](#source-18aea16ed308b1cec8a3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:339
+- LIM-SAS-RQ-178 · requirement · - · [9. L0 — Bytes and Concrete Syntax Tree](#source-9bfd6085097ef46024b7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:340
+- LIM-SAS-RQ-179 · requirement · - · [10. L1 — Liminal Human IR](#source-00498f88f1280760b856) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:341
+- LIM-SAS-RQ-180 · requirement · - · [11. L2 — Liminal Resolved Graph IR](#source-28f572b2d594e54d8d86) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:342
+- LIM-SAS-RQ-181 · requirement · - · [12. L3 — Domain dialect IRs](#source-26c274ce56e5598951fd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:343
+- LIM-SAS-RQ-182 · requirement · - · [13. L4 — Backend IRs](#source-374282c6a53044ff29d0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:344
+- LIM-SAS-RQ-183 · requirement · - · [14. Transform contracts](#source-fcc21063aa7f49ea9486) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:345
+- LIM-SAS-RQ-184 · requirement · - · [15. Surface syntax goals](#source-5099f3fe4a7e153a9cbd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:346
+- LIM-SAS-RQ-185 · requirement · - · [16. Compact and explicit forms](#source-f85a576cfa450ebce091) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:347
+- LIM-SAS-RQ-186 · requirement · - · [17. Syntax kernel](#source-eab379ed005b8d7d2984) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:348
+- LIM-SAS-RQ-187 · requirement · - · [18. Defaults](#source-73385b46cf5a507b0856) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:349
+- LIM-SAS-RQ-188 · requirement · - · [19. Identity model: entity, version, anchor, and alias](#source-9ed1c7b9dfc790498efa) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:350
+- LIM-SAS-RQ-189 · requirement · - · [19.1 Identity grades](#source-5a68d4475de0d01e0cc1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:351
+- LIM-SAS-RQ-190 · requirement · - · [19.2 No magical round-trip guarantee](#source-da9763b93215d95286ec) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:352
+- LIM-SAS-RQ-191 · requirement · - · [19.3 Immutable versions and lineage](#source-095279a2b7c8fc3483c7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:353
+- LIM-SAS-RQ-192 · requirement · - · [20. Formatter and linter commands](#source-4871a107a68fb38e4947) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:354
+- LIM-SAS-RQ-193 · requirement · - · [21. Compilation pipeline](#source-3dd517db11a1177934b5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:355
+- LIM-SAS-RQ-194 · requirement · - · [22. Coarse structural scan](#source-ac2db56ca48cb37cddc2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:356
+- LIM-SAS-RQ-195 · requirement · - · [23. Demand-driven parsing](#source-e187556914043de26cb4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:357
+- LIM-SAS-RQ-196 · requirement · - · [24. Incremental query engine](#source-99a17b853a98f5a1e201) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:358
+- LIM-SAS-RQ-197 · requirement · - · [24.1 Durability and volatility](#source-4b457a7d70a7c8f6981b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:359
+- LIM-SAS-RQ-198 · requirement · - · [25. Pass manager](#source-d911d58f0d707e6d3e0f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:360
+- LIM-SAS-RQ-199 · requirement · - · [26. Lazy dialect loading](#source-638d3e020e8adb860e0a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:361
+- LIM-SAS-RQ-200 · requirement · - · [27. HTML fast path](#source-c2d348eece6cb29a26fa) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:362
+- LIM-SAS-RQ-201 · requirement · - · [28. Graph rewrite calculus](#source-4b00e61d77a9222bdfda) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:363
+- LIM-SAS-RQ-202 · requirement · - · [Literal macros](#source-b243632be291c1b2b99c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:364
+- LIM-SAS-RQ-203 · requirement · - · [Snippet macros](#source-71d6a519c81a6d912dc9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:365
+- LIM-SAS-RQ-204 · requirement · - · [Syntax-aware macros](#source-851d617534390cc574dc) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:366
+- LIM-SAS-RQ-205 · requirement · - · [Structural macros](#source-1ed1d386a06ed1f86106) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:367
+- LIM-SAS-RQ-206 · requirement · - · [Graph macros](#source-f073b99c2637feef5584) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:368
+- LIM-SAS-RQ-207 · requirement · - · [Workflow macros](#source-cb17370ec958dbf09b6f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:369
+- LIM-SAS-RQ-208 · requirement · - · [30. Pseudo-stenographic command grammar](#source-2a12174a606f1f0ff829) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:370
+- LIM-SAS-RQ-209 · requirement · - · [31. Context and precedence](#source-0c9bd40e2a28da3c5b53) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:371
+- LIM-SAS-RQ-210 · requirement · - · [32. Discoverability](#source-78791b37ba2cc177fcb4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:372
+- LIM-SAS-RQ-211 · requirement · - · [33. Semantic macro recording](#source-d3a349d4d424317f7161) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:373
+- LIM-SAS-RQ-212 · requirement · - · [34. Macro implementation tiers](#source-1e2d297c7ff3ef257a8b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:374
+- LIM-SAS-RQ-213 · requirement · - · [35. Macro optimization](#source-d3a1db834eb58e5fc3d3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:375
+- LIM-SAS-RQ-214 · requirement · - · [36. Relation modes](#source-5c1b96f4e68babe3af00) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:376
+- LIM-SAS-RQ-215 · requirement · - · [Direct reference](#source-58133962e419f4e5dbce) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:377
+- LIM-SAS-RQ-216 · requirement · - · [External pointer](#source-5cd881c336a8d8da5946) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:378
+- LIM-SAS-RQ-217 · requirement · - · [Snapshot](#source-d93c811c0fbeebd9a4bd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:379
+- LIM-SAS-RQ-218 · requirement · - · [Cache](#source-8553f88dc2d6ef9b4108) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:380
+- LIM-SAS-RQ-219 · requirement · - · [Mirror](#source-5a9187825c8dcdc8c29d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:381
+- LIM-SAS-RQ-220 · requirement · - · [Live relation](#source-e1a84b8e1727120b24d7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:382
+- LIM-SAS-RQ-221 · requirement · - · [Materialized relation](#source-a4f62aac359d1bb71e6e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:383
+- LIM-SAS-RQ-222 · requirement · - · [Replicated relation](#source-657e27f34e073be076e5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:384
+- LIM-SAS-RQ-223 · requirement · - · [Derived relation](#source-fd0a9abd0cffda06702b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:385
+- LIM-SAS-RQ-224 · requirement · - · [Transclusion](#source-16b64fa96b944f29e47f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:386
+- LIM-SAS-RQ-225 · requirement · - · [Copy macro](#source-02255a14a4f9a47052ae) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:387
+- LIM-SAS-RQ-226 · requirement · - · [37. Relation declaration](#source-035b7f69ec1b16af807d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:388
+- LIM-SAS-RQ-227 · requirement · - · [39. Effect isolation](#source-0fc5428f1e87e1ec67b2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:389
+- LIM-SAS-RQ-228 · requirement · - · [40. Availability and freshness](#source-c4fcedafd0791bba3682) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:390
+- LIM-SAS-RQ-229 · requirement · - · [41. Ownership and conflict](#source-da4907e66f8856104d6a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:391
+- LIM-SAS-RQ-230 · requirement · - · [42. Reproducible freeze](#source-ed2002510dcce0355d5d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:392
+- LIM-SAS-RQ-231 · requirement · - · [43. Logical graph, specialized stores](#source-f436dd9950661cc9448f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:393
+- LIM-SAS-RQ-232 · requirement · - · [44. Node layout](#source-3c2870fda85f52a2b054) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:394
+- LIM-SAS-RQ-233 · requirement · - · [45. Relation layout](#source-4115a06007870f3d2a46) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:395
+- LIM-SAS-RQ-234 · requirement · - · [46. Text subsystem](#source-053b840fa3e1faa41f3b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:396
+- LIM-SAS-RQ-235 · requirement · - · [47. Resources](#source-54b3917abb363e6807a7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:397
+- LIM-SAS-RQ-236 · requirement · - · [48. Zero-cost abstraction definition](#source-9c21cb5967a479554663) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:398
+- LIM-SAS-RQ-237 · requirement · - · [49. JIT and Cranelift](#source-41313f5e93efd73fab53) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:399
+- LIM-SAS-RQ-238 · requirement · - · [50. Memory and startup](#source-8b40094f72fc44973733) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:400
+- LIM-SAS-RQ-239 · requirement · - · [51. One workspace, many domains](#source-1c14fc98fcf672fd6cfe) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:401
+- LIM-SAS-RQ-240 · requirement · - · [52. Build graph](#source-6391dc695637f67ed811) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:402
+- LIM-SAS-RQ-241 · requirement · - · [53. Tool sovereignty](#source-6214d0b42959fa56c343) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:403
+- LIM-SAS-RQ-242 · requirement · - · [54. Cargo usage](#source-8ed388d7f2b1fb377df6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:404
+- LIM-SAS-RQ-243 · requirement · - · [55. Unix tools and fused paths](#source-cad08e48d6c9e4469002) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:405
+- LIM-SAS-RQ-244 · requirement · - · [Library-fused](#source-58643ea34dd57534482c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:406
+- LIM-SAS-RQ-245 · requirement · - · [Persistent daemon](#source-5146174df0c29b44645a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:407
+- LIM-SAS-RQ-246 · requirement · - · [Process pipeline](#source-29fe7ab805c540870e4e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:408
+- LIM-SAS-RQ-247 · requirement · - · [57. Editor boundary](#source-5d02b086afb30dc40189) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:409
+- LIM-SAS-RQ-248 · requirement · - · [58. Liminal Document Protocol](#source-ea881891c7af05e2b27c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:410
+- LIM-SAS-RQ-249 · requirement · - · [59. Neovim](#source-2650034d9bc6ee356034) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:411
+- LIM-SAS-RQ-250 · requirement · - · [60. Helix and other modal editors](#source-5af4017bd60fa3747af6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:412
+- LIM-SAS-RQ-251 · requirement · - · [61. Rich web editor](#source-4b91c26e1ad26f480327) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:413
+- LIM-SAS-RQ-252 · requirement · - · [62. Desktop workspace mode](#source-6d103b3ecab9d2804a3d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:414
+- LIM-SAS-RQ-253 · requirement · - · [63. Phone mode](#source-124ab214996e59b14cd8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:415
+- LIM-SAS-RQ-254 · requirement · - · [64. Tablet mode](#source-efd95ed7b36d580603be) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:416
+- LIM-SAS-RQ-255 · requirement · - · [65. Headless and CI mode](#source-b4e9bae955cf736bc074) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:417
+- LIM-SAS-RQ-256 · requirement · - · [66. Prose and rich text](#source-1281c329ed3c305e0fe7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:418
+- LIM-SAS-RQ-257 · requirement · - · [67. Org-style planning](#source-0cfe6450a4bad7ecb725) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:419
+- LIM-SAS-RQ-258 · requirement · - · [68. Code and programming](#source-77a36673216ea62a1d3b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:420
+- LIM-SAS-RQ-259 · requirement · - · [69. Notebook and literate computation](#source-bc3398fe5597f6647e48) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:421
+- LIM-SAS-RQ-260 · requirement · - · [70. Academic publishing](#source-17355abee2431bf426f0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:422
+- LIM-SAS-RQ-261 · requirement · - · [71. Books and long-form writing](#source-3bafc100e21d66bc1f01) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:423
+- LIM-SAS-RQ-262 · requirement · - · [72. Tables and spreadsheet computation](#source-f83b3c8f98a3063075f7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:424
+- LIM-SAS-RQ-263 · requirement · - · [73. Slides and presentations](#source-b4a5f17d2a1ae864d2f9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:425
+- LIM-SAS-RQ-264 · requirement · - · [74. Images and PDFs](#source-c731830bfab68f3ea53d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:426
+- LIM-SAS-RQ-265 · requirement · - · [75. Handwriting, drawing, and canvas](#source-2f9c0be3a28db200c939) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:427
+- LIM-SAS-RQ-266 · requirement · - · [Page mode](#source-aa829965898b28a61d0f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:428
+- LIM-SAS-RQ-267 · requirement · - · [Canvas mode](#source-7f9a9b19bd699396f4c6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:429
+- LIM-SAS-RQ-268 · requirement · - · [76. Audio, voice, and transcription](#source-0fa7a6224cda55c5035a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:430
+- LIM-SAS-RQ-269 · requirement · - · [77. Lecture mode](#source-81b1cb711f255812328d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:431
+- LIM-SAS-RQ-270 · requirement · - · [78. Video](#source-855b210b9f2d2c63f62c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:432
+- LIM-SAS-RQ-271 · requirement · - · [79. AI is a separate compiler target](#source-6f7817dea4b3d3d6773c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:433
+- LIM-SAS-RQ-272 · requirement · - · [80. Optimization objective](#source-3178334d9866840f49d3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:434
+- LIM-SAS-RQ-273 · requirement · - · [81. AI MIR](#source-e0a9a295f2126278f397) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:435
+- LIM-SAS-RQ-274 · requirement · - · [82. Model-specific lowering](#source-c7584a930c46e6a7dea1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:436
+- LIM-SAS-RQ-275 · requirement · - · [83. Context planning](#source-da6729fef3b4e1ae392e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:437
+- LIM-SAS-RQ-276 · requirement · - · [84. AI output](#source-409e50117e8b84e799c4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:438
+- LIM-SAS-RQ-277 · requirement · - · [85. Evaluation harness](#source-a60862232fedd685548b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:439
+- LIM-SAS-RQ-278 · requirement · - · [86. Transactions and operations](#source-8fd8525d25e6315481ea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:440
+- LIM-SAS-RQ-279 · requirement · - · [87. Perfect recall](#source-50b52d55a0ce35d32517) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:441
+- LIM-SAS-RQ-280 · requirement · - · [88. Live synchronization](#source-c5d463df570cddaa510e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:442
+- LIM-SAS-RQ-281 · requirement · - · [89. Git](#source-c6ad3ca8cbb72f90c1b2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:443
+- LIM-SAS-RQ-282 · requirement · - · [90. Cloud adapters](#source-1c64455d164ce985f5f1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:444
+- LIM-SAS-RQ-283 · requirement · - · [91. Backup](#source-c20e47673a89aa1e3960) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:445
+- LIM-SAS-RQ-284 · requirement · - · [92. Crash consistency](#source-e5a3d8447b1962e76c2e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:446
+- LIM-SAS-RQ-285 · requirement · - · [93. Plugin categories](#source-bbeac81b4dc95264ef14) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:447
+- LIM-SAS-RQ-286 · requirement · - · [94. Lua](#source-52f94566c8e7f007de83) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:448
+- LIM-SAS-RQ-287 · requirement · - · [95. WebAssembly](#source-8187544b32e6b8d2b3fd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:449
+- LIM-SAS-RQ-288 · requirement · - · [96. Native Rust](#source-3dbf62a0d9f938f66e8d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:450
+- LIM-SAS-RQ-289 · requirement · - · [97. Process plugins](#source-ec3fa31decba1327ce9b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:451
+- LIM-SAS-RQ-290 · requirement · - · [98. Capabilities](#source-e25630d885e7661124f2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:452
+- LIM-SAS-RQ-291 · requirement · - · [99. Project layout](#source-34d71a25b9a5fd264295) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:453
+- LIM-SAS-RQ-292 · requirement · - · [100. Packed interchange](#source-8b12a80d7656c25301ea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:454
+- LIM-SAS-RQ-293 · requirement · - · [101. Manifest](#source-7a9931b255a5c07280de) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:455
+- LIM-SAS-RQ-294 · requirement · - · [102. Configuration layers](#source-9e718c7618b32e4eeb1a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:456
+- LIM-SAS-RQ-295 · requirement · - · [103. Personal profile](#source-5b0b5a5eb7cfcd886a16) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:457
+- LIM-SAS-RQ-296 · requirement · - · [104. Compiled configuration](#source-2c7170a7c1b3418038a9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:458
+- LIM-SAS-RQ-297 · requirement · - · [105. Initial adapters](#source-2f6167802c0e09b5a1a3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:459
+- LIM-SAS-RQ-298 · requirement · - · [106. Embedded programming tools](#source-19d49c6d9fc1e9ddd093) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:460
+- LIM-SAS-RQ-299 · requirement · - · [107. Unknown constructs](#source-819335cd41224db2ef99) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:461
+- LIM-SAS-RQ-300 · requirement · - · [108. Security rules](#source-96d9e9701f829a2e1c14) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:462
+- LIM-SAS-RQ-301 · requirement · - · [109. Provenance](#source-250f2c2e446e8d38d7db) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:463
+- LIM-SAS-RQ-302 · requirement · - · [110. Deterministic mode](#source-080a2b156720ec1a3ce7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:464
+- LIM-SAS-RQ-303 · requirement · - · [111. Accessibility](#source-3484a75188cf2f637163) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:465
+- LIM-SAS-RQ-304 · requirement · - · [112. Correctness properties](#source-2984583e6d0f95b12346) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:466
+- LIM-SAS-RQ-305 · requirement · - · [113. Test classes](#source-8a36b3cd05a18d9f2823) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:467
+- LIM-SAS-RQ-306 · requirement · - · [114. Conformance suite](#source-896f3a150650dec8398a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:468
+- LIM-SAS-RQ-307 · requirement · - · [115. CI and supply-chain hardening](#source-f97a2724b2d5f77e8c9f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:469
+- LIM-SAS-RQ-308 · requirement · - · [116. Performance benchmarks](#source-8d9aca07da888c5006d3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:470
+- LIM-SAS-RQ-309 · requirement · - · [117. Monorepo structure](#source-082e13e5220a2adfb970) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:471
+- LIM-SAS-RQ-310 · requirement · - · [118. Public API shape](#source-b58c5d990f5eb9025155) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:472
+- LIM-SAS-RQ-311 · requirement · - · [118A. Prior-art commitments](#source-a6199a00da25ce824501) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:473
+- LIM-SAS-RQ-312 · requirement · - · [Part XXII — Implementation roadmap with architectural gates](#source-9c8d15230b3fc52f2600) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:474
+- LIM-SAS-RQ-313 · requirement · - · [Phase -1 — Jurisdiction, identity, repair, and projection falsification laboratory](#source-58158a7104c08709d22e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:475
+- LIM-SAS-RQ-314 · requirement · - · [-1.0 Interpretive Jurisdiction and repair toy](#source-e10f2a43b1a661614a71) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:476
+- LIM-SAS-RQ-315 · requirement · - · [-1.1 Persistent identity torture corpus](#source-db7fc9485c324c5d492b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:477
+- LIM-SAS-RQ-316 · requirement · - · [-1.2 Annotated-source and rich-editing prototypes](#source-050bdc7826d271bd9007) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:478
+- LIM-SAS-RQ-317 · requirement · - · [-1.3 Revision, Basis selection, and invalidation prototype](#source-14944084c251edc9b5d8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:479
+- LIM-SAS-RQ-318 · requirement · - · [-1.4 Adapter-boundary prototype](#source-bc778f8e54394ad2187e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:480
+- LIM-SAS-RQ-319 · requirement · - · [-1.5 Held-out ergonomics and adversarial trace harness](#source-0156fa4192564314b227) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:481
+- LIM-SAS-RQ-320 · requirement · - · [Phase 0 — Constitution, Jurisdiction profiles, corpus, and conformance laws](#source-16f52d88d1fe204e926e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:482
+- LIM-SAS-RQ-321 · requirement · - · [Phase 1 — External-file Jurisdiction source-to-HTML vertical slice](#source-06e0c561aa698ae7a976) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:483
+- LIM-SAS-RQ-322 · requirement · - · [Phase 2 — Persistent daemon and Neovim integration](#source-59e6e12101febd5721e2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:484
+- LIM-SAS-RQ-323 · requirement · - · [Phase 3 — Transform and macro infrastructure](#source-2b672557e2d1841c7299) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:485
+- LIM-SAS-RQ-324 · requirement · - · [Phase 4 — Workspace and build graph](#source-90fb5b400c4a96554de5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:486
+- LIM-SAS-RQ-325 · requirement · - · [Phase 5 — Core document domains and graph-native pilot](#source-22c0c61dc774a2576ce7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:487
+- LIM-SAS-RQ-326 · requirement · - · [Phase 6 — History and local-first synchronization](#source-f9311560e922239cea41) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:488
+- LIM-SAS-RQ-327 · requirement · - · [Phase 7 — Intelligent external Relations](#source-9838de0d4d350addf997) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:489
+- LIM-SAS-RQ-328 · requirement · - · [Phase 8 — Multimodal resource and lecture stack](#source-e919c3c1e24192137375) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:490
+- LIM-SAS-RQ-329 · requirement · - · [Phase 9 — Rich web, phone, and tablet clients](#source-709ae25355cc5d0829da) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:491
+- LIM-SAS-RQ-330 · requirement · - · [Phase 10 — AI compiler and semantic operation loop](#source-bb7403efa761e8f47926) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:492
+- LIM-SAS-RQ-331 · requirement · - · [Phase 11 — Stable plugin ecosystem](#source-041bb1beac1c68eb05d3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:493
+- LIM-SAS-RQ-332 · requirement · - · [Phase 12 — Advanced spatial, spreadsheet, and presentation runtimes](#source-910c32a7cab44ad77a33) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:494
+- LIM-SAS-RQ-333 · requirement · - · [119. Source grammar](#source-20057bbf53c80cfd7f84) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:495
+- LIM-SAS-RQ-334 · requirement · - · [120. Persistent identity and external round-trips](#source-b606e25af26a2dea7bb7) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:496
+- LIM-SAS-RQ-335 · requirement · - · [121. Graph serialization](#source-d80ac8204ba5adeca751) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:497
+- LIM-SAS-RQ-336 · requirement · - · [122. Incremental and revision engine](#source-e6492f3f3155a739f4ca) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:498
+- LIM-SAS-RQ-337 · requirement · - · [123. Collaboration](#source-32b8e51763ecdab12868) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:499
+- LIM-SAS-RQ-338 · requirement · - · [124. Rich editor mapping and projection lenses](#source-6e590a570567d4866b31) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:500
+- LIM-SAS-RQ-339 · requirement · - · [125. Jurisdiction and repair optimization boundary](#source-01af440de6434f624ea2) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:501
+- LIM-SAS-RQ-340 · requirement · - · [126. Relation policy language](#source-e5eb9929526507bfbbc0) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:502
+- LIM-SAS-RQ-341 · requirement · - · [127. Schema and dialect ABI](#source-606ce54654ffd3ae2f86) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:503
+- LIM-SAS-RQ-342 · requirement · - · [128. Layout delegation](#source-d92db2fb392b22834513) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:504
+- LIM-SAS-RQ-343 · requirement · - · [129. AI projection metrics](#source-60120330922d3d5907ab) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:505
+- LIM-SAS-RQ-344 · requirement · - · [130. History retention](#source-c2b0cd87f8159fe8cc5f) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:506
+- LIM-SAS-RQ-345 · requirement · - · [131. Licensing and governance](#source-cba2c224f0d06e18eaa0) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:507
+- LIM-SAS-RQ-346 · requirement · - · [132. Architectural success](#source-d2ba1a9e798e8a78c9bd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:508
+- LIM-SAS-RQ-347 · requirement · - · [133. Personal-use success](#source-fa03fecd3964e8eac7d6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:509
+- LIM-SAS-RQ-348 · requirement · - · [134. Infrastructure success](#source-1bb58d0a3c11c4e121e0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:510
+- LIM-SAS-RQ-349 · requirement · - · [135. Ultimate terminal state](#source-9c84015bad39d15e4fa3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:511
+- LIM-SAS-RQ-350 · requirement · - · [Final definition](#source-5bab584bbce6b6799629) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:512
+- LIM-SAS-RQ-351 · requirement · - · [Revision 3 summary](#source-cbf122597eaf594ff92b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:513
+- LIM-SAS-RQ-352 · requirement · - · [Revision 4 summary](#source-a0b3de62f182f3c39d82) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:514
+- LIM-SAS-RQ-353 · requirement · - · [1. Complexity-budget admission](#source-f4ab197406c8b02f7a45) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:515
+- LIM-SAS-RQ-354 · requirement · - · [2.1 The denominator](#source-f477d23154fad38c6c43) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:516
+- LIM-SAS-RQ-355 · requirement · - · [2.2 The adversary](#source-5172c377fb3e9497085d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:517
+- LIM-SAS-RQ-356 · requirement · - · [2.3 Event and session SLOs](#source-5878f063cc78bc6e3fa0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:518
+- LIM-SAS-RQ-357 · requirement · - · [3. User vocabulary is domain-native](#source-0080974fdb00684335b8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:519
+- LIM-SAS-RQ-358 · requirement · - · [4. Promotion is repair](#source-58b4f7b46ee84f49eb91) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:520
+- LIM-SAS-RQ-359 · requirement · - · [5. Repair plans are dependency DAGs](#source-095a57ba05613f483ba9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:521
+- LIM-SAS-RQ-360 · requirement · - · [6. Determinism is not safety](#source-5d8baad71df30f5c2f1d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:522
+- LIM-SAS-RQ-361 · requirement · - · [7. Intent-Logged Repair Protocol](#source-b7c7eb305ac353da3277) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:523
+- LIM-SAS-RQ-362 · requirement · - · [7.1 Prepare](#source-ddb5867598ff5f9c062c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:524
+- LIM-SAS-RQ-363 · requirement · - · [7.2 Apply](#source-b29baa358990bcdc0e1a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:525
+- LIM-SAS-RQ-364 · requirement · - · [7.3 Acknowledge](#source-cd1aa98ff4a86962d1d0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:526
+- LIM-SAS-RQ-365 · requirement · - · [7.4 Finalize](#source-b8d6b0d1cbb325f14cbb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:527
+- LIM-SAS-RQ-366 · requirement · - · [7.5 Recover](#source-14339645d260693d6591) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:528
+- LIM-SAS-RQ-367 · requirement · - · [8. Workspace Basis Perspectives](#source-b00f9730521ea7e740f3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:529
+- LIM-SAS-RQ-368 · requirement · - · [ClientScoped](#source-359bc7b5d553477c5875) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:530
+- LIM-SAS-RQ-369 · requirement · - · [DurableOnly](#source-7d591a5c8a5006c9f519) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:531
+- LIM-SAS-RQ-370 · requirement · - · [Published](#source-d7c5a70337c1683105b1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:532
+- LIM-SAS-RQ-371 · requirement · - · [Federated](#source-2fd8346b3704005e0c03) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:533
+- LIM-SAS-RQ-372 · requirement · - · [9. Reconciliation Queue precedes agenda](#source-d093502f83e423e1056a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:534
+- LIM-SAS-RQ-373 · requirement · - · [10. Revised Phase -1 toy](#source-5eb14a2cde8559d6561a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:535
+- LIM-SAS-RQ-374 · requirement · - · [11. Remaining research questions](#source-66fe316adcbe60a8fa6b) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:536
+- LIM-SAS-RQ-375 · requirement · - · [11.1 Semantic disjointness](#source-71efa7f40c53356f873d) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:537
+- LIM-SAS-RQ-376 · requirement · - · [11.2 Non-idempotent remote services](#source-513475d2f3fc22c10b2f) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:538
+- LIM-SAS-RQ-377 · requirement · - · [11.3 Revert after subsequent edits](#source-e47451513295ff7636c7) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:539
+- LIM-SAS-RQ-378 · requirement · - · [11.4 Second-client save](#source-3fe9bd47ae4709329423) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:540
+- LIM-SAS-RQ-379 · requirement · - · [11.5 Trace privacy and representativeness](#source-ccb55e787f8da9001071) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:541
+- LIM-SAS-RQ-380 · requirement · - · [11.6 Annotated-source viability](#source-bd8ad8211b9a486de617) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:542
+- LIM-SAS-RQ-381 · requirement · - · [11.7 Federated domains](#source-68f4e513ae9ad05be178) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:543
+- LIM-SAS-RQ-382 · requirement · - · [12. Final Revision 4 law](#source-8cd05d6043ae1967d64a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:544
+- LIM-SAS-RQ-383 · requirement · - · [Kernel — normative constitutional chapter](#source-5c5186f7acbf9a0fa2d5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:545
+- LIM-SAS-RQ-384 · requirement · - · [Constitution](#source-eaf4960bfd44750bb43e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:546
+- LIM-SAS-RQ-385 · requirement · - · [Semantic kernel](#source-c6c116cbdf1a0178e387) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:547
+- LIM-SAS-RQ-386 · requirement · - · [Jurisdiction Contract](#source-884e6bf948c60f6f8019) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:548
+- LIM-SAS-RQ-387 · requirement · - · [Workspace Basis](#source-c3e6281ad1e8e0881b21) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:549
+- LIM-SAS-RQ-388 · requirement · - · [Profiles](#source-ea6c9a30f0388bf4fa2a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:550
+- LIM-SAS-RQ-389 · requirement · - · [Identity](#source-bde7dca6b6852eb64491) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:551
+- LIM-SAS-RQ-390 · requirement · - · [Representation](#source-a286ff5eb3fc3b95297c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:552
+- LIM-SAS-RQ-391 · requirement · - · [Vocabulary](#source-4e0800d9279897df1590) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:553
+- LIM-SAS-RQ-392 · requirement · - · [Requirement-to-evidence map](#source-e91c5d208ccafdae940b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:554
+- LIM-SAS-RQ-393 · requirement · - · [IR — normative representations, projections, and incremental boundaries](#source-92de3ed7958a3e0e9434) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:555
+- LIM-SAS-RQ-394 · requirement · - · [IR levels](#source-b77a5b1a69746f74e97d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:556
+- LIM-SAS-RQ-395 · requirement · - · [Projection laws](#source-122b2c7b1244ef84d01a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:557
+- LIM-SAS-RQ-396 · requirement · - · [Transform contracts](#source-0f35ba57e84a26e7f0e2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:558
+- LIM-SAS-RQ-397 · requirement · - · [Incremental runtime](#source-71f23e292b98ac4072ed) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:559
+- LIM-SAS-RQ-398 · requirement · - · [Serialization and optimization boundary](#source-508ac280d2ad7dcd4a01) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:560
+- LIM-SAS-RQ-399 · requirement · - · [Requirement-to-evidence map](#source-1411c16c44c276587514) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:561
+- LIM-SAS-RQ-400 · requirement · - · [Syntax — normative source-language constraints](#source-99974e720ab0b9de4f75) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:562
+- LIM-SAS-RQ-401 · requirement · - · [Source goals](#source-6fa16c18545d5b3ffb4f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:563
+- LIM-SAS-RQ-402 · requirement · - · [Explicit semantic core](#source-88bce68f0e4c15ceff65) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:564
+- LIM-SAS-RQ-403 · requirement · - · [Identity spelling](#source-060667cd123825d7b6c7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:565
+- LIM-SAS-RQ-404 · requirement · - · [Formatting laws](#source-fb18bd065884eab2ef34) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:566
+- LIM-SAS-RQ-405 · requirement · - · [Measurement boundary](#source-fbbd6647221d5c5fbe76) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:567
+- LIM-SAS-RQ-406 · requirement · - · [Transforms — rewrite calculus and the macro system](#source-eaa5ddc0e78871ea309c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:568
+- LIM-SAS-RQ-407 · requirement · - · [Part VII — Transformation and macro system](#source-1c094c13e3f787e4f24b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:569
+- LIM-SAS-RQ-408 · requirement · - · [Governing interface](#source-8bbe92fbb23d23d762cf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:570
+- LIM-SAS-RQ-409 · requirement · - · [Protocol — editor boundary, Liminal Document Protocol, and deployment](#source-45c18bb44c9ef784b372) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:571
+- LIM-SAS-RQ-410 · requirement · - · [Part X — Deployment surface](#source-354a4b35ac26d32603eb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:572
+- LIM-SAS-RQ-411 · requirement · - · [Part XI — Editors, protocols, and interaction modes](#source-eb0da5eebf22e9466df9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:573
+- LIM-SAS-RQ-412 · requirement · - · [Summary](#source-bda03ed6197581c36120) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:574
+- LIM-SAS-RQ-413 · requirement · - · [Guide-level explanation](#source-16d2270e1c897450b4be) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:575
+- LIM-SAS-RQ-414 · requirement · - · [Reference-level explanation](#source-7c195fa078b769cf4d7b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:576
+- LIM-SAS-RQ-415 · requirement · - · [Conformance impact](#source-9c3f6f105b57ff8d2fbf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:577
+- LIM-SAS-RQ-416 · requirement · - · [Drawbacks](#source-6abd0a9de782329a08f8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:578
+- LIM-SAS-RQ-417 · requirement · - · [Unresolved questions](#source-2d7a4da9c750a339999c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:579
+- LIM-SAS-RQ-418 · requirement · - · [Decision](#source-743ad9642f5397e33293) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:580
+- LIM-SAS-RQ-419 · requirement · - · [Consequences](#source-0f926f92653e390c38b8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:581
+- LIM-SAS-RQ-420 · requirement · - · [Decision](#source-2513a07378f18f2b69d1) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:582
+- LIM-SAS-RQ-421 · requirement · - · [Consequences](#source-a3eb2532fc34f9321943) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:583
+- LIM-SAS-RQ-422 · requirement · - · [Decision](#source-dff0ed66938d4c8daf13) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:584
+- LIM-SAS-RQ-423 · requirement · - · [Consequences](#source-25d60159a0db956748b6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:585
+- LIM-SAS-RQ-424 · requirement · - · [Decision](#source-c3d2d338e6de6bb02084) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:586
+- LIM-SAS-RQ-425 · requirement · - · [Consequences](#source-dcfe7f7c9b57993d8ce1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:587
+- LIM-SAS-RQ-426 · requirement · - · [Decision](#source-8fdbc4a135fdee4cd1ea) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:588
+- LIM-SAS-RQ-427 · requirement · - · [Consequences](#source-da8f9d02812bf2da83ff) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:589
+- LIM-SAS-RQ-428 · requirement · - · [Decision](#source-ba4fab2b4ea39e7ebba0) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:590
+- LIM-SAS-RQ-429 · requirement · - · [Consequences](#source-51a50e4fe9e3cdc3b178) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:591
+- LIM-SAS-RQ-430 · requirement · - · [Decision](#source-e3c017eb8b460d8bfe06) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:592
+- LIM-SAS-RQ-431 · requirement · - · [Consequences](#source-75f72718b3fa0476162f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:593
+- LIM-SAS-RQ-432 · requirement · - · [Decision](#source-987f66d9c72b69f3e3e5) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:594
+- LIM-SAS-RQ-433 · requirement · - · [Consequences](#source-6a2c9b341e775c41afba) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:595
+- LIM-SAS-RQ-434 · requirement · - · [Decision](#source-bdac17c6315607835cca) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:596
+- LIM-SAS-RQ-435 · requirement · - · [Amendment log](#source-83c995c624074bae33a3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:597
+- LIM-SAS-RQ-436 · requirement · - · [Consequences](#source-fa600c352df6b543b9b2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:598
+- LIM-SAS-RQ-437 · requirement · - · [Decision](#source-b6c463e4a45fd3326e69) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:599
+- LIM-SAS-RQ-438 · requirement · - · [Consequences](#source-63510e9177ab66f1c415) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:600
+- LIM-SAS-RQ-439 · requirement · - · [Decision](#source-58de8faacc608ed56b11) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:601
+- LIM-SAS-RQ-440 · requirement · - · [Consequences](#source-6c7cf50c681036ce857e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:602
+- LIM-SAS-RQ-441 · requirement · - · [Decision](#source-ffa5391534c9ca08defc) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:603
+- LIM-SAS-RQ-442 · requirement · - · [Consequences](#source-d678178218058f710cd5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:604
+- LIM-SAS-RQ-443 · requirement · - · [Decision](#source-c52e5c63f601bd419f86) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:605
+- LIM-SAS-RQ-444 · requirement · - · [Consequences](#source-4969f7f15b135d9608d6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:606
+- LIM-SAS-RQ-445 · requirement · - · [Final gate results](#source-6ec065c939b20c1cfbea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:607
+- LIM-SAS-RQ-446 · requirement · - · [Decision](#source-a15238ce0343279f1158) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:608
+- LIM-SAS-RQ-447 · requirement · - · [Consequences](#source-c9b65aaa901a3cbc1734) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:609
+- LIM-SAS-RQ-448 · requirement · - · [Appendix A — killer-experiment outcomes](#source-bc220ccffb6c09b31552) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:610
+- LIM-SAS-RQ-449 · requirement · - · [Appendix B — identity evidence](#source-1547914c34d8ec3efb8b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:611
+- LIM-SAS-RQ-450 · requirement · - · [Appendix C — projection and held-out scorecard evidence](#source-7636a3d08ccb9cfc35e4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:612
+- LIM-SAS-RQ-451 · requirement · - · [Appendix D — amendment-ledger disposition](#source-dd9463bee7f6a9aeeb5b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:613
+- LIM-SAS-RQ-452 · requirement · - · [Appendix E — constitutional shape audit](#source-e61a45fba23625191f60) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:614
+- LIM-SAS-RQ-453 · requirement · - · [Decision](#source-33edacd4984dcf806298) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:615
+- LIM-SAS-RQ-454 · requirement · - · [Consequences](#source-38ef5c00290e36ac859c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:616
+- LIM-SAS-RQ-455 · requirement · - · [Decision](#source-344569f8649872bd039b) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:617
+- LIM-SAS-RQ-456 · requirement · - · [Consequences](#source-adf7a4578b4f010f85d2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:618
+- LIM-SAS-RQ-457 · requirement · - · [Amendments](#source-9b07320c0d2b093b5a07) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:619
+- LIM-SAS-RQ-458 · requirement · - · [Decision](#source-2c91d4224b2045844a7a) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:620
+- LIM-SAS-RQ-459 · requirement · - · [Consequences](#source-ebb1f5b210061d1a8bea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:621
+- LIM-SAS-RQ-460 · requirement · - · [Decision](#source-bd8e286f6ac174fb403e) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:622
+- LIM-SAS-RQ-461 · requirement · - · [Consequences](#source-4914ab1a93cac114ac46) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:623
+- LIM-SAS-RQ-462 · requirement · - · [Decision](#source-761ffb7b319da8eeb630) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:624
+- LIM-SAS-RQ-463 · requirement · - · [Consequences](#source-843cc19a897d0f8156c6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:625
+- LIM-SAS-RQ-464 · requirement · - · [Disposition matrix](#source-5d55c24dcc07f0d8a3e6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:626
+- LIM-SAS-RQ-465 · requirement · - · [Decision](#source-7e2dc0bea3d94e3c5bea) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:627
+- LIM-SAS-RQ-466 · requirement · - · [Consequences](#source-2834897a9dfe081fde7a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:628
+- LIM-SAS-RQ-467 · requirement · - · [Decision](#source-cf4ee49bc8a9a46e8340) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:629
+- LIM-SAS-RQ-468 · requirement · - · [1. Two execution lanes](#source-d0e26de9f5ded208bc63) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:630
+- LIM-SAS-RQ-469 · requirement · - · [Qualification provenance amendment (2026-08-12)](#source-47c2c84e6356f35faaaf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:631
+- LIM-SAS-RQ-470 · requirement · - · [2. Bidirectional requirements traceability](#source-0dc24b88725255aab7ae) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:632
+- LIM-SAS-RQ-471 · requirement · - · [3. Tests of the tests](#source-a9bb6521a440eba29a20) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:633
+- LIM-SAS-RQ-472 · requirement · - · [4. Generated, metamorphic, and fuzz evidence](#source-f9ca81571b0b546695fb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:634
+- LIM-SAS-RQ-473 · requirement · - · [5. Oracle and fault independence](#source-9dd91a85be5fa75b712b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:635
+- LIM-SAS-RQ-474 · requirement · - · [6. Independent adversarial review](#source-58d1a959ef6ed175f9dd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:636
+- LIM-SAS-RQ-475 · requirement · - · [7. Bounded campaign and residual risk](#source-9a6bffe65b8f771e9fd3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:637
+- LIM-SAS-RQ-476 · requirement · - · [Consequences](#source-f167e842a5042a8484a6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:638
+- LIM-SAS-RQ-477 · requirement · - · [Decision](#source-2148f4c9e99db739c8eb) (normative-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:639
+- LIM-SAS-RQ-478 · requirement · - · [HAQP-1a — provable before Phase 1](#source-ef0b6e49c5c561b1f76b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:640
+- LIM-SAS-RQ-479 · requirement · - · [HAQP-1b — the mutation requirement, deferred to M24](#source-e9c295f4f14956dde4d3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:641
+- LIM-SAS-RQ-480 · requirement · - · [What this does not permit](#source-9704129039889f88f55e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:642
+- LIM-SAS-RQ-481 · requirement · - · [Consequences](#source-7a2dd6f4632eacb730ee) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:643
+- LIM-SAS-RQ-482 · requirement · - · [Execution protocol — the executor rulebook](#source-d458f0d7e36c453c085c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:644
+- LIM-SAS-RQ-483 · requirement · - · [1. Definition of done](#source-42bfb60ceb9a572d1646) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:645
+- LIM-SAS-RQ-484 · requirement · - · [2. API-freeze rule](#source-5dbf013eebfb973af8e4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:646
+- LIM-SAS-RQ-485 · requirement · - · [3. Ambiguity procedure](#source-9f33f809bd92d1d276ee) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:647
+- LIM-SAS-RQ-486 · requirement · - · [4. The mechanical loop](#source-312e6d6e6945c7b92c85) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:648
+- LIM-SAS-RQ-487 · requirement · - · [5. Standing prohibitions](#source-a5abd8b119a8c97ae952) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:649
+- LIM-SAS-RQ-488 · requirement · - · [6. Commit conventions](#source-fbd8deab77ac1793ce16) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:650
+- LIM-SAS-RQ-489 · requirement · - · [7. Executor tiers](#source-49371b0fe52b13f3da5a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:651
+- LIM-SAS-RQ-490 · requirement · - · [8. Shared conventions all orders rely on](#source-ad34c4de980c163ce0a8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:652
+- LIM-SAS-RQ-491 · requirement · - · [M01 — Injector lethality + lock hardening (v4 §92; R4 §10; implementation-plan §2 M1, §3)](#source-96abafa1fb4eacdfd8e6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:653
+- LIM-SAS-RQ-492 · requirement · - · [Scope](#source-3eb470889e37c0eb7196) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:654
+- LIM-SAS-RQ-493 · requirement · - · [Frozen surfaces](#source-2acbfd18736604060739) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:655
+- LIM-SAS-RQ-494 · requirement · - · [Pre-made decisions](#source-8b9740eaf439f5e2ac5d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:656
+- LIM-SAS-RQ-495 · requirement · - · [Algorithms](#source-2bdc4001ad1ce9b7ceac) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:657
+- LIM-SAS-RQ-496 · requirement · - · [Exit gate](#source-d4c67da06deb3ccb5529) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:658
+- LIM-SAS-RQ-830 · requirement · - · [Predicted `just gates` delta](#source-77b26543fb37bce68e12) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:659
+- LIM-SAS-RQ-497 · requirement · - · [Steps](#source-dcf667613ea0f30bf78b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:660
+- LIM-SAS-RQ-498 · requirement · - · [Amendments](#source-5e74194e6ed70097514a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:661
+- LIM-SAS-RQ-499 · requirement · - · [Exit criteria](#source-6a6f62f97689656477cf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:662
+- LIM-SAS-RQ-500 · requirement · - · [M02 — Killer #1: ILRP coordinator + full crash matrix (v4 §7.8, §92; R4 §7, §10)](#source-dc6b8f990cf3f9845a40) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:663
+- LIM-SAS-RQ-501 · requirement · - · [Scope](#source-3f671fa20b5850d9f483) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:664
+- LIM-SAS-RQ-502 · requirement · - · [Frozen surfaces](#source-118ea06576a1716be7c7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:665
+- LIM-SAS-RQ-503 · requirement · - · [Pre-made decisions](#source-ecf9474dbb34c1d1f668) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:666
+- LIM-SAS-RQ-504 · requirement · - · [Data schemas](#source-40006f8d903d62b3ffdd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:667
+- LIM-SAS-RQ-505 · requirement · - · [A. `IlrpDriver::prepare`](#source-c25ab9169ceea66fcee1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:668
+- LIM-SAS-RQ-506 · requirement · - · [B. `IlrpDriver::run` + internal `advance` (D02.1)](#source-8ef38d9f96d94126957f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:669
+- LIM-SAS-RQ-507 · requirement · - · [C. `FsExecutor` (crates/liminal-daemon/src/executor.rs)](#source-d778f06119c9428e144c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:670
+- LIM-SAS-RQ-508 · requirement · - · [D. `recover_all` (v4 §7.8 step 5) — with per-branch idempotence argument](#source-6b5961a6b74105c060e1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:671
+- LIM-SAS-RQ-509 · requirement · - · [E. World digest (crates/liminal-daemon/src/digest.rs)](#source-affc99e04b7b9a932cab) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:672
+- LIM-SAS-RQ-510 · requirement · - · [F. `liminald exec` / `recover` (crates/liminal-daemon/src/runner.rs)](#source-e2b365d83a08fe9d5b12) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:673
+- LIM-SAS-RQ-511 · requirement · - · [G. `ToyRun` bodies (conformance/src/harness.rs) + `lim-toy`](#source-7f9c7500f6f0cd7fef17) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:674
+- LIM-SAS-RQ-512 · requirement · - · [Exit gate](#source-e67170646e1fa62b5aeb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:675
+- LIM-SAS-RQ-831 · requirement · - · [Predicted `just gates` delta](#source-4f8e9d57ffdbe70b3882) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:676
+- LIM-SAS-RQ-513 · requirement · - · [Steps](#source-abaf974b758ca46240ea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:677
+- LIM-SAS-RQ-514 · requirement · - · [Amendments](#source-0f0428c33260850d5dea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:678
+- LIM-SAS-RQ-515 · requirement · - · [Discovered gaps](#source-c056428659a299a1520b) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:679
+- LIM-SAS-RQ-516 · requirement · - · [Exit criteria](#source-3a34e7566829d1b2c8f4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:680
+- LIM-SAS-RQ-517 · requirement · - · [M03 — Interpretive Jurisdiction: two profiles, Contracts as data, silent checker (v4 §7.3, §7.6, §7.9; R4 §3; Law 3B/3E)](#source-99975fd2dc77b060cecd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:681
+- LIM-SAS-RQ-518 · requirement · - · [Scope](#source-5dda1e34b091cde07379) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:682
+- LIM-SAS-RQ-519 · requirement · - · [Frozen surfaces](#source-0a32610498a18ba85aa3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:683
+- LIM-SAS-RQ-520 · requirement · - · [Pre-made decisions](#source-2aea883c8462b8942c58) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:684
+- LIM-SAS-RQ-521 · requirement · - · [Data schemas](#source-239aa962f6c2dc44bc24) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:685
+- LIM-SAS-RQ-522 · requirement · - · [A. Contract literals (returned verbatim by `contract_for`)](#source-b0ce30cb549897c63ccb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:686
+- LIM-SAS-RQ-523 · requirement · - · [B. `grade_of(subject)` (new fn in checker.rs, used by Q4)](#source-1734d978418bbf9b0a84) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:687
+- LIM-SAS-RQ-524 · requirement · - · [C. Checker Q1–Q8](#source-71877dc8b00463f3d6e8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:688
+- LIM-SAS-RQ-525 · requirement · - · [D. Finding-code table (codes internal; UI renders everyday language, R4 §3)](#source-89e8d7d15e08207b4758) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:689
+- LIM-SAS-RQ-526 · requirement · - · [E. CLI](#source-f432b2de7bd5785970c9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:690
+- LIM-SAS-RQ-527 · requirement · - · [Exit gate](#source-80f9cb0a836cdef09709) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:691
+- LIM-SAS-RQ-832 · requirement · - · [Predicted `just gates` delta](#source-d9a16686a85b1f650c58) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:692
+- LIM-SAS-RQ-528 · requirement · - · [Steps](#source-9c112b197585541b647d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:693
+- LIM-SAS-RQ-529 · requirement · - · [Amendments](#source-cc13c089ada0945845d0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:694
+- LIM-SAS-RQ-530 · requirement · - · [Discovered gaps](#source-65bf5cceba533f97a3e7) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:695
+- LIM-SAS-RQ-531 · requirement · - · [Exit criteria](#source-4ed8c2d7a7cd0953afae) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:696
+- LIM-SAS-RQ-532 · requirement · - · [M04 — Killer #2: repair DAGs, determinism ≠ safety, revert, Promotion unification (v4 §7.7; R4 §4–6, §11.3)](#source-769801101be8d11e33f6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:697
+- LIM-SAS-RQ-533 · requirement · - · [Scope](#source-c9dad50ef83bac5d40c6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:698
+- LIM-SAS-RQ-534 · requirement · - · [Frozen surfaces](#source-c767930869c2dad3ee93) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:699
+- LIM-SAS-RQ-535 · requirement · - · [Pre-made decisions](#source-b205c4477ebf19381963) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:700
+- LIM-SAS-RQ-536 · requirement · - · [Data schemas](#source-6dd308acba1def542df2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:701
+- LIM-SAS-RQ-537 · requirement · - · [A. Plan builders](#source-a8e710f9b37d8c59cf2c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:702
+- LIM-SAS-RQ-538 · requirement · - · [B. `Checker::evaluate_repair` — the full v4 §7.7 conjunction (replaces M03's skeleton)](#source-7afe8baafc79da634202) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:703
+- LIM-SAS-RQ-539 · requirement · - · [C. `ClientSession::save` (ends in the ONE IlrpDriver — R4 §4)](#source-0f3bb46875d0201d519b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:704
+- LIM-SAS-RQ-540 · requirement · - · [D. `plan_undo` + `lim repair undo`](#source-beef1ac115d452ee976e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:705
+- LIM-SAS-RQ-541 · requirement · - · [E. `lim repairs` output (zero records + zero nonterminal intents → zero bytes, exit 0)](#source-3142340b9ef4f8fa1687) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:706
+- LIM-SAS-RQ-542 · requirement · - · [F. Promotion-equivalence harness](#source-e25fb45ec1f4d189886f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:707
+- LIM-SAS-RQ-543 · requirement · - · [Exit gate](#source-96897009b1c7573e7f0a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:708
+- LIM-SAS-RQ-833 · requirement · - · [Predicted `just gates` delta](#source-2665819af63fde76f5e6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:709
+- LIM-SAS-RQ-544 · requirement · - · [Steps](#source-8a82c34b0c5eca8d9b8a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:710
+- LIM-SAS-RQ-545 · requirement · - · [Amendments](#source-3a8e32816b8850a0e025) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:711
+- LIM-SAS-RQ-546 · requirement · - · [Discovered gaps](#source-a6b6d78f9b28c8e5b157) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:712
+- LIM-SAS-RQ-547 · requirement · - · [Execution status](#source-a3ade3d622dd0498202c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:713
+- LIM-SAS-RQ-548 · requirement · - · [Exit criteria](#source-ad8113223576eff64cff) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:714
+- LIM-SAS-RQ-549 · requirement · - · [M05 — Overlay lifecycle, Reconciliation Queue, offline Holder (v4 §7.10; R4 §2.3, §9; Law 3B/3I)](#source-61bb2ec9941a4ecb7700) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:715
+- LIM-SAS-RQ-550 · requirement · - · [Scope](#source-18a27ab1ab325ebdd18c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:716
+- LIM-SAS-RQ-551 · requirement · - · [Frozen surfaces](#source-989ae9f8573736150033) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:717
+- LIM-SAS-RQ-552 · requirement · - · [Pre-made decisions](#source-23a7e1c13d51e5b9cc13) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:718
+- LIM-SAS-RQ-553 · requirement · - · [Data schemas](#source-0aede27f0238bf70bd24) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:719
+- LIM-SAS-RQ-554 · requirement · - · [A. `ReconciliationQueue::upsert_coalesced`](#source-027855aaf19e52c3dcd3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:720
+- LIM-SAS-RQ-555 · requirement · - · [B. `sweep_overlays` (runs at workspace open after recovery, after every](#source-9930759d88c542b0fc2a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:721
+- LIM-SAS-RQ-556 · requirement · - · [C. `lim overlays` output (everyday vocabulary ONLY — R4 §3)](#source-edc65a4f5dba95f1b40d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:722
+- LIM-SAS-RQ-557 · requirement · - · [D. `no_agenda_symbols` (mechanical enforcement of prohibition #4)](#source-3120199c411561ef7385) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:723
+- LIM-SAS-RQ-558 · requirement · - · [Exit gate](#source-f645f9086fcd593b3a3d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:724
+- LIM-SAS-RQ-834 · requirement · - · [Predicted `just gates` delta](#source-bea462ffbf5b3596fdf9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:725
+- LIM-SAS-RQ-559 · requirement · - · [Steps](#source-7296ccbd8bb3f8f4efcd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:726
+- LIM-SAS-RQ-560 · requirement · - · [Amendments](#source-98abf3414224a057ae7e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:727
+- LIM-SAS-RQ-561 · requirement · - · [Discovered gaps](#source-751710b042976983731c) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:728
+- LIM-SAS-RQ-562 · requirement · - · [Exit criteria](#source-f50630a7eead7840ba6b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:729
+- LIM-SAS-RQ-563 · requirement · - · [M06 — Killer #3: Basis Perspectives, anti-chimera, component invalidation (v4 §7.5; R4 §8, §10; Law 3D/3J)](#source-43ea330d216eadbf6254) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:730
+- LIM-SAS-RQ-564 · requirement · - · [Scope](#source-371d8c8cdf13f2d47354) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:731
+- LIM-SAS-RQ-565 · requirement · - · [Frozen surfaces](#source-f574a698f0cfea7294ab) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:732
+- LIM-SAS-RQ-566 · requirement · - · [Pre-made decisions](#source-2d7b2515eb5a8677bcde) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:733
+- LIM-SAS-RQ-567 · requirement · - · [Data schemas](#source-c19d92f158f02c54040e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:734
+- LIM-SAS-RQ-568 · requirement · - · [A. `resolve(inputs, perspective, at)` — every v4 §7.5 rule](#source-9c56be2e6e2a26399040) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:735
+- LIM-SAS-RQ-569 · requirement · - · [B. Buffer generation production](#source-1680c707d267174dcb6d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:736
+- LIM-SAS-RQ-570 · requirement · - · [Exit gate](#source-7284818895491cc481e8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:737
+- LIM-SAS-RQ-835 · requirement · - · [Predicted `just gates` delta](#source-386b2fa8fb10a1127de2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:738
+- LIM-SAS-RQ-571 · requirement · - · [Steps](#source-8b3b4bdf87c10e11f239) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:739
+- LIM-SAS-RQ-572 · requirement · - · [Amendments](#source-c7c32f9ba2a07a0a8fed) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:740
+- LIM-SAS-RQ-573 · requirement · - · [Discovered gaps](#source-3627d3d91595130f70f2) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:741
+- LIM-SAS-RQ-574 · requirement · - · [Exit criteria](#source-77c2a2d2dbf7b1ae258d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:742
+- LIM-SAS-RQ-575 · requirement · - · [M07 — Killer #4: persistent-identity torture corpus (v4 §19, §-1.1; Law 12/13)](#source-48d70228d68e004b3fdf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:743
+- LIM-SAS-RQ-576 · requirement · - · [Scope](#source-501f3fe9b063314ef907) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:744
+- LIM-SAS-RQ-577 · requirement · - · [Frozen surfaces](#source-0dde7fe1ab84c389e85d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:745
+- LIM-SAS-RQ-578 · requirement · - · [Pre-made decisions](#source-9e39ff0a096b89192ddb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:746
+- LIM-SAS-RQ-579 · requirement · - · [Data schemas](#source-b4be9bebf867924d4154) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:747
+- LIM-SAS-RQ-580 · requirement · - · [A. The six strategies (observation → outcome, deterministic)](#source-de225f97219f1941e075) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:748
+- LIM-SAS-RQ-581 · requirement · - · [B. The eleven operations (exact seeded mutations)](#source-3c125ee31803c1c95e12) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:749
+- LIM-SAS-RQ-582 · requirement · - · [C. Hermetic git runbook (`gitenv.rs`)](#source-f914a5cf814f325090ba) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:750
+- LIM-SAS-RQ-583 · requirement · - · [D. Grading + matrix](#source-9e2e1c7be64daf6df478) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:751
+- LIM-SAS-RQ-584 · requirement · - · [E. `claims_never_exceed_evidence` (`claims.rs`)](#source-6eeb9c334df5a24e4e6c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:752
+- LIM-SAS-RQ-585 · requirement · - · [Exit gate](#source-94fd7d266a7f1b718518) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:753
+- LIM-SAS-RQ-836 · requirement · - · [Predicted `just gates` delta](#source-f36e87d6930e0e0a70eb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:754
+- LIM-SAS-RQ-586 · requirement · - · [Steps](#source-a40b8b7f6b52df52dfe5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:755
+- LIM-SAS-RQ-587 · requirement · - · [Amendments](#source-f7180d9b40bfa1d986f1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:756
+- LIM-SAS-RQ-588 · requirement · - · [Discovered gaps](#source-72e63540af045d92e6ec) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:757
+- LIM-SAS-RQ-589 · requirement · - · [Exit criteria](#source-f54604ea50542feae2f9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:758
+- LIM-SAS-RQ-590 · requirement · - · [M08 — Revision, Basis selection, and invalidation prototype (v4 §-1.3, §24/§24.1, §8.6)](#source-3cc344af88b23ad88d21) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:759
+- LIM-SAS-RQ-591 · requirement · - · [Scope](#source-d27db76276fd0bea9b82) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:760
+- LIM-SAS-RQ-592 · requirement · - · [Frozen surfaces](#source-fc3e204bfd9f0a7cc398) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:761
+- LIM-SAS-RQ-593 · requirement · - · [Pre-made decisions](#source-4688f71b3f3efe19b9fc) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:762
+- LIM-SAS-RQ-594 · requirement · - · [Data schemas](#source-78e603494642d05cabe2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:763
+- LIM-SAS-RQ-595 · requirement · - · [A. The four queries (`liminal-daemon/src/queries.rs`, each `impl liminal_query::Query`)](#source-04eb33252ae9a4a4cc70) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:764
+- LIM-SAS-RQ-596 · requirement · - · [B. Inject flow (one transaction)](#source-a503e4d0a2f2a4335659) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:765
+- LIM-SAS-RQ-597 · requirement · - · [C. Freeze/replay harness (`conformance/src/replay.rs`)](#source-4c4a3633bc5060c7c53a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:766
+- LIM-SAS-RQ-598 · requirement · - · [Exit gate](#source-2cb53daa158cbed40437) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:767
+- LIM-SAS-RQ-837 · requirement · - · [Predicted `just gates` delta](#source-537eb027ce51e06b6e07) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:768
+- LIM-SAS-RQ-599 · requirement · - · [Steps](#source-8f51d95e22c2b01d90b0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:769
+- LIM-SAS-RQ-600 · requirement · - · [Amendments](#source-940e1610023282bc50c6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:770
+- LIM-SAS-RQ-601 · requirement · - · [Discovered gaps](#source-f9ab6128767586d7fb16) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:771
+- LIM-SAS-RQ-602 · requirement · - · [Exit criteria](#source-a1aed37b5d9b6f635af9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:772
+- LIM-SAS-RQ-603 · requirement · - · [M09 — Annotated-source + rich-editing spikes (v4 §-1.2, §8.4, §8.5; R4 §11.6) — HARD 2-WEEK BOX](#source-4596af387e3681f9926d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:773
+- LIM-SAS-RQ-604 · requirement · - · [Scope](#source-0ed856e20e11c6f578c1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:774
+- LIM-SAS-RQ-605 · requirement · - · [Frozen surfaces](#source-c06821f78bc26c4846ad) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:775
+- LIM-SAS-RQ-606 · requirement · - · [Pre-made decisions](#source-9d65c5a76f6a85a07229) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:776
+- LIM-SAS-RQ-607 · requirement · - · [Data schemas](#source-e963c81702f2cb460f55) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:777
+- LIM-SAS-RQ-608 · requirement · - · [Algorithms](#source-77220cc6df43da678521) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:778
+- LIM-SAS-RQ-609 · requirement · - · [Exit gate](#source-757ffd6c52b32e25b564) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:779
+- LIM-SAS-RQ-838 · requirement · - · [Predicted `just gates` delta](#source-9d299b461e7a9167ea81) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:780
+- LIM-SAS-RQ-610 · requirement · - · [Steps](#source-754442bbcb528756b530) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:781
+- LIM-SAS-RQ-611 · requirement · - · [Amendments](#source-0197b5083117351178a5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:782
+- LIM-SAS-RQ-612 · requirement · - · [Discovered gaps](#source-6f689c3a36a9dc1e0d93) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:783
+- LIM-SAS-RQ-613 · requirement · - · [M09.7 verdict (recorded at box expiry, 2026-07-18 — T1, user-ratified)](#source-6b6dab200bb2480c9949) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:784
+- LIM-SAS-RQ-614 · requirement · - · [Exit criteria](#source-667cba300553e1af0067) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:785
+- LIM-SAS-RQ-615 · requirement · - · [M10 — Pandoc adapter-boundary spike (v4 §-1.4, §14, §8.4; Law 8)](#source-f3b91cf9cad7de85e059) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:786
+- LIM-SAS-RQ-616 · requirement · - · [Scope](#source-9b5a25afb39ffbe32e79) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:787
+- LIM-SAS-RQ-617 · requirement · - · [Frozen surfaces](#source-82baceb8e1993c25af8f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:788
+- LIM-SAS-RQ-618 · requirement · - · [Pre-made decisions](#source-3e2fed3a5f4458592123) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:789
+- LIM-SAS-RQ-619 · requirement · - · [Data schemas](#source-33b52132c8b4fce29057) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:790
+- LIM-SAS-RQ-620 · requirement · - · [Algorithms](#source-9286cac7c5c455c15fc2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:791
+- LIM-SAS-RQ-621 · requirement · - · [Exit gate](#source-3a799c8fae88e25f83ba) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:792
+- LIM-SAS-RQ-839 · requirement · - · [Predicted `just gates` delta](#source-a92ae78c8a1fa2c7b079) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:793
+- LIM-SAS-RQ-622 · requirement · - · [Steps](#source-31a8cde6e9b933daaf02) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:794
+- LIM-SAS-RQ-623 · requirement · - · [Amendments (discovered gaps first)](#source-57c3ed8a2a01079b628e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:795
+- LIM-SAS-RQ-624 · requirement · - · [Discovered gaps](#source-c7298f9123590524b82f) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:796
+- LIM-SAS-RQ-625 · requirement · - · [Exit criteria](#source-2abba6348eca79867682) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:797
+- LIM-SAS-RQ-626 · requirement · - · [M11 — Held-out ergonomics + adversarial trace harness (v4 §-1.5, §7.4; R4 §2) — the denominator freeze](#source-dcd0e4291a2c0ed23126) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:798
+- LIM-SAS-RQ-627 · requirement · - · [Scope](#source-b25951e2b50e80b8012a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:799
+- LIM-SAS-RQ-628 · requirement · - · [Frozen surfaces](#source-0916a70cc982aeb704c4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:800
+- LIM-SAS-RQ-629 · requirement · - · [Pre-made decisions](#source-e58847febe6b4a2e32be) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:801
+- LIM-SAS-RQ-630 · requirement · - · [Data schemas](#source-b7ffc965b8171eea7f71) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:802
+- LIM-SAS-RQ-631 · requirement · - · [A. Event → Jurisdiction-sensitive-operation counting (every type decided)](#source-d3a8df42402d67d81753) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:803
+- LIM-SAS-RQ-632 · requirement · - · [B. Importers / generators (`tracegen` bin, five subcommands)](#source-a7dbcd155c9cf198834c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:804
+- LIM-SAS-RQ-633 · requirement · - · [C. Pipeline (`conformance/src/{trace.rs, denominator.rs, pipeline.rs}`)](#source-33402bf8d77adbbdc7e3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:805
+- LIM-SAS-RQ-634 · requirement · - · [D. Corpus assembly + lock (runbook)](#source-6304e992709190db2ce4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:806
+- LIM-SAS-RQ-635 · requirement · - · [Exit gate](#source-c3dcb7c7f09aef03fa65) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:807
+- LIM-SAS-RQ-840 · requirement · - · [Predicted `just gates` delta](#source-75e5f33bc2f28e0a8047) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:808
+- LIM-SAS-RQ-636 · requirement · - · [Steps](#source-150af8ff2953892e2e7d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:809
+- LIM-SAS-RQ-637 · requirement · - · [Amendments](#source-7d24e9097ffef1ec7857) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:810
+- LIM-SAS-RQ-638 · requirement · - · [Discovered gaps](#source-dd73ef1d70d23395cffe) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:811
+- LIM-SAS-RQ-639 · requirement · - · [Exit criteria](#source-582e1badf37d8181357d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:812
+- LIM-SAS-RQ-640 · requirement · - · [M12 — Final Phase -1 gate review (v4 Part XXII final gate)](#source-9dfaa2daeb1e189efc32) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:813
+- LIM-SAS-RQ-641 · requirement · - · [Scope](#source-b959024ba227d4401751) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:814
+- LIM-SAS-RQ-642 · requirement · - · [Frozen surfaces](#source-4f9b52129c2912810bbe) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:815
+- LIM-SAS-RQ-643 · requirement · - · [Pre-made decisions](#source-4958d17a07f50ce7a82c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:816
+- LIM-SAS-RQ-644 · requirement · - · [Data schemas](#source-bb3b6876d9d8786c6b71) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:817
+- LIM-SAS-RQ-645 · requirement · - · [A. `conformance/tests/gate_final.rs` — bullet → test → concrete assertion](#source-7eb0812c0dca980841cf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:818
+- LIM-SAS-RQ-646 · requirement · - · [B. ADR audit checklist (each → explicit yes/no; "no" = shape survived](#source-9cf4cb506a621b8c1c81) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:819
+- LIM-SAS-RQ-647 · requirement · - · [C. Go/no-go ADR structure](#source-75849fd10837b022c4ea) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:820
+- LIM-SAS-RQ-648 · requirement · - · [Exit gate](#source-656cf1a7443cace682ad) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:821
+- LIM-SAS-RQ-841 · requirement · - · [Predicted `just gates` delta](#source-26bdc1b46813d2319bf0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:822
+- LIM-SAS-RQ-649 · requirement · - · [Steps](#source-3b9f468905b6205a7fde) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:823
+- LIM-SAS-RQ-650 · requirement · - · [Amendments](#source-e5825f460168477734bd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:824
+- LIM-SAS-RQ-651 · requirement · - · [Discovered gaps](#source-777c14f296bb1e51e6bd) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:825
+- LIM-SAS-RQ-652 · requirement · - · [Exit criteria](#source-56d6b779da8412eb5e91) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:826
+- LIM-SAS-RQ-653 · requirement · - · [M13 — Constitutional kernel and governed examples (v4 §§1–8, §19, Part XXII Phase 0)](#source-be1ca76273f98fa95cb7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:827
+- LIM-SAS-RQ-654 · requirement · - · [Scope](#source-6bb7f9babe07726bbcee) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:828
+- LIM-SAS-RQ-655 · requirement · - · [Frozen surfaces](#source-5a9b01e8cd852d2d59c5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:829
+- LIM-SAS-RQ-656 · requirement · - · [Pre-made decisions](#source-35f230fdc6cbb716a544) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:830
+- LIM-SAS-RQ-657 · requirement · - · [Data schemas](#source-18fd5e3affc35a687112) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:831
+- LIM-SAS-RQ-658 · requirement · - · [Algorithms](#source-df954a72d1323a73855f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:832
+- LIM-SAS-RQ-659 · requirement · - · [Exit gate](#source-788fc76f69addf6d513a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:833
+- LIM-SAS-RQ-842 · requirement · - · [Predicted `just gates` delta](#source-555133740ef79b0238d9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:834
+- LIM-SAS-RQ-660 · requirement · - · [Steps](#source-044392b292909efefee6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:835
+- LIM-SAS-RQ-661 · requirement · - · [Exit criteria](#source-152ce1bf8d42a355003b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:836
+- LIM-SAS-RQ-662 · requirement · - · [M14 — Repair, recovery, Overlay, and Basis laws (v4 §§7.5, 7.7–7.10; R4 §§4–9)](#source-455e4cc627690b76dfc3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:837
+- LIM-SAS-RQ-663 · requirement · - · [Scope](#source-96c5897bf01e7d410c80) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:838
+- LIM-SAS-RQ-664 · requirement · - · [Frozen surfaces](#source-b30382d6d42b655630c9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:839
+- LIM-SAS-RQ-665 · requirement · - · [Pre-made decisions](#source-a18ddeeef536391c614a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:840
+- LIM-SAS-RQ-666 · requirement · - · [Data schemas](#source-9606e4fbe6f1499b2e4d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:841
+- LIM-SAS-RQ-667 · requirement · - · [Algorithms](#source-a627655f2450d40e537b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:842
+- LIM-SAS-RQ-668 · requirement · - · [Exit gate](#source-aa380676b221448ba9cf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:843
+- LIM-SAS-RQ-843 · requirement · - · [Predicted `just gates` delta](#source-b56f383779a2f4b0792f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:844
+- LIM-SAS-RQ-669 · requirement · - · [Steps](#source-b7599a8f8599cc25eec8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:845
+- LIM-SAS-RQ-670 · requirement · - · [Exit criteria](#source-fd4919221143707420cc) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:846
+- LIM-SAS-RQ-671 · requirement · - · [M15 — Identity, projection, transform contracts, and Phase 1 boundary ADRs (v4 §§8, 14, 19, 119–125)](#source-0d6dc06e3a11dedba156) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:847
+- LIM-SAS-RQ-672 · requirement · - · [Scope](#source-63bd9b30f7fa2fa4d3c5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:848
+- LIM-SAS-RQ-673 · requirement · - · [Frozen surfaces](#source-5a1aa4c04a73dac8ab38) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:849
+- LIM-SAS-RQ-674 · requirement · - · [Pre-made decisions](#source-28052a925f2e8a79478d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:850
+- LIM-SAS-RQ-675 · requirement · - · [Data schemas](#source-4630b8006aa3352c2d41) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:851
+- LIM-SAS-RQ-676 · requirement · - · [Algorithms](#source-5a31225c4c452b4a447b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:852
+- LIM-SAS-RQ-677 · requirement · - · [Exit gate](#source-a2ddbcbd3352f8791696) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:853
+- LIM-SAS-RQ-844 · requirement · - · [Predicted `just gates` delta](#source-67417404b8be2985a7b3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:854
+- LIM-SAS-RQ-678 · requirement · - · [Steps](#source-e1db6d4ef7cfa83e5cc7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:855
+- LIM-SAS-RQ-679 · requirement · - · [Discovered gaps](#source-8b6052b2b95eb3b505d9) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:856
+- LIM-SAS-RQ-680 · requirement · - · [Exit criteria](#source-c6089f3f2822640f7077) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:857
+- LIM-SAS-RQ-681 · requirement · - · [M16 — Conformance law, corpus governance, threat model, and prior art (v4 §§7.4, 108, 112–118A)](#source-474d5c5944ba72988c35) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:858
+- LIM-SAS-RQ-682 · requirement · - · [Scope](#source-9174a71da67cade4f8db) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:859
+- LIM-SAS-RQ-683 · requirement · - · [Frozen surfaces](#source-09d44f49bc597c9627ca) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:860
+- LIM-SAS-RQ-684 · requirement · - · [Pre-made decisions](#source-1f98c4a14fb587b237a4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:861
+- LIM-SAS-RQ-685 · requirement · - · [Data schemas](#source-e9d8822960a5f8078061) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:862
+- LIM-SAS-RQ-686 · requirement · - · [Algorithms](#source-acfa2e2543bc3f6d0890) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:863
+- LIM-SAS-RQ-687 · requirement · - · [Exit gate](#source-09046b32368e8fcafc89) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:864
+- LIM-SAS-RQ-845 · requirement · - · [Predicted `just gates` delta](#source-d3800dc3fb7ec2b82697) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:865
+- LIM-SAS-RQ-688 · requirement · - · [Steps](#source-cfbd458511984dabbd36) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:866
+- LIM-SAS-RQ-689 · requirement · - · [Discovered gaps](#source-d4f5be0290e61d083452) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:867
+- LIM-SAS-RQ-690 · requirement · - · [Exit criteria](#source-f319bc25d3b9eb65831d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:868
+- LIM-SAS-RQ-691 · requirement · - · [M17 — Real-CST measurement and Phase 0 gate (v4 §§9, 119, 124; Part XXII Phase 0)](#source-7d71d0a12a83289a4855) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:869
+- LIM-SAS-RQ-692 · requirement · - · [Scope](#source-36ff0364c98bd11e7717) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:870
+- LIM-SAS-RQ-693 · requirement · - · [Frozen surfaces](#source-db90e4993b29b2d81a37) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:871
+- LIM-SAS-RQ-694 · requirement · - · [Pre-made decisions](#source-2ac575b7e07002d2c0ba) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:872
+- LIM-SAS-RQ-695 · requirement · - · [Data schemas](#source-0c02b941444db524fabf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:873
+- LIM-SAS-RQ-696 · requirement · - · [Algorithms](#source-e8b62588e41ab3ac2eeb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:874
+- LIM-SAS-RQ-697 · requirement · - · [Exit gate](#source-64bce5cb8b1ac3fe0ce6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:875
+- LIM-SAS-RQ-846 · requirement · - · [Predicted `just gates` delta](#source-fa16fe3af1e1ac253ef4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:876
+- LIM-SAS-RQ-698 · requirement · - · [Steps](#source-12d4d38538dec52649b9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:877
+- LIM-SAS-RQ-699 · requirement · - · [Amendments](#source-158846c211afda77171e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:878
+- LIM-SAS-RQ-700 · requirement · - · [Discovered gaps](#source-02d3ed8d45600c18c15c) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:879
+- LIM-SAS-RQ-701 · requirement · - · [Exit criteria](#source-402094beec51a476885d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:880
+- LIM-SAS-RQ-702 · requirement · - · [M18 — Rope-backed Holder source and bounded lossless CST (v4 §§9, 15, 22, 119; Part XXII Phase 1)](#source-c4a5745c0c0e07355b0a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:881
+- LIM-SAS-RQ-703 · requirement · - · [Scope](#source-11416aa9c54e8a53ae6f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:882
+- LIM-SAS-RQ-704 · requirement · - · [Frozen surfaces](#source-64435a8d7be0b11b84ca) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:883
+- LIM-SAS-RQ-705 · requirement · - · [Pre-made decisions](#source-6e8f33f1e4c967b3ab9f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:884
+- LIM-SAS-RQ-706 · requirement · - · [Data schemas](#source-c862a9cfc607f7936966) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:885
+- LIM-SAS-RQ-707 · requirement · - · [Algorithms](#source-693c02e1843ebdf5f6e3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:886
+- LIM-SAS-RQ-708 · requirement · - · [Exit gate](#source-828948c40e96ecbdd652) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:887
+- LIM-SAS-RQ-847 · requirement · - · [Predicted `just gates` delta](#source-b4d29f3d346c8ab1c49a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:888
+- LIM-SAS-RQ-709 · requirement · - · [Steps](#source-67b0641aa6250b597209) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:889
+- LIM-SAS-RQ-710 · requirement · - · [Exit criteria](#source-7564e00bb7494d9ac5ed) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:890
+- LIM-SAS-RQ-711 · requirement · - · [M19 — Source maps, Human IR, explicit syntax, and derived graph (v4 §§10–17, 21, 121; Part XXII Phase 1)](#source-37fcffe13f2772864354) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:891
+- LIM-SAS-RQ-712 · requirement · - · [Scope](#source-7cd29b60e35ad1e36862) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:892
+- LIM-SAS-RQ-713 · requirement · - · [Frozen surfaces](#source-8233795233d808424177) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:893
+- LIM-SAS-RQ-714 · requirement · - · [Pre-made decisions](#source-3e4f29950349e3065f5c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:894
+- LIM-SAS-RQ-715 · requirement · - · [Data schemas](#source-44bb031d1f1ca40f44fd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:895
+- LIM-SAS-RQ-716 · requirement · - · [Algorithms](#source-912804baf2965f31a468) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:896
+- LIM-SAS-RQ-717 · requirement · - · [Exit gate](#source-a6aaa541708f9acea57b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:897
+- LIM-SAS-RQ-848 · requirement · - · [Predicted `just gates` delta](#source-c8ca9d404af57ed54862) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:898
+- LIM-SAS-RQ-718 · requirement · - · [Steps](#source-47c67ecd5afd30ac2027) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:899
+- LIM-SAS-RQ-719 · requirement · - · [Exit criteria](#source-5e26d2e475eb7810c7a9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:900
+- LIM-SAS-RQ-720 · requirement · - · [M20 — Deterministic formatter and Phase 1 source CLI (v4 §§20, 112, 119; Part XXII Phase 1)](#source-8a871774f09923d221e8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:901
+- LIM-SAS-RQ-721 · requirement · - · [Scope](#source-73af9c1e412fcf747cbf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:902
+- LIM-SAS-RQ-722 · requirement · - · [Frozen surfaces](#source-50e9dbfef45ea00cf9cd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:903
+- LIM-SAS-RQ-723 · requirement · - · [Pre-made decisions](#source-21a3f8958a1024995576) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:904
+- LIM-SAS-RQ-724 · requirement · - · [Data schemas](#source-4d4e6a8b3c52cc2eaaad) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:905
+- LIM-SAS-RQ-725 · requirement · - · [Algorithms](#source-d56fc777039bf0c83f01) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:906
+- LIM-SAS-RQ-726 · requirement · - · [Exit gate](#source-a9e818001988ed04d9f6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:907
+- LIM-SAS-RQ-849 · requirement · - · [Predicted `just gates` delta](#source-05b25a0a8ace9c2a0ef0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:908
+- LIM-SAS-RQ-727 · requirement · - · [Steps](#source-c598b6697b36b3a18896) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:909
+- LIM-SAS-RQ-728 · requirement · - · [Amendments](#source-731c72a978292102ba19) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:910
+- LIM-SAS-RQ-729 · requirement · - · [Exit criteria](#source-44f002f23154b5fc5064) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:911
+- LIM-SAS-RQ-730 · requirement · - · [M21 — Basis-explicit Salsa incremental compiler (v4 §§24, 112, 122, 125; Part XXII Phase 1)](#source-5ca4fe1de283103a45d8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:912
+- LIM-SAS-RQ-731 · requirement · - · [Scope](#source-30b34bcedb7219d668ff) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:913
+- LIM-SAS-RQ-732 · requirement · - · [Frozen surfaces](#source-605f46209e28681b712c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:914
+- LIM-SAS-RQ-733 · requirement · - · [Pre-made decisions](#source-c710f81aae7fe4adddbf) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:915
+- LIM-SAS-RQ-734 · requirement · - · [Data schemas](#source-8c1faaaee8ad76a55f0c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:916
+- LIM-SAS-RQ-735 · requirement · - · [Algorithms](#source-6208874718eb82222f48) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:917
+- LIM-SAS-RQ-736 · requirement · - · [Exit gate](#source-647e17874dd32f2de0db) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:918
+- LIM-SAS-RQ-850 · requirement · - · [Predicted `just gates` delta](#source-844b8142bd38d2b20e7a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:919
+- LIM-SAS-RQ-737 · requirement · - · [Steps](#source-6616b5c5c6081cd3ae39) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:920
+- LIM-SAS-RQ-738 · requirement · - · [Discovered gaps](#source-47c5b333391df92552fc) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:921
+- LIM-SAS-RQ-739 · requirement · - · [Exit criteria](#source-695cca9fb97e34eb7320) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:922
+- LIM-SAS-RQ-740 · requirement · - · [M22 — Deterministic escaped HTML and incremental patches (v4 §§27, 110, 112; Part XXII Phase 1)](#source-7b67480e09be54793951) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:923
+- LIM-SAS-RQ-741 · requirement · - · [Scope](#source-8fdd86abd331ef64ab96) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:924
+- LIM-SAS-RQ-742 · requirement · - · [Frozen surfaces](#source-606915fc2bde28997dd2) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:925
+- LIM-SAS-RQ-743 · requirement · - · [Pre-made decisions](#source-6f12b585cf0a4964bc6e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:926
+- LIM-SAS-RQ-744 · requirement · - · [Data schemas](#source-116f08f1705495c0c69f) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:927
+- LIM-SAS-RQ-745 · requirement · - · [Algorithms](#source-11793e946dfcd77bfc55) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:928
+- LIM-SAS-RQ-746 · requirement · - · [Exit gate](#source-3a3eace30810e9059d16) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:929
+- LIM-SAS-RQ-851 · requirement · - · [Predicted `just gates` delta](#source-23365d48bbf193a6ad03) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:930
+- LIM-SAS-RQ-747 · requirement · - · [Steps](#source-0462827743aafb5118eb) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:931
+- LIM-SAS-RQ-748 · requirement · - · [Exit criteria](#source-6920f7cf0d66a5d2de02) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:932
+- LIM-SAS-RQ-749 · requirement · - · [M23 — Fuzz regressions and benchmark gates (v4 §§9, 112–113, 116; Part XXII Phase 1)](#source-8d1181c2dc646908f07c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:933
+- LIM-SAS-RQ-750 · requirement · - · [Scope](#source-52353e39ea615fcd3700) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:934
+- LIM-SAS-RQ-751 · requirement · - · [Frozen surfaces](#source-70b4fb2bf08bb20caa4a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:935
+- LIM-SAS-RQ-752 · requirement · - · [Pre-made decisions](#source-578048a5bcc96724ef1c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:936
+- LIM-SAS-RQ-753 · requirement · - · [Data schemas](#source-6ca65c64a5b718b4c3af) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:937
+- LIM-SAS-RQ-754 · requirement · - · [Algorithms](#source-ec3bc9331e3c65100a59) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:938
+- LIM-SAS-RQ-755 · requirement · - · [Exit gate](#source-6491cbe301b92a55e4de) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:939
+- LIM-SAS-RQ-852 · requirement · - · [Predicted `just gates` delta](#source-5e7634a27819394fadcd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:940
+- LIM-SAS-RQ-756 · requirement · - · [Steps](#source-47c5ae8bbf8bc99e6f09) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:941
+- LIM-SAS-RQ-757 · requirement · - · [Discovered gaps](#source-25995f7e2c7c59e28116) (open-gap) · docs/sas/LIMINAL_Software_Architecture_Specification.md:942
+- LIM-SAS-RQ-758 · requirement · - · [Exit criteria](#source-bae837aaa94a1be35ec3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:943
+- LIM-SAS-RQ-759 · requirement · - · [M24 — Aggregate Phase 1 gate (v4 §§112–113, 116, 121; Part XXII Phase 1)](#source-51cc271145107b7d7efd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:944
+- LIM-SAS-RQ-760 · requirement · - · [Scope](#source-a2857392f3bdd1b9573c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:945
+- LIM-SAS-RQ-761 · requirement · - · [Frozen surfaces](#source-42d0f685b8f043635c2b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:946
+- LIM-SAS-RQ-762 · requirement · - · [Pre-made decisions](#source-25b615498c63f4d94cf9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:947
+- LIM-SAS-RQ-763 · requirement · - · [Algorithms](#source-95a4e5f3738d9d86a0c1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:948
+- LIM-SAS-RQ-764 · requirement · - · [Exit gate](#source-5b8bdf3d726ce5294d30) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:949
+- LIM-SAS-RQ-853 · requirement · - · [Predicted `just gates` delta](#source-c4a79602c28461974566) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:950
+- LIM-SAS-RQ-765 · requirement · - · [Steps](#source-b54fb319e93d01be6d8a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:951
+- LIM-SAS-RQ-766 · requirement · - · [Exit criteria](#source-c79cc0f1fbffd1723bdc) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:952
+- LIM-SAS-RQ-767 · requirement · - · [Phases 0–12 — work breakdown structure](#source-52333e0d8527a28ae47b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:953
+- LIM-SAS-RQ-768 · requirement · - · [Phase 0 — Constitution, profiles, corpus, conformance laws](#source-f6431e75f3edb69ca27e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:954
+- LIM-SAS-RQ-769 · requirement · - · [Phase 1 — External-file source→HTML vertical slice](#source-0d56187cf6b852bde99b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:955
+- LIM-SAS-RQ-770 · requirement · - · [Phase 2 — Persistent daemon + Neovim](#source-62fca77eba6c0ba3e2f9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:956
+- LIM-SAS-RQ-771 · requirement · - · [Phase 3 — Transform + macro infrastructure](#source-9d6a94ac03044d7017b8) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:957
+- LIM-SAS-RQ-772 · requirement · - · [Phase 4 — Workspace + build graph](#source-26ffc0a07b85ad6b345d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:958
+- LIM-SAS-RQ-773 · requirement · - · [Phase 5 — Core domains + graph-native pilot](#source-3262f471407c9445b3a7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:959
+- LIM-SAS-RQ-774 · requirement · - · [Phase 6 — History + local-first sync](#source-debc8d60180123b6ac88) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:960
+- LIM-SAS-RQ-775 · requirement · - · [Phase 7 — Intelligent external Relations](#source-742fcd0c08c1f98e481e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:961
+- LIM-SAS-RQ-776 · requirement · - · [Phase 8 — Multimodal + lecture stack](#source-0d887c15b1f68053fc81) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:962
+- LIM-SAS-RQ-777 · requirement · - · [Phase 9 — Rich web, phone, tablet](#source-3ce00d07ffa43458c417) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:963
+- LIM-SAS-RQ-778 · requirement · - · [Phase 10 — AI compiler + semantic operation loop](#source-03605725f1c2854eb6d4) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:964
+- LIM-SAS-RQ-779 · requirement · - · [Phase 11 — Stable plugin ecosystem](#source-6eeb5aab73c4812714b3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:965
+- LIM-SAS-RQ-780 · requirement · - · [Phase 12 — Advanced spatial/spreadsheet/presentation runtimes](#source-a6f103a154f59b39a775) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:966
+- LIM-SAS-RQ-781 · requirement · - · [Phase 0 execution amendments](#source-1b26ac4e52246127c39c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:967
+- LIM-SAS-RQ-782 · requirement · - · [Liminal implementation plan](#source-0943ac1dc3ddb58bc2a7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:968
+- LIM-SAS-RQ-783 · requirement · - · [1. Purpose and how to read this document](#source-a17d44b84c3eb905c882) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:969
+- LIM-SAS-RQ-784 · requirement · - · [2. Phase -1 milestones M1–M12 (~18–20 weeks)](#source-d7cd09551ab3ed021284) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:970
+- LIM-SAS-RQ-785 · requirement · - · [M1 — Skeleton + honest durability substrate (1 week)](#source-4ee13a2d082ddd6bcce6) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:971
+- LIM-SAS-RQ-786 · requirement · - · [M2 — **Killer #1**: ILRP coordinator + full crash matrix on single-step file promotion (2 weeks)](#source-1b59eb17a1623265dbb0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:972
+- LIM-SAS-RQ-787 · requirement · - · [M3 — Interpretive Jurisdiction: two profiles, Contracts as data, silent checker (1.5 weeks)](#source-734995af9013a7345e37) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:973
+- LIM-SAS-RQ-788 · requirement · - · [M4 — **Killer #2**: repair DAGs, determinism ≠ safety, revert, Promotion unification (2 weeks)](#source-605f65d02f49c73d0789) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:974
+- LIM-SAS-RQ-789 · requirement · - · [M5 — Overlay lifecycle + Reconciliation Queue + offline Holder (1 week)](#source-4ebf185aeb4f6ce870fd) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:975
+- LIM-SAS-RQ-790 · requirement · - · [M6 — **Killer #3**: Basis Perspectives, three snapshots, component-granular invalidation (1.5 weeks)](#source-593068f1bd4c258ffe5d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:976
+- LIM-SAS-RQ-791 · requirement · - · [M7 — **Killer #4**: persistent-identity torture corpus (2 weeks)](#source-9605114eeedcf0fae047) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:977
+- LIM-SAS-RQ-792 · requirement · - · [M8 — Revision, Basis selection, and invalidation prototype (2 weeks)](#source-f59d7d7a7497e61c42b5) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:978
+- LIM-SAS-RQ-793 · requirement · - · [M9 — Annotated-source + rich-editing spikes (2 weeks, **hard time-box**)](#source-4b2f66011b401807fa80) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:979
+- LIM-SAS-RQ-794 · requirement · - · [M10 — Pandoc adapter-boundary spike (1 week)](#source-8229c418c05daa2f16f0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:980
+- LIM-SAS-RQ-795 · requirement · - · [M11 — Held-out ergonomics + adversarial trace harness (2 weeks)](#source-da6e50a6a8233372bfde) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:981
+- LIM-SAS-RQ-796 · requirement · - · [M12 — Final gate review (1 week)](#source-6b24089eaa007a1aed25) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:982
+- LIM-SAS-RQ-797 · requirement · - · [3. Crash-injection architecture](#source-5ee52da7d9bcbc91c7f3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:983
+- LIM-SAS-RQ-798 · requirement · - · [4. What NOT to build](#source-6a687479c16966945a50) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:984
+- LIM-SAS-RQ-799 · requirement · - · [5. Defer list with activation triggers](#source-539a63263b0c401b74b9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:985
+- LIM-SAS-RQ-800 · requirement · - · [6. Phase 0–12 summary](#source-c68d9d464f7432a9a3b0) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:986
+- LIM-SAS-RQ-801 · requirement · - · [7. Store fallback note (ADR-0007)](#source-c2f37c776ba41b71c6bc) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:987
+- LIM-SAS-RQ-802 · requirement · - · [Phase 0 threat model](#source-f6dc5055a250493a174b) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:988
+- LIM-SAS-RQ-803 · requirement · - · [Security invariants](#source-cdca0eef195bda4dc680) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:989
+- LIM-SAS-RQ-804 · requirement · - · [Threat inventory](#source-53a263bf7494d91fd50d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:990
+- LIM-SAS-RQ-805 · requirement · - · [Review and change rule](#source-fadca29ce1c4f0a1a024) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:991
+- LIM-SAS-RQ-806 · requirement · - · [Phase 1 suite review packet](#source-90077d98a3d4b6676e9d) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:992
+- LIM-SAS-RQ-807 · requirement · - · [Packet authority and bounds](#source-01c5afbfbcd0a87325e3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:993
+- LIM-SAS-RQ-808 · requirement · - · [Continuous lane](#source-ea78dd804caee9efadc7) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:994
+- LIM-SAS-RQ-809 · requirement · - · [Qualification lane](#source-e26f84537ac5f8a1789a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:995
+- LIM-SAS-RQ-810 · requirement · - · [Stable requirement inventory](#source-463375d90bda05c143ab) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:996
+- LIM-SAS-RQ-811 · requirement · - · [Declared future gate tests](#source-18e7ffc6e17e32960e55) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:997
+- LIM-SAS-RQ-812 · requirement · - · [Normative-law coverage](#source-c14a4de42b9647d13e54) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:998
+- LIM-SAS-RQ-813 · requirement · - · [Class and threat-boundary coverage](#source-95ec8be7e7a79467acf9) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:999
+- LIM-SAS-RQ-814 · requirement · - · [Abuse-case coverage](#source-e429ba52f86c76323a83) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1000
+- LIM-SAS-RQ-815 · requirement · - · [Fault and recovery coverage](#source-4529a76494fc797dcada) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1001
+- LIM-SAS-RQ-816 · requirement · - · [Semantic mutation campaign](#source-82ccf3feee96b9f624c1) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1002
+- LIM-SAS-RQ-817 · requirement · - · [Mutant record schema](#source-940fc9b64df7efefbff3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1003
+- LIM-SAS-RQ-818 · requirement · - · [Disposable gate-canary campaign](#source-9f69a4d54edd28a75308) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1004
+- LIM-SAS-RQ-819 · requirement · - · [Generated, metamorphic, and fuzz evidence](#source-25084b925f5b77d5c077) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1005
+- LIM-SAS-RQ-820 · requirement · - · [Metamorphic relation records](#source-ebf71575fe2d038b2433) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1006
+- LIM-SAS-RQ-821 · requirement · - · [Oracle and expected-value independence](#source-f836548bc1a9f3c9e40a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1007
+- LIM-SAS-RQ-822 · requirement · - · [Registered crash-boundary inventory](#source-f86e6934f23891271695) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1008
+- LIM-SAS-RQ-823 · requirement · - · [Independent adversarial review records](#source-e26f909276b7d572ad94) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1009
+- LIM-SAS-RQ-824 · requirement · - · [Pass 1 — implementation and packet attack](#source-4f1047986c0a005e3c3c) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1010
+- LIM-SAS-RQ-825 · requirement · - · [Pass 2 — original-spec falsification](#source-3369a6268f89d3ca8f77) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1011
+- LIM-SAS-RQ-826 · requirement · - · [Finding and falsification-attempt records](#source-b2039aeb6224f21c45f3) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1012
+- LIM-SAS-RQ-827 · requirement · - · [Approved pre-qualification hardening contracts](#source-770685340dbddfff4d9e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1013
+- LIM-SAS-RQ-828 · requirement · - · [Residual-risk coordinates](#source-a8b0030eafecdb32b001) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1014
+- LIM-SAS-RQ-829 · requirement · - · [Raw artifact hash manifest](#source-c1587f3f56f8d5b11e85) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1015
+- LIM-SAS-RQ-854 · requirement · - · [Architecture Decision Records](#source-92fc904e33169a77b952) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1016
+- LIM-SAS-RQ-855 · requirement · - · [Writing a new ADR](#source-86b3398b183c8b0e596a) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1017
+- LIM-SAS-RQ-856 · requirement · - · [Liminal RFCs](#source-e83cc35c944967611905) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1018
+- LIM-SAS-RQ-857 · requirement · - · [Process](#source-0f253c2e4656d15d7a2e) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1019
+- LIM-SAS-RQ-858 · requirement · - · [Rules](#source-aa229e7f75aac54ea088) (mixed-clause) · docs/sas/LIMINAL_Software_Architecture_Specification.md:1020
+
+## docs/security/threat-model.md
+> -
+- doc:docs/security/threat-model.md · document · - · Phase 0 threat model · docs/security/threat-model.md:1
+
+## docs/warrants/LIM-WAR-0001/manifest.toml
+> Close M17 with HAQP-1a and a separate human Phase 0 decision
+- LIM-WAR-0001 · warrant · draft · Close M17 with HAQP-1a and a separate human Phase 0 decision · docs/warrants/LIM-WAR-0001/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0002/manifest.toml
+> Deliver M18 Holder source and bounded lossless CST
+- LIM-WAR-0002 · warrant · draft · Deliver M18 Holder source and bounded lossless CST · docs/warrants/LIM-WAR-0002/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0003/manifest.toml
+> Deliver M19 source maps HIR explicit syntax and derived graph
+- LIM-WAR-0003 · warrant · draft · Deliver M19 source maps HIR explicit syntax and derived graph · docs/warrants/LIM-WAR-0003/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0004/manifest.toml
+> Deliver M20 formatter and compiler CLI
+- LIM-WAR-0004 · warrant · draft · Deliver M20 formatter and compiler CLI · docs/warrants/LIM-WAR-0004/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0005/manifest.toml
+> Deliver M21 incremental compiler and full-reparse equivalence
+- LIM-WAR-0005 · warrant · draft · Deliver M21 incremental compiler and full-reparse equivalence · docs/warrants/LIM-WAR-0005/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0006/manifest.toml
+> Deliver M22 HTML and incremental rendering
+- LIM-WAR-0006 · warrant · draft · Deliver M22 HTML and incremental rendering · docs/warrants/LIM-WAR-0006/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0007/manifest.toml
+> Deliver M23 fuzz and benchmark evidence
+- LIM-WAR-0007 · warrant · draft · Deliver M23 fuzz and benchmark evidence · docs/warrants/LIM-WAR-0007/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0008/manifest.toml
+> Qualify M24 aggregate and HAQP-1b before final suite ratification
+- LIM-WAR-0008 · warrant · draft · Qualify M24 aggregate and HAQP-1b before final suite ratification · docs/warrants/LIM-WAR-0008/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0009/manifest.toml
+> Design and implement the restricted OpenWarrant compiler boundary
+- LIM-WAR-0009 · warrant · draft · Design and implement the restricted OpenWarrant compiler boundary · docs/warrants/LIM-WAR-0009/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0010/manifest.toml
+> Freeze the accepted compiler profile and exact qualification pins
+- LIM-WAR-0010 · warrant · draft · Freeze the accepted compiler profile and exact qualification pins · docs/warrants/LIM-WAR-0010/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0011/manifest.toml
+> Prove complete pinned OpenWarrant corpus byte and semantic parity
+- LIM-WAR-0011 · warrant · draft · Prove complete pinned OpenWarrant corpus byte and semantic parity · docs/warrants/LIM-WAR-0011/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0012/manifest.toml
+> Release a reproducible qualified OpenWarrant compiler
+- LIM-WAR-0012 · warrant · draft · Release a reproducible qualified OpenWarrant compiler · docs/warrants/LIM-WAR-0012/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0013/manifest.toml
+> Build Liminal Phases 1-12 in stage order with non-qualifying build exits
+- LIM-WAR-0013 · warrant · draft · Build Liminal Phases 1-12 in stage order with non-qualifying build exits · docs/warrants/LIM-WAR-0013/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0014/manifest.toml
+> Keep the HAQP instrument dormant at a pinned baseline
+- LIM-WAR-0014 · warrant · draft · Keep the HAQP instrument dormant at a pinned baseline · docs/warrants/LIM-WAR-0014/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0015/manifest.toml
+> Use Liminal on real material before qualification
+- LIM-WAR-0015 · warrant · draft · Use Liminal on real material before qualification · docs/warrants/LIM-WAR-0015/manifest.toml:1
+
+## docs/warrants/LIM-WAR-0016/manifest.toml
+> Qualify the whole system once in the unified pass
+- LIM-WAR-0016 · warrant · draft · Qualify the whole system once in the unified pass · docs/warrants/LIM-WAR-0016/manifest.toml:1

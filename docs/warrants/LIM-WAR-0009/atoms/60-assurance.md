@@ -24,7 +24,7 @@ classification: internal
 ### OBL-003 — Independent evidence and scoped decisions control completion
 
 - **scope:** Only this INTEGRATION intervention and its cited source obligations; no broader SAS claim.
-- **evidence:** Actual independent verifier findings and their disposition, complete bounded positive/refusal evidence, source-to-evidence reconciliation, and scoped human authorization and deliverable-specific decisions when received. An absent reviewer, unmet dependency or performer assertion cannot satisfy this obligation.
+- **evidence:** Actual independent verifier findings and their disposition, complete bounded positive/refusal evidence, source-to-evidence reconciliation, and scoped human authorization and deliverable-specific decisions when received. An absent reviewer, unmet dependency or performer assertion cannot satisfy this obligation. Nor can the stage S6 build exit, Brian's acknowledgement of it included: a build exit claims no qualification, ratification or release (ADR-0023 §7). The independent evidence comes from the unified pass.
 
 ### OBL-004 — Accepted protocol and canonical IR precede adapter implementation
 
@@ -39,4 +39,4 @@ Contract-adequacy review and execution of these controls are pending. No reviewe
 
 ## Residual Risk
 
-Draft dependency and evidence references describe required future observations. Deterministic compilation establishes document structure only. Unavailable evidence remains unknown; independent review and actual authorized decisions remain required.
+Draft dependency and evidence references describe required future observations. Deterministic compilation establishes document structure only. Unavailable evidence remains unknown; independent review and actual authorized decisions remain required. ADR-0023's disclosed limitation applies: no suite is qualified during the build, so this boundary is built on an unqualified Phase 1 base. Defects in that base or in this boundary may surface only in the unified pass and force rework here; nothing ships until after the pass.

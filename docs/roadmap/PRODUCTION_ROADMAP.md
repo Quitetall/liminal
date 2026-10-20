@@ -10,10 +10,10 @@ each stage actually took.
 | Item | State |
 |---|---|
 | SAS | `0.2.0-proposed.1`, SHA-256 `b97917f641fbcfd5b7fb39436472644b1fdb64e533de8989d24c8a12de31f8e1`, accepted by Brian on 2026-10-20 ([receipt](../migration/sas-0.2.0-acceptance-receipt.md)) and governing (SAS §1). OpenWarrant registration is pending, so the machine view still reports `proposed`. The SAS file's own header line still reads "Revision: `0.1.0-proposed.1`. State: proposed; acceptance pending". That line is part of the bytes Brian accepted by digest, so it changes only through a new accepted revision (SAS §101; ADR-0023 §10). |
-| [ADR-0023](../adr/0023-build-all-phases-first-and-qualify-once.md) | Accepted 2026-10-20: build Phases 1–12, use Liminal, then qualify once. By its own text it takes effect once the superseding Warrants are also recorded (SAS §101). They are not recorded yet. |
+| [ADR-0023](../adr/0023-build-all-phases-first-and-qualify-once.md) | Accepted 2026-10-20: build Phases 1–12, use Liminal, then qualify once. In effect since its last condition was met on 2026-10-20: the superseding Warrants were recorded (SAS §101), committed as unauthorized drafts on Brian's ruling ("Commit as drafts"). |
 | [ADR-0024](../adr/0024-phase-0-go-no-go-build-all-phases.md) | Brian's M17.6 GO under ADR-0023. 17 Phase 0 gates PASS; the packet gate is `DEFERRED (ADR-0023)`. |
 | [M17](../execution/M17.md) | M17.6, M17.7 and M17.8 done. The meter reads 709 active and 46 deferred, of which `Phase 0 M17` is 1. M17.5 and M17.9 moved to the unified pass (AM-17.21). |
-| Stage | S0 in progress. S1 starts once S0's dormancy step has landed and the superseding Warrants are recorded, so that ADR-0023 is in effect. |
+| Stage | S0 in progress. ADR-0023 is in effect, so S1 starts once S0's dormancy step has landed. |
 | Qualification, ratification, release | None. Packet v2 (`conformance/haqp/packet.json`) is `proposed`, `unratified`, `not-run`, stage `1a`. The Phase 1 suite is unratified. Until the pass there are no HAQP lanes, no standing lane, no blind reviews and no packet flips, and diagnostic dry runs happen only at Brian's request (ADR-0023 §2). Nothing is released before the pass. |
 
 ## The stage cycle
@@ -113,8 +113,9 @@ repeated. Bare numbers such as §121 are spec v4 Part XXIII open questions
 - **Dormancy first.** `just ci` checks the frozen packet against HEAD, and the
   inventory anchors mutants in 16 production files, including the CST parser,
   formatter and CLI files S1 changes. Any new dependency or anchored-file edit
-  would turn CI red, so S1 waits for S0's dormancy step. It also waits for the
-  superseding Warrants, without which ADR-0023 is not in effect (SAS §101).
+  would turn CI red, so S1 waits for S0's dormancy step. It also waited for the
+  superseding Warrants, without which ADR-0023 would not be in effect (SAS
+  §101); they were recorded on 2026-10-20.
 - **§127 early, as contract v0.** The dialect contract is the first form of
   §127's schema/dialect interface, and every format plugs into it. The stable
   ABI v1 waits for S18, after at least 10 dialects have used it.
@@ -146,11 +147,11 @@ latest change:
 | Step | Work | State |
 |---|---|---|
 | 1 | ADR-0023 and SAS `0.2.0-proposed.1` with impact analysis; Brian accepts both, the SAS by digest | Done: proposed at `2df914bf`, accepted 2026-10-20 |
-| 2 | Fix F-96's three S3 findings (A04, A09, A10), each with a regression test | Done at `4218d76b`, planned as the dormant baseline |
-| 3 | Dormancy: `inventory`, `canaries` and the two live-tree census tests verify the pinned baseline (commit, tree, packet digest), with wrong-pin, tampered-baseline and HEAD-drift controls; held-out checks keep reading HEAD; new workspace-wide censuses classify; the production APIs that `haq.rs` calls are frozen in behaviour, and new behaviour goes alongside them (AM-17.3) | Open. S1 waits for it |
+| 2 | Fix F-96's three S3 findings (A04, A09, A10), each with a regression test | Done at `4218d76b`. The dormant pin is `68b629c8`, whose instrument inputs are byte-identical to `4218d76b`'s and which the M17.7 merge receipt shows green |
+| 3 | Dormancy: `inventory`, `canaries` and the two live-tree census tests verify the pinned baseline (commit, tree, packet digest), with wrong-pin, tampered-baseline and HEAD-drift controls; held-out checks keep reading HEAD; new workspace-wide censuses classify; the production APIs that `haq.rs` calls are frozen in behaviour, and new behaviour goes alongside them (AM-17.3) | Open; S1 waits for it. Brian's decisions, 2026-10-20: pin `68b629c8` ("68b629c8 (Recommended)"); the tests that read the pinned baseline run in the Linux host job ("Linux host job (Recommended)"); `CrashPoint::all()` stays the frozen eight and later crash points go in a separate registry ("Separate registry (Recommended)"); `scripts/haqp_*` freeze with packet v2, the new censuses report and never refuse, and the pin is tagged `haqp/dormant-baseline` ("Freeze scripts/haqp_* (Recommended), Census reports only (Recommended), Tag haqp/dormant-baseline") |
 | 4 | ADR housekeeping: ADR-0021's status line only; index rows from ADR-0021 on | Done: rows for ADR-0021 to ADR-0023 at `2df914bf`; ADR-0021's status line, the 0021 and 0023 status updates and the 0024 row at `68b629c8` |
 | 5 | M17 closeout, except M17.5 and M17.9, which move to Q: AM-17.21; ADR-0024; `phase0_go_no_go_adr_recorded` implemented and flipped; M17.8 meter; M17.7 `just ci` receipt; an ADR closing the Phase 0 ledger (planned as ADR-0025) | Done except the ledger ADR: four items at `68b629c8`, the M17.7 receipt at `a2b75386`. [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md) is proposed and waits for Brian's ruling on each row of its Table B |
-| 6 | Superseding Warrants via `war`; warrant index and crosswalk updated | In progress: drafts of the LIM-WAR-0001–0012 amendments and of new program Warrants, uncommitted and unsigned; none is recorded. S1 waits for it |
+| 6 | Superseding Warrants via `war`; warrant index and crosswalk updated | Done 2026-10-20: LIM-WAR-0001–0012 revised and LIM-WAR-0013–0016 created, all committed as unauthorized drafts on Brian's ruling ("Commit as drafts"); `docs/migration/warrant-index.json` lists all sixteen. The crosswalk stays the 0.1.0 record (see Warrants) |
 | 7 | This index; an overlay in `docs/execution/phases.md`; status banners on M18–M24 outside their wording-bound clauses; a dormant banner on `docs/execution/phase1-suite-review.md`; a new `docs/execution/phase1-amendments.md` | Partly done: this index, the overlay and `phase1-amendments.md` have landed, with `docs/execution/build-amendments.md` proposed for stage-plan amendments. The M18–M24 and `phase1-suite-review.md` banners come after step 3 |
 | 8 | README banner: "PRE-ALPHA — BUILD-FIRST (ADR-0023); nothing qualified, ratified or released" | Done |
 
@@ -160,8 +161,7 @@ The local HAQP lane waiter (the `liminal-haqp-wait` user unit) was retired on
 **S0 exit:** `just ci` is green on the dormant tooling; the GO gate passes;
 `just gates` shows Phase 0 closed except for the named deferral
 `Phase 0 M17: 1 deferred`; Brian has accepted the ADR closing the Phase 0
-amendment ledger; the LIM-WAR-0001–0012 amendments and the program Warrants for
-RQ-019, RQ-020, RQ-025 and RQ-026 are recorded, each signed by a human; and
+amendment ledger; the superseding Warrants are recorded (done 2026-10-20); and
 Brian acknowledges the exit.
 
 ## Actuals
@@ -172,12 +172,14 @@ Brian acknowledges the exit.
 
 ## Warrants
 
-The twelve existing Warrants map onto stages as below. **Their amendments are
-pending; none is recorded yet** (S0 step 6). Dispositions follow
-`docs/migration/sas-0.2.0-impact-analysis.md`. Records start with
-`war sign amend`; a human completes and signs them.
+The twelve existing Warrants map onto stages as below. Their revisions follow
+`docs/migration/sas-0.2.0-impact-analysis.md`. All sixteen Warrants are
+unauthorized drafts. OpenWarrant §31 amendment records cover revisions after
+authorization, so each draft was revised in place, and Brian ruled on
+2026-10-20 that committing the drafts records them ("Commit as drafts"). No
+agent signs or authorizes a Warrant.
 
-| Warrant | Work | Stage | Pending amendment |
+| Warrant | Work | Stage | Revision |
 |---|---|---|---|
 | LIM-WAR-0001 | M17 closeout | S0; HAQP-1a in Q | M17 closes with the GO under ADR-0023; HAQP-1a moves to the pass |
 | LIM-WAR-0002–0007 | M18 source/CST, M19 maps/HIR/graph, M20 formatter/CLI, M21 incremental, M22 HTML, M23 fuzz/benchmarks | S5 (S1 and S2 lay groundwork) | Authorized by the GO under ADR-0023 and delivered as S5 build exits; scope unchanged |
@@ -185,11 +187,16 @@ pending; none is recorded yet** (S0 step 6). Dispositions follow
 | LIM-WAR-0009 | OpenWarrant integration/protocol | S6 | Placed in S6; RQ-013's acceptance order unchanged |
 | LIM-WAR-0010–0012 | Profile/pins, whole-corpus parity, distribution | After Q; parity harness built in S6 | Dependency moves to the unified pass |
 
-New Warrants: RQ-019, RQ-020, RQ-025 and RQ-026 in S0; RQ-021–RQ-024 at the
-S1–S4 entries. "Proposed Warrants describe work; they do not authorize phase
-execution" (SAS §3). Under SAS §3, the M17.6 GO under ADR-0023 authorizes
-building Phases 1–12. See `docs/migration/warrant-index.json` and
-`docs/migration/source-crosswalk.json`.
+New Warrants: LIM-WAR-0013 (RQ-019, the build), LIM-WAR-0014 (RQ-020,
+dormancy), LIM-WAR-0015 (RQ-025, the use period) and LIM-WAR-0016 (RQ-026, the
+unified pass) in S0; RQ-021–RQ-024 at the S1–S4 entries. "Proposed Warrants
+describe work; they do not authorize phase execution" (SAS §3). Under SAS §3,
+the M17.6 GO under ADR-0023 authorizes building Phases 1–12. See
+`docs/migration/warrant-index.json`. `docs/migration/source-crosswalk.json` is
+the 0.1.0 migration's generated crosswalk for RQ-001–RQ-018, and
+`scripts/sas_migration.py` cannot regenerate it for a revised SAS. RQ-019–RQ-026
+trace through `docs/sas/revisions/0.2.0-proposed.1.toml` and each Warrant's
+`[[implements]]`.
 
 ## Use period (U)
 
@@ -266,10 +273,9 @@ the use period's exit criteria hold and Brian calls it.
 | Blocker | Blocks | Owner | Evidence that removes it |
 |---|---|---|---|
 | Dormancy retarget (S0 step 3) | S1 entry | S0 performer; Brian at S0 exit | Inventory, canaries and both census tests verify the pinned baseline; wrong-pin and tampered-baseline controls refuse; HEAD drift leaves the verdict unchanged; the held-out aliasing and manifest checks still read HEAD (RQ-020); new workspace-wide durable-transition, concurrency and runtime-dependency censuses classify what the build adds; the production APIs that `haq.rs` calls stay frozen in behaviour; `just ci` green |
-| Superseding Warrants unrecorded | ADR-0023 taking effect (SAS §101); S1 entry; S0 exit | Started with `war sign amend`; a human completes and signs; no agent signs | Signed amendments to LIM-WAR-0001–0012; program Warrants for RQ-019, RQ-020, RQ-025, RQ-026; index and crosswalk updated |
 | Phase 0 amendment ledger open (S0 step 5) | S0 exit | Brian, T1 | [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md) accepted, with Brian's ruling on each Table B row, so that every Phase 0 amendment is ratified or reverted |
 | OpenWarrant registration of the accepted SAS revisions | Tool ingestion; authoritative phase status | Brian, T1 | A human-authored authority register and signed acceptance responses, ingested as each receipt describes; generated views verified |
-| Program-specific OpenWarrant phases | Authoritative status of all fourteen LIM phases (RQ-004) | OpenWarrant compatibility Warrant performer and independent reviewer | Signed references for all fourteen phases; OW compatibility; duplicate, malformed, undeclared and wrong-program refusals; missing, ambiguous or drifted authority returns unavailable. Adoption status: `docs/migration/VERIFICATION.md` |
+| Program-specific OpenWarrant phases | Authoritative status of all fourteen LIM phases (RQ-004) | OpenWarrant compatibility Warrant performer and independent reviewer | Signed references for all fourteen phases; OW compatibility; duplicate, malformed, undeclared and wrong-program refusals; missing, ambiguous or drifted authority returns unavailable. Adoption status: `docs/migration/VERIFICATION.md`. Known tool defect: `war` 1.0.0-alpha.4's generated `CORPUS_STATUS` omits the draft-inspection caveat and the `LIM-PHASE--1` objective, and lists completed LIM-WAR-0001 stages as next actionable |
 | Integration interfaces absent | S6 adapter (RQ-013, GAP-007) | Integration T1 design owner; Brian accepts | Reviewed protocol, canonical IR and document semantics before implementation; profile before pins; observable list before parity |
 | Pass entry | Q | Brian, T1 | Use-period exit criteria met; pass-entry ADR accepted; campaign and dormant-baseline evidence preserved (RQ-017) |
 | Qualified base | Pins, parity, release (LIM-WAR-0010–0012) | Parity performer and independent verifier; Brian for release | Q passed; both adapters over the entire pinned corpus at zero byte and zero semantic differences; independent verification; an explicit release decision |
@@ -316,3 +322,9 @@ Append-only. Add each entry at the bottom; never edit an earlier one.
 - ADR-0025 proposed: it closes the Phase 0 amendment ledger once Brian rules on
   each row of its Table B. `docs/execution/build-amendments.md` proposed for
   stage-plan amendments; `docs/execution/phase1-amendments.md` opened.
+- Brian ruled that committing the superseding Warrants as unauthorized drafts
+  records them ("Commit as drafts"). LIM-WAR-0001–0012 were revised and
+  LIM-WAR-0013–0016 created and committed; ADR-0023 is in effect.
+- Brian decided S0 step 3's open points: pin `68b629c8`, baseline tests in the
+  Linux host job, a separate registry for later crash points, `scripts/haqp_*`
+  frozen, report-only censuses, and the `haqp/dormant-baseline` tag.

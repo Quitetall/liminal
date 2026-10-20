@@ -1,0 +1,50 @@
+schema: "oh.war/milestones/v1"
+
+milestones:
+  - id: "M1"
+    title: "The use period's terms recorded in the stage index, and its exit criteria accepted by Brian before any use counts"
+    stage_refs: ["STAGE-001", "STAGE-002"]
+    obligation_refs: ["OBL-006"]
+
+  - id: "M2"
+    title: "Liminal used on the accepted material, every bug in the ledger and fixed by its class"
+    depends_on: ["M1"]
+    stage_refs: ["STAGE-003"]
+    obligation_refs: ["OBL-001", "OBL-002", "OBL-003"]
+
+  - id: "M3"
+    title: "Every accepted exit criterion holds at one recorded commit, and Brian calls the unified pass"
+    depends_on: ["M2"]
+    stage_refs: ["STAGE-004", "STAGE-005"]
+    obligation_refs: ["OBL-004"]
+
+  - id: "M4"
+    title: "Independent evidence and actual scoped decisions established"
+    depends_on: ["M3"]
+    obligation_refs: ["OBL-005"]
+
+stages:
+  - id: "STAGE-001"
+    title: "Prepare the use period's terms in the stage index: material, bug ledger and proposed exit criteria"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-002"
+    title: "Accept or change the exit criteria and the material, and settle how Brian's material is protected, before any use counts"
+    executor_kind: "human"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-003"
+    title: "Use Liminal on the material with Brian, keep the bug ledger, and fix each bug by its class with a regression test"
+    executor_kind: "agent"
+    responsibility_tier: "T2"
+
+  - id: "STAGE-004"
+    title: "Measure every accepted exit criterion at one recorded commit and write the exit report"
+    executor_kind: "agent"
+    responsibility_tier: "T1"
+
+  - id: "STAGE-005"
+    title: "Call the unified pass, or continue the use period"
+    executor_kind: "human"
+    responsibility_tier: "T1"

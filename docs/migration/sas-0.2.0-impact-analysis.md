@@ -98,8 +98,12 @@ No requirement's text is removed or reworded.
 | RQ-019, RQ-020, RQ-025, RQ-026 | New program Warrants, recorded in stage S0 |
 | RQ-021 – RQ-024 | New Warrants at the S1–S4 stage entries |
 
-Amendment records are started with `war sign amend`. A human completes and signs
-them. No agent signs.
+The twelve Warrants are unauthorized drafts. OpenWarrant §31 amendment records
+cover revisions after authorization, so each draft is revised in place. On
+2026-10-20 Brian ruled that committing the revised drafts and the program
+Warrants records them ("Commit as drafts"). No agent signs or authorizes a
+Warrant. (This paragraph first said amendment records would be started with
+`war sign amend` and signed by a human.)
 
 ## Tests, gates and evidence
 

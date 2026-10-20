@@ -19,11 +19,15 @@ Design and implement the restricted OpenWarrant compiler boundary.
 
 ## Scope
 
-Restricted OpenWarrant document/frontmatter support and its versioned compiler process boundary with canonical IR, after Phase 1 qualification.
+Restricted OpenWarrant document/frontmatter support and its versioned compiler process boundary with canonical IR.
+
+Under ADR-0023 this work is built in stage S6 of the roadmap's stage index, after the build exit of stage S5, the Phase 1 product scope. It no longer waits for Phase 1 qualification; the unified pass qualifies it.
 
 ## Non-goals
 
 This migration drafts the intervention; it does not execute INTEGRATION, authorize a phase, change campaign evidence, ratify a suite or close a Warrant. Later phases remain independent roadmap commitments.
+
+Stage S6 ends in a non-qualifying build exit: it qualifies, ratifies and releases nothing (ADR-0023 §7). Nothing from this Warrant is released before the unified pass; the first release follows that pass (SAS §100).
 
 ## SAS and Roadmap Traceability
 

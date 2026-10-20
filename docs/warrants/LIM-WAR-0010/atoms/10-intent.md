@@ -19,7 +19,7 @@ Freeze the accepted compiler profile and exact qualification pins.
 
 ## Scope
 
-One reproducible compiler profile and complete source/toolchain/dependency/corpus pin manifest derived from the accepted integration interfaces.
+One reproducible compiler profile and complete source/toolchain/dependency/corpus pin manifest derived from the accepted integration interfaces. Under ADR-0023 the pins are frozen only on the qualified base after the unified qualification pass.
 
 ## Non-goals
 

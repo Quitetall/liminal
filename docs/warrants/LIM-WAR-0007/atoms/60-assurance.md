@@ -24,7 +24,7 @@ classification: internal
 ### OBL-003 — Independent evidence and scoped decisions control completion
 
 - **scope:** Only this M23 intervention and its cited source obligations; no broader SAS claim.
-- **evidence:** Actual independent verifier findings and their disposition, complete bounded positive/refusal evidence, source-to-evidence reconciliation, and scoped human authorization and deliverable-specific decisions when received. An absent reviewer, unmet dependency or performer assertion cannot satisfy this obligation.
+- **evidence:** Actual independent verifier findings and their disposition, complete bounded positive/refusal evidence, source-to-evidence reconciliation, and scoped human authorization and deliverable-specific decisions when received. An absent reviewer, unmet dependency or performer assertion cannot satisfy this obligation. Nor can a non-qualifying build exit by itself, Brian's acknowledgement included (ADR-0023 §7).
 
 ## Gate Adequacy
 
@@ -34,4 +34,4 @@ Contract-adequacy review and execution of these controls are pending. No reviewe
 
 ## Residual Risk
 
-Draft dependency and evidence references describe required future observations. Deterministic compilation establishes document structure only. Unavailable evidence remains unknown; independent review and actual authorized decisions remain required.
+Draft dependency and evidence references describe required future observations. Deterministic compilation establishes document structure only. Unavailable evidence remains unknown; independent review and actual authorized decisions remain required. Under ADR-0023 no suite is qualified during the build, so until the unified pass the ability of these gates to catch defects is argued, not measured.

@@ -692,7 +692,7 @@
         {
           "obligation": "OBL-001",
           "path": "docs/warrants/LIM-WAR-0008/atoms/60-assurance.md",
-          "statement": "Aggregate and both HAQP stages qualify the final Phase 1 baseline"
+          "statement": "Both HAQP stages qualify the Phase 1 suite at the unified pass's base"
         },
         {
           "obligation": "OBL-002",
@@ -708,6 +708,11 @@
           "obligation": "OBL-004",
           "path": "docs/warrants/LIM-WAR-0008/atoms/60-assurance.md",
           "statement": "Independent evidence and scoped decisions control completion"
+        },
+        {
+          "obligation": "OBL-005",
+          "path": "docs/warrants/LIM-WAR-0008/atoms/60-assurance.md",
+          "statement": "The S5 aggregate build exit is exact and claims no qualification"
         }
       ],
       "pending_decision_roles": [
@@ -746,6 +751,12 @@
           "executor_kind": "agent"
         },
         {
+          "id": "STAGE-008",
+          "source_coordinate": "M24 aggregate build exit (stage S5; ADR-0023 §7)",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
           "id": "STAGE-005",
           "source_coordinate": "ADR-0021 HAQP-1b",
           "responsibility_tier": "T2",
@@ -753,7 +764,7 @@
         },
         {
           "id": "STAGE-006",
-          "source_coordinate": "ADR-0020 \u00a76; ADR-0021",
+          "source_coordinate": "ADR-0020 §6; ADR-0021",
           "responsibility_tier": "T1",
           "executor_kind": "agent"
         },
@@ -1128,6 +1139,533 @@
         {
           "id": "STAGE-006",
           "source_coordinate": "sas://LIM-SAS-RQ-016",
+          "responsibility_tier": "T1",
+          "executor_kind": "human"
+        }
+      ]
+    },
+    {
+      "alias": "LIM-WAR-0013",
+      "uuid": "01a15896-b2ec-74dd-a9c2-13a5d07299be",
+      "milestone": "BUILD",
+      "phase": 0,
+      "roadmap_ref": "roadmap://LIM-PHASE-0/build-stages",
+      "sas_requirement_refs": [
+        "sas://LIM-SAS-RQ-019"
+      ],
+      "contribution": "partial",
+      "manifest": "docs/warrants/LIM-WAR-0013/manifest.toml",
+      "dependencies": [
+        "LIM-WAR-0014"
+      ],
+      "source_coordinates": [
+        "docs/sas/LIMINAL_Software_Architecture_Specification.md",
+        "docs/migration/sas-0.2.0-acceptance-receipt.md",
+        "docs/migration/sas-0.2.0-impact-analysis.md",
+        "docs/execution/M17.md",
+        "docs/execution/phase0-amendments.md",
+        "docs/execution/00-protocol.md",
+        "docs/roadmap/PRODUCTION_ROADMAP.md",
+        "docs/adr/0025-close-the-phase-0-amendment-ledger.md",
+        "docs/execution/phases.md",
+        "docs/execution/M18.md",
+        "docs/execution/M24.md"
+      ],
+      "evidence_requirements": [
+        {
+          "obligation": "OBL-001",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "Stages run in the stage index's order, each opened by an entry packet"
+        },
+        {
+          "obligation": "OBL-002",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "Every gating test flipped during the build carries recorded fail-proof"
+        },
+        {
+          "obligation": "OBL-003",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "Each stage ends in a complete build exit that claims no qualification"
+        },
+        {
+          "obligation": "OBL-004",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "The binding rules hold on every commit of the build"
+        },
+        {
+          "obligation": "OBL-005",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "Independent evidence and scoped decisions control completion"
+        },
+        {
+          "obligation": "OBL-006",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "The stage index stays current from S0 to the use period"
+        },
+        {
+          "obligation": "OBL-007",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "Stages S1 to S4 each close with an acknowledged build exit"
+        },
+        {
+          "obligation": "OBL-008",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "Stages S5 and S6 each close with an acknowledged build exit, and nothing is released"
+        },
+        {
+          "obligation": "OBL-009",
+          "path": "docs/warrants/LIM-WAR-0013/atoms/60-assurance.md",
+          "statement": "Stages S7 to S19 each close with an acknowledged build exit"
+        }
+      ],
+      "pending_decision_roles": [
+        {
+          "role": "Brian",
+          "purpose": "Actual scoped authorization and final decision; T1 semantics/goldens/baselines remain human-owned."
+        },
+        {
+          "role": "independent verifier (not selected)",
+          "purpose": "Actual identity, separation facts, bounded evidence assessment and findings; no self-verification."
+        }
+      ],
+      "stages": [
+        {
+          "id": "STAGE-001",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-002",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-003",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-004",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-005",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-006",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-007",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-008",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-009",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-010",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-011",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-012",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-013",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-014",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-015",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-016",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-017",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-018",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-019",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-020",
+          "source_coordinate": "sas://LIM-SAS-RQ-019",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        }
+      ]
+    },
+    {
+      "alias": "LIM-WAR-0014",
+      "uuid": "01a15899-d281-758d-94e7-b4c260dd2eed",
+      "milestone": "DORMANCY",
+      "phase": 0,
+      "roadmap_ref": "roadmap://LIM-PHASE-0/haqp-dormancy",
+      "sas_requirement_refs": [
+        "sas://LIM-SAS-RQ-020"
+      ],
+      "contribution": "partial",
+      "manifest": "docs/warrants/LIM-WAR-0014/manifest.toml",
+      "dependencies": [],
+      "source_coordinates": [
+        "docs/adr/0023-build-all-phases-first-and-qualify-once.md",
+        "docs/adr/0024-phase-0-go-no-go-build-all-phases.md",
+        "docs/sas/LIMINAL_Software_Architecture_Specification.md",
+        "docs/migration/sas-0.2.0-impact-analysis.md",
+        "docs/execution/M17.md",
+        "docs/execution/phase0-amendments.md",
+        "conformance/haqp/packet.json",
+        "crates/liminal-xtask/src/haq.rs",
+        "crates/liminal-xtask/src/assurance.rs"
+      ],
+      "evidence_requirements": [
+        {
+          "obligation": "OBL-001",
+          "path": "docs/warrants/LIM-WAR-0014/atoms/60-assurance.md",
+          "statement": "The merge gates and censuses verify the pinned baseline, and their negative controls refuse"
+        },
+        {
+          "obligation": "OBL-002",
+          "path": "docs/warrants/LIM-WAR-0014/atoms/60-assurance.md",
+          "statement": "The held-out protections keep reading HEAD"
+        },
+        {
+          "obligation": "OBL-003",
+          "path": "docs/warrants/LIM-WAR-0014/atoms/60-assurance.md",
+          "statement": "The workspace-wide censuses classify what the build adds, without freezing it"
+        },
+        {
+          "obligation": "OBL-004",
+          "path": "docs/warrants/LIM-WAR-0014/atoms/60-assurance.md",
+          "statement": "The instrument stays dormant and unchanged in behaviour until the pass"
+        },
+        {
+          "obligation": "OBL-005",
+          "path": "docs/warrants/LIM-WAR-0014/atoms/60-assurance.md",
+          "statement": "Independent evidence and scoped decisions control completion"
+        }
+      ],
+      "pending_decision_roles": [
+        {
+          "role": "Brian",
+          "purpose": "Actual scoped authorization and final decision; T1 semantics/goldens/baselines remain human-owned."
+        },
+        {
+          "role": "independent verifier (not selected)",
+          "purpose": "Actual identity, separation facts, bounded evidence assessment and findings; no self-verification."
+        }
+      ],
+      "stages": [
+        {
+          "id": "STAGE-001",
+          "source_coordinate": "sas://LIM-SAS-RQ-020",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-002",
+          "source_coordinate": "sas://LIM-SAS-RQ-020",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-003",
+          "source_coordinate": "sas://LIM-SAS-RQ-020",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-004",
+          "source_coordinate": "sas://LIM-SAS-RQ-020",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-005",
+          "source_coordinate": "sas://LIM-SAS-RQ-020",
+          "responsibility_tier": "T2",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-006",
+          "source_coordinate": "sas://LIM-SAS-RQ-020",
+          "responsibility_tier": "T2",
+          "executor_kind": "agent"
+        }
+      ]
+    },
+    {
+      "alias": "LIM-WAR-0015",
+      "uuid": "01a1589b-e6ca-758d-8a9b-8c6595f251e3",
+      "milestone": "USE",
+      "phase": 0,
+      "roadmap_ref": "roadmap://LIM-PHASE-0/use-period",
+      "sas_requirement_refs": [
+        "sas://LIM-SAS-RQ-025"
+      ],
+      "contribution": "partial",
+      "manifest": "docs/warrants/LIM-WAR-0015/manifest.toml",
+      "dependencies": [
+        "LIM-WAR-0013"
+      ],
+      "source_coordinates": [
+        "docs/adr/0023-build-all-phases-first-and-qualify-once.md",
+        "docs/sas/LIMINAL_Software_Architecture_Specification.md",
+        "docs/migration/sas-0.2.0-impact-analysis.md",
+        "docs/migration/sas-0.2.0-acceptance-receipt.md",
+        "docs/execution/M17.md",
+        "docs/roadmap/PRODUCTION_ROADMAP.md"
+      ],
+      "evidence_requirements": [
+        {
+          "obligation": "OBL-001",
+          "path": "docs/warrants/LIM-WAR-0015/atoms/60-assurance.md",
+          "statement": "Liminal is used on real material for the accepted duration"
+        },
+        {
+          "obligation": "OBL-002",
+          "path": "docs/warrants/LIM-WAR-0015/atoms/60-assurance.md",
+          "statement": "Every bug found in use is recorded and handled by its class"
+        },
+        {
+          "obligation": "OBL-003",
+          "path": "docs/warrants/LIM-WAR-0015/atoms/60-assurance.md",
+          "statement": "Use never harms the protected material"
+        },
+        {
+          "obligation": "OBL-004",
+          "path": "docs/warrants/LIM-WAR-0015/atoms/60-assurance.md",
+          "statement": "The pass starts only when every accepted criterion holds and Brian calls it"
+        },
+        {
+          "obligation": "OBL-005",
+          "path": "docs/warrants/LIM-WAR-0015/atoms/60-assurance.md",
+          "statement": "Independent evidence and scoped decisions control completion"
+        },
+        {
+          "obligation": "OBL-006",
+          "path": "docs/warrants/LIM-WAR-0015/atoms/60-assurance.md",
+          "statement": "The use period's terms and exit criteria are accepted before any use counts"
+        }
+      ],
+      "pending_decision_roles": [
+        {
+          "role": "Brian",
+          "purpose": "Actual scoped authorization and final decision; T1 semantics/goldens/baselines remain human-owned."
+        },
+        {
+          "role": "independent verifier (not selected)",
+          "purpose": "Actual identity, separation facts, bounded evidence assessment and findings; no self-verification."
+        }
+      ],
+      "stages": [
+        {
+          "id": "STAGE-001",
+          "source_coordinate": "sas://LIM-SAS-RQ-025",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-002",
+          "source_coordinate": "sas://LIM-SAS-RQ-025",
+          "responsibility_tier": "T1",
+          "executor_kind": "human"
+        },
+        {
+          "id": "STAGE-003",
+          "source_coordinate": "sas://LIM-SAS-RQ-025",
+          "responsibility_tier": "T2",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-004",
+          "source_coordinate": "sas://LIM-SAS-RQ-025",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-005",
+          "source_coordinate": "sas://LIM-SAS-RQ-025",
+          "responsibility_tier": "T1",
+          "executor_kind": "human"
+        }
+      ]
+    },
+    {
+      "alias": "LIM-WAR-0016",
+      "uuid": "01a1589d-deb6-713e-892c-61bda6dcc8b8",
+      "milestone": "PASS",
+      "phase": 0,
+      "roadmap_ref": "roadmap://LIM-PHASE-0/unified-pass",
+      "sas_requirement_refs": [
+        "sas://LIM-SAS-RQ-026"
+      ],
+      "contribution": "partial",
+      "manifest": "docs/warrants/LIM-WAR-0016/manifest.toml",
+      "dependencies": [
+        "LIM-WAR-0015"
+      ],
+      "source_coordinates": [
+        "docs/adr/0023-build-all-phases-first-and-qualify-once.md",
+        "docs/adr/0020-require-high-assurance-phase-1-suite-qualification.md",
+        "docs/adr/0021-stage-haqp-1-qualification-around-phase-1-authorization.md",
+        "docs/adr/0024-phase-0-go-no-go-build-all-phases.md",
+        "docs/sas/LIMINAL_Software_Architecture_Specification.md",
+        "docs/migration/sas-0.2.0-impact-analysis.md",
+        "docs/migration/sas-0.2.0-acceptance-receipt.md",
+        "docs/execution/M17.md",
+        "crates/liminal-xtask/src/haq.rs",
+        "conformance/haqp/packet.json",
+        "conformance/haqp/ruling-registry.json"
+      ],
+      "evidence_requirements": [
+        {
+          "obligation": "OBL-001",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "One fixed clean base and one verdict for the whole system"
+        },
+        {
+          "obligation": "OBL-002",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "ADR-0020's thresholds hold as minimums for every family"
+        },
+        {
+          "obligation": "OBL-003",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "Two blind reviews and AM-17.20's bar judge every finding"
+        },
+        {
+          "obligation": "OBL-004",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "Every shard fits the ceiling, and the pass reruns in full after the last verified defect"
+        },
+        {
+          "obligation": "OBL-005",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "The pass delivers its named parts, and ratification follows phase by phase"
+        },
+        {
+          "obligation": "OBL-006",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "Independent evidence and scoped decisions control completion"
+        },
+        {
+          "obligation": "OBL-007",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "The instrument is generalized and packet v3 predeclared before Brian calls the pass"
+        },
+        {
+          "obligation": "OBL-008",
+          "path": "docs/warrants/LIM-WAR-0016/atoms/60-assurance.md",
+          "statement": "Brian accepts the pass-entry ADR before any run of the pass"
+        }
+      ],
+      "pending_decision_roles": [
+        {
+          "role": "Brian",
+          "purpose": "Actual scoped authorization and final decision; T1 semantics/goldens/baselines remain human-owned."
+        },
+        {
+          "role": "independent verifier (not selected)",
+          "purpose": "Actual identity, separation facts, bounded evidence assessment and findings; no self-verification."
+        }
+      ],
+      "stages": [
+        {
+          "id": "STAGE-001",
+          "source_coordinate": "sas://LIM-SAS-RQ-026",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-002",
+          "source_coordinate": "sas://LIM-SAS-RQ-026",
+          "responsibility_tier": "T1",
+          "executor_kind": "human"
+        },
+        {
+          "id": "STAGE-003",
+          "source_coordinate": "sas://LIM-SAS-RQ-026",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-004",
+          "source_coordinate": "sas://LIM-SAS-RQ-026",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-005",
+          "source_coordinate": "sas://LIM-SAS-RQ-026",
+          "responsibility_tier": "T1",
+          "executor_kind": "human"
+        },
+        {
+          "id": "STAGE-006",
+          "source_coordinate": "sas://LIM-SAS-RQ-026",
+          "responsibility_tier": "T1",
+          "executor_kind": "agent"
+        },
+        {
+          "id": "STAGE-007",
+          "source_coordinate": "sas://LIM-SAS-RQ-026",
           "responsibility_tier": "T1",
           "executor_kind": "human"
         }
