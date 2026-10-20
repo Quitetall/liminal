@@ -22,3 +22,4 @@ AM-20.2 (M20): read M20's exit criterion "AM-20.1 is ratified with the suite
 before implementation begins" as "AM-20.1 is ratified", which ADR-0025 records.
 Proposed 2026-10-20 under AM-17.16; awaiting Brian's ratification before stage
 S0 exits.
+Ratified 2026-10-20 by Brian: "Ratify (Recommended)".

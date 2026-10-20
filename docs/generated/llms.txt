@@ -126,6 +126,14 @@
 > -
 - doc:docs/adr/0025-close-the-phase-0-amendment-ledger.md · document · - · 0025. Close the Phase 0 amendment ledger · docs/adr/0025-close-the-phase-0-amendment-ledger.md:1
 
+## docs/adr/0026-admit-same-file-for-held-lock-identity.md
+> -
+- doc:docs/adr/0026-admit-same-file-for-held-lock-identity.md · document · - · 0026. Admit same-file for held store-lock identity · docs/adr/0026-admit-same-file-for-held-lock-identity.md:1
+
+## docs/adr/0027-admit-vstd-with-default-features-off.md
+> -
+- doc:docs/adr/0027-admit-vstd-with-default-features-off.md · document · - · 0027. Admit vstd with its default features off · docs/adr/0027-admit-vstd-with-default-features-off.md:1
+
 ## docs/adr/README.md
 > -
 - doc:docs/adr/README.md · document · - · Architecture Decision Records · docs/adr/README.md:1

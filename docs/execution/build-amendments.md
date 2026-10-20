@@ -1,9 +1,8 @@
 # Build amendments
 
-**Status:** proposed in stage S0. It takes no entry until Brian accepts it
-(T1). ADR-0023 item 8 sets the rule it applies, but ADR-0023 names no
-amendment ledger for the build. Once accepted, it stays open through stage Q
-and closes as **Closing** says.
+**Status:** accepted 2026-10-20 by Brian ("Accept (Recommended)"). ADR-0023
+item 8 sets the rule it applies, but ADR-0023 names no amendment ledger for the
+build. It stays open through stage Q and closes as **Closing** says.
 
 This ledger records amendments to the stage plans of the build: stages S0–S19,
 the use period U and the unified pass Q. It adds to the amendment procedure in
@@ -29,9 +28,10 @@ Writing it is not an amendment. Changing it after Brian accepts the packet is.
 - Under `docs/execution/00-protocol.md` §2, Phase 1's ledger is
   `docs/execution/phase1-amendments.md`, which S0 creates. The stage index
   lists the Phase 1 amendment ledger among the decisions at S5's entry.
-- Once the Phase 0 ledger closes, `docs/execution/00-protocol.md` §2 names no
-  ledger for an amendment to M17's open steps, which stay open until the
-  unified pass. Where such an amendment goes is Brian's decision (T1).
+- M17's open steps, M17.5 and M17.9, stay open until the unified pass. With
+  the Phase 0 ledger closed, an amendment to them is recorded in M17.md's
+  **Amendments** section as AM-17.22 and up, and stage Q's exit packet lists
+  each for Brian's ruling (Brian, 2026-10-20: "M17.md, ruled at Q (Recommended)").
 - A change that touches both a stage plan and a work order gets an ID in each
   record, and each record cites the other. `AM-S` IDs appear only in stage
   plans and here.
@@ -124,6 +124,5 @@ AM-20.1 (M20) and AM-23.2 (M23), the two Phase 1 work-order amendments that sat
 in no ledger at commit `68b629c8`, were ratified by Brian in ADR-0025, Table B, on
 2026-10-20. AM-23.2's text is now in M23.md's **Amendments** section. AM-20.2,
 the follow-up that restates M20's exit criterion, is in M20.md and
-`docs/execution/phase1-amendments.md`, proposed under AM-17.16 and awaiting
-Brian's ratification before stage S0 exits. They amend work orders, so they are
-not entries here.
+`docs/execution/phase1-amendments.md`; Brian ratified it on 2026-10-20. They
+amend work orders, so they are not entries here.

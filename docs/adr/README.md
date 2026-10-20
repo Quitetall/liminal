@@ -43,6 +43,8 @@ cannot name its own kill-condition is not a decision, it is a hope.
 | [0023](0023-build-all-phases-first-and-qualify-once.md) | Build all phases first; qualify once | accepted |
 | [0024](0024-phase-0-go-no-go-build-all-phases.md) | Phase 0 go/no-go: build all phases under ADR-0023 | accepted |
 | [0025](0025-close-the-phase-0-amendment-ledger.md) | Close the Phase 0 amendment ledger | accepted |
+| [0026](0026-admit-same-file-for-held-lock-identity.md) | Admit same-file for held store-lock identity | proposed |
+| [0027](0027-admit-vstd-with-default-features-off.md) | Admit vstd with its default features off | proposed |
 
 ## Writing a new ADR
 
