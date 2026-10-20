@@ -1,5 +1,85 @@
 # Phases 0–12 — work breakdown structure
 
+## Build-first overlay (ADR-0023)
+
+This navigation note was added in stage S0. It changes no requirement. The SAS
+incorporates this file's original text, from baseline `0d8c32a`, as
+LIM-SAS-RQ-767 to RQ-780. That incorporated copy governs (SAS §1). Its
+"Original lines" coordinates count the baseline file, which has no such
+section. SAS §98 and ADR-0023 govern how the text is read.
+
+On 2026-10-20 Brian accepted [ADR-0023](../adr/0023-build-all-phases-first-and-qualify-once.md)
+and SAS revision `0.2.0-proposed.1` ([receipt](../migration/sas-0.2.0-acceptance-receipt.md)).
+[ADR-0024](../adr/0024-phase-0-go-no-go-build-all-phases.md) records his M17.6 GO.
+Under them the phases below are to be built in stage order (LIM-SAS-RQ-019):
+S0–S19, then the use period U, then one unified qualification pass Q.
+ADR-0023 (Decision 1) keeps that order in
+[`docs/roadmap/PRODUCTION_ROADMAP.md`](../roadmap/PRODUCTION_ROADMAP.md), which
+becomes the stage index. By its own terms, ADR-0023 takes effect only once the
+superseding Warrants are also recorded (SAS §101). The Warrants table of the
+[impact analysis](../migration/sas-0.2.0-impact-analysis.md) gives their
+dispositions. A human completes and signs each amendment; no agent signs.
+
+| Phase | Stage | Notes |
+|---|---|---|
+| 0 | S0 | Its build exit closes in S0. M17.5 and M17.9 move to pass Q (AM-17.21) |
+| 1 | S1, S5, S6 | S1 starts it with the compact and explicit dialects. S5 builds M18–M24 under their frozen work orders, and S5's build exit closes Phase 1's (SAS §98). HAQP-1b, independent review and suite ratification wait for pass Q. S6 builds the OpenWarrant compiler for the first distribution (SAS §100), with no release. It specifies the restricted document support, versioned process protocol and canonical IR, and Brian accepts them before the adapter is built (LIM-SAS-RQ-013). S6 then builds the adapter and a parity harness. The pins, the qualified parity evidence and the release follow pass Q. The impact analysis places LIM-WAR-0009 in S6 and moves LIM-WAR-0010 to 0012 after pass Q |
+| 2 | S8 | After 4a, so the daemon hosts a real workspace. Also builds `lim serve`, listed under Phase 4 |
+| 3 | S10 | — |
+| 4 | 4a: S7; 4b: S11 | 4a: `Liminal.toml` and lockfile, workspace and build graphs, resources, indexes, `lim build` and `lim query`. 4b: Cargo, LSP and Pandoc adapters; Pandoc stays at Level 1. Phase 4's build exit comes with S11's |
+| 5 | S12 | — |
+| 6 | S13 | — |
+| 7 | S14 | — |
+| 8 | S16 | — |
+| 9 | S17 | — |
+| 10 | 10a: S9; 10b: S15 | 10a: AI MIR backend and context planner, with no model calls. 10b: model adapters, approvals, stale-operation refusal. The S9 and S15 entry packets place the other tasks: model profiles, the Markdown, tagged, JSON and graph projections, multimodal bundles, semantic-operation output and the evaluation harness. Phase 10's build exit comes no earlier than S15's. If multimodal bundles need Phase 8 media (S16), the S15 entry packet says so |
+| 11 | S18 | Stable §127 ABI v1. S1 brings §127 forward as dialect contract v0 |
+| 12 | S19 | — |
+| — | S1–S4 | Scope new in SAS `0.2.0-proposed.1`: S1 one dialect contract (LIM-SAS-RQ-021); S2 parse every input, with `lim survey` (RQ-022); S3 chess (RQ-023); S4 CommonMark built twice (RQ-024) |
+
+- **Phase sections.** A stage that builds a phase takes that phase's
+  obligations from its section below. S1–S4 take their scope from
+  LIM-SAS-RQ-021 to RQ-024. Two sections name an input from a phase that is now
+  built later: Phase 4's "Phase 3 transforms" (4a is S7, Phase 3 is S10) and
+  Phase 10's "Basis recording (Phase 7)" (10a is S9, Phase 7 is S14). The S7
+  and S9 entry packets record how each input is met or deferred. 4b (S11) and
+  10b (S15) come after the phases that supply them.
+- **Entry packets.** Each stage begins with a T1 entry packet: its stage plan,
+  born-ignored gating tests, the ADRs and RFCs it needs, and its dependency
+  admissions (ADR-0023, Decisions 1 and 8). Stage plans are written under
+  `docs/execution/stages/`.
+- **Gates.** In each section for Phases 2–12, "the preceding gate" and "the
+  Phase N gate" name the gate before that section's phase. Read that gate as
+  the entry of the stage that builds that section's phase, not of a stage that
+  builds Phase N (SAS §98; ADR-0023, Decision 1). For a split phase, read it as
+  the entry of each stage that builds a part. The preamble's "preceding gate"
+  reads the same way. For example, Phase 2's gating tests "authored at the
+  Phase 1 gate" are authored at the S8 entry, and Phase 11's third-party-dialect
+  test "authored at the Phase 10 gate" at the S18 entry. Mechanical work orders
+  and Warrants for those phases are authored at those entries (SAS §98).
+  Phase 1's work orders, M18–M24, were authored at the M17 gate (M17.4) and
+  stay frozen. A phase's pre-known ADRs are decided in the entry packet of the
+  stage that needs them.
+- **Tests.** A gating test is un-ignored in the commit that implements its
+  feature, with recorded proof that it fails when the feature is broken. It is
+  never flipped while it passes only against the existing substrate (F-02). No
+  test is weakened, and assertion edits are never batched (ADR-0023, Decisions
+  4, 7, 8 and 10; [`00-protocol.md`](00-protocol.md) §6). `just gates` still
+  groups the deferred tests by phase tag.
+- **Exits.** Each stage ends in a build exit: a demo transcript on real data;
+  gating tests flipped, each with fail-proof; a `just ci` receipt and the
+  predicted `just gates` delta; goldens and ADRs accepted; roadmap actuals
+  recorded; and Brian's acknowledgement (ADR-0023, Decision 7;
+  LIM-SAS-RQ-019). A false pass found in an active test is fixed before the
+  exit, and no provisional golden or unratified amendment survives it
+  (Decisions 6 and 8). A build exit never claims qualification, ratification or
+  release. Pass Q runs once, only when the use period's exit criteria hold and
+  Brian calls it (Decision 9; LIM-SAS-RQ-025).
+
+The original text follows unchanged.
+
+---
+
 Tiered-fidelity rule: Phase -1 has full mechanical work orders (`M01.md`–`M12.md`).
 The phases below are decomposed to task level — enough to size and sequence the
 work — and each phase's **mechanical work orders are authored at the preceding

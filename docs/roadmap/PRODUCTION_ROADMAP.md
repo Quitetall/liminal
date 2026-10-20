@@ -1,131 +1,318 @@
 # Liminal production roadmap
 
-This is the central delivery sequence for the complete Phase -1–12 program.
-The [SAS](../sas/LIMINAL_Software_Architecture_Specification.md) was
-[accepted by Brian](../migration/sas-acceptance-receipt.md) at its exact revision
-and digest. OpenWarrant registration remains pending the human authority
-register, so its machine view still reports proposed. Acceptance changes
-specification authority; it does not authorize Phase 1, ratify a suite, or
-resolve a Warrant.
+The build-first stage index under
+[ADR-0023](../adr/0023-build-all-phases-first-and-qualify-once.md). It keeps the
+order of the work (LIM-SAS-RQ-019), the decisions each stage needs, and what
+each stage actually took.
 
-## Baseline and evidence
+## Status at 2026-10-20
 
-Current assurance-maintenance delivery starts from
-`54b6450c15f161978ad63cc0f999d5090bc577f4`; follow the
-[ordered checklist](../../verification/assurance/PLAN.md) under ADR-0022/AM-17.18.
-This is current-core maintenance before M17 closeout, not Phase 1 authorization.
-The migration baseline below remains historical.
+| Item | State |
+|---|---|
+| SAS | `0.2.0-proposed.1`, SHA-256 `b97917f641fbcfd5b7fb39436472644b1fdb64e533de8989d24c8a12de31f8e1`, accepted by Brian on 2026-10-20 ([receipt](../migration/sas-0.2.0-acceptance-receipt.md)) and governing (SAS §1). OpenWarrant registration is pending, so the machine view still reports `proposed`. The SAS file's own header line still reads "Revision: `0.1.0-proposed.1`. State: proposed; acceptance pending". That line is part of the bytes Brian accepted by digest, so it changes only through a new accepted revision (SAS §101; ADR-0023 §10). |
+| [ADR-0023](../adr/0023-build-all-phases-first-and-qualify-once.md) | Accepted 2026-10-20: build Phases 1–12, use Liminal, then qualify once. By its own text it takes effect once the superseding Warrants are also recorded (SAS §101). They are not recorded yet. |
+| [ADR-0024](../adr/0024-phase-0-go-no-go-build-all-phases.md) | Brian's M17.6 GO under ADR-0023. 17 Phase 0 gates PASS; the packet gate is `DEFERRED (ADR-0023)`. |
+| [M17](../execution/M17.md) | M17.6, M17.7 and M17.8 done. The meter reads 709 active and 46 deferred, of which `Phase 0 M17` is 1. M17.5 and M17.9 moved to the unified pass (AM-17.21). |
+| Stage | S0 in progress. S1 starts once S0's dormancy step has landed and the superseding Warrants are recorded, so that ADR-0023 is in effect. |
+| Qualification, ratification, release | None. Packet v2 (`conformance/haqp/packet.json`) is `proposed`, `unratified`, `not-run`, stage `1a`. The Phase 1 suite is unratified. Until the pass there are no HAQP lanes, no standing lane, no blind reviews and no packet flips, and diagnostic dry runs happen only at Brian's request (ADR-0023 §2). Nothing is released before the pass. |
 
-Migration starts from Liminal `0d8c32a4ae1afda9808e55c3c291445aad4e3d60`,
-matching fetched `origin/main` at migration start. Phase 0 remains open at
-[M17.5](../execution/M17.md). The committed
-[HAQP packet](../../conformance/haqp/packet.json) is proposed, unratified,
-`qualification_state=not-run`, `qualification_stage=1a`. HAQP requirement IDs,
-thresholds and source coordinates remain unchanged. Existing substrate is not
-completed Phase 1 work. An active campaign in the original checkout is outside
-this migration worktree; partial fuzz success does not establish eligibility.
+## The stage cycle
 
-Phase -1's attributed decision is retained in
-[ADR-0013](../adr/0013-phase-0-go-no-go-after-falsification-laboratory.md).
-Old boxes and predicted test totals remain historical. Current coverage comes
-from named tests, `just gates`, the HAQP inventory and independently reviewed
-evidence on the exact candidate. Baseline/current counts belong in verification
-records, not normative promises about future inventories.
+Every stage runs one cycle (ADR-0023 §§1, 7, 8). Its entry packet and its exit
+packet are both T1 (§8).
 
-## First delivery: qualified OpenWarrant compiler
+1. **Entry packet (T1):** a stage plan under `docs/execution/stages/`,
+   born-ignored gating tests, the ADRs and RFCs it needs, dependency admissions
+   (one ADR per dependency, ADR-0019) and its Warrants (SAS §98).
+2. **Build:** a test is un-ignored in the commit that implements its feature,
+   with recorded fail-proof, never while it passes only on existing substrate
+   (F-02). A false pass found in an active test is fixed before the stage exits.
+3. **Build exit (exit packet, T1):** a demo transcript on real data; gating
+   tests flipped with fail-proof; a `just ci` receipt and the predicted `just
+   gates` delta; Brian's acceptance of each golden and ADR, and his
+   ratification or reversion of each proposed amendment; actuals recorded here;
+   Brian's acknowledgement. **A build exit never claims qualification,
+   ratification or release.**
 
-| Order | Warrant / work | Prerequisites | Required exit evidence and decisions |
+External-suite goldens (the CommonMark spec, perft tables) are accepted once per
+suite version. Liminal-authored goldens may land as provisional in a golden
+ledger and must be accepted by Brian before the stage exits (ADR-0023 §8).
+Amendments may proceed as proposed under AM-17.16, within its first condition:
+a change to a threshold, denominator, golden, qualification stage, or the freeze
+and termination rules still halts for Brian's decision. No amendment survives
+an exit unratified, and assertion edits are never batched.
+
+**Always binding** (ADR-0023 §§2, 10–11; SAS §101):
+
+- `just ci` is green on every commit, with retries off, and no test is
+  weakened.
+- `spec/v4` is never edited, and the SAS changes only by accepted revision.
+- The held-out corpus is never read, hashed or tuned.
+- ADR-0018's interpretive oracles remain, and ADR-0019 requires one ADR per new
+  dependency.
+- Until the pass there are no HAQP lanes, no standing lane, no blind reviews
+  and no packet flips. Diagnostic dry runs happen only at Brian's request.
+- Nothing is released before the pass, and independent release gates remain
+  required.
+- Per-commit model review is suspended by owner decision. Model review runs when
+  Brian requests it and as the pass's two blind reviews. Human review is
+  unchanged.
+- T1 decisions are Brian's; T2 design stays centrally reviewed; T3/T4
+  transcription and checks are delegated.
+
+## Stage index
+
+Stage numbers are not severity classes; findings are written "S1 finding".
+RQ-002 (preserve source obligations, stable IDs, tiers and the crosswalk)
+applies to every stage, S0 to Q, and RQ-019 to every stage S1–S19; neither is
+repeated. Bare numbers such as §121 are spec v4 Part XXIII open questions
+(`docs/execution/phases.md`).
+
+| # | Stage and scope | SAS phase | Requirements | Decide at entry (T1) | Size |
+|---|---|---|---|---|---|
+| S0 | **Governance reset; close Phase 0's build exit.** Decision records, F-96's three S3 findings fixed, HAQP dormancy, M17 closeout except M17.5 and M17.9 (moved to Q), Warrants, this index | 0 | RQ-001, RQ-003, RQ-005 (GO, amendments), RQ-017, RQ-020 | ADR-0023, SAS `0.2.0-proposed.1`, GO: given 2026-10-20 | 1–2 wk |
+| S1 | **Universal compiler skeleton.** `crates/liminal-dialect` (manifest, kind pages, `SyntaxSink`, `EventBuf`, registry); CST sinks and `SpanCover`; lowering tables; namespaced kinds; `dialect_laws!`; compact, explicit and opaque dialects; contract spikes | 1; 11 (contract v0) | RQ-021, RQ-022 (opaque fallback) | RFC-0003 contract v0; RFC-0004 layout; AM-15.2; kind spelling (`@` in HIR identifiers or a per-document schema binding); whether presentation-only loss is destructive | 2–3 wk |
+| S2 | **Parse everything.** `lim survey`, which hard-excludes `conformance/corpora/heldout/`, enforced by a test; CSV/TSV, JSON/JSONL, TOML, restricted YAML front matter; streaming units, declared decodings, inputs over 4 GiB | 1 (source layer) | RQ-022 | Survey dialect list; zstd ADR | 1–2 wk |
+| S3 | **Chess.** PGN, SAN/LAN, FEN, EPD, UCI; Lichess CSV/JSONL lenses; `chess@1` schema; `ChessRules` interface; milestones CH0–CH8 | none (new domain) | RQ-023 | Rules-engine ADR (planned: cozy-chess 0.3.4, MIT; GPL shakmaty and pgn-reader excluded); `chess@1` schema; SAN default; canonical PGN where the standard is silent; players as nodes; corpus sizes; static HTML or a pinned script; Lichess API use | 2–4 wk |
+| S4 | **CommonMark twice, in parallel.** Shared `dialects/commonmark`; native optimized parser; pulldown-cmark port through `SpanCover`; cmark as out-of-process oracle | 1 (grammar input); 5 (`prose@1`) | RQ-024 | pulldown-cmark 0.13.4 ADR; spec-example license (CC-BY-SA 4.0); whether `*.md` maps to CommonMark or compact | 3–6 wk |
+| S5 | **Phase 1 product scope.** M18–M24 D-clauses as written: rope source, CST, HIR, source maps, explicit syntax, graph, debug JSON; atomic `lim fmt/check/expand`; Salsa over dialects; `backends/html` with incremental patches; fuzz and bench gates; M24 aggregate without HAQP-1b; all 31 deferred Phase 1 tests active | 1 | RQ-006–RQ-011; RQ-012 (aggregate) | Phase 1 amendment ledger; debug JSON kind migration | 4–8 wk |
+| S6 | **OpenWarrant compiler, no release.** Document dialect, process protocol, canonical IR, adapter, parity harness | 1 (first distribution) | RQ-013 | Brian accepts restricted OpenWarrant document support, the versioned process protocol and the canonical IR before the adapter is built (RQ-013, GAP-007) | 2–4 wk |
+| S7 | **Phase 4a, workspace core.** `Liminal.toml` and lockfile, multi-document graph, build graph, resources, indexes, `lim build`, `lim query` | 4 | RQ-018 | Manifest ADR; interim persisted format (§121); how 4a meets or defers Phase 4's Phase 3-transform input | 3–5 wk |
+| S8 | **Phase 2, daemon.** `liminald`, LDP, Basis, file watching, `lim serve`, Neovim, SIGKILL matrix | 2 | RQ-018 | LDP wire ADR; concurrency ADR | 5–8 wk |
+| S9 | **Phase 10a, AI projection.** AI MIR backend and context planner; no model calls | 10 | RQ-018 | §129 benchmark tasks; how 10a meets or defers Phase 10's Basis-recording input (Phase 7) | 1–3 wk |
+| S10 | **Phase 3.** Rewrite IR, macros, Lua, semantic commands | 3 | RQ-018 | Macro ABI; Lua dependency ADR | 4–6 wk |
+| S11 | **Phase 4b, adapters.** Cargo, LSP, Pandoc (Pandoc stays at Level 1) | 4 | RQ-018 | §128 initial | 3–5 wk |
+| S12 | **Phase 5, domains.** Prose, org/agenda, academic, tables, notebooks, long-form; graph-native pilot | 5 | RQ-018 | Schema conventions; an ADR retiring `no_agenda_symbols`, the explicit gate amendment the agenda needs before it projects the queue | 8–12 wk |
+| S13 | **Phase 6.** History, undo, snapshots, sync, merge engine | 6 | RQ-018 | §123; §121 final; §130 | 8–14 wk |
+| S14 | **Phase 7.** Effect reactor, resolvers, relation policies, freshness; UCI engine resolver | 7 | RQ-018 | §126 | 4–8 wk |
+| S15 | **Phase 10b.** Model adapters, approvals, stale-operation refusal | 10 | RQ-018 | — | 3–6 wk |
+| S16 | **Phase 8.** Images, PDF, audio, transcripts, ink, canvas, lecture | 8 | RQ-018 | §128 revisit | 8–12 wk |
+| S17 | **Phase 9.** Wasm core; web, phone and tablet clients | 9 | RQ-018 | §124 revisit | 10–16 wk |
+| S18 | **Phase 11.** Stable §127 ABI v1, drawn from at least 10 dialects; Wasm components, Lua API, packages | 11 | RQ-018; RQ-021 (stable form) | §127; §131 | 6–10 wk |
+| S19 | **Phase 12.** Tables, layout, diagrams; optional Cranelift | 12 | RQ-018 | §128 final; §125 | 8–16 wk |
+| U | **Use period.** Real use, bug fixing, generalizing the qualification tooling | 1–12 as built | RQ-025 | — | 8–12 wk |
+| Q | **One major pass.** Unified HAQP over the whole system | 0–12 | RQ-026; RQ-005 (HAQP-1a); RQ-012 (HAQP-1b, review, ratification); RQ-017 | Pass-entry ADR: packet v3, families, shards | 6–12 wk |
+
+- **Total:** the stage sizes sum to 100–174 weeks, roughly 2–3.5 years, at
+  agent pace; less if S3 and S4 overlap. T1 turnaround is extra. The estimate
+  is redone from actuals at every exit.
+- **Build exits of split phases** (SAS §98): Phase 1's build exit comes with
+  S5's, since the M18–M24 deliverables close it (S6's distribution work falls
+  under SAS §100); Phase 4's comes with S11's, Phase 5's with S12's, Phase 10's
+  no earlier than S15's, and Phase 11's with S18's.
+- **After S4:** with measurements in hand, Brian decides whether compact becomes
+  CommonMark plus extensions (an AM-15.2 follow-up).
+- **After Q:** Brian ratifies each phase, foundations first. Release decisions
+  follow, OpenWarrant first: LIM-WAR-0010 pins (RQ-014), then LIM-WAR-0011
+  parity (RQ-015), then the LIM-WAR-0012 release (RQ-016).
+
+## Why this order
+
+- **Brian's direction (2026-10-20):** a skeleton, then parse everything, then
+  chess text formats. That is S1–S3.
+- **Dormancy first.** `just ci` checks the frozen packet against HEAD, and the
+  inventory anchors mutants in 16 production files, including the CST parser,
+  formatter and CLI files S1 changes. Any new dependency or anchored-file edit
+  would turn CI red, so S1 waits for S0's dormancy step. It also waits for the
+  superseding Warrants, without which ADR-0023 is not in effect (SAS §101).
+- **§127 early, as contract v0.** The dialect contract is the first form of
+  §127's schema/dialect interface, and every format plugs into it. The stable
+  ABI v1 waits for S18, after at least 10 dialects have used it.
+- **Chess before CommonMark.** The contract hardens on simpler grammars first;
+  S1 already spikes CommonMark, its hardest test. S3 (`domains/chess`,
+  `dialects/data`) and S4 (`dialects/commonmark`) touch disjoint crates, so
+  they may overlap.
+- **Phase 4a before Phase 2,** so the daemon (S8) hosts a real workspace.
+  Phase 4's inputs include Phase 3 transforms, and Phase 3 is built in S10. The
+  S7 entry packet records how 4a meets or defers that input. 4b's adapters
+  (S11) follow S10.
+- **Phase 10 splits.** The read-only projection (S9) calls no model and fixes
+  §129's benchmark tasks before any tokenizer-optimized encoding. Phase 10's
+  inputs include Basis recording (Phase 7), and Phase 7 is built in S14. The S9
+  entry packet records how 10a meets or defers that input. Model operations
+  (S15) follow S14.
+- **ADR research starts early** for §121, §123 and §126 (S7, S13, S14).
+
+**Reversal triggers** (ADR-0023): a foundation S1 finding forcing rework across
+built phases (response: staged qualification); no 4-week window free of S1
+findings within 6 months of the build's end; a necessary release (response: a
+partial pass); a pass shard overrunning its ceiling twice; real data lost in use.
+
+## S0 progress
+
+S0 runs in this order so that `just ci` stays green. State as of this file's
+latest change:
+
+| Step | Work | State |
+|---|---|---|
+| 1 | ADR-0023 and SAS `0.2.0-proposed.1` with impact analysis; Brian accepts both, the SAS by digest | Done: proposed at `2df914bf`, accepted 2026-10-20 |
+| 2 | Fix F-96's three S3 findings (A04, A09, A10), each with a regression test | Done at `4218d76b`, planned as the dormant baseline |
+| 3 | Dormancy: `inventory`, `canaries` and the two live-tree census tests verify the pinned baseline (commit, tree, packet digest), with wrong-pin, tampered-baseline and HEAD-drift controls; held-out checks keep reading HEAD; new workspace-wide censuses classify; the production APIs that `haq.rs` calls are frozen in behaviour, and new behaviour goes alongside them (AM-17.3) | Open. S1 waits for it |
+| 4 | ADR housekeeping: ADR-0021's status line only; index rows from ADR-0021 on | Done: rows for ADR-0021 to ADR-0023 at `2df914bf`; ADR-0021's status line, the 0021 and 0023 status updates and the 0024 row at `68b629c8` |
+| 5 | M17 closeout, except M17.5 and M17.9, which move to Q: AM-17.21; ADR-0024; `phase0_go_no_go_adr_recorded` implemented and flipped; M17.8 meter; M17.7 `just ci` receipt; an ADR closing the Phase 0 ledger (planned as ADR-0025) | Done except the ledger ADR: four items at `68b629c8`, the M17.7 receipt at `a2b75386`. [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md) is proposed and waits for Brian's ruling on each row of its Table B |
+| 6 | Superseding Warrants via `war`; warrant index and crosswalk updated | In progress: drafts of the LIM-WAR-0001–0012 amendments and of new program Warrants, uncommitted and unsigned; none is recorded. S1 waits for it |
+| 7 | This index; an overlay in `docs/execution/phases.md`; status banners on M18–M24 outside their wording-bound clauses; a dormant banner on `docs/execution/phase1-suite-review.md`; a new `docs/execution/phase1-amendments.md` | Partly done: this index, the overlay and `phase1-amendments.md` have landed, with `docs/execution/build-amendments.md` proposed for stage-plan amendments. The M18–M24 and `phase1-suite-review.md` banners come after step 3 |
+| 8 | README banner: "PRE-ALPHA — BUILD-FIRST (ADR-0023); nothing qualified, ratified or released" | Done |
+
+The local HAQP lane waiter (the `liminal-haqp-wait` user unit) was retired on
+2026-10-20. It was machine-local, so no commit records it.
+
+**S0 exit:** `just ci` is green on the dormant tooling; the GO gate passes;
+`just gates` shows Phase 0 closed except for the named deferral
+`Phase 0 M17: 1 deferred`; Brian has accepted the ADR closing the Phase 0
+amendment ledger; the LIM-WAR-0001–0012 amendments and the program Warrants for
+RQ-019, RQ-020, RQ-025 and RQ-026 are recorded, each signed by a human; and
+Brian acknowledges the exit.
+
+## Actuals
+
+| Stage | Entered | Exited | Estimate | Actual | Exit record |
+|---|---|---|---|---|---|
+| S0 | 2026-10-20 | — | 1–2 wk | — | — |
+
+## Warrants
+
+The twelve existing Warrants map onto stages as below. **Their amendments are
+pending; none is recorded yet** (S0 step 6). Dispositions follow
+`docs/migration/sas-0.2.0-impact-analysis.md`. Records start with
+`war sign amend`; a human completes and signs them.
+
+| Warrant | Work | Stage | Pending amendment |
 |---|---|---|---|
-| 1 | [LIM-WAR-0001 — M17 closeout](../warrants/LIM-WAR-0001/atoms/40-work-order.md) | Existing M17.1–4 evidence; exact fixed campaign base | Complete HAQP-1a, fresh independent blind findings verified and fixed, full rerun after last defect, qualified packet, amendment disposition, Brian's separate M17.6 GO, `just ci`, named inventory reconciliation. |
-| 2 | [LIM-WAR-0002 — M18 source/CST](../warrants/LIM-WAR-0002/atoms/40-work-order.md) | M17.6 GO and M17 closeout; accepted grammar | Rope-backed source, lossless error-tolerant CST, exact revision ranges and M18 gate evidence. |
-| 3 | [LIM-WAR-0003 — M19 maps/HIR/graph](../warrants/LIM-WAR-0003/atoms/40-work-order.md) | M18 | Full source maps and annotations, HIR, all eight explicit syntax forms, compact/explicit round trip, derived graph and stable debug JSON; complete M19 contract. |
-| 4 | [LIM-WAR-0004 — M20 formatter/CLI](../warrants/LIM-WAR-0004/atoms/40-work-order.md) | M19 | Formatter laws and exact CLI command/error/atomic-file semantics from M20. |
-| 5 | [LIM-WAR-0005 — M21 incremental compiler](../warrants/LIM-WAR-0005/atoms/40-work-order.md) | M18–M20 | Component-scoped invalidation, exact Basis and independent full/incremental equivalence. |
-| 6 | [LIM-WAR-0006 — M22 HTML](../warrants/LIM-WAR-0006/atoms/40-work-order.md) | M19–M21 | Full-document HTML and incremental patch equivalence, reviewed goldens and malicious-input refusals. |
-| 7 | [LIM-WAR-0007 — M23 fuzz/benchmarks](../warrants/LIM-WAR-0007/atoms/40-work-order.md) | M18–M22 | Fuzz regressions and benchmark baselines with provenance; frozen thresholds and honest host-load classification. |
-| 8 | [LIM-WAR-0008 — M24 qualification](../warrants/LIM-WAR-0008/atoms/40-work-order.md) | M18–M23 gates active legitimately; HAQP-1a retained | Exact seven-test aggregate, conditional persisted-format branch, HAQP-1b mutation requirements, complete CI/inventory, independent review, both-stage evidence, then separate Brian suite ratification. |
-| 9 | [LIM-WAR-0009 — integration/protocol](../warrants/LIM-WAR-0009/atoms/40-work-order.md) | Qualified Phase 1 and separately ratified suite | First accept supported document/frontmatter semantics, versioned process boundary and canonical IR; then implement adapter and refusal tests against those interfaces. |
-| 10 | [LIM-WAR-0010 — compiler profile/pins](../warrants/LIM-WAR-0010/atoms/40-work-order.md) | Accepted integration interface | Reviewed restricted profile, supported/unsupported boundary and actual compiler/toolchain/dependency/corpus pins. No placeholder pin establishes reproducibility. |
-| 11 | [LIM-WAR-0011 — whole-corpus parity](../warrants/LIM-WAR-0011/atoms/40-work-order.md) | Profile/pins; byte and semantic observable design accepted before comparison | Every pinned OpenWarrant document compiled by both adapters; **zero byte and zero semantic differences**; mismatch, missing-document and empty-observable controls refuse. Retain per-document raw results. |
-| 12 | [LIM-WAR-0012 — compiler distribution](../warrants/LIM-WAR-0012/atoms/40-work-order.md) | Qualified parity, independent verification and release authority | Reproducible builds, version pin, usage docs, compatibility limits, retained qualification evidence and explicit release decision. |
+| LIM-WAR-0001 | M17 closeout | S0; HAQP-1a in Q | M17 closes with the GO under ADR-0023; HAQP-1a moves to the pass |
+| LIM-WAR-0002–0007 | M18 source/CST, M19 maps/HIR/graph, M20 formatter/CLI, M21 incremental, M22 HTML, M23 fuzz/benchmarks | S5 (S1 and S2 lay groundwork) | Authorized by the GO under ADR-0023 and delivered as S5 build exits; scope unchanged |
+| LIM-WAR-0008 | M24 aggregate, HAQP-1b | S5; HAQP-1b in Q | The aggregate is a build exit; HAQP-1b runs in the pass |
+| LIM-WAR-0009 | OpenWarrant integration/protocol | S6 | Placed in S6; RQ-013's acceptance order unchanged |
+| LIM-WAR-0010–0012 | Profile/pins, whole-corpus parity, distribution | After Q; parity harness built in S6 | Dependency moves to the unified pass |
 
-These Warrants are proposals with unestablished obligations. Their links and
-dependency graph are also recorded in
-[warrant-index.json](../migration/warrant-index.json). Source obligations and
-existing P1-R/P1-T identifiers are linked in
-[source-crosswalk.json](../migration/source-crosswalk.json). A contribution of
-`partial` never proves the full SAS requirement fulfilled.
+New Warrants: RQ-019, RQ-020, RQ-025 and RQ-026 in S0; RQ-021–RQ-024 at the
+S1–S4 entries. "Proposed Warrants describe work; they do not authorize phase
+execution" (SAS §3). Under SAS §3, the M17.6 GO under ADR-0023 authorizes
+building Phases 1–12. See `docs/migration/warrant-index.json` and
+`docs/migration/source-crosswalk.json`.
 
-T1 gate design, golden acceptance, amendments and human decisions retain their
-original responsibility tier. T2 implementation requires engineering review;
-T3/T4 work is delegated within its frozen scope. The migration does not execute
-M18–M24 or un-ignore their gates.
+## Use period (U)
 
-## Program after the compiler distribution
+Liminal is used on real material before any qualification (RQ-025): daily notes
+in Neovim; this repository's docs as a read-only site and traceability graph
+(no `spec/v4` writes, no held-out reads); PGN collections, Lichess puzzles and
+evals, and the UCI engine resolver; and the OpenWarrant corpus, run against the
+existing compiler as a diagnostic. That run is not RQ-015 parity evidence, which
+waits for the qualified base.
 
-The first distribution is an additional Phase 1 delivery sequence, not a new
-phase numbering scheme. All fourteen canonical phases remain declared by the
-SAS, including `roadmap://LIM-PHASE--1`, 11 and 12.
+Bug ledger entries record input hash, Basis, dialect, class, regression test
+and fix commit. A bug is S2 or S3 only if it permits no false pass (AM-17.20).
 
-| Phase | Delivery commitment | Dependencies / gates |
+| Class | Meaning | Handling |
 |---|---|---|
-| -1 | Falsification laboratory: identity, Jurisdiction, repair, ILRP, projection, Basis, trace ergonomics | Retain historical M01–M12 evidence and accepted decision; no retrospective resolutions. |
-| 0 | Constitution, profiles, corpora and conformance laws | M13–M17; closeout above. |
-| 1 | External-file source-to-HTML compiler and qualified OpenWarrant distribution | M18–M24, then integration/profile/parity/release; full first-delivery chain above. |
-| 2 | Persistent daemon, LDP, Neovim workflow and exact buffer/file/Git Basis | Phase 1 gate; accepted wire format; real-daemon SIGKILL matrix. |
-| 3 | Transforms, graph rewrites, macros, Lua and semantic editing | Phase 2; same macro from editor/CLI/harness, source reparse equivalence. |
-| 4 | Workspace manifest/lockfile, build graph, Cargo/LSP/Pandoc, resources and indexes | Phase 3; conversion-loss, lazy elaboration and corrupt-object gates. |
-| 5 | Prose, planning, academic, tables, notebooks, long-form and graph-native pilot | Phase 4; profile and schema decisions; queue-backed agenda requires explicit prohibition retirement. |
-| 6 | History, revisions, backup and local-first synchronization | Collaboration/serialization/retention ADRs before runtime; partition convergence, migration and merge refusals. |
-| 7 | External relation policies, effect reactor, resolvers, freshness and reproducible freeze | Phase 6 and prior Basis machinery; deterministic replay and no traversal effects. |
-| 8 | Images/PDFs, audio/transcript, ink, canvas and lecture resources | Phase 7 plus Phase 4 resources; offline reconstruction and distinct media/recognition authority. |
-| 9 | Rich web, phone and tablet clients | Phase 8; expose only proven projection capabilities, cross-client semantic agreement and Wasm gate. |
-| 10 | AI compiler, model profiles, context planner and approved semantic operations | Phase 9 plus Basis/provenance; stale-operation refusal and evaluation before encoding optimization. |
-| 11 | Stable plugin ecosystem, versioned interfaces, packages and certification | Phase 10; third-party dialect and capability-refusal gates, schema/dialect ABI and governance decisions. |
-| 12 | Advanced spatial/table/presentation/ink/visualization runtimes | Phase 11; specialized execution preserves semantics; any policy compilation needs differential equivalence including crashes and concurrent buffers. |
+| S1 | Liminal says something untrue or harms data: loss, silent repair, undeclared loss, nondeterminism, an illegal move accepted, held-out access | Stop and fix, with a test written red first |
+| S2 | A visible failure with no false success | Weekly batches |
+| S3 | Cosmetic or bookkeeping | Fortnightly batches |
 
-Every phase retains all detailed obligations in the incorporated v4/R4 clauses
-and [historical phase breakdown](../execution/phases.md). Later mechanical
-Warrants are authored at preceding gates; this roadmap does not invent future
-interfaces or waive architectural experiments.
+**Exit criteria.** All must hold; then Brian decides whether to start the pass.
 
-## Blockers, ownership and evidence required
+1. At least 8 weeks of use across all the material, at least 4 of them after the
+   last stage exit.
+2. Zero open S1 findings, and no new S1 finding for 4 weeks.
+3. No deferred tests except those an ADR names.
+4. All laws green; differential oracles agree 100% on the development corpora.
+5. Two weeks of clean fuzz smoke runs.
+6. No provisional goldens and no unratified amendments.
+7. Censuses fully classified; a traceability dry run, run at Brian's request
+   (ADR-0023 §2), at 100% in both directions.
+8. Packet v3 predeclared, with dry-run shards, run at Brian's request, within
+   the time ceiling.
+9. Feature freeze.
 
-| Blocker | Owner / responsibility | Required evidence to remove it |
-|---|---|---|
-| OpenWarrant registration of accepted SAS | Brian, T1 | Human acceptance received; human-authored authority register and acting-role response still required for tool ingestion. Phase GO and suite ratification remain separate. |
-| Program-specific OpenWarrant phases | OpenWarrant compatibility Warrant performer + independent reviewer | Signed references and all fourteen LIM phases; OW compatibility; duplicate/malformed/undeclared/wrong-program refusals; missing/ambiguous/drifted authority unavailable. |
-| HAQP-1a completion | M17 performer and blind reviewers; Brian owns GO | Exact final packet/tree/parent, all evidence lanes and fresh findings; no completion from partial campaign outputs. |
-| Historical meter and ledger reconciliation | M17/M24 T1 owner | Named inventory deltas, disposition of every open amendment, explicit unresolved gaps rather than invented approvals. |
-| Integration interfaces absent | Integration T1 design owner | Reviewed protocol, IR and document semantics before implementation; profile before pins; observable list before parity. |
-| Actual whole-corpus parity absent | Parity performer + independent verifier | Both adapters over entire pinned corpus with zero differences in both observables; unit tests of the harness are insufficient. |
-| Final baseline eligibility | Qualification owner | Preserve original campaign results, assess exact final candidate, rerun qualification in full where source eligibility changed. |
+**Tooling work during U:** closed constants become digest-bound registries;
+censuses cover the whole workspace; schedule exploration runs;
+`scripts/haqp_qualify.sh` and the review tooling shard and aggregate; evidence
+moves to a content-addressed store.
 
-OpenWarrant source base for this migration is
-`8bc3978a26de0c13605c6d206fe820a8440be737`, including the local integration
-packet work. Its existing `OW-WAR-0040` amendment requires both byte and
-semantic observables at zero differences. No cross-repository authorization or
-federated resolution is inferred from this source citation.
+## The unified pass (Q)
 
-## Adoption procedure
+One pass qualifies the whole system (ADR-0023 §9, RQ-026). It starts only when
+the use period's exit criteria hold and Brian calls it.
 
-Human acceptance of the exact proposed revision has been received. The receipt
-above is authoritative for that decision; tool registration and cross-repository
-integration remain pending. The original procedure is retained below as the
-sequence, with step 3's human decision completed but its registry import pending.
+- **Entry:** a pass-entry ADR fixes packet v3, its families, and shards that
+  each fit the 8-hour ceiling, on a clean base with frozen tooling.
+- **Rules:** HAQP-1a and HAQP-1b together; ADR-0020's thresholds as minimums for
+  every family (SAS §3); ADR-0021's stage definitions; AM-17.20's severity bar;
+  exact-coordinate rulings under AM-17.19.
+- **Planned shape** (a planning sketch; SAS §3 governs): one base, one verdict,
+  about 16 families (one or more per phase, one per dialect group). Each family:
+  traceability, at least 8 mutants (aim for 13) all killed, canaries, at least
+  100k generated cases, a 30-minute fuzz campaign, differential oracles, crash
+  injection with recovery run twice, schedule exploration, two blind reviews
+  from different model families. The pass-entry ADR reconciles each family's
+  figures with every SAS §3 threshold, including how the 64-mutant floor
+  applies per family, the 25% operator cap, the 1% discard cap, 16 predeclared
+  seeds, 12 attempts per blind pass, two execution lanes and a fixed clean
+  commit and tree.
+- **Loop:** an S1 finding blocks until fixed or cleared by a signed
+  exact-coordinate ruling (AM-17.19). Every shard reruns after the last fix, of
+  any class, that lands before the verdict (SAS §3: a full rerun after the last
+  verified defect). S2 and S3 findings are verified defects too (AM-17.20).
+  Fixing them after the verdict, S2 before ratification and S3 in a batch
+  afterwards, may change the qualified source, so RQ-017 applies: a change that
+  invalidates eligibility requires requalifying the final baseline. The
+  pass-entry ADR, which Brian accepts, settles this timing.
+- **Close:** the packet gate flips (M17.5), and the suite is delivered for
+  Brian's adversarial review (M17.9). Ratification and release decisions
+  follow, as listed under the stage index.
 
-1. Review the proposed SAS, complete crosswalk, reconciliation table and twelve
-   Warrants. Check source preservation, ID uniqueness, all phase declarations,
-   protected HAQP thresholds and unknown/unresolved reporting.
-2. Run migration validation, OpenWarrant validation/compile/drift checks,
-   Liminal CI/inventory, and independent migration review. Retain exact exits,
-   source commits and limitations in the verification record.
-3. Propose the exact SAS revision through `war sas propose`; deliver the
-   digest-bound request emitted by `war sas accept`. Brian's acceptance is
-   required to establish SAS authority. Agents do not submit an acceptance
-   response or fabricate authority-register entries.
-4. Integrate only after campaign work is preserved. Reconcile source history
-   against its final head, rerun appropriate gates, and requalify whenever the
-   final baseline no longer meets HAQP eligibility rules.
-5. Obtain M17.6 GO and final suite ratification through their separate work and
-   decision records. A compiler release leaves Phases 2–12 outstanding.
+## Blockers
+
+| Blocker | Blocks | Owner | Evidence that removes it |
+|---|---|---|---|
+| Dormancy retarget (S0 step 3) | S1 entry | S0 performer; Brian at S0 exit | Inventory, canaries and both census tests verify the pinned baseline; wrong-pin and tampered-baseline controls refuse; HEAD drift leaves the verdict unchanged; the held-out aliasing and manifest checks still read HEAD (RQ-020); new workspace-wide durable-transition, concurrency and runtime-dependency censuses classify what the build adds; the production APIs that `haq.rs` calls stay frozen in behaviour; `just ci` green |
+| Superseding Warrants unrecorded | ADR-0023 taking effect (SAS §101); S1 entry; S0 exit | Started with `war sign amend`; a human completes and signs; no agent signs | Signed amendments to LIM-WAR-0001–0012; program Warrants for RQ-019, RQ-020, RQ-025, RQ-026; index and crosswalk updated |
+| Phase 0 amendment ledger open (S0 step 5) | S0 exit | Brian, T1 | [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md) accepted, with Brian's ruling on each Table B row, so that every Phase 0 amendment is ratified or reverted |
+| OpenWarrant registration of the accepted SAS revisions | Tool ingestion; authoritative phase status | Brian, T1 | A human-authored authority register and signed acceptance responses, ingested as each receipt describes; generated views verified |
+| Program-specific OpenWarrant phases | Authoritative status of all fourteen LIM phases (RQ-004) | OpenWarrant compatibility Warrant performer and independent reviewer | Signed references for all fourteen phases; OW compatibility; duplicate, malformed, undeclared and wrong-program refusals; missing, ambiguous or drifted authority returns unavailable. Adoption status: `docs/migration/VERIFICATION.md` |
+| Integration interfaces absent | S6 adapter (RQ-013, GAP-007) | Integration T1 design owner; Brian accepts | Reviewed protocol, canonical IR and document semantics before implementation; profile before pins; observable list before parity |
+| Pass entry | Q | Brian, T1 | Use-period exit criteria met; pass-entry ADR accepted; campaign and dormant-baseline evidence preserved (RQ-017) |
+| Qualified base | Pins, parity, release (LIM-WAR-0010–0012) | Parity performer and independent verifier; Brian for release | Q passed; both adapters over the entire pinned corpus at zero byte and zero semantic differences; independent verification; an explicit release decision |
+
+## Historical record
+
+Facts kept from the roadmap this index replaces. They remain true.
+
+- **Previous order:** a qualified OpenWarrant compiler first (LIM-WAR-0001–0012
+  in order), then Phases 2–12. ADR-0023 replaced it; the old text is in git
+  history, last revised at `dd3a110b`.
+- **SAS adoption:** the procedure is review, validation, `war sas propose`, the
+  digest-bound `war sas accept` request, then Brian's acceptance. He accepted
+  `0.1.0-proposed.1` (`docs/migration/sas-acceptance-receipt.md`) and
+  `0.2.0-proposed.1`; registry import is pending for both. Agents never submit
+  the acceptance response or write authority-register entries.
+- **OpenWarrant registration is pending:** with no `docs/authority/roles.toml`,
+  the requests have no eligible acceptors, and the revision records keep
+  `state = "proposed"`. No signature, acting role or response is manufactured.
+- **OpenWarrant source base:** `8bc3978a26de0c13605c6d206fe820a8440be737`, with
+  the local integration packet work. Its `OW-WAR-0040` amendment requires byte
+  and semantic observables at zero differences. The citation infers no
+  cross-repository authorization or federated resolution.
+- **Baselines:** migration from `0d8c32a4ae1afda9808e55c3c291445aad4e3d60`
+  (fetched `origin/main`); assurance maintenance from
+  `54b6450c15f161978ad63cc0f999d5090bc577f4` (ADR-0022, AM-17.18).
+- **History stays history:** Phase -1 keeps its M01–M12 evidence and decision
+  (ADR-0013); old checkboxes and predicted totals are historical (SAS GAP-003,
+  GAP-006). All fourteen phases, `roadmap://LIM-PHASE--1` to
+  `roadmap://LIM-PHASE-12`, remain declared by the SAS (RQ-004, RQ-018).
+
+## Changelog
+
+Append-only. Add each entry at the bottom; never edit an earlier one.
+
+### 2026-10-20
+
+- Brian accepted ADR-0023 and SAS `0.2.0-proposed.1`, the SAS by its digest
+  (`docs/migration/sas-0.2.0-acceptance-receipt.md`).
+- Brian gave the M17.6 GO under ADR-0023 (ADR-0024): 17 Phase 0 gates PASS and
+  the packet gate `DEFERRED (ADR-0023)`. AM-17.21 records the M17 dispositions.
+- S0 entered. This file became the build-first stage index; the Phase 1-first
+  order it replaces stays in git history.
+- ADR-0025 proposed: it closes the Phase 0 amendment ledger once Brian rules on
+  each row of its Table B. `docs/execution/build-amendments.md` proposed for
+  stage-plan amendments; `docs/execution/phase1-amendments.md` opened.

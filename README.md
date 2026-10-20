@@ -13,19 +13,26 @@ Excel, Pandoc, or Jupyter: it is the infrastructure layer *beneath* editors,
 notes, papers, and media (v4 §0). Existing tools remain sovereign and may
 themselves hold Jurisdiction over the data they govern (v4 Law 7).
 
-> **STATUS: PRE-ALPHA — PHASE 0 OPEN AT M17.**
-> Current sequence: consolidate the baseline, harden the existing core by
-> construction, close M17 with evidence and a separate human GO, then Phase 1.
-> Formal bootstrap success is not a production proof or release qualification.
+> **STATUS: PRE-ALPHA — BUILD-FIRST (ADR-0023); nothing qualified, ratified or released.**
+> Phases 1–12 are built stage by stage, then Liminal is used on real material,
+> then one unified pass qualifies the whole system
+> ([ADR-0023](docs/adr/0023-build-all-phases-first-and-qualify-once.md); the
+> Phase 0 GO is [ADR-0024](docs/adr/0024-phase-0-go-no-go-build-all-phases.md)).
+> A stage's build exit is not qualification, ratification or release.
 
-The [central production roadmap](docs/roadmap/PRODUCTION_ROADMAP.md) retains the
-complete Phase -1–12 program and qualified OpenWarrant compiler delivery chain.
+The [production roadmap](docs/roadmap/PRODUCTION_ROADMAP.md) is the build-first
+stage index: stages S0–S19, the use period and the unified pass, with the
+decisions each stage needs and what each one took. The complete Phase -1–12
+program stays declared by the SAS.
 The [current baseline record](docs/migration/baseline-consolidation-2026-09-13.md)
 tracks integration, preserved source differences, verification and open decisions.
-The [governing SAS](docs/sas/LIMINAL_Software_Architecture_Specification.md) was
-[accepted at its exact revision and digest](docs/migration/sas-acceptance-receipt.md).
-OpenWarrant registration remains pending human authority records; acceptance is
-not Phase 1 authorization, suite ratification or release eligibility.
+The [governing SAS](docs/sas/LIMINAL_Software_Architecture_Specification.md) is
+revision `0.2.0-proposed.1`,
+[accepted at its exact digest](docs/migration/sas-0.2.0-acceptance-receipt.md) on
+2026-10-20; it follows `0.1.0-proposed.1`
+([receipt](docs/migration/sas-acceptance-receipt.md)). OpenWarrant registration
+remains pending human authority records. SAS acceptance is not a phase GO, suite
+ratification or release eligibility.
 
 ## What Liminal is
 
