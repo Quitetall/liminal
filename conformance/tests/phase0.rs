@@ -1983,8 +1983,88 @@ fn phase1_suite_packet_is_complete_and_unratified() {
 /// Requires an accepted ADR with exactly one explicit user GO or NO-GO decision
 /// and a complete Phase 0 results table; green CI is not an independent decision.
 /// Fails closed on absent authority, ambiguous verdicts, or incomplete evidence.
+///
+/// The decision is ADR-0024: a GO given under ADR-0023, which moves M17.5's
+/// HAQP-1a evidence to the unified pass. ADR-0023 must therefore be accepted,
+/// and the packet gate is the one row that reads `DEFERRED (ADR-0023)`.
 #[test]
-#[ignore = "Phase 0 M17: final Phase 0 decision"]
 fn phase0_go_no_go_adr_recorded() {
-    unimplemented!("require the Phase 0 go-no-go ADR");
+    let adr = include_str!("../../docs/adr/0024-phase-0-go-no-go-build-all-phases.md");
+    let build_first =
+        include_str!("../../docs/adr/0023-build-all-phases-first-and-qualify-once.md");
+    let lines_equal = |text: &str, line: &str| text.lines().filter(|l| *l == line).count();
+    assert_eq!(
+        lines_equal(
+            adr,
+            "# 0024. Phase 0 go/no-go: build all phases under ADR-0023"
+        ),
+        1,
+        "go/no-go ADR must have the exact frozen title"
+    );
+    assert_eq!(
+        lines_equal(adr, "- **Status:** accepted"),
+        1,
+        "go/no-go ADR must have exactly one accepted status"
+    );
+    assert_eq!(
+        adr.matches("**GO**").count() + adr.matches("**NO-GO**").count(),
+        1,
+        "go/no-go ADR must contain exactly one binding decision marker"
+    );
+    assert_eq!(
+        lines_equal(build_first, "- **Status:** accepted"),
+        1,
+        "the GO is given under ADR-0023, which must be uniquely accepted"
+    );
+
+    let results = adr
+        .split_once("## Final gate results\n")
+        .map(|(_, tail)| tail)
+        .and_then(|tail| tail.split_once("\n## ").map(|(section, _)| section))
+        .expect("ADR must contain a bounded final-gate results section");
+    let rows: Vec<_> = results
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .collect();
+    assert_eq!(
+        rows.len(),
+        18,
+        "results table must have one row per Phase 0 gate test"
+    );
+    for test_name in [
+        "representation_fixture_rejects_malformed_cases",
+        "kernel_represents_six_examples_without_new_primitive",
+        "every_phase0_example_resolves_with_declared_identity",
+        "published_contract_matches_live_repair_and_basis_shapes",
+        "ilrp_fixture_inventory_covers_every_durable_boundary",
+        "transform_contract_schema_roundtrips_all_fields",
+        "transform_contract_schema_rejects_malformed_cases",
+        "projection_laws_and_identity_ceilings_are_frozen",
+        "phase1_boundary_adrs_are_accepted_and_unambiguous",
+        "sound_session_zero_diagnostics_items_and_authoring",
+        "phase0_fixture_inventory_is_versioned_and_owned",
+        "phase0_threat_model_covers_every_trust_boundary",
+        "prior_art_dispositions_are_accepted",
+        "real_cst_spike_oracle_handles_synthetic_cases",
+        "real_cst_anchor_recovery_report_matches_golden",
+        "real_cst_declared_level_never_exceeds_measurement",
+        "phase0_go_no_go_adr_recorded",
+    ] {
+        let expected = format!("| `{test_name}` | PASS |");
+        assert_eq!(
+            rows.iter().filter(|row| **row == expected).count(),
+            1,
+            "results table must contain exactly one passing row for {test_name}"
+        );
+    }
+    assert_eq!(
+        rows.iter()
+            .filter(|row| {
+                **row
+                    == "| `phase1_suite_packet_is_complete_and_unratified` | DEFERRED (ADR-0023) |"
+            })
+            .count(),
+        1,
+        "the packet gate is the one row deferred, and only by ADR-0023"
+    );
 }

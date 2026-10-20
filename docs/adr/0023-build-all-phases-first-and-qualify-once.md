@@ -1,6 +1,8 @@
 # 0023. Build all phases first; qualify once
 
-- **Status:** proposed
+- **Status:** accepted
+- **Accepted:** 2026-10-20 by Brian, with SAS revision `0.2.0-proposed.1`
+  ([receipt](../migration/sas-0.2.0-acceptance-receipt.md))
 - **Date:** 2026-10-20
 - **Deciders:** Brian (conversation, 2026-10-20: "I want to build all of liminal
   first, use it, fix the bugs, then run one major pass."; build scope "Every

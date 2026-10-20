@@ -1,6 +1,6 @@
 # 0021. Stage HAQP-1 qualification around Phase 1 authorization
 
-- **Status:** accepted
+- **Status:** accepted; sequencing superseded by [ADR-0023](0023-build-all-phases-first-and-qualify-once.md)
 - **Date:** 2026-08-08
 - **Deciders:** Brian
 - **Related:** ADR-0020; M17 (AM-17.2, AM-17.4); M24;
