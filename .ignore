@@ -1,0 +1,9 @@
+# Search-tool guard, not a git rule. rg, fd and other ignore-aware tools skip
+# the held-out corpus, even when a command's include globs would reach it: with
+# `-g '!conformance/corpora/heldout/**' -g '*.md'`, the later include wins for
+# files directly under heldout/. Git still tracks the corpus, and nothing in
+# the build or the tests reads this file. Include globs that match the
+# directory itself (`conformance/**`) and explicit paths still override it, so
+# never use either near the corpus. Never read, list, hash or tune anything
+# under it (docs/execution/00-protocol.md §5; ADR-0023 item 10).
+/conformance/corpora/heldout/
