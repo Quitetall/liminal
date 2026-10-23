@@ -41,9 +41,11 @@ fn render(catalog: &super::Catalog) -> Result<[(String, String); 2]> {
             // offline metadata for every platform. Both run where full history,
             // fetched crates and the host tools are provisioned; on the plain
             // shallow runner they failed for want of pandoc and history.
-            "host" | "threaded" | "canaries" => "HOST",
+            // `inventory` and `canaries` verify the dormant baseline, a copy
+            // of a pinned commit read from history (ADR-0023 §3).
+            "host" | "threaded" | "canaries" | "inventory" => "HOST",
             "tracked-sizes" | "fuzz-lock" | "bootstrap" | "proof-support" | "partition"
-            | "inventory" | "resource-run" | "resource-lint" | "assurance" => "LINUX",
+            | "resource-run" | "resource-lint" | "assurance" => "LINUX",
             _ => bail!("unmapped mandatory CI command: {id}"),
         };
         groups.entry(group).or_default().push(shell_command(id)?);

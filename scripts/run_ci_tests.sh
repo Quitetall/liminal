@@ -45,6 +45,13 @@ portable() {
     --filter-expr "not ($EXPR)"
 }
 
+# The dormant HAQP baseline (ADR-0023 §3): build and verify the copy of the
+# pinned commit once, outside any test's timeout.
+prepare_baseline() {
+  echo "=== dormant baseline ==="
+  cargo run -q -p liminal-xtask -- haq baseline prepare
+}
+
 host() {
   echo "=== host-capability half ==="
   cargo nextest run --workspace --all-features --profile ci --filter-expr "$EXPR"
@@ -52,8 +59,8 @@ host() {
 
 case "$MODE" in
   portable) build_binaries && portable ;;
-  host) build_binaries && host ;;
+  host) build_binaries && prepare_baseline && host ;;
   doctest) cargo test --workspace ${EXCLUDE[@]+"${EXCLUDE[@]}"} --doc ;;
-  all) build_binaries && portable && host ;;
+  all) build_binaries && prepare_baseline && portable && host ;;
   *) echo "usage: $0 [portable|host|doctest|all]" >&2; exit 2 ;;
 esac

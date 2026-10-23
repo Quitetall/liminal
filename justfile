@@ -73,6 +73,7 @@ haq-baseline-pin commit receipt:
     cargo run -p liminal-xtask -- haq baseline pin {{ commit }} --receipt {{ receipt }}
 
 haq-canaries:
+    cargo run -q -p liminal-xtask -- haq baseline prepare
     cargo run -p liminal-xtask -- haq run-canaries
 
 haq-generated cases="100000":
@@ -169,6 +170,7 @@ formal-gate phase:
 # via `cargo test --workspace --doc`, and a bare `cargo test --workspace` would
 # run all 27 doc-test sections a second time.
 test-threaded:
+    cargo run -q -p liminal-xtask -- haq baseline prepare
     cargo test --workspace --all-targets
 
 # Mutation lane (M17.5 F-24). cargo-mutants copies the source tree per worker.

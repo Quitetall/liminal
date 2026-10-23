@@ -91,7 +91,6 @@ jobs:
           'just' 'formal-bootstrap-self-test'
           'just' 'formal-proof-self-test'
           './scripts/check_ci_partition.sh'
-          'just' 'haq-inventory'
           python3 -B verification/assurance/resource.py resource-run --output "$RUNNER_TEMP/liminal-resource-run"
           python3 -B verification/assurance/resource.py resource-lint --output "$RUNNER_TEMP/liminal-resource-lint"
           cargo run -p liminal-xtask -- assurance check
@@ -119,6 +118,10 @@ jobs:
   # - `canaries` runs here too: C32 replays pinned commits (fetch-depth 0) and
   #   vstd admission's offline metadata needs every platform's crates (cargo
   #   fetch). On the shallow, unfetched test runner it failed on both.
+  # - `inventory` and `canaries` verify the dormant HAQP baseline, a copy of
+  #   the pinned commit without conformance/corpora (ADR-0023 §3). The pin is
+  #   read from history, so they run here; `haq baseline prepare` builds and
+  #   verifies the copy once, before any test needs it.
   # Each tool is verified present, so a missing one fails the job rather than
   # skipping its tests.
   host-capability:
@@ -162,9 +165,15 @@ jobs:
           cargo "+${SANITIZER_TOOLCHAIN}" fuzz --version | grep -qx "cargo-fuzz ${CARGO_FUZZ_VERSION}"
           test -w /var/tmp
           git cat-file -e HEAD~1
+          pin="$(jq -r .commit verification/assurance/haqp-dormant-baseline.json)"
+          test "${#pin}" -eq 40
+          git cat-file -e "${pin}^{commit}"
+          git merge-base --is-ancestor "${pin}" HEAD
+      - run: cargo run -q -p liminal-xtask -- haq baseline prepare
       - run: |
           './scripts/run_ci_tests.sh' 'host'
           'just' 'test-threaded'
+          'just' 'haq-inventory'
           'just' 'haq-canaries'
 
   docs:
