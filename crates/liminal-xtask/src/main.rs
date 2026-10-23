@@ -11,7 +11,8 @@ fn run_haq(command: HaqCommand) -> Result<()> {
             liminal_xtask::haq::verify_qualified_repo(&liminal_xtask::repo_root()?)?;
         }
         HaqCommand::VerifyInventory => {
-            liminal_xtask::haq::verify_inventory_repo(&liminal_xtask::repo_root()?)?;
+            let root = liminal_xtask::repo_root()?;
+            liminal_xtask::haq::verify_inventory_repo(&root, &root)?;
         }
         HaqCommand::RunCanaries => {
             liminal_xtask::haq::run_canaries_repo(&liminal_xtask::repo_root()?)?;

@@ -900,23 +900,28 @@ fn verify_markdown_review_blocks(root: &Utf8Path, packet: &Packet) -> Result<()>
 }
 
 /// Verify this repository's HAQP state for the named subcommand.
-pub fn verify_inventory_repo(root: &Utf8Path) -> Result<()> {
-    let packet = read_packet(root)?;
+///
+/// Every check reads `baseline`; only the held-out alias scan reads `head`,
+/// because ADR-0023 §3 keeps held-out protection on the live tree while the
+/// rest is judged at the dormant baseline. A caller judging one tree passes
+/// it as both.
+pub fn verify_inventory_repo(baseline: &Utf8Path, head: &Utf8Path) -> Result<()> {
+    let packet = read_packet(baseline)?;
     verify_packet_shape(&packet)?;
-    verify_requirement_sources(root, &packet)?;
+    verify_requirement_sources(baseline, &packet)?;
     verify_packet_statuses(&packet, inventory_statuses())?;
-    verify_markdown_surface(root, &packet)?;
-    verify_markdown_review_blocks(root, &packet)?;
-    verify_markdown_tables(root, &packet)?;
-    verify_oracle_independence(root)?;
+    verify_markdown_surface(baseline, &packet)?;
+    verify_markdown_review_blocks(baseline, &packet)?;
+    verify_markdown_tables(baseline, &packet)?;
+    verify_oracle_independence(baseline)?;
     // M17.5 F-65: the mutation plan's gates lived only in the qualified path,
     // which runs after the flip. A plan defect therefore cost a whole lane to
     // discover, and `haq verify-inventory` — the command run by hand between
     // lanes — never read the plan at all. AM-17.10's derivation and F-64's
     // operator contract are checks on the PACKET, so they belong here too.
-    verify_mutant_source_coordinates(root, &packet)?;
-    verify_mutant_anchors_support_operators(root, &packet)?;
-    verify_mutant_killing_tests(root, &packet)?;
+    verify_mutant_source_coordinates(baseline, &packet)?;
+    verify_mutant_anchors_support_operators(baseline, &packet)?;
+    verify_mutant_killing_tests(baseline, &packet)?;
     // Blind pass 2 at `ec045588` (A05, A09, A12): four checks were reachable
     // only through `verify_qualified_repo`, which refuses before it starts
     // unless the packet is already qualified — so at stage 1a they had never
@@ -925,9 +930,9 @@ pub fn verify_inventory_repo(root: &Utf8Path) -> Result<()> {
     // that need no provenance, which is to say everything whose evidence is
     // already in the tree.
     verify_qualification_stage(&packet)?;
-    verify_locked_corpus_has_no_aliases(root)?;
-    verify_crash_terminal_states(&read_crash_evidence(root)?)?;
-    verify_review_receipts_inventory(root, &packet)?;
+    verify_locked_corpus_has_no_aliases(head)?;
+    verify_crash_terminal_states(&read_crash_evidence(baseline)?)?;
+    verify_review_receipts_inventory(baseline, &packet)?;
     Ok(())
 }
 
@@ -13516,7 +13521,7 @@ struct RecoveryPair {
 /// tree.
 pub fn run_canaries_repo(root: &Utf8Path) -> Result<()> {
     let baseline = read_packet(root)?;
-    verify_inventory_repo(root)?;
+    verify_inventory_repo(root, root)?;
     let markdown_path = root.join("docs/execution/phase1-suite-review.md");
     let markdown = fs::read_to_string(&markdown_path)?;
     let records = run_canary_suite(root, &baseline, &markdown)?;
@@ -15895,6 +15900,8 @@ struct GeneratedEvidenceArtifact {
     rows: Vec<GeneratedEvidence>,
 }
 
+pub mod dormant;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -17991,7 +17998,7 @@ mod tests {
 
     #[test]
     fn the_inventory_gate_accepts_the_committed_tree() {
-        verify_inventory_repo(&repo_root())
+        verify_inventory_repo(&repo_root(), &repo_root())
             .expect("the committed packet must satisfy its own inventory gate");
     }
 
@@ -18323,7 +18330,7 @@ mod tests {
 
         // Sanity: the COPY must pass, or the refusal below proves nothing about
         // the doctoring.
-        verify_inventory_repo(root).expect("an unmodified copy must still pass");
+        verify_inventory_repo(root, root).expect("an unmodified copy must still pass");
 
         // Blind pass 2 at `ec045588` (A05): the crash terminal-state oracle ran
         // only on the qualified path, which refuses before it starts unless
@@ -18340,14 +18347,14 @@ mod tests {
             }
         }
         fs::write(&crash_path, serde_json::to_vec(&crash).expect("encode")).expect("write");
-        let err = verify_inventory_repo(root).expect_err("invented recovery work");
+        let err = verify_inventory_repo(root, root).expect_err("invented recovery work");
         assert!(err.to_string().contains("the protocol requires"), "{err}");
         fs::copy(
             source.join("conformance/haqp/evidence/crash.json"),
             &crash_path,
         )
         .expect("restore");
-        verify_inventory_repo(root).expect("the restored copy passes again");
+        verify_inventory_repo(root, root).expect("the restored copy passes again");
 
         // A proposed packet may not declare itself ratified.
         let path = root.join("conformance/haqp/packet.json");
@@ -18360,7 +18367,7 @@ mod tests {
         )
         .expect("write");
 
-        verify_inventory_repo(root)
+        verify_inventory_repo(root, root)
             .expect_err("a packet declaring itself ratified must be refused");
     }
 
