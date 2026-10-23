@@ -6,10 +6,25 @@
 # Crash tests own scratch workspaces and kill child processes; they must not
 # interleave. The group is serialized, not the whole run.
 crash = { max-threads = 1 }
+# The tests that run cargo in a checkout of the dormant baseline or the
+# canonical sanitizer build tree (ADR-0023 §3). Serialized apart from the
+# crash group, so a crash replay never shares the machine with the ASan
+# build (F-82) and replays in two test processes never rewrite a binary the
+# other is running. Within one process, verify_crash_replay serializes them.
+baseline-heavy = { max-threads = 1 }
 
 [profile.default]
 fail-fast = true
 slow-timeout = { period = "30s" }
+
+[[profile.default.overrides]]
+# Before the crash override: the first override that sets a value wins, and
+# two of these are named crash_*. The crash replays run on binaries
+# `haq baseline prepare` built, so 120 s is a hang guard, not a build budget.
+filter = 'test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_the_rest) | test(=haq::tests::crash_evidence_must_match_an_independent_replay) | test(=haq::tests::crash_replay_reads_the_committed_evidence)'
+test-group = "baseline-heavy"
+slow-timeout = { period = "120s", terminate-after = 3 }
+retries = 0
 
 [[profile.default.overrides]]
 # Convention: crash tests are named crash_* (any package).

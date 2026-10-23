@@ -39,3 +39,41 @@ test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_th
 # the pin's commit, so these run only where history is fetched.
 + test(=haq::dormant::tests::the_pin_record_rederives_from_git)
 + test(=haq::dormant::tests::the_materialized_baseline_matches_its_manifest)
+#
+# The haq tests that read baseline_root(), the verified copy of the pin
+# (verdict §6, group B). Three more read it and are listed above under their
+# first capability: canary_runner_rejects_prose_that_misdescribes_its_own_mutation,
+# concurrency_evidence_is_read_from_disk_not_assumed and
+# canary_evidence_must_match_a_replay_from_the_fixed_commit.
++ test(=haq::tests::evaluated_mutant_patch_must_bind_to_declared_source_coordinate)
++ test(=haq::tests::qualified_layer_rejects_test_names_that_do_not_exist)
++ test(=haq::tests::qualified_layer_rejects_a_kill_witnessed_by_an_ignored_test)
++ test(=haq::tests::qualified_layer_rejects_a_kill_with_no_killing_test_at_all)
++ test(=haq::tests::the_seed_manifest_counts_tracked_seeds_only)
++ test(=haq::tests::the_inventory_gate_accepts_the_committed_tree)
++ test(=haq::tests::the_qualified_gate_refuses_a_packet_that_has_not_run)
++ test(=haq::tests::every_evidence_binder_rejects_a_claim_its_artifact_contradicts)
++ test(=haq::tests::the_inventory_gate_refuses_a_doctored_tree)
++ test(=haq::tests::the_committed_packet_surveys_every_durable_surface_in_tracked_source)
++ test(=haq::tests::a_durable_surface_missing_from_the_disclosure_is_refused)
++ test(=haq::tests::a_stale_site_count_is_refused_in_either_direction)
++ test(=haq::tests::a_stale_in_scope_site_count_is_refused)
++ test(=haq::tests::a_disclosure_for_a_vanished_surface_is_refused)
++ test(=haq::tests::a_registered_boundary_outside_the_declared_scope_is_refused)
++ test(=haq::tests::a_blank_in_scope_subsystem_or_path_is_refused)
++ test(=haq::tests::an_empty_scope_is_refused)
++ test(=haq::tests::a_surface_declared_both_in_scope_and_deferred_is_refused)
++ test(=haq::tests::a_deferral_without_owner_or_reason_is_refused)
++ test(=haq::tests::the_durable_surface_is_read_from_tracked_state_not_the_filesystem)
++ test(=haq::tests::a_requirement_source_that_does_not_resolve_is_refused)
++ test(=haq::tests::a_requirement_whose_wording_changed_under_its_coordinate_is_refused)
++ test(=haq::tests::a_seed_claim_the_committed_corpus_contradicts_is_refused)
++ test(=haq::tests::packet_mutant_coordinates_match_the_closed_registry)
++ test(=haq::tests::c26_strips_an_accepted_provenance_rather_than_an_absent_one)
++ test(=haq::tests::a_hand_authored_killer_column_is_refused)
++ test(=haq::tests::an_anchor_must_be_able_to_be_the_before_side_of_its_operator)
++ test(=haq::tests::an_oracle_that_calls_the_production_parser_is_refused)
++ test(=haq::tests::crash_evidence_must_match_an_independent_replay)
++ test(=haq::tests::mutant_evidence_is_bound_to_provenance_lockfile_and_packet)
++ test(=haq::tests::every_declared_mutant_anchors_a_line_its_operator_can_mutate)
++ test(=haq::tests::crash_replay_reads_the_committed_evidence)

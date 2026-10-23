@@ -1681,9 +1681,68 @@ pub fn baseline_open(live: &Utf8Path) -> Result<DormantBaseline> {
     dormant_open_for_gate(live, &pin, &DORMANT_AUTHORITY, &cache, &env)
 }
 
-/// `haq baseline prepare`: open, and so build and verify, the baseline copy.
+/// P's binaries that tests run inside the baseline copy, each built with the
+/// exact argv of the code that runs it (verdict §4):
+/// - `verify_crash_replay` does `cargo run -q -p liminal-conformance --bin
+///   crash-evidence`;
+/// - that binary's harness, `ensure_built_this_run` in
+///   `conformance/src/harness.rs`, does `cargo build --quiet --workspace
+///   --all-features --bin lim-toy`.
+///
+/// Built once here, before any test, those commands find every unit fresh and
+/// compile and link nothing. A link inside a test is what failed with "Text
+/// file busy" when another test was executing the binary it replaced. Cargo
+/// still rewrites a fresh binary in `target/` when `build.build-dir` sits on
+/// another filesystem, since it then copies where it would hard-link, so
+/// `verify_crash_replay` also runs one replay per process at a time.
+const DORMANT_PREBUILDS: [&[&str]; 2] = [
+    &[
+        "build",
+        "-q",
+        "-p",
+        "liminal-conformance",
+        "--bin",
+        "crash-evidence",
+    ],
+    &[
+        "build",
+        "--quiet",
+        "--workspace",
+        "--all-features",
+        "--bin",
+        "lim-toy",
+    ],
+];
+
+/// `haq baseline prepare`: open, and so build and verify, the baseline copy,
+/// then build P's binaries in it with P's toolchain into the copy's own
+/// `target/`, the one untracked path its verification admits.
 pub fn baseline_prepare(live: &Utf8Path) -> Result<()> {
     let baseline = baseline_open(live)?;
+    let root = baseline.dormant_root();
+    for args in DORMANT_PREBUILDS {
+        let command = format!("cargo {}", args.join(" "));
+        // The same environment `verify_crash_replay` gives its replay: the
+        // rustup proxy's RUSTUP_TOOLCHAIN would outrank P's
+        // rust-toolchain.toml, and the target is the copy's own.
+        let status = Command::new("cargo")
+            .current_dir(root)
+            .env_remove("RUSTUP_TOOLCHAIN")
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .args(args)
+            .stdin(Stdio::null())
+            .status()
+            .with_context(|| format!("run `{command}` in {root}"))?;
+        ensure!(
+            status.success(),
+            "`{command}` failed in the dormant baseline {root} ({status})"
+        );
+    }
+    // A build that wrote anywhere but `target/` (a rewritten Cargo.lock, say)
+    // would leave a copy every later open refuses; say so now.
+    dormant_verify_copy(root, baseline.dormant_pin()).with_context(|| {
+        format!("the dormant baseline copy {root} no longer verifies after building P's binaries")
+    })?;
     println!(
         "dormant baseline {} ready at {}",
         baseline.dormant_pin().commit,

@@ -1182,6 +1182,19 @@ fn verify_crash_evidence(root: &Utf8Path, packet: &Packet) -> Result<()> {
 /// this replay is the independent producer that makes fabricated terminal,
 /// Basis, and effect proofs inadmissible (P1-A05).
 fn verify_crash_replay(root: &Utf8Path, packet: &Packet) -> Result<()> {
+    // One replay per process at a time, held from the spawn to the read-back.
+    // Under plain `cargo test` (the threaded gate) two tests replay the same
+    // root at once, and nextest's group cannot serialize threads:
+    // - the replay is written to a fixed path, not atomically, and read back,
+    //   so one replay could read the other's half-written file;
+    // - every crash-evidence process rebuilds `lim-toy` (the harness keeps
+    //   one build per run only under nextest), and a cargo whose build-dir
+    //   is on another filesystem uplifts by remove-and-copy, so it rewrites a
+    //   binary the other replay is about to exec ("Text file busy").
+    static ONE_REPLAY_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _replaying = ONE_REPLAY_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let recorded_path = root.join("conformance/haqp/evidence/crash.json");
     let replay_path = root.join("target/haqp/crash-replay.json");
     if let Some(parent) = replay_path.parent() {
@@ -1189,6 +1202,14 @@ fn verify_crash_replay(root: &Utf8Path, packet: &Packet) -> Result<()> {
     }
     let status = Command::new("cargo")
         .current_dir(root)
+        // `root` builds with its own toolchain and into its own target. The
+        // rustup proxy exports RUSTUP_TOOLCHAIN to every child, and it
+        // outranks `root`'s rust-toolchain.toml; a user-set CARGO_TARGET_DIR
+        // would share uplifted binaries between checkouts (F-86). When
+        // `root` is the dormant baseline, `haq baseline prepare` has already
+        // built this exact command, so the replay compiles and links nothing.
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .env("CARGO_TARGET_DIR", root.join("target"))
         .args([
             "run",
             "-q",
@@ -15906,7 +15927,26 @@ pub mod dormant;
 mod tests {
     use super::*;
 
-    fn repo_root() -> Utf8PathBuf {
+    // ── ADR-0023 §3: which tree a test judges (verdict §6) ────────────────
+    // While HAQP is dormant a test's tree input is one of three roots, and
+    // the root says what the test is evidence about:
+    //
+    // - `baseline_root()`: the verified copy B of the pinned commit P. Tests
+    //   that read production sources, the lockfile, crate or conformance
+    //   walks, fuzz seeds, or build at the root judge P, so drift at HEAD
+    //   cannot move their verdicts. Opening B needs P's objects, so they are
+    //   host-only (.config/host-capability-tests.filter).
+    // - `frozen_root()`: the live checkout, once HEAD is shown to carry P's
+    //   bytes at every frozen path. For tests whose inputs are frozen files,
+    //   HEAD's commit id and the running instrument's own source. Portable.
+    // - `head_root()`: HEAD itself, read only by HEAD_READING_TESTS.
+    //
+    // `repo_root()` was renamed rather than kept, so every caller had to
+    // choose; `head_root_is_read_only_by_the_closed_list` holds the choice.
+
+    /// HEAD and its working tree. Only the tests on [`HEAD_READING_TESTS`]
+    /// may read it.
+    fn head_root() -> Utf8PathBuf {
         Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("crates dir")
@@ -15915,8 +15955,347 @@ mod tests {
             .to_path_buf()
     }
 
+    /// The live checkout, returned only once `verify_frozen_surface` has
+    /// shown that HEAD, its index and its working tree hold the pin's bytes
+    /// at every frozen path. It reads HEAD's objects, not P's, so it needs no
+    /// history and runs on a depth-1 clone.
+    fn frozen_root() -> Utf8PathBuf {
+        static FROZEN: std::sync::OnceLock<std::result::Result<Utf8PathBuf, String>> =
+            std::sync::OnceLock::new();
+        let checked = FROZEN.get_or_init(|| {
+            let live = head_root();
+            dormant::dormant_read_pin(&live)
+                .and_then(|pin| {
+                    dormant::verify_frozen_surface(&live, &pin, &dormant::DORMANT_AUTHORITY)
+                })
+                .map(|()| live)
+                .map_err(|err| format!("{err:#}"))
+        });
+        match checked {
+            Ok(root) => root.clone(),
+            Err(err) => panic!(
+                "the frozen surface does not hold at HEAD, so no frozen input can be trusted: \
+                 {err}"
+            ),
+        }
+    }
+
+    /// The root of the verified baseline copy B of the pinned commit, opened
+    /// once per process with the compiled authority. The open holds B's cache
+    /// shared until the process exits.
+    fn baseline_root() -> Utf8PathBuf {
+        static BASELINE: std::sync::OnceLock<
+            std::result::Result<dormant::DormantBaseline, String>,
+        > = std::sync::OnceLock::new();
+        let opened = BASELINE
+            .get_or_init(|| dormant::baseline_open(&head_root()).map_err(|err| format!("{err:#}")));
+        match opened {
+            Ok(baseline) => baseline.dormant_root().to_owned(),
+            Err(err) => panic!(
+                "the pinned dormant baseline did not open: {err}\nA test that reads \
+                 baseline_root() needs full history (the pin's commit), so it belongs in \
+                 .config/host-capability-tests.filter, under the dormant-baseline header."
+            ),
+        }
+    }
+
     fn packet_from_repo() -> Packet {
-        read_packet(&repo_root()).expect("read HAQP packet")
+        read_packet(&frozen_root()).expect("read HAQP packet")
+    }
+
+    /// Packet v2 as the baseline copy holds it, so a baseline test reads every
+    /// input from one root.
+    fn baseline_packet() -> Packet {
+        read_packet(&baseline_root()).expect("read HAQP packet")
+    }
+
+    /// The tests that read HEAD by design (verdict §6, table H): the held-out
+    /// protections, ADR-0023 §5's gate attribute, the running instrument's
+    /// structure and oracle coordinates, HEAD's CI toolchain policy, and the
+    /// sanitizer replay, whose `git worktree add` runs in HEAD's checkout.
+    /// `the_inventory_gate_accepts_the_committed_tree` judges the baseline and
+    /// reads HEAD only for the held-out alias scan.
+    const HEAD_READING_TESTS: [&str; 8] = [
+        "the_locked_corpus_must_exist_to_be_shown_untouched",
+        "the_locked_corpus_has_no_second_name",
+        "the_expected_gate_attribute_exists_in_the_tree",
+        "the_inventory_path_reads_the_mutation_plan",
+        "an_oracle_source_off_its_registered_coordinate_is_refused",
+        "every_sanitizer_build_names_the_same_pinned_toolchain",
+        "sanitizer_replay_reproduces_the_canonical_build_and_refuses_the_rest",
+        "the_inventory_gate_accepts_the_committed_tree",
+    ];
+
+    /// The tests whose tree inputs are frozen files, HEAD's commit id and the
+    /// running instrument's own source (verdict §6, group F). They read
+    /// through `frozen_root()`, so they stay portable.
+    const FROZEN_READING_TESTS: [&str; 97] = [
+        // Packet v2 alone.
+        "completed_packet_statuses_can_pass_qualified_layer",
+        "evaluated_equivalent_mutant_requires_proof_and_two_concurrences",
+        "shape_check_rejects_a_requirement_missing_an_evidence_kind",
+        "shape_check_rejects_mutation_coverage_clustered_on_one_test",
+        "shape_check_rejects_a_requirement_mapped_to_no_test",
+        "shape_check_rejects_an_invented_mutation_operator",
+        "shape_check_rejects_a_mutant_whose_source_is_not_a_requirement",
+        "shape_check_rejects_an_invented_mutation_family",
+        "shape_check_rejects_an_invented_generated_family",
+        "kill_concentration_accepts_exactly_twenty_five_percent",
+        "inventory_status_layer_still_rejects_completed_rows",
+        "canary_runner_refuses_a_declared_canary_it_cannot_execute",
+        "packet_statuses_require_exact_result_tokens",
+        "inventory_rejects_an_evidence_hash_that_is_not_hexadecimal",
+        "residual_risk_digest_without_coordinate_is_rejected",
+        "the_committed_packet_declares_a_stage_it_satisfies",
+        "stage_1a_may_not_claim_mutant_kills",
+        "stage_1b_must_actually_carry_the_mutation_evidence",
+        "an_unknown_stage_is_refused",
+        "an_ordinary_relative_evidence_path_is_accepted",
+        "stage_1b_with_kills_is_accepted",
+        "a_mutant_defect_may_not_name_another_operator",
+        "provenance_rejects_a_packet_bound_to_another_commit",
+        "a_requirement_missing_either_field_is_refused",
+        "an_unknown_requirement_kind_is_refused",
+        "packet_cannot_demote_authoritative_criticality",
+        "corpus_access_audit_rejects_forbidden_paths_and_accepts_unlocked_paths",
+        "an_operator_supplying_exactly_sixteen_mutants_is_allowed",
+        "the_discard_ceiling_allows_exactly_one_percent",
+        "generated_discard_arithmetic_fails_closed_on_u64_overflow",
+        "the_seed_category_floor_is_inclusive_at_16",
+        "a_crash_boundary_injected_on_only_one_side_is_refused",
+        "an_equivalent_disposition_without_concurring_reviews_is_refused",
+        "a_packet_with_an_undeclared_field_is_refused",
+        "the_operator_table_is_closed_and_every_killer_pair_observes_two_ways",
+        "the_protocol_table_names_exactly_the_declared_boundaries",
+        "the_derived_primary_matches_the_operators_observation_kind",
+        "a_killing_test_whose_leaf_is_ambiguous_is_refused",
+        "generated_rows_accept_a_packet_that_matches_its_run",
+        "generated_rows_reject_a_hash_no_run_produced",
+        "generated_rows_reject_counts_and_seeds_that_disagree_with_the_run",
+        "generated_rows_reject_a_family_with_no_committed_run",
+        "corpus_resolution_rejects_relative_paths_without_cwd_receipt",
+        // The committed evidence.
+        "committed_fuzz_evidence_parses_with_every_field_checked",
+        "fuzz_lane_rejects_a_target_that_does_not_exist",
+        "fuzz_lane_rejects_a_clean_campaign_that_exited_early",
+        "fuzz_lane_rejects_rows_from_different_campaigns",
+        "fuzz_lane_rejects_a_campaign_with_no_sanitizer",
+        "crash_lane_rejects_evidence_that_does_not_match_the_packet",
+        "crash_lane_rejects_an_unexercised_or_failing_boundary",
+        "passing_generated_family_must_name_closed_relations",
+        "generated_oracle_source_must_match_closed_registry",
+        "generated_artifact_requires_exact_unique_family_set",
+        "a_crash_claim_the_receipt_contradicts_is_refused",
+        "recovery_must_reach_the_state_the_protocol_requires",
+        "the_sanitizer_canary_attributes_a_refusal_only_to_the_marker",
+        "a_not_ready_row_is_accepted_only_as_the_absence_of_a_claim",
+        "crash_scenarios_are_verified_not_merely_carried",
+        "crash_injection_binding_accepts_closed_finalize_pair",
+        "recovery_proof_presence_reads_the_committed_matrix",
+        "campaign_clock_allows_one_breach_but_blocks_two",
+        "an_aborted_campaign_leaves_the_clock_alone",
+        // The review markdown.
+        "markdown_surface_rejects_a_stale_qualification_state",
+        "a_negated_conclusion_does_not_pass_as_qualified",
+        "authority_rows_are_read_from_the_authority_table",
+        "the_inventory_hash_row_is_the_committed_inventory_hash",
+        "a_rendered_table_may_not_claim_what_the_packet_does_not_declare",
+        "the_canary_table_is_checked_like_every_other_rendered_table",
+        "a_pattern_bar_is_not_an_operator_and_a_row_is_read_from_its_table",
+        "markdown_authority_row_rejects_embedded_ratification_verdicts",
+        // Review records and rulings, which need real signed history.
+        "review_lane_rejects_verified_findings_nobody_reproduced",
+        "review_lane_rejects_reproducing_a_finding_never_raised",
+        "review_lane_rejects_a_pass_with_no_committed_record",
+        "review_lane_refuses_an_evidence_path_that_escapes_the_repo",
+        "a_review_record_must_claim_what_its_answer_says",
+        "a_well_formed_review_record_is_accepted",
+        "cross_pass_reproduction_requires_identical_falsification_claim",
+        "review_record_rejects_empty_attempt_records",
+        "review_record_rejects_vacuous_attempt_prose",
+        "review_identity_binding_rejects_arbitrary_hashes",
+        "review_integrity_binding_rejects_arbitrary_digests",
+        "review_record_rejects_unknown_classifications_and_duplicate_ids",
+        "review_record_requires_reproduction_for_false_positives",
+        "review_record_rejects_an_unbound_fixed_tree",
+        "review_record_rejects_a_packet_row_that_contradicts_it",
+        "review_record_rejects_a_finding_without_independent_reproduction",
+        "review_record_rejects_a_pass_that_saw_prior_artifacts",
+        "review_attempts_reject_locked_corpus_targets",
+        "review_resolution_must_descend_from_fixed_base",
+        "independence_rejects_reviews_that_share_a_family_backend_or_identity",
+        "a_review_pass_with_a_bad_or_missing_attack_class_is_refused",
+        "a_reproduced_finding_without_a_match_in_the_other_pass_is_refused",
+        "a_non_blocking_finding_is_counted_not_dropped",
+        "a_receipt_must_retain_the_session_it_names",
+        "an_equivalence_concurrence_must_cite_a_finding_about_that_mutant",
+        "a_review_record_binds_its_retained_raw_answer_and_refuses_waivers",
+        "a_review_record_carries_its_provider_receipt",
+    ];
+
+    /// The helpers that name a root. The walk below stops at them: the
+    /// guarded roots read HEAD by construction.
+    const ROOT_HELPERS: [&str; 3] = ["head_root", "frozen_root", "baseline_root"];
+
+    /// A function at the top level of this tests module.
+    struct ModuleFn {
+        is_test: bool,
+        /// Every identifier its body names, in macro arguments too, and none
+        /// from a literal or comment. One after a lone `.` is a field or a
+        /// method, not a call, and is left out.
+        names: BTreeSet<String>,
+    }
+
+    /// Collect the identifiers in `tokens` at any depth into `names`.
+    fn token_identifiers(tokens: proc_macro2::TokenStream, names: &mut BTreeSet<String>) {
+        let (mut last, mut before_last) = (None, None);
+        for tree in tokens {
+            let punct = match &tree {
+                proc_macro2::TokenTree::Punct(punct) => Some(punct.as_char()),
+                _ => None,
+            };
+            match tree {
+                proc_macro2::TokenTree::Group(group) => token_identifiers(group.stream(), names),
+                // `x.name` is a field or method; `..name` is not.
+                proc_macro2::TokenTree::Ident(ident)
+                    if last != Some('.') || before_last == Some('.') =>
+                {
+                    names.insert(ident.to_string());
+                }
+                _ => {}
+            }
+            before_last = last;
+            last = punct;
+        }
+    }
+
+    /// Whether the function `name` names `root`, directly or through module
+    /// functions other than the root helpers.
+    fn names_root(
+        fns: &BTreeMap<String, ModuleFn>,
+        name: &str,
+        root: &str,
+        seen: &mut BTreeSet<String>,
+    ) -> bool {
+        fns[name].names.iter().any(|called| {
+            called == root
+                || (fns.contains_key(called)
+                    && !ROOT_HELPERS.contains(&called.as_str())
+                    && seen.insert(called.clone())
+                    && names_root(fns, called, root, seen))
+        })
+    }
+
+    /// The tests reading HEAD, and those reading the frozen surface, are
+    /// exactly the two closed lists (verdict §6, §7). Calls are followed
+    /// through this module's helpers, so a helper that reads HEAD puts every
+    /// test calling it on the list. The walk follows functions only, so an
+    /// item outside any function (a const, a static, a macro, an impl, a
+    /// nested module) may not reach a root at all: naming a root helper, or
+    /// a module function that reaches one, is refused there. Otherwise
+    /// `const READ: fn() -> Packet = packet_from_repo;` or a macro wrapping a
+    /// HEAD-reading helper would hide a reader one hop away from the walk.
+    /// The module is parsed, not scanned: `SourceScanner` reads a string
+    /// continuation line ending `r"` as a raw-string opener.
+    #[test]
+    fn head_root_is_read_only_by_the_closed_list() {
+        let file = syn::parse_file(include_str!("haq.rs")).expect("parse haq.rs");
+        let items = file
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Mod(module) if module.ident == "tests" => {
+                    module.content.as_ref().map(|(_, items)| items)
+                }
+                _ => None,
+            })
+            .expect("the tests module");
+        let mut fns = BTreeMap::new();
+        let mut outside_fns = Vec::new();
+        for item in items {
+            let mut names = BTreeSet::new();
+            let syn::Item::Fn(function) = item else {
+                token_identifiers(quote::ToTokens::to_token_stream(item), &mut names);
+                outside_fns.push((item, names));
+                continue;
+            };
+            token_identifiers(
+                quote::ToTokens::to_token_stream(&function.block),
+                &mut names,
+            );
+            let is_test = function
+                .attrs
+                .iter()
+                .any(|attr| attr.path().is_ident("test"));
+            let name = function.sig.ident.to_string();
+            assert!(
+                fns.insert(name.clone(), ModuleFn { is_test, names })
+                    .is_none(),
+                "two module functions are named {name}"
+            );
+        }
+        for helper in ROOT_HELPERS {
+            assert!(fns.contains_key(helper), "{helper} is not defined here");
+        }
+        // Checked once every module function is known, so a helper defined
+        // below the item that names it is still followed.
+        let hidden: Vec<String> = outside_fns
+            .iter()
+            .filter_map(|(item, names)| {
+                let reached: Vec<&str> = ROOT_HELPERS
+                    .into_iter()
+                    .filter(|root| {
+                        names.iter().any(|name| {
+                            name == root
+                                || (fns.contains_key(name)
+                                    && names_root(
+                                        &fns,
+                                        name,
+                                        root,
+                                        &mut BTreeSet::from([name.clone()]),
+                                    ))
+                        })
+                    })
+                    .collect();
+                (!reached.is_empty()).then(|| {
+                    format!(
+                        "{reached:?} from `{}`",
+                        quote::ToTokens::to_token_stream(item)
+                    )
+                })
+            })
+            .collect();
+        assert!(
+            hidden.is_empty(),
+            "a root is reached outside any function, where no caller can be followed: \
+             {hidden:#?}"
+        );
+        for (root, listed, list) in [
+            ("head_root", &HEAD_READING_TESTS[..], "HEAD_READING_TESTS"),
+            (
+                "frozen_root",
+                &FROZEN_READING_TESTS[..],
+                "FROZEN_READING_TESTS",
+            ),
+        ] {
+            let declared: BTreeSet<&str> = listed.iter().copied().collect();
+            assert_eq!(declared.len(), listed.len(), "{list} repeats a name");
+            let readers: BTreeSet<&str> = fns
+                .iter()
+                .filter(|(name, item)| {
+                    item.is_test
+                        && names_root(&fns, name, root, &mut BTreeSet::from([(*name).clone()]))
+                })
+                .map(|(name, _)| name.as_str())
+                .collect();
+            let unlisted: Vec<&&str> = readers.difference(&declared).collect();
+            let stale: Vec<&&str> = declared.difference(&readers).collect();
+            assert!(
+                unlisted.is_empty() && stale.is_empty(),
+                "{root}() is read by tests off {list}: {unlisted:?}; {list} names tests that do \
+                 not read it: {stale:?}"
+            );
+        }
     }
 
     #[test]
@@ -16114,13 +16493,13 @@ mod tests {
 
     #[test]
     fn evaluated_mutant_patch_must_bind_to_declared_source_coordinate() {
-        let mut packet = packet_from_repo();
+        let mut packet = baseline_packet();
         packet.mutants[0].patch = Some(MutantPatch {
             file: "Cargo.toml".to_owned(),
             before: "[workspace]".to_owned(),
             after: "[workspace]\n".to_owned(),
         });
-        let err = verify_mutant_source_coordinates(&repo_root(), &packet)
+        let err = verify_mutant_source_coordinates(&baseline_root(), &packet)
             .expect_err("patch targeting another file must not satisfy source coordinate");
         assert!(
             err.to_string()
@@ -16281,8 +16660,8 @@ mod tests {
     /// the inventory's purpose — this pins both halves of that asymmetry.
     #[test]
     fn qualified_layer_rejects_test_names_that_do_not_exist() {
-        let root = repo_root();
-        let mut packet = packet_from_repo();
+        let root = baseline_root();
+        let mut packet = baseline_packet();
         packet.tests[0].name = "laws::this_test_was_never_written".to_owned();
 
         let err = verify_test_names_exist(&root, &packet)
@@ -16353,10 +16732,10 @@ mod tests {
     /// are decorative and the canary table describes whatever it likes.
     #[test]
     fn canary_runner_rejects_prose_that_misdescribes_its_own_mutation() {
-        let root = repo_root();
+        let root = baseline_root();
         let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
             .expect("review markdown");
-        let baseline = packet_from_repo();
+        let baseline = baseline_packet();
 
         // The honest packet must pass, or the assertion below proves nothing.
         run_canary_suite(&root, &baseline, &markdown)
@@ -16398,7 +16777,7 @@ mod tests {
     /// all three (#17).
     #[test]
     fn committed_fuzz_evidence_parses_with_every_field_checked() {
-        let bytes = fs::read(repo_root().join("conformance/haqp/evidence/fuzz.json"))
+        let bytes = fs::read(frozen_root().join("conformance/haqp/evidence/fuzz.json"))
             .expect("committed fuzz evidence");
         let rows: Vec<FuzzEvidence> =
             serde_json::from_slice(&bytes).expect("every recorded field must be declared");
@@ -16420,7 +16799,7 @@ mod tests {
     /// not targets — so an invented target name passed.
     #[test]
     fn fuzz_lane_rejects_a_target_that_does_not_exist() {
-        let bytes = fs::read(repo_root().join("conformance/haqp/evidence/fuzz.json"))
+        let bytes = fs::read(frozen_root().join("conformance/haqp/evidence/fuzz.json"))
             .expect("committed fuzz evidence");
         let mut rows: Vec<FuzzEvidence> = serde_json::from_slice(&bytes).expect("parse");
         // The committed artifact predates F-17 and carries no log digest. Each
@@ -16454,7 +16833,7 @@ mod tests {
     /// short of its budget is stating a contradiction.
     #[test]
     fn fuzz_lane_rejects_a_clean_campaign_that_exited_early() {
-        let bytes = fs::read(repo_root().join("conformance/haqp/evidence/fuzz.json"))
+        let bytes = fs::read(frozen_root().join("conformance/haqp/evidence/fuzz.json"))
             .expect("committed fuzz evidence");
         let mut rows: Vec<FuzzEvidence> = serde_json::from_slice(&bytes).expect("parse");
         // The committed artifact predates F-17 and carries no log digest. Each
@@ -16493,7 +16872,7 @@ mod tests {
     /// let the comment claim more than the code enforced.
     #[test]
     fn fuzz_lane_rejects_rows_from_different_campaigns() {
-        let bytes = fs::read(repo_root().join("conformance/haqp/evidence/fuzz.json"))
+        let bytes = fs::read(frozen_root().join("conformance/haqp/evidence/fuzz.json"))
             .expect("committed fuzz evidence");
         let mut rows: Vec<FuzzEvidence> = serde_json::from_slice(&bytes).expect("parse");
         // The committed artifact predates F-17 and carries no log digest. Each
@@ -16523,7 +16902,7 @@ mod tests {
     }
 
     fn crash_evidence_from_repo() -> (CrashEvidence, BTreeSet<String>) {
-        let bytes = fs::read(repo_root().join("conformance/haqp/evidence/crash.json"))
+        let bytes = fs::read(frozen_root().join("conformance/haqp/evidence/crash.json"))
             .expect("committed crash evidence");
         let recorded: CrashEvidence = serde_json::from_slice(&bytes).expect("parse");
         let declared = packet_from_repo()
@@ -16583,7 +16962,7 @@ mod tests {
     /// reproduced. One model asserting a defect is not evidence of a defect.
     #[test]
     fn review_lane_rejects_verified_findings_nobody_reproduced() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = packet_from_repo();
         verify_review_evidence(&root, &packet).expect("the committed review rows are consistent");
 
@@ -16601,7 +16980,7 @@ mod tests {
     /// #20: a review cannot claim to have reproduced a finding it never raised.
     #[test]
     fn review_lane_rejects_reproducing_a_finding_never_raised() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = packet_from_repo();
         packet.reviews[1].independently_reproduced = vec!["P1-F99".to_owned()];
         let err = verify_review_evidence(&root, &packet)
@@ -16617,7 +16996,7 @@ mod tests {
     /// into the packet.
     #[test]
     fn review_lane_rejects_a_pass_with_no_committed_record() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = packet_from_repo();
         packet.reviews[0].result = "pass".to_owned();
         let err = verify_review_evidence(&root, &packet)
@@ -16633,7 +17012,7 @@ mod tests {
     /// read. `join` discards its base when given an absolute path.
     #[test]
     fn review_lane_refuses_an_evidence_path_that_escapes_the_repo() {
-        let root = repo_root();
+        let root = frozen_root();
         for escape in ["/etc/passwd", "../../../etc/passwd"] {
             let mut packet = packet_from_repo();
             packet.reviews[0].result = "pass".to_owned();
@@ -16737,7 +17116,7 @@ mod tests {
     }
 
     fn review_record(pass: u8, family: &str, backend: &str) -> ReviewRecord {
-        let root = repo_root();
+        let root = frozen_root();
         let commit = git_text(&root, &["rev-parse", "HEAD"]).expect("test HEAD");
         let tree = git_text(&root, &["rev-parse", "HEAD^{tree}"]).expect("test tree");
         let mut record = ReviewRecord {
@@ -16834,7 +17213,7 @@ mod tests {
     /// with one claim edited must be refused, naming the claim.
     #[test]
     fn a_review_record_must_claim_what_its_answer_says() {
-        let root = repo_root();
+        let root = frozen_root();
         let evidence = root.join("conformance/haqp/evidence/reviews");
         for name in ["pass1-codex-gpt-5.6-sol", "pass2-mimo-direct-mimo-v2.5-pro"] {
             verify_review_claims_are_the_answer(&evidence.join(format!("{name}.json")))
@@ -16915,7 +17294,7 @@ mod tests {
     #[test]
     fn a_well_formed_review_record_is_accepted() {
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &review_record(1, "openai", "codex"),
             &fixture_record_path().1,
@@ -16948,7 +17327,7 @@ mod tests {
         second.independently_reproduced = vec!["A-F1".to_owned()];
 
         verify_cross_pass_reproduction(
-            &repo_root(),
+            &frozen_root(),
             &[("p1".to_owned(), first), ("p2".to_owned(), second)],
         )
         .expect("identical falsification claims must concur");
@@ -16960,7 +17339,7 @@ mod tests {
         let mut record = review_record(1, "openai", "codex");
         record.attempts[3].observed_result = "   ".to_owned();
         let err = verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &record,
             &fixture_record_path().1,
@@ -16975,7 +17354,7 @@ mod tests {
         record.attempts[0].attempt = "did a thing".to_owned();
         record.attempts[0].observed_result = "saw a thing".to_owned();
         let err = verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &record,
             &fixture_record_path().1,
@@ -17025,7 +17404,7 @@ mod tests {
         let mut record = review_record(1, "openai", "codex");
         record.reviewer.identity_hash = "a".repeat(64);
         let err = verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &record,
             &fixture_record_path().1,
@@ -17039,7 +17418,7 @@ mod tests {
         let mut record = review_record(1, "openai", "codex");
         record.raw_response_sha256 = "c".repeat(64);
         let err = verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &record,
             &fixture_record_path().1,
@@ -17055,7 +17434,7 @@ mod tests {
         let mut unknown = review_record(1, "openai", "codex");
         unknown.attempts[0].classification = "inconclusive".to_owned();
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &unknown,
             &fixture_record_path().1,
@@ -17064,7 +17443,7 @@ mod tests {
         let mut duplicated = review_record(1, "openai", "codex");
         duplicated.attempts[1].id = duplicated.attempts[0].id.clone();
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &duplicated,
             &fixture_record_path().1,
@@ -17078,7 +17457,7 @@ mod tests {
         record.attempts[0].classification = "false_positive".to_owned();
         record.attempts[0].independently_reproduced = false;
         let err = verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &record,
             &fixture_record_path().1,
@@ -17087,7 +17466,7 @@ mod tests {
         assert!(err.to_string().contains("false-positive"), "{err}");
         record.attempts[0].independently_reproduced = true;
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &record,
             &fixture_record_path().1,
@@ -17100,7 +17479,7 @@ mod tests {
         let mut record = review_record(1, "openai", "codex");
         record.fixed_base.tree = "not-a-digest".to_owned();
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &record,
             &fixture_record_path().1,
@@ -17110,7 +17489,7 @@ mod tests {
 
     #[test]
     fn review_attempts_reject_locked_corpus_targets() {
-        let root = repo_root();
+        let root = frozen_root();
         let fixed = git_text(&root, &["rev-parse", "HEAD"]).expect("test HEAD");
         let mut locked = attempt("locked");
         locked.target = "conformance/corpora/dev/input:1".to_owned();
@@ -17125,7 +17504,7 @@ mod tests {
         let mut failed = review_record(1, "openai", "codex");
         failed.result = "fail".to_owned();
         let err = verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &failed,
             &fixture_record_path().1,
@@ -17136,7 +17515,7 @@ mod tests {
         let mut unresolved = review_record(1, "openai", "codex");
         unresolved.unresolved_verified_findings = 9;
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &unresolved,
             &fixture_record_path().1,
@@ -17168,7 +17547,7 @@ mod tests {
         row.findings = vec!["F1".to_owned(), "F2".to_owned()];
         row.independently_reproduced = vec!["F1".to_owned()];
         row.unresolved_verified_findings = 1;
-        let err = verify_review_record(&repo_root(), &row, &record, &fixture_record_path().1)
+        let err = verify_review_record(&frozen_root(), &row, &record, &fixture_record_path().1)
             .expect_err("every emitted finding must be independently reproduced");
         assert!(err.to_string().contains("every finding"), "{err}");
     }
@@ -17179,7 +17558,7 @@ mod tests {
         let mut leaked = review_record(1, "openai", "codex");
         leaked.blindness_proof.prior_pass_artifact_supplied = true;
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &leaked,
             &fixture_record_path().1,
@@ -17189,7 +17568,7 @@ mod tests {
         let mut informed = review_record(2, "xiaomi", "lamu");
         informed.blindness_proof.pass_two_original_spec_only = false;
         verify_review_record(
-            &repo_root(),
+            &frozen_root(),
             &review_row(),
             &informed,
             &fixture_record_path().1,
@@ -17199,7 +17578,7 @@ mod tests {
 
     #[test]
     fn review_resolution_must_descend_from_fixed_base() {
-        let root = repo_root();
+        let root = frozen_root();
         let fixed = git_text(&root, &["rev-parse", "HEAD"]).expect("test HEAD");
         let evidence_path = "conformance/haqp/evidence/fuzz.json";
         let bytes = fs::read(root.join(evidence_path)).expect("fuzz evidence");
@@ -17289,7 +17668,7 @@ mod tests {
     #[test]
     fn generated_rows_accept_a_packet_that_matches_its_run() {
         verify_generated_rows(
-            &repo_root(),
+            &frozen_root(),
             &[generated_row("f")],
             &[generated_evidence_row("f")],
         )
@@ -17300,8 +17679,9 @@ mod tests {
     fn generated_rows_reject_a_hash_no_run_produced() {
         let mut doctored = generated_row("f");
         doctored.evidence_hash = Some("cd".repeat(32));
-        let err = verify_generated_rows(&repo_root(), &[doctored], &[generated_evidence_row("f")])
-            .expect_err("a packet may not cite a digest the run never recorded");
+        let err =
+            verify_generated_rows(&frozen_root(), &[doctored], &[generated_evidence_row("f")])
+                .expect_err("a packet may not cite a digest the run never recorded");
         assert!(err.to_string().contains("evidence hash"), "{err}");
     }
 
@@ -17310,19 +17690,19 @@ mod tests {
         let mut counts = generated_row("f");
         counts.accepted = 99_999;
         counts.discards = 1;
-        verify_generated_rows(&repo_root(), &[counts], &[generated_evidence_row("f")])
+        verify_generated_rows(&frozen_root(), &[counts], &[generated_evidence_row("f")])
             .expect_err("packet counts must match the committed run");
 
         let mut seed = generated_row("f");
         seed.seed = Some(8);
-        verify_generated_rows(&repo_root(), &[seed], &[generated_evidence_row("f")])
+        verify_generated_rows(&frozen_root(), &[seed], &[generated_evidence_row("f")])
             .expect_err("packet seed must match the committed run");
     }
 
     #[test]
     fn generated_rows_reject_a_family_with_no_committed_run() {
         verify_generated_rows(
-            &repo_root(),
+            &frozen_root(),
             &[generated_row("ghost")],
             &[generated_evidence_row("f")],
         )
@@ -17331,7 +17711,7 @@ mod tests {
 
     #[test]
     fn passing_generated_family_must_name_closed_relations() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = packet_from_repo();
         let artifact: GeneratedEvidenceArtifact = serde_json::from_slice(
             &fs::read(root.join("conformance/haqp/evidence/generated.json")).expect("evidence"),
@@ -17357,7 +17737,7 @@ mod tests {
 
     #[test]
     fn generated_oracle_source_must_match_closed_registry() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = packet_from_repo();
         let artifact: GeneratedEvidenceArtifact = serde_json::from_slice(
             &fs::read(root.join("conformance/haqp/evidence/generated.json")).expect("evidence"),
@@ -17403,7 +17783,7 @@ mod tests {
             .collect::<Vec<_>>();
         let packet = Packet {
             generated: packet_rows,
-            ..read_packet(&repo_root()).expect("packet")
+            ..read_packet(&frozen_root()).expect("packet")
         };
         verify_generated_evidence(root, &packet).expect("exact family artifact must pass");
 
@@ -17422,7 +17802,7 @@ mod tests {
     /// The inventory layer accepted any 64 characters, including 64 spaces.
     #[test]
     fn inventory_rejects_an_evidence_hash_that_is_not_hexadecimal() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         for family in &mut packet.generated {
             family.result = "pass".to_owned();
             family.seed = Some(1);
@@ -17524,7 +17904,7 @@ mod tests {
             authority: "ADR-0020".to_owned(),
             state: "open".to_owned(),
         }];
-        let err = verify_residual_risks(&repo_root(), &packet)
+        let err = verify_residual_risks(&frozen_root(), &packet)
             .expect_err("an unbound digest cannot identify retained evidence");
         assert!(err.to_string().contains("exact file:coordinate"), "{err}");
     }
@@ -17565,7 +17945,7 @@ mod tests {
     /// unverifiable.
     #[test]
     fn fuzz_lane_rejects_a_campaign_with_no_sanitizer() {
-        let bytes = fs::read(repo_root().join("conformance/haqp/evidence/fuzz.json"))
+        let bytes = fs::read(frozen_root().join("conformance/haqp/evidence/fuzz.json"))
             .expect("committed fuzz evidence");
         let mut rows: Vec<FuzzEvidence> = serde_json::from_slice(&bytes).expect("parse");
         // The committed artifact predates F-17 and carries no log digest. Each
@@ -17609,7 +17989,7 @@ mod tests {
     /// check is inert — flipping one to `killed` must wake it.
     #[test]
     fn qualified_layer_rejects_a_kill_witnessed_by_an_ignored_test() {
-        let root = repo_root();
+        let root = baseline_root();
         let mut packet = read_packet(&root).expect("packet");
         verify_mutant_killing_tests(&root, &packet)
             .expect("no mutant claims killed, so nothing to check");
@@ -17626,7 +18006,7 @@ mod tests {
 
     #[test]
     fn qualified_layer_rejects_a_kill_with_no_killing_test_at_all() {
-        let root = repo_root();
+        let root = baseline_root();
         let mut packet = read_packet(&root).expect("packet");
         packet.mutants[0].disposition = "killed".to_owned();
         packet.mutants[0].killing_tests.clear();
@@ -17642,14 +18022,14 @@ mod tests {
 
     #[test]
     fn the_committed_packet_declares_a_stage_it_satisfies() {
-        let packet = read_packet(&repo_root()).expect("packet");
+        let packet = read_packet(&frozen_root()).expect("packet");
         assert_eq!(packet.qualification_stage, "1a");
         verify_qualification_stage(&packet).expect("the committed packet must be consistent");
     }
 
     #[test]
     fn stage_1a_may_not_claim_mutant_kills() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.mutants[0].disposition = "killed".to_owned();
         let err = verify_qualification_stage(&packet)
             .expect_err("1a defers the mutation requirement; claiming a kill smuggles it back");
@@ -17661,7 +18041,7 @@ mod tests {
 
     #[test]
     fn stage_1b_must_actually_carry_the_mutation_evidence() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.qualification_stage = "1b".to_owned();
         let err = verify_qualification_stage(&packet)
             .expect_err("1b without kills claims the stronger stage on the weaker evidence");
@@ -17670,7 +18050,7 @@ mod tests {
 
     #[test]
     fn an_unknown_stage_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.qualification_stage = "1c".to_owned();
         verify_qualification_stage(&packet).expect_err("an unknown stage must not pass");
     }
@@ -17799,7 +18179,7 @@ mod tests {
     /// counts tracked seeds, and nothing else.
     #[test]
     fn the_seed_manifest_counts_tracked_seeds_only() {
-        let root = repo_root();
+        let root = baseline_root();
         let target = "fuzz/corpus/cst_parse";
         let (count, digest) =
             seed_manifest_digest(&root, &root.join(target)).expect("tracked seeds must digest");
@@ -17847,10 +18227,10 @@ mod tests {
     /// every ordinary component looks like an escape and nothing can pass.
     #[test]
     fn an_ordinary_relative_evidence_path_is_accepted() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.reviews[0].result = "pass".to_owned();
         packet.reviews[0].evidence = Some("conformance/haqp/evidence/nope.json".to_owned());
-        let err = verify_review_evidence(&repo_root(), &packet)
+        let err = verify_review_evidence(&frozen_root(), &packet)
             .expect_err("the file does not exist, so this must fail on ABSENCE");
         assert!(
             err.to_string().contains("record is missing"),
@@ -17881,7 +18261,7 @@ mod tests {
     /// carry kills must be accepted, or the stage can never be satisfied.
     #[test]
     fn stage_1b_with_kills_is_accepted() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.qualification_stage = "1b".to_owned();
         for mutant in &mut packet.mutants {
             mutant.disposition = "killed".to_owned();
@@ -17998,7 +18378,7 @@ mod tests {
 
     #[test]
     fn the_inventory_gate_accepts_the_committed_tree() {
-        verify_inventory_repo(&repo_root(), &repo_root())
+        verify_inventory_repo(&baseline_root(), &head_root())
             .expect("the committed packet must satisfy its own inventory gate");
     }
 
@@ -18007,7 +18387,7 @@ mod tests {
     #[test]
     fn the_qualified_gate_refuses_a_packet_that_has_not_run() {
         let err =
-            verify_qualified_repo(&repo_root()).expect_err("a not-run packet is not qualified");
+            verify_qualified_repo(&baseline_root()).expect_err("a not-run packet is not qualified");
         assert!(
             err.to_string().contains("qualification_state"),
             "it must refuse for the stated reason: {err}"
@@ -18016,7 +18396,7 @@ mod tests {
 
     #[test]
     fn markdown_surface_rejects_a_stale_qualification_state() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = packet_from_repo();
         let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
             .expect("review markdown");
@@ -18060,7 +18440,7 @@ mod tests {
     /// so a complete packet accepted a conclusion that denied it.
     #[test]
     fn a_negated_conclusion_does_not_pass_as_qualified() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = packet_from_repo();
         let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
             .expect("review markdown");
@@ -18104,7 +18484,7 @@ mod tests {
     /// true copy outside the authority table hid a wrong authority row.
     #[test]
     fn authority_rows_are_read_from_the_authority_table() {
-        let root = repo_root();
+        let root = frozen_root();
         let packet = packet_from_repo();
         let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
             .expect("review markdown");
@@ -18149,7 +18529,7 @@ mod tests {
     /// nothing read it. It is now bound to the committed inventory's hash.
     #[test]
     fn the_inventory_hash_row_is_the_committed_inventory_hash() {
-        let root = repo_root();
+        let root = frozen_root();
         let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
             .expect("review markdown");
         let inventory = fs::read(root.join("conformance/haqp/packet.json")).expect("inventory");
@@ -18209,7 +18589,7 @@ mod tests {
     /// `qualification_state` check fires first and they were never reached.
     #[test]
     fn every_evidence_binder_rejects_a_claim_its_artifact_contradicts() {
-        let root = repo_root();
+        let root = baseline_root();
 
         let mut generated = read_packet(&root).expect("packet");
         generated.generated[0].result = "pass".to_owned();
@@ -18248,7 +18628,7 @@ mod tests {
     /// tree. The packet itself is expected to be that commit's child.
     #[test]
     fn provenance_rejects_a_packet_bound_to_another_commit() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut packet = read_packet(&root).expect("packet");
         if let Some(provenance) = packet.provenance.as_mut() {
             provenance.fixed_commit = "0".repeat(40);
@@ -18269,7 +18649,7 @@ mod tests {
     fn the_inventory_gate_refuses_a_doctored_tree() {
         let scratch = liminal_scratch::ScratchDir::new("haq-inventory-gate").expect("scratch dir");
         let root: &Utf8Path = &scratch;
-        let source = repo_root();
+        let source = baseline_root();
 
         for rel in [
             "conformance/haqp/packet.json",
@@ -18543,7 +18923,7 @@ mod tests {
     #[test]
     fn a_requirement_missing_either_field_is_refused() {
         for (kind, source) in [("", "v4 §112"), ("law", "")] {
-            let mut packet = read_packet(&repo_root()).expect("packet");
+            let mut packet = read_packet(&frozen_root()).expect("packet");
             packet.requirements[0].kind = kind.to_owned();
             packet.requirements[0].source = source.to_owned();
             verify_packet_shape(&packet)
@@ -18553,7 +18933,7 @@ mod tests {
 
     #[test]
     fn an_unknown_requirement_kind_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.requirements[0].kind = "stateful".to_owned();
         let err = verify_packet_shape(&packet).expect_err("kind vocabulary must be closed");
         assert!(err.to_string().contains("unknown kind"), "{err}");
@@ -18600,7 +18980,7 @@ mod tests {
 
     #[test]
     fn packet_cannot_demote_authoritative_criticality() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.requirements[0].critical = false;
         let err = verify_packet_shape(&packet)
             .expect_err("criticality is closed authority, not packet-controlled metadata");
@@ -18856,7 +19236,7 @@ mod tests {
         fs::create_dir_all(wrapper.parent().expect("wrapper parent")).expect("mkdir");
         fs::write(
             &wrapper,
-            fs::read(repo_root().join("scripts/haqp_campaign_clock.sh")).expect("wrapper bytes"),
+            fs::read(frozen_root().join("scripts/haqp_campaign_clock.sh")).expect("wrapper bytes"),
         )
         .expect("write wrapper");
         let mut clock = CampaignClock {
@@ -18876,7 +19256,7 @@ mod tests {
                 wrapper_sha256: format!(
                     "{:x}",
                     Sha256::digest(
-                        fs::read(repo_root().join("scripts/haqp_campaign_clock.sh"))
+                        fs::read(frozen_root().join("scripts/haqp_campaign_clock.sh"))
                             .expect("wrapper"),
                     )
                 ),
@@ -18908,7 +19288,8 @@ mod tests {
             wrapper_sha256: format!(
                 "{:x}",
                 Sha256::digest(
-                    fs::read(repo_root().join("scripts/haqp_campaign_clock.sh")).expect("wrapper"),
+                    fs::read(frozen_root().join("scripts/haqp_campaign_clock.sh"))
+                        .expect("wrapper"),
                 )
             ),
             receipt: "conformance/haqp/evidence/campaign/run-2.receipt".to_owned(),
@@ -18926,7 +19307,7 @@ mod tests {
     /// `count > 16` — kills `>` -> `>=`: exactly 16 is the documented maximum.
     #[test]
     fn an_operator_supplying_exactly_sixteen_mutants_is_allowed() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         let operator = packet.mutants[0].operator.clone();
         // Exactly 16 on the target operator; the rest spread round-robin over
         // the others so no OTHER operator breaches the same ceiling and masks
@@ -18969,7 +19350,7 @@ mod tests {
     /// `*` -> `+`/`/`. Exactly 1% is allowed; a hair over is not.
     #[test]
     fn the_discard_ceiling_allows_exactly_one_percent() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         // `accepted` has its own >=100,000 floor, so the straddle is built
         // around it: at 100,000 accepted, 1,010 discards is just under the 1%
         // ceiling (101,000 <= 101,010) and 1,011 is just over (101,100 >
@@ -18992,7 +19373,7 @@ mod tests {
 
     #[test]
     fn generated_discard_arithmetic_fails_closed_on_u64_overflow() {
-        let mut packet = read_packet(&repo_root()).expect("read packet");
+        let mut packet = read_packet(&frozen_root()).expect("read packet");
         let discards = u64::MAX / 100 + 1;
         for family in &mut packet.generated {
             family.accepted = 100_000;
@@ -19007,7 +19388,7 @@ mod tests {
     /// `seed_categories.len() < 16` — kills `<` -> `>`.
     #[test]
     fn the_seed_category_floor_is_inclusive_at_16() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         for family in &mut packet.generated {
             if generated_seed_categories(family.family.as_str()).len() == 16 {
                 family.seed_categories.truncate(16);
@@ -19026,7 +19407,7 @@ mod tests {
     #[test]
     fn a_crash_boundary_injected_on_only_one_side_is_refused() {
         for (before, after) in [(true, false), (false, true)] {
-            let mut packet = read_packet(&repo_root()).expect("packet");
+            let mut packet = read_packet(&frozen_root()).expect("packet");
             packet.crash_boundaries[0].before = before;
             packet.crash_boundaries[0].after = after;
             verify_crash_boundary_inventory(&packet)
@@ -19038,8 +19419,8 @@ mod tests {
     /// a scope check that refuses everything would pass them all.
     #[test]
     fn the_committed_packet_surveys_every_durable_surface_in_tracked_source() {
-        let packet = read_packet(&repo_root()).expect("packet");
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        let packet = read_packet(&baseline_root()).expect("packet");
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect("the committed disclosure must account for every durable transition");
     }
 
@@ -19048,9 +19429,9 @@ mod tests {
     /// which is what makes a NEW `txn.commit()` turn the packet red.
     #[test]
     fn a_durable_surface_missing_from_the_disclosure_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         let dropped = packet.crash_boundary_scope.deferred.remove(0);
-        let error = verify_crash_boundary_scope(&repo_root(), &packet)
+        let error = verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("an unsurveyed durable surface must be refused");
         let message = error.to_string();
         assert!(
@@ -19064,14 +19445,14 @@ mod tests {
     #[test]
     fn a_stale_site_count_is_refused_in_either_direction() {
         for delta in [1usize, 2] {
-            let mut packet = read_packet(&repo_root()).expect("packet");
+            let mut packet = read_packet(&baseline_root()).expect("packet");
             packet.crash_boundary_scope.deferred[0].sites += delta;
-            verify_crash_boundary_scope(&repo_root(), &packet)
+            verify_crash_boundary_scope(&baseline_root(), &packet)
                 .expect_err("a count above the measured surface is stale");
 
-            let mut packet = read_packet(&repo_root()).expect("packet");
+            let mut packet = read_packet(&baseline_root()).expect("packet");
             packet.crash_boundary_scope.deferred[0].sites -= delta;
-            verify_crash_boundary_scope(&repo_root(), &packet)
+            verify_crash_boundary_scope(&baseline_root(), &packet)
                 .expect_err("a count below the measured surface is stale");
         }
     }
@@ -19080,9 +19461,9 @@ mod tests {
     /// ILRP's own declared surface is checked against source like the rest.
     #[test]
     fn a_stale_in_scope_site_count_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         packet.crash_boundary_scope.in_scope[0].sites += 1;
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("the in-scope surface is pinned to source, not asserted");
     }
 
@@ -19091,7 +19472,7 @@ mod tests {
     /// keep vouching for the disclosure.
     #[test]
     fn a_disclosure_for_a_vanished_surface_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         packet
             .crash_boundary_scope
             .deferred
@@ -19100,7 +19481,7 @@ mod tests {
                 sites: 3,
                 reason: "fabricated".to_owned(),
             });
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("a disclosure naming source that does not exist must be refused");
     }
 
@@ -19108,9 +19489,9 @@ mod tests {
     /// the declaration decorative.
     #[test]
     fn a_registered_boundary_outside_the_declared_scope_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         packet.crash_boundary_scope.in_scope[0].subsystem = "daemon".to_owned();
-        let error = verify_crash_boundary_scope(&repo_root(), &packet)
+        let error = verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("boundaries must sit inside a declared subsystem");
         assert!(
             error.to_string().contains("ilrp/"),
@@ -19124,14 +19505,14 @@ mod tests {
     #[test]
     fn a_blank_in_scope_subsystem_or_path_is_refused() {
         for blank in ["", "   "] {
-            let mut packet = read_packet(&repo_root()).expect("packet");
+            let mut packet = read_packet(&baseline_root()).expect("packet");
             packet.crash_boundary_scope.in_scope[0].subsystem = blank.to_owned();
-            verify_crash_boundary_scope(&repo_root(), &packet)
+            verify_crash_boundary_scope(&baseline_root(), &packet)
                 .expect_err("a blank subsystem names no boundary prefix");
 
-            let mut packet = read_packet(&repo_root()).expect("packet");
+            let mut packet = read_packet(&baseline_root()).expect("packet");
             packet.crash_boundary_scope.in_scope[0].path = blank.to_owned();
-            verify_crash_boundary_scope(&repo_root(), &packet)
+            verify_crash_boundary_scope(&baseline_root(), &packet)
                 .expect_err("a blank path names no surface");
         }
     }
@@ -19139,9 +19520,9 @@ mod tests {
     /// An empty scope claims nothing while still reading as a disclosure.
     #[test]
     fn an_empty_scope_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         packet.crash_boundary_scope.in_scope.clear();
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("a packet claiming no scope at all must be refused");
     }
 
@@ -19149,7 +19530,7 @@ mod tests {
     /// coexist, with whichever landed last deciding the verdict.
     #[test]
     fn a_surface_declared_both_in_scope_and_deferred_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         let path = packet.crash_boundary_scope.in_scope[0].path.clone();
         packet
             .crash_boundary_scope
@@ -19159,7 +19540,7 @@ mod tests {
                 sites: 3,
                 reason: "duplicate".to_owned(),
             });
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("a surface cannot be both in scope and deferred");
     }
 
@@ -19167,19 +19548,19 @@ mod tests {
     /// rather than a disclosure.
     #[test]
     fn a_deferral_without_owner_or_reason_is_refused() {
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         packet.crash_boundary_scope.deferred_to = "  ".to_owned();
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("a deferral must name who closes it");
 
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         packet.crash_boundary_scope.rationale = String::new();
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("a bounded claim must say why it is bounded");
 
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&baseline_root()).expect("packet");
         packet.crash_boundary_scope.deferred[0].reason = "   ".to_owned();
-        verify_crash_boundary_scope(&repo_root(), &packet)
+        verify_crash_boundary_scope(&baseline_root(), &packet)
             .expect_err("each deferred surface must say why it is deferred");
     }
 
@@ -19189,7 +19570,7 @@ mod tests {
     /// verdict.
     #[test]
     fn the_durable_surface_is_read_from_tracked_state_not_the_filesystem() {
-        let root = repo_root();
+        let root = baseline_root();
         let measured = durable_transition_sites(&root).expect("scan");
         let tracked = git_text(&root, &["ls-files", "-z", "--", "crates"]).expect("ls-files");
         let tracked: BTreeSet<&str> = tracked
@@ -19265,7 +19646,7 @@ mod tests {
     /// safety and anchor checks were never exercised negatively.
     #[test]
     fn a_requirement_source_that_does_not_resolve_is_refused() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         verify_requirement_sources(&root, &packet).expect("the committed packet must resolve");
 
@@ -19294,7 +19675,7 @@ mod tests {
     /// the wording, so rewording a clause is refused while rewrapping is not.
     #[test]
     fn a_requirement_whose_wording_changed_under_its_coordinate_is_refused() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         verify_requirement_sources(&root, &packet).expect("the committed wording must verify");
 
@@ -19350,7 +19731,7 @@ mod tests {
     /// lookup was pinned.
     #[test]
     fn an_oracle_source_off_its_registered_coordinate_is_refused() {
-        let root = repo_root();
+        let root = head_root();
         let family = "source/CST/formatting";
         let registered = generated_oracle_source(family);
         assert!(
@@ -19460,7 +19841,7 @@ mod tests {
             vec![("pass1".to_owned(), one), ("pass2".to_owned(), two)]
         }
 
-        verify_cross_pass_reproduction(&repo_root(), &paired(true))
+        verify_cross_pass_reproduction(&frozen_root(), &paired(true))
             .expect("a finding matched one-for-one across passes is reproduced");
 
         // The other pass no longer carries the matching defect.
@@ -19472,7 +19853,7 @@ mod tests {
         );
         orphaned[1].1.attempts[0].attack_class = "nondeterminism".to_owned();
         orphaned[1].1.attempts[1].attack_class = "vacuity".to_owned();
-        let error = verify_cross_pass_reproduction(&repo_root(), &orphaned)
+        let error = verify_cross_pass_reproduction(&frozen_root(), &orphaned)
             .expect_err("a reproduced finding needs a match in the other pass");
         assert!(
             error.to_string().contains("exactly one"),
@@ -19481,7 +19862,7 @@ mod tests {
 
         // One record alone cannot establish cross-pass reproduction.
         let single = vec![paired(true).remove(0)];
-        verify_cross_pass_reproduction(&repo_root(), &single)
+        verify_cross_pass_reproduction(&frozen_root(), &single)
             .expect_err("cross-pass reproduction requires two records");
     }
 
@@ -19490,7 +19871,7 @@ mod tests {
     /// a boundary was injected on both sides rested on the packet saying so.
     #[test]
     fn a_crash_claim_the_receipt_contradicts_is_refused() {
-        let root = repo_root();
+        let root = frozen_root();
         let packet = read_packet(&root).expect("packet");
         let bytes =
             fs::read(root.join("conformance/haqp/evidence/crash.json")).expect("crash evidence");
@@ -19846,7 +20227,7 @@ mod tests {
     /// it.
     #[test]
     fn an_equivalent_disposition_without_concurring_reviews_is_refused() {
-        let root = repo_root();
+        let root = frozen_root();
         let packet = read_packet(&root).expect("packet");
         verify_mutant_concurrence(&root, &packet)
             .expect("a packet claiming no equivalences has nothing to concur on");
@@ -19875,7 +20256,7 @@ mod tests {
     /// `seed_count` and `seed_manifest_blake3` were self-asserted.
     #[test]
     fn a_seed_claim_the_committed_corpus_contradicts_is_refused() {
-        let root = repo_root();
+        let root = baseline_root();
         let target = "cst_parse";
         let (count, digest) = seed_manifest_digest(&root, &root.join("fuzz/corpus").join(target))
             .expect("the committed corpus must digest");
@@ -19978,7 +20359,7 @@ mod tests {
     /// side. Exercised here so the next break costs seconds.
     #[test]
     fn packet_mutant_coordinates_match_the_closed_registry() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         verify_mutant_source_coordinates(&root, &packet)
             .expect("committed packet must agree with the closed source registry");
@@ -20415,7 +20796,7 @@ mod tests {
     /// declare, and the typed reserialization digested the packet without it.
     #[test]
     fn a_packet_with_an_undeclared_field_is_refused() {
-        let root = repo_root();
+        let root = frozen_root();
         let mut value: serde_json::Value = serde_json::from_slice(
             &fs::read(root.join("conformance/haqp/packet.json")).expect("packet"),
         )
@@ -20476,7 +20857,7 @@ mod tests {
     /// verifier ACCEPTED, or it only re-observes the baseline's refusal.
     #[test]
     fn c26_strips_an_accepted_provenance_rather_than_an_absent_one() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         let (_scratch, scratch_root, qualified) =
             provenance_canary_repo(&root, &packet).expect("repo");
@@ -20596,7 +20977,7 @@ mod tests {
     /// artifact supports while everything checked stayed valid.
     #[test]
     fn a_rendered_table_may_not_claim_what_the_packet_does_not_declare() {
-        let root = repo_root();
+        let root = frozen_root();
         let packet = read_packet(&root).expect("packet");
         verify_markdown_tables(&root, &packet).expect("the committed markdown is derivable");
 
@@ -20672,7 +21053,7 @@ mod tests {
     /// cells and an undeclared value both passed.
     #[test]
     fn the_canary_table_is_checked_like_every_other_rendered_table() {
-        let root = repo_root();
+        let root = frozen_root();
         let packet = read_packet(&root).expect("packet");
         verify_markdown_tables(&root, &packet).expect("the committed canary table is derivable");
 
@@ -20890,14 +21271,14 @@ mod tests {
         row.unresolved_verified_findings = 1;
         let mut typed = review_record(1, "openai", "codex");
         typed.unresolved_verified_findings = 2;
-        let err = verify_unresolved_count(&repo_root(), &row, &typed, &file, "openai")
+        let err = verify_unresolved_count(&frozen_root(), &row, &typed, &file, "openai")
             .expect_err("a row reporting no non-blocking findings hides one");
         assert!(
             err.to_string().contains("non-blocking findings"),
             "refused for the wrong reason: {err}"
         );
         row.non_blocking_findings = 1;
-        verify_unresolved_count(&repo_root(), &row, &typed, &file, "openai")
+        verify_unresolved_count(&frozen_root(), &row, &typed, &file, "openai")
             .expect("a row declaring both counts matches its record");
     }
 
@@ -20944,8 +21325,8 @@ mod tests {
     /// because the checks below it inspect only `killed` mutants.
     #[test]
     fn a_hand_authored_killer_column_is_refused() {
-        let packet = packet_from_repo();
-        verify_mutant_killing_tests(&repo_root(), &packet)
+        let packet = baseline_packet();
+        verify_mutant_killing_tests(&baseline_root(), &packet)
             .expect("the committed column is the derived one");
 
         let mut doctored = packet.clone();
@@ -20954,13 +21335,13 @@ mod tests {
         // A test that exists and defends the same requirement, but is not the
         // one the rule derives: plausible by eye, refused by construction.
         victim.killing_tests = vec![derived[1].clone(), derived[0].clone()];
-        let err = verify_mutant_killing_tests(&repo_root(), &doctored)
+        let err = verify_mutant_killing_tests(&baseline_root(), &doctored)
             .expect_err("a reordered pair is not the derived pair");
         assert!(err.to_string().contains("AM-17.10 derives"), "{err}");
 
         let mut unknown = packet.clone();
         unknown.mutants[0].operator = "invented-operator".to_owned();
-        let err = verify_mutant_killing_tests(&repo_root(), &unknown)
+        let err = verify_mutant_killing_tests(&baseline_root(), &unknown)
             .expect_err("an operator with no observation kind");
         assert!(
             err.to_string().contains("names no observation kind"),
@@ -21015,8 +21396,8 @@ mod tests {
     /// own text could not support.
     #[test]
     fn an_anchor_must_be_able_to_be_the_before_side_of_its_operator() {
-        let packet = packet_from_repo();
-        verify_mutant_anchors_support_operators(&repo_root(), &packet)
+        let packet = baseline_packet();
+        verify_mutant_anchors_support_operators(&baseline_root(), &packet)
             .expect("every committed anchor supports its operator");
 
         assert!(anchor_supports_operator(
@@ -21056,7 +21437,7 @@ mod tests {
 
         let mut doctored = packet.clone();
         doctored.mutants[0].operator = "ordering-nondeterminism".to_owned();
-        let err = verify_mutant_anchors_support_operators(&repo_root(), &doctored)
+        let err = verify_mutant_anchors_support_operators(&baseline_root(), &doctored)
             .expect_err("an operator its anchor cannot support");
         assert!(
             err.to_string().contains("cannot be the BEFORE side"),
@@ -21199,7 +21580,7 @@ mod tests {
     /// corpus to exist, so deleting it cleared every corpus check.
     #[test]
     fn the_locked_corpus_must_exist_to_be_shown_untouched() {
-        verify_locked_corpus_has_no_aliases(&repo_root()).expect("the committed tree has it");
+        verify_locked_corpus_has_no_aliases(&head_root()).expect("the committed tree has it");
         let scratch = liminal_scratch::ScratchDir::new("haq-no-corpus").expect("scratch");
         let err = verify_locked_corpus_has_no_aliases(scratch.path())
             .expect_err("a tree with no locked corpus proves nothing about it");
@@ -21228,7 +21609,7 @@ mod tests {
     /// costs hours, and `haq verify-inventory` is what is run between them.
     #[test]
     fn the_inventory_path_reads_the_mutation_plan() {
-        let source = fs::read_to_string(repo_root().join("crates/liminal-xtask/src/haq.rs"))
+        let source = fs::read_to_string(head_root().join("crates/liminal-xtask/src/haq.rs"))
             .expect("read the gate");
         let body = item_body(&source, "verify_inventory_repo").expect("inventory entry point");
         for gate in [
@@ -21385,7 +21766,7 @@ mod tests {
     /// string the scenario the harness runs declares for itself.
     #[test]
     fn recovery_must_reach_the_state_the_protocol_requires() {
-        let path = repo_root().join("conformance/haqp/evidence/crash.json");
+        let path = frozen_root().join("conformance/haqp/evidence/crash.json");
         let evidence: CrashEvidence =
             serde_json::from_slice(&fs::read(&path).expect("read crash evidence"))
                 .expect("parse crash evidence");
@@ -21500,7 +21881,7 @@ mod tests {
             );
         }
 
-        let text = fs::read_to_string(repo_root().join("docs/execution/phase1-suite-review.md"))
+        let text = fs::read_to_string(frozen_root().join("docs/execution/phase1-suite-review.md"))
             .expect("read the review markdown");
         let packet = packet_from_repo();
         verify_markdown_surface_text(&text, &packet).expect("the committed surface holds");
@@ -21531,7 +21912,7 @@ mod tests {
 
     #[test]
     fn markdown_authority_row_rejects_embedded_ratification_verdicts() {
-        let text = fs::read_to_string(repo_root().join("docs/execution/phase1-suite-review.md"))
+        let text = fs::read_to_string(frozen_root().join("docs/execution/phase1-suite-review.md"))
             .expect("read the review markdown");
         let packet = packet_from_repo();
         verify_markdown_surface_text(&text, &packet).expect("the current authority row is valid");
@@ -22031,7 +22412,7 @@ charlie
     fn an_aborted_campaign_leaves_the_clock_alone() {
         let scratch = liminal_scratch::ScratchDir::new("haq-clock").expect("scratch");
         let root = scratch.path().to_owned();
-        let source = repo_root();
+        let source = frozen_root();
         for rel in ["scripts/haqp_campaign_clock.sh", "scripts/haqp_paths.py"] {
             let dest = root.join(rel);
             fs::create_dir_all(dest.parent().expect("parent")).expect("mkdir");
@@ -22373,7 +22754,7 @@ charlie
     #[test]
     fn a_killing_test_whose_leaf_is_ambiguous_is_refused() {
         let (_scratch, root) = scratch_git_repo("haq-leaf");
-        let mut packet = read_packet(&repo_root()).expect("packet");
+        let mut packet = read_packet(&frozen_root()).expect("packet");
         packet.tests.truncate(1);
         packet.tests[0].name = "laws::twinned".to_owned();
         packet.mutants.truncate(1);
@@ -22881,7 +23262,7 @@ charlie
     /// the production path it judges, and the tripwire says which symbol.
     #[test]
     fn an_oracle_that_calls_the_production_parser_is_refused() {
-        verify_oracle_independence(&repo_root()).expect("the committed oracle is independent");
+        verify_oracle_independence(&baseline_root()).expect("the committed oracle is independent");
         let scratch = liminal_scratch::ScratchDir::new("haq-oracle").expect("scratch");
         let root = scratch.path().to_owned();
         write_independent_gate_oracles(&root);
@@ -23316,7 +23697,7 @@ charlie
     /// wrapper actually reads it.
     #[test]
     fn concurrency_evidence_is_read_from_disk_not_assumed() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         verify_concurrency_evidence(&root, &packet)
             .expect("the committed not-applicable declaration must verify");
@@ -23353,7 +23734,7 @@ charlie
     /// baseline refused for any other reason is a miss, not a catch.
     #[test]
     fn the_sanitizer_canary_attributes_a_refusal_only_to_the_marker() {
-        let root = repo_root();
+        let root = frozen_root();
         let evidence = "conformance/haqp/evidence/fuzz.json";
         let rows: Vec<FuzzEvidence> =
             serde_json::from_slice(&fs::read(root.join(evidence)).expect("fuzz.json"))
@@ -23420,7 +23801,7 @@ charlie
     /// must name one compiler, or a proof is built on one and checked on another.
     #[test]
     fn every_sanitizer_build_names_the_same_pinned_toolchain() {
-        let root = repo_root();
+        let root = head_root();
         let script = fs::read_to_string(root.join("scripts/haqp_fuzz_campaign.sh"))
             .expect("campaign script");
         assert!(
@@ -23458,7 +23839,7 @@ charlie
     /// real canary suite, so this costs about a second.
     #[test]
     fn canary_evidence_must_match_a_replay_from_the_fixed_commit() {
-        let root = repo_root();
+        let root = baseline_root();
         let head = git_text(&root, &["rev-parse", "HEAD"]).expect("HEAD");
         let mut provenance = scope_provenance();
         provenance.fixed_commit = head;
@@ -23488,7 +23869,7 @@ charlie
     /// packet whose declared boundary set the replay cannot match.
     #[test]
     fn crash_evidence_must_match_an_independent_replay() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         verify_crash_replay(&root, &packet)
             .expect("committed crash evidence must equal an independent replay");
@@ -23512,7 +23893,7 @@ charlie
     /// accept case is built in scratch with a provenance that matches.
     #[test]
     fn mutant_evidence_is_bound_to_provenance_lockfile_and_packet() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         let err = verify_mutant_evidence(&root, &packet)
             .expect_err("a packet without provenance cannot claim mutant evidence");
@@ -23585,7 +23966,7 @@ charlie
     /// carries a result or belongs to a mutant that claims a disposition.
     #[test]
     fn a_not_ready_row_is_accepted_only_as_the_absence_of_a_claim() {
-        let root = repo_root();
+        let root = frozen_root();
         let packet = read_packet(&root).expect("packet");
         let declared = packet
             .mutants
@@ -23650,8 +24031,12 @@ charlie
     /// verdict the lane will (correctly) hand it until the campaign reruns.
     #[test]
     fn sanitizer_replay_reproduces_the_canonical_build_and_refuses_the_rest() {
-        let root = repo_root();
-        let head = git_text(&root, &["rev-parse", "HEAD"]).expect("HEAD");
+        let root = head_root();
+        // The commit replayed is the dormant pin, not HEAD (verdict §6): the
+        // canonical build tree is keyed by commit, so this keeps one
+        // persistent build of P instead of a cold ASan build for every HEAD.
+        // `root` stays HEAD's checkout, which `git worktree add` runs in.
+        let head = dormant::DORMANT_AUTHORITY.commit.to_owned();
         let mut provenance = scope_provenance();
         provenance.fixed_commit = head.clone();
         let (canon_root, canon_flags) = sanitizer_build_canon(&head);
@@ -23772,7 +24157,7 @@ charlie
     /// and read by nothing.
     #[test]
     fn crash_scenarios_are_verified_not_merely_carried() {
-        let bytes = fs::read(repo_root().join("conformance/haqp/evidence/crash.json"))
+        let bytes = fs::read(frozen_root().join("conformance/haqp/evidence/crash.json"))
             .expect("committed crash evidence");
         let recorded: CrashEvidence = serde_json::from_slice(&bytes).expect("parse");
         let declared: BTreeSet<String> = recorded
@@ -23816,7 +24201,7 @@ charlie
 
     #[test]
     fn crash_injection_binding_accepts_closed_finalize_pair() {
-        let root = repo_root();
+        let root = frozen_root();
         let packet = read_packet(&root).expect("packet");
         let bytes =
             fs::read(root.join("conformance/haqp/evidence/crash.json")).expect("crash evidence");
@@ -23827,7 +24212,7 @@ charlie
 
     #[test]
     fn corpus_resolution_rejects_relative_paths_without_cwd_receipt() {
-        let root = repo_root();
+        let root = frozen_root();
         let trace_root = root.as_str();
         let trace = "1 openat(AT_FDCWD, \"fuzz/corpus/cst_parse\", O_RDONLY) = 3\n";
         let err = verify_trace_corpus_resolution(
@@ -23914,7 +24299,7 @@ charlie
     /// check passes vacuously against a file it no longer describes.
     #[test]
     fn the_expected_gate_attribute_exists_in_the_tree() {
-        let text = fs::read_to_string(repo_root().join(PHASE0_GATE_FILE))
+        let text = fs::read_to_string(head_root().join(PHASE0_GATE_FILE))
             .expect("the phase0 gate file must exist");
         assert!(
             text.contains(PHASE0_GATE_IGNORE),
@@ -23977,7 +24362,7 @@ charlie
     /// and nothing would notice until a reviewer did.
     #[test]
     fn every_declared_mutant_anchors_a_line_its_operator_can_mutate() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         verify_mutant_anchors_support_operators(&root, &packet).expect(
             "every declared mutant must anchor a mutable line; re-anchor the plan \
@@ -24028,7 +24413,7 @@ charlie
     /// substring filter is sound only by luck.
     #[test]
     fn the_locked_corpus_has_no_second_name() {
-        verify_locked_corpus_has_no_aliases(&repo_root())
+        verify_locked_corpus_has_no_aliases(&head_root())
             .expect("no alias may reach conformance/corpora/heldout");
     }
 
@@ -24073,7 +24458,7 @@ charlie
 
     #[test]
     fn crash_replay_reads_the_committed_evidence() {
-        let root = repo_root();
+        let root = baseline_root();
         let packet = read_packet(&root).expect("packet");
         // Whatever the verdict, it must REACH one rather than be dead code.
         let verdict = verify_crash_replay(&root, &packet);

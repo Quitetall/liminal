@@ -100,3 +100,82 @@ New tests, each fail-proven:
 | `the_materialized_baseline_matches_its_manifest` | host | the record's manifest digest is edited |
 
 The local tag `haqp/dormant-baseline` names P. Brian pushes it.
+
+## Commit 3: CI plumbing
+
+The host job proves the pin is reachable and prepares the copy once. The
+`inventory` gate moves to the host job. The runner and recipes prepare the copy
+before any host test.
+
+**Open defect seen during this commit's CI.** The first `just ci` run on
+`3134f11b` failed in the threaded step:
+`crash_evidence_must_match_an_independent_replay` hit `Text file busy`. Its
+nested `cargo run --bin crash-evidence` relinked a binary that another test in
+the same process was executing. It is the harness race the macOS hang
+investigation diagnosed, a nested cargo build inside the test path. The
+re-run passed. Retries stay off, and the race is not accepted. Commit 4 runs
+the crash replays on binaries `haq baseline prepare` builds in the copy before
+any test starts. The post-dormancy harness fix takes cargo out of every test
+path.
+
+## Commit 4: retargeted tests (STAGE-002, STAGE-003)
+
+`repo_root()` is renamed `head_root()`, so every caller in `haq::tests` had to
+pick one of three roots:
+
+| Root | What it is | Tests | Runs |
+|---|---|---|---|
+| `baseline_root()` | the verified copy B, opened once per process with the compiled authority | 35 that read production sources, the lockfile, crate walks, seeds or builds; they judge P | host |
+| `frozen_root()` | the live checkout, once the frozen surface is shown to hold at HEAD | 97 whose inputs are frozen files, HEAD's commit id and the instrument's own source | portable, depth-1 safe |
+| `head_root()` | HEAD | the 8 on `HEAD_READING_TESTS` | as before |
+
+The 8 HEAD readers are:
+
+- the held-out protections;
+- the gate attribute;
+- the instrument's structure and oracle coordinates;
+- HEAD's CI toolchain policy;
+- the sanitizer replay;
+- the inventory gate, which reads HEAD only for the held-out alias scan.
+
+The host filter gains the 32 baseline tests it did not already list.
+
+`head_root_is_read_only_by_the_closed_list` parses `haq.rs` with `syn` and
+follows calls through the module's helpers, so `HEAD_READING_TESTS` and
+`FROZEN_READING_TESTS` name exactly the tests that read those roots. It was
+fail-proven three ways, each time restoring the file byte for byte:
+
+- pointing `packet_from_repo` at `head_root` fails it;
+- a module-level `const` naming a root is refused;
+- a `const` or a `macro_rules!` that reaches a root one hop away is refused.
+
+The test edits are root swaps only. After the root helpers are mapped to one
+token, 146 of the 152 hunks in `haq.rs` are identical. The other six:
+
+- five add code: the replay lock, the replay's environment, the root
+  helpers, and the closed lists with their test;
+- one is the verdict's ordered edit (§6, table H): the sanitizer replay
+  replays the pin's commit instead of HEAD's, so one persistent canonical
+  build serves every HEAD.
+
+No assertion, `expect` or panic text changed.
+
+The crash replays are handled in four places:
+
+- **Prebuilds.** `haq baseline prepare` builds `crash-evidence` and `lim-toy`
+  in B with the exact argv of the code that runs them, then re-verifies the
+  copy. A replay then compiles and links nothing.
+- **Environment.** `verify_crash_replay` drops `RUSTUP_TOOLCHAIN` and pins
+  `CARGO_TARGET_DIR` to the root's own `target/`.
+- **In-process lock.** `verify_crash_replay` holds a process-wide lock from
+  the spawn to the read-back.
+- **Across processes.** nextest's `baseline-heavy` group runs the three heavy
+  tests one at a time.
+
+**Commit 3's defect after this commit.** Cargo still runs inside a replay. On
+this machine `build.build-dir` sits on another filesystem from B, so each
+cargo run re-copies both binaries (remove, then write) even when nothing
+compiles. The lock and the group keep a replay from executing a binary
+another replay is rewriting, and the lock also covers the replay file, which
+is written in place at a fixed path. The race is closed for these tests.
+Cargo leaves the test path only with the post-dormancy harness fix.
