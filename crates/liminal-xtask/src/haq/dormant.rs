@@ -1157,13 +1157,40 @@ fn dormant_materialize(
     built
 }
 
-/// verdict §3.2 construction, steps 1-7.
+/// verdict §3.2 construction, steps 1-7: steps 1-6 build the copy, and its
+/// T' and C' must be the record's; step 7 is the verification every later
+/// open repeats.
 fn dormant_build_copy(
     live: &Utf8Path,
     pin: &DormantPin,
     cache: &Utf8Path,
     staging: &Utf8Path,
 ) -> Result<()> {
+    let (pruned, commit) = dormant_construct(live, &pin.commit, &pin.tree, cache, staging)?;
+    ensure!(
+        pruned == pin.materialization.pruned_tree,
+        "pruned tree: {} without {DORMANT_EXCLUDED} is {pruned}, the record says {}",
+        pin.tree,
+        pin.materialization.pruned_tree
+    );
+    ensure!(
+        commit == pin.materialization.commit,
+        "materialized commit: C' of {pruned} is {commit}, the record says {}",
+        pin.materialization.commit
+    );
+    dormant_verify_copy(staging, pin)
+}
+
+/// verdict §3.2 steps 1-6 for commit `commit` with tree `tree`: build the
+/// held-out-free copy in `staging` and return (T', C'). Shared by every open
+/// and by the pin writer, which records what it returns.
+fn dormant_construct(
+    live: &Utf8Path,
+    commit: &str,
+    tree: &str,
+    cache: &Utf8Path,
+    staging: &Utf8Path,
+) -> Result<(String, String)> {
     // 1. An empty repository: no template, so no hooks and no excludes.
     dormant_git_text(
         cache,
@@ -1185,13 +1212,7 @@ fn dormant_build_copy(
     )
     .with_context(|| format!("point {staging} at {objects}"))?;
     // 3. T', written into the copy's own store.
-    let pruned = dormant_pruned_tree(live, &pin.tree, staging)?;
-    ensure!(
-        pruned == pin.materialization.pruned_tree,
-        "pruned tree: {} without {DORMANT_EXCLUDED} is {pruned}, the record says {}",
-        pin.tree,
-        pin.materialization.pruned_tree
-    );
+    let pruned = dormant_pruned_tree(live, tree, staging)?;
     // T' holds no corpora, so listing it whole names no held-out file; a
     // locked name elsewhere is refused before any byte reaches the disk.
     let names = dormant_git_bytes(staging, &["ls-tree", "-r", "-z", "--name-only", &pruned])?;
@@ -1206,10 +1227,8 @@ fn dormant_build_copy(
         );
     }
     // 4. C': no parent, fixed identity and date, no signature.
-    let message = format!(
-        "dormant HAQP baseline {} (tree {}) without {DORMANT_EXCLUDED}",
-        pin.commit, pin.tree
-    );
+    let message =
+        format!("dormant HAQP baseline {commit} (tree {tree}) without {DORMANT_EXCLUDED}");
     let mut command = dormant_git_command(staging);
     command
         .args(["commit-tree", "--no-gpg-sign", "-m", &message, &pruned])
@@ -1220,17 +1239,11 @@ fn dormant_build_copy(
         "git commit-tree failed: {}",
         String::from_utf8_lossy(&output.stderr).trim()
     );
-    let commit = String::from_utf8(output.stdout)?.trim().to_owned();
-    ensure!(
-        commit == pin.materialization.commit,
-        "materialized commit: C' of {pruned} is {commit}, the record says {}",
-        pin.materialization.commit
-    );
+    let made = String::from_utf8(output.stdout)?.trim().to_owned();
     // 5 and 6. The working tree and index of T', and HEAD detached at C'.
     dormant_git_text(staging, &["read-tree", "--reset", "-u", &pruned])?;
-    dormant_git_text(staging, &["update-ref", "--no-deref", "HEAD", &commit])?;
-    // 7. The same verification every later open repeats.
-    dormant_verify_copy(staging, pin)
+    dormant_git_text(staging, &["update-ref", "--no-deref", "HEAD", &made])?;
+    Ok((pruned, made))
 }
 
 /// One entry of a one-level `ls-tree -z` listing. The name stays bytes: it is
@@ -1623,6 +1636,316 @@ pub fn dormant_canary_replay_matches(replayed: &[u8], recorded: &[u8]) -> Result
         "canary replay differs from the recorded evidence at byte {offset} although every canary \
          record parses equal: the committed bytes, not their parse, are what the pin froze"
     )
+}
+
+/// Where the pin record lives (verdict §3.1). It is read at run time, so the
+/// code that opens a baseline does not depend on the record existing.
+pub const DORMANT_PIN_RECORD_PATH: &str = "verification/assurance/haqp-dormant-baseline.json";
+
+/// The compiled second key (verdict §3.1). Brian chose P on 2026-10-20 (stage
+/// index, S0 step 3). A re-pin changes both this and the record, so neither can
+/// move the baseline alone.
+pub const DORMANT_AUTHORITY: Authority<'static> = Authority {
+    commit: "68b629c82ddd54988d24187c7174f7beee3610f8",
+    packet_blake3: "534b97436ea6dd97f14bcc359918e9a4068d7dbd3fa7047c3b237dbcc1aab7b6",
+    packet_typed_digest: "3f946eca82139f2c8468a19f2db775487ba8a47c1105db719309f73bb1c3c297",
+};
+
+/// The packet state the dormant baseline freezes (ADR-0023 §3, §5).
+const DORMANT_PACKET_STATE: [(&str, &str); 4] = [
+    ("status", "proposed"),
+    ("ratification", "unratified"),
+    ("qualification_state", "not-run"),
+    ("qualification_stage", "1a"),
+];
+
+/// The committed pin record of the checkout at `live`.
+pub fn dormant_read_pin(live: &Utf8Path) -> Result<DormantPin> {
+    let path = live.join(DORMANT_PIN_RECORD_PATH);
+    let bytes = fs::read(&path).with_context(|| {
+        format!("read the dormant pin record {path}; `haq baseline pin` writes it")
+    })?;
+    dormant_parse_pin(&bytes).with_context(|| format!("parse {path}"))
+}
+
+fn dormant_process_env() -> DormantEnv {
+    std::env::vars_os().collect()
+}
+
+/// Open the committed pin's baseline with the compiled authority, building
+/// the copy if it is absent (verdict §3.3).
+pub fn baseline_open(live: &Utf8Path) -> Result<DormantBaseline> {
+    let pin = dormant_read_pin(live)?;
+    let env = dormant_process_env();
+    let cache = dormant_cache_dir(live, &env)?;
+    dormant_open_for_gate(live, &pin, &DORMANT_AUTHORITY, &cache, &env)
+}
+
+/// `haq baseline prepare`: open, and so build and verify, the baseline copy.
+pub fn baseline_prepare(live: &Utf8Path) -> Result<()> {
+    let baseline = baseline_open(live)?;
+    println!(
+        "dormant baseline {} ready at {}",
+        baseline.dormant_pin().commit,
+        baseline.dormant_root()
+    );
+    Ok(())
+}
+
+/// `haq baseline show`: the committed pin and where its copy lives.
+pub fn baseline_show(live: &Utf8Path) -> Result<()> {
+    let pin = dormant_read_pin(live)?;
+    let cache = dormant_cache_dir(live, &dormant_process_env())?;
+    let root = cache.join(&pin.commit);
+    let made = &pin.materialization;
+    println!(
+        "pin {} (tree {})\npacket blake3 {}\ncopy T' {} C' {}: {} files, {} executables, {} bytes, \
+         manifest {}\ncache {root} ({})",
+        pin.commit,
+        pin.tree,
+        pin.packet.blake3,
+        made.pruned_tree,
+        made.commit,
+        made.files,
+        made.executables,
+        made.bytes,
+        made.manifest_blake3,
+        if dormant_exists(&root)? {
+            "present"
+        } else {
+            "absent"
+        }
+    );
+    Ok(())
+}
+
+/// The dormant inventory gate's body: every check judges the baseline copy,
+/// and only the held-out alias scan reads the live checkout (verdict §3.4).
+pub fn dormant_inventory(live: &Utf8Path, baseline: &DormantBaseline) -> Result<()> {
+    super::verify_inventory_repo(baseline.dormant_root(), live)
+}
+
+/// Replay every canary at the baseline copy and require the replay to be
+/// byte-identical to the copy's committed `canaries.json` (verdict §3.4).
+/// Tracked evidence is never written; the replay bytes are returned.
+pub fn dormant_canaries(live: &Utf8Path, baseline: &DormantBaseline) -> Result<Vec<u8>> {
+    dormant_inventory(live, baseline)?;
+    let root = baseline.dormant_root();
+    let packet = super::read_packet(root)?;
+    let markdown = fs::read_to_string(root.join("docs/execution/phase1-suite-review.md"))
+        .with_context(|| format!("read the review markdown in {root}"))?;
+    let records = super::run_canary_suite(root, &packet, &markdown)?;
+    let replay = serde_json::to_vec_pretty(&records)?;
+    let recorded_path = root.join("conformance/haqp/evidence/canaries.json");
+    let recorded = fs::read(&recorded_path).with_context(|| format!("read {recorded_path}"))?;
+    dormant_canary_replay_matches(&replay, &recorded)?;
+    Ok(replay)
+}
+
+/// The receipt a pin is bound to: a clean, passing merge run of P that ran
+/// the inventory and canaries gates live.
+fn dormant_check_receipt(live: &Utf8Path, commit: &str, receipt: &str) -> Result<String> {
+    let path = live.join(receipt);
+    let bytes = fs::read(&path).with_context(|| format!("read the receipt {path}"))?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).with_context(|| format!("parse the receipt {path}"))?;
+    let field = |key: &str| value.get(key).cloned().unwrap_or(serde_json::Value::Null);
+    ensure!(
+        field("source_commit") == commit,
+        "the receipt {receipt} is for {}, not the pin {commit}",
+        field("source_commit")
+    );
+    ensure!(
+        field("source_dirty") == serde_json::Value::Bool(false),
+        "the receipt {receipt} records a dirty source; the pin needs a clean run"
+    );
+    ensure!(
+        field("state") == "passed",
+        "the receipt {receipt} did not pass: state {}",
+        field("state")
+    );
+    ensure!(
+        field("profile") == "merge",
+        "the receipt {receipt} is not a merge-profile run"
+    );
+    let commands = value
+        .get("commands")
+        .and_then(serde_json::Value::as_array)
+        .with_context(|| format!("the receipt {receipt} lists no commands"))?;
+    for gate in ["inventory", "canaries"] {
+        ensure!(
+            commands.iter().any(|command| {
+                command.get("id") == Some(&serde_json::Value::from(gate))
+                    && command.get("state") == Some(&serde_json::Value::from("passed"))
+            }),
+            "the receipt {receipt} has no passing {gate} gate run live at the pin"
+        );
+    }
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+/// Measure T', C' and the manifest of `commit` by building the copy once in a
+/// scratch directory under `cache`, with the same code every open uses.
+fn dormant_measure_materialization(
+    live: &Utf8Path,
+    commit: &str,
+    tree: &str,
+    cache: &Utf8Path,
+) -> Result<DormantPinMaterialization> {
+    fs::create_dir_all(cache).with_context(|| format!("create {cache}"))?;
+    let staging = cache.join(format!(".tmp-measure-{commit}-{}", std::process::id()));
+    let measured =
+        dormant_construct(live, commit, tree, cache, &staging).and_then(|(pruned_tree, made)| {
+            let indexed = dormant_index_paths(&staging)?;
+            let manifest = dormant_manifest(&staging, &indexed)?;
+            Ok(DormantPinMaterialization {
+                pruned_tree,
+                commit: made,
+                files: manifest.files,
+                executables: manifest.executables,
+                bytes: manifest.bytes,
+                manifest_blake3: manifest.digest,
+            })
+        });
+    if dormant_exists(&staging)? {
+        fs::remove_dir_all(&staging).with_context(|| format!("remove {staging}"))?;
+    }
+    measured
+}
+
+/// Every field of the pin record for `commit`, derived from git objects, the
+/// receipt and the compiled crash points; the copy is built once in scratch
+/// to measure T', C' and the manifest. Nothing is written.
+pub fn dormant_derive_pin(live: &Utf8Path, commit: &str, receipt: &str) -> Result<DormantPin> {
+    let env = dormant_process_env();
+    let attestation_sha256 = dormant_check_receipt(live, commit, receipt)?;
+    let tree = dormant_git_text(
+        live,
+        &["rev-parse", "--verify", &format!("{commit}^{{tree}}")],
+    )?;
+    let spec = format!("{commit}:{DORMANT_PACKET_PATH}");
+    let blob = dormant_git_text(live, &["rev-parse", "--verify", &spec])?;
+    let bytes = dormant_git_bytes(live, &["cat-file", "blob", &blob])?;
+    let packet: Packet = serde_json::from_slice(&bytes).with_context(|| format!("parse {spec}"))?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    for (key, expected) in DORMANT_PACKET_STATE {
+        ensure!(
+            value.get(key) == Some(&serde_json::Value::from(expected)),
+            "{spec} has {key} {}, the dormant baseline freezes {expected:?}",
+            value.get(key).cloned().unwrap_or(serde_json::Value::Null)
+        );
+    }
+    let frozen = FROZEN_PATHS
+        .iter()
+        .map(|path| {
+            dormant_git_text(
+                live,
+                &["rev-parse", "--verify", &format!("{commit}:{path}")],
+            )
+            .map(|oid| ((*path).to_owned(), oid))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let toolchain_spec = format!("{commit}:rust-toolchain.toml");
+    let toolchain_text = String::from_utf8(dormant_git_bytes(
+        live,
+        &["cat-file", "blob", &toolchain_spec],
+    )?)?;
+    let toolchain = toml::from_str::<toml::Value>(&toolchain_text)?
+        .get("toolchain")
+        .and_then(|table| table.get("channel"))
+        .and_then(toml::Value::as_str)
+        .with_context(|| format!("{toolchain_spec} names no toolchain.channel"))?
+        .to_owned();
+    let mut crash_points = liminal_jurisdiction::CrashPoint::all()
+        .iter()
+        .map(|point| point.name().to_owned())
+        .collect::<Vec<_>>();
+    crash_points.sort();
+    let cache = dormant_cache_dir(live, &env)?;
+    let materialization = dormant_measure_materialization(live, commit, &tree, &cache)?;
+    let pin = DormantPin {
+        schema: DORMANT_PIN_SCHEMA.to_owned(),
+        authority: vec![
+            "ADR-0023 §3".to_owned(),
+            "LIM-SAS-RQ-020".to_owned(),
+            "LIM-WAR-0014 STAGE-001".to_owned(),
+        ],
+        object_format: DORMANT_OBJECT_FORMAT.to_owned(),
+        commit: commit.to_owned(),
+        tree,
+        excluded: DORMANT_EXCLUDED.to_owned(),
+        packet: DormantPinPacket {
+            path: DORMANT_PACKET_PATH.to_owned(),
+            blob,
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+            blake3: hex_digest(&bytes),
+            typed_digest: packet_digest(&packet)?,
+        },
+        frozen,
+        materialization,
+        toolchain,
+        compatibility: DormantPinCompatibility { crash_points },
+        attestation: DormantPinAttestation {
+            receipt: receipt.to_owned(),
+            sha256: attestation_sha256,
+        },
+    };
+    Ok(pin)
+}
+
+/// `haq baseline pin`: derive every field of the record for `commit` from git
+/// objects, prove the dormant gates pass at the freshly built copy, and write
+/// the record (verdict §3.1). It refuses to overwrite a record unless
+/// `supersede` names the accepted ADR that re-pins.
+pub fn baseline_pin(
+    live: &Utf8Path,
+    commit: &str,
+    receipt: &str,
+    supersede: Option<&str>,
+) -> Result<DormantPin> {
+    let env = dormant_process_env();
+    refuse_git_redirection(&env)?;
+    dormant_require_git_version(live)?;
+    dormant_require_object_id("pin commit", commit)?;
+    ensure!(
+        commit == DORMANT_AUTHORITY.commit,
+        "the compiled authority pins {}, not {commit}; a re-pin changes DORMANT_AUTHORITY first \
+         (ADR-0023 §3)",
+        DORMANT_AUTHORITY.commit
+    );
+    let record_path = live.join(DORMANT_PIN_RECORD_PATH);
+    if dormant_exists(&record_path)? {
+        let adr = supersede.with_context(|| {
+            format!("{record_path} exists; a re-pin needs --supersede <ADR-NNNN>")
+        })?;
+        let number = adr
+            .strip_prefix("ADR-")
+            .filter(|n| n.len() == 4 && n.bytes().all(|b| b.is_ascii_digit()))
+            .with_context(|| format!("--supersede must name an ADR as ADR-NNNN, got {adr:?}"))?;
+        let accepted = fs::read_dir(live.join("docs/adr"))?
+            .filter_map(Result::ok)
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(&format!("{number}-"))
+            });
+        ensure!(
+            accepted,
+            "--supersede names {adr}, which docs/adr does not hold"
+        );
+    }
+    let pin = dormant_derive_pin(live, commit, receipt)?;
+    let cache = dormant_cache_dir(live, &env)?;
+    let baseline = dormant_open_for_gate(live, &pin, &DORMANT_AUTHORITY, &cache, &env)?;
+    dormant_canaries(live, &baseline)
+        .context("the dormant gates must pass at the freshly built copy before it is pinned")?;
+    drop(baseline);
+    let mut text = serde_json::to_string_pretty(&pin)?;
+    text.push('\n');
+    fs::create_dir_all(record_path.parent().expect("record parent"))?;
+    fs::write(&record_path, text).with_context(|| format!("write {record_path}"))?;
+    Ok(pin)
 }
 
 #[cfg(test)]
@@ -3502,6 +3825,82 @@ mod tests {
                 recorded.len()
             )),
             "{refusal}"
+        );
+    }
+
+    /// The checkout this crate was built from.
+    fn dormant_repo_root() -> Utf8PathBuf {
+        let path = fs::canonicalize(Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .expect("resolve the repository root");
+        Utf8PathBuf::from_path_buf(path).expect("UTF-8 repository root")
+    }
+
+    /// The committed record and the compiled authority are the same pin: a
+    /// re-pin must change both (verdict §3.1). Portable: it reads only the
+    /// committed record.
+    #[test]
+    fn the_pin_matches_the_compiled_authority() {
+        let pin = dormant_read_pin(&dormant_repo_root()).expect("the committed pin record");
+        dormant_verify_pin_record(&pin, &DORMANT_AUTHORITY)
+            .expect("the record agrees with DORMANT_AUTHORITY");
+        assert_eq!(pin.commit, DORMANT_AUTHORITY.commit);
+        let mut moved = pin.clone();
+        moved.packet.blake3 = dormant_flip_hex(&moved.packet.blake3);
+        let refusal = dormant_refusal(dormant_verify_pin_record(&moved, &DORMANT_AUTHORITY));
+        assert!(
+            refusal.contains("differs from the compiled authority"),
+            "{refusal}"
+        );
+    }
+
+    /// The record names the clean, passing merge receipt of its own commit,
+    /// by digest. Portable: the receipt is committed.
+    #[test]
+    fn the_pin_names_the_receipted_baseline() {
+        let root = dormant_repo_root();
+        let pin = dormant_read_pin(&root).expect("the committed pin record");
+        let digest = dormant_check_receipt(&root, &pin.commit, &pin.attestation.receipt)
+            .expect("the receipt is a clean passing merge run of the pin");
+        assert_eq!(digest, pin.attestation.sha256, "the receipt's bytes moved");
+        let refusal = dormant_refusal(dormant_check_receipt(
+            &root,
+            &dormant_flip_hex(&pin.commit),
+            &pin.attestation.receipt,
+        ));
+        assert!(refusal.contains("not the pin"), "{refusal}");
+    }
+
+    /// Host: needs P's objects (full history). Every field of the committed
+    /// record is derived again from git and equals the record.
+    #[test]
+    fn the_pin_record_rederives_from_git() {
+        let root = dormant_repo_root();
+        let pin = dormant_read_pin(&root).expect("the committed pin record");
+        let derived = dormant_derive_pin(&root, &pin.commit, &pin.attestation.receipt)
+            .expect("derive the pin from git");
+        assert_eq!(
+            derived, pin,
+            "the committed record no longer derives from git"
+        );
+    }
+
+    /// Host: the real baseline copy opens through the gate path with the
+    /// compiled authority, so its content manifest matches the record.
+    #[test]
+    fn the_materialized_baseline_matches_its_manifest() {
+        let baseline = baseline_open(&dormant_repo_root()).expect("open the pinned baseline");
+        let root = baseline.dormant_root();
+        let indexed = dormant_index_paths(root).expect("index paths");
+        let manifest = dormant_manifest(root, &indexed).expect("manifest");
+        let made = &baseline.dormant_pin().materialization;
+        assert_eq!(manifest.digest, made.manifest_blake3);
+        assert_eq!(
+            (manifest.files, manifest.executables, manifest.bytes),
+            (made.files, made.executables, made.bytes)
+        );
+        assert!(
+            !root.join(DORMANT_EXCLUDED).exists(),
+            "the copy must hold no corpora"
         );
     }
 }

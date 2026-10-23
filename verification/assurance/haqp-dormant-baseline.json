@@ -1,0 +1,56 @@
+{
+  "schema": "liminal-haqp-dormant-baseline-v1",
+  "authority": [
+    "ADR-0023 §3",
+    "LIM-SAS-RQ-020",
+    "LIM-WAR-0014 STAGE-001"
+  ],
+  "object_format": "sha1",
+  "commit": "68b629c82ddd54988d24187c7174f7beee3610f8",
+  "tree": "3fb7eea7cb830d6f52ef8083ecf6c26ab17fa3c5",
+  "excluded": "conformance/corpora",
+  "packet": {
+    "path": "conformance/haqp/packet.json",
+    "blob": "b1cd9354aa183946783ce04e23c02ec9e51a4cd2",
+    "sha256": "c64fdcc4d7a581980e4a45a16230986584fcd8b2c55354bf9c48990dfe8a57b5",
+    "blake3": "534b97436ea6dd97f14bcc359918e9a4068d7dbd3fa7047c3b237dbcc1aab7b6",
+    "typed_digest": "3f946eca82139f2c8468a19f2db775487ba8a47c1105db719309f73bb1c3c297"
+  },
+  "frozen": {
+    "conformance/haqp": "590e6897f70df9a2b0c9e9cd875931e0d704d37b",
+    "docs/execution/phase1-suite-review.md": "ad6ceceffcf663c3913dc237a881e3c13cdd293d",
+    "docs/execution/rulings": "f875801e9324efb5a5e94e3338f463f0f117d878",
+    "scripts/haqp_blind_review.py": "009549bfbbfd69b59b6ddbd438c70bf83eb5d985",
+    "scripts/haqp_campaign_clock.sh": "6d96f54a4cf9303c1163821233f8583bdcb3d9b5",
+    "scripts/haqp_flip_packet.py": "b4b39ba49e7d2c6bee5d4437bb47d84bce8e35be",
+    "scripts/haqp_fuzz_campaign.sh": "236bc55ba7ddb14e90f6126d87226979962c14f8",
+    "scripts/haqp_paths.py": "663c67061e7bf5ffa561af0244dc4813b7c63f37",
+    "scripts/haqp_qualify.sh": "c923f701c897d3ca6965ac9b2cc328b0aeeedbec",
+    "scripts/haqp_scope_row.py": "4a21838f1cb997d57f099286f6a82239dd59deb8"
+  },
+  "materialization": {
+    "pruned_tree": "58044522da18dd8ef693c0d503a26c30632a44f8",
+    "commit": "c7301811b77104b6e6db49a168da5634f0edad59",
+    "files": 942,
+    "executables": 16,
+    "bytes": 362753874,
+    "manifest_blake3": "c302530e2452e8d5c539f0f3138e44b6dee7b483ac8ed3c28e4b047db8d9e6e7"
+  },
+  "toolchain": "1.97.1",
+  "compatibility": {
+    "crash_points": [
+      "ilrp/after_ack",
+      "ilrp/after_external_apply",
+      "ilrp/after_finalize_before_notify",
+      "ilrp/after_intent_commit",
+      "ilrp/before_ack",
+      "ilrp/before_external_apply",
+      "ilrp/before_finalize",
+      "ilrp/before_intent_commit"
+    ]
+  },
+  "attestation": {
+    "receipt": "docs/execution/reviews/2026-10-20-merge-nXSsI5NC/receipt.json",
+    "sha256": "4c5f8f7b4ac46f82dfc6f6f53f41b394df1e9c1fdf21e68030aa3c907a49b536"
+  }
+}

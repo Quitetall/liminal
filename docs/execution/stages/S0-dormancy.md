@@ -63,3 +63,40 @@ The adversarial review found 15 issues: 6 important and 9 minor. All were fixed:
 - **Fixtures:** created with `--object-format=sha1`.
 - **Accept cases:** build output under the copy's `target/` is accepted, and
   churn outside the frozen paths, in the locked corpus included, is ignored.
+
+## Commit 2: the pin (STAGE-001)
+
+`verification/assurance/haqp-dormant-baseline.json` pins P,
+`68b629c82ddd54988d24187c7174f7beee3610f8`, as Brian chose on 2026-10-20. The
+pin record says:
+
+- **Tree:** `3fb7eea7…`.
+- **Packet v2:** blob `b1cd9354…`, BLAKE3 `534b9743…`, typed digest
+  `3f946eca…`.
+- **Frozen oids:** the ten paths in `FROZEN_PATHS`.
+- **Toolchain:** 1.97.1.
+- **Compatibility:** the eight crash points.
+- **Attestation:** the M17.7 merge receipt, SHA-256 `4c5f8f7b…`.
+- **Held-out-free copy:** T′ `58044522…` and C′ `c7301811…`; 942 files,
+  16 executables, 362,753,874 bytes; manifest BLAKE3 `c302530e…`.
+
+The copy's counts equal the design workflow's independent measurement.
+`DORMANT_AUTHORITY` in `dormant.rs` is the compiled second key.
+
+`haq baseline pin` wrote the record. Every value is derived from git objects,
+the receipt and the compiled crash points. Before writing, it built the copy
+and ran the dormant inventory and a canary replay there. The replay was
+byte-identical to P's `canaries.json`, and reopening the copy afterwards
+verified it unchanged. `haq baseline show` and `prepare` and the
+`haq-baseline-*` recipes come with the record.
+
+New tests, each fail-proven:
+
+| Test | Runs | Fails when |
+|---|---|---|
+| `the_pin_matches_the_compiled_authority` | portable | the compiled packet BLAKE3 moves |
+| `the_pin_names_the_receipted_baseline` | portable | the receipt's commit check is removed |
+| `the_pin_record_rederives_from_git` | host (full history) | a record field (toolchain) is edited |
+| `the_materialized_baseline_matches_its_manifest` | host | the record's manifest digest is edited |
+
+The local tag `haqp/dormant-baseline` names P. Brian pushes it.

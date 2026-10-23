@@ -35,3 +35,7 @@ test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_th
 + test(=one_projection_reaches_canonical_roundtrip_and_lenses_are_measured)
 + test(=projection_laws_and_identity_ceilings_are_frozen)
 + test(=real_cst_anchor_recovery_report_matches_golden)
+# Full history: the pinned dormant baseline (ADR-0023 §3). A depth-1 clone lacks
+# the pin's commit, so these run only where history is fetched.
++ test(=haq::dormant::tests::the_pin_record_rederives_from_git)
++ test(=haq::dormant::tests::the_materialized_baseline_matches_its_manifest)

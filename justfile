@@ -64,6 +64,14 @@ haq-inventory:
 haq-verify:
     cargo run -p liminal-xtask -- haq verify
 
+# Build and verify the pinned dormant HAQP baseline copy (ADR-0023 §3).
+haq-baseline-prepare:
+    cargo run -p liminal-xtask -- haq baseline prepare
+
+# Derive and write the dormant pin record; a re-pin is a T1 decision.
+haq-baseline-pin commit receipt:
+    cargo run -p liminal-xtask -- haq baseline pin {{ commit }} --receipt {{ receipt }}
+
 haq-canaries:
     cargo run -p liminal-xtask -- haq run-canaries
 

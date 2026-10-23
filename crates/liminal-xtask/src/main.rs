@@ -100,6 +100,35 @@ fn run_haq(command: HaqCommand) -> Result<()> {
         HaqCommand::ScopeProbe { scope } => {
             liminal_xtask::haq::run_scope_probe_repo(&liminal_xtask::repo_root()?, &scope)?;
         }
+        HaqCommand::Baseline { command } => run_baseline(command)?,
+    }
+    Ok(())
+}
+
+/// Dispatch one `haq baseline` subcommand (ADR-0023 §3, LIM-SAS-RQ-020).
+fn run_baseline(command: BaselineCommand) -> Result<()> {
+    let root = liminal_xtask::repo_root()?;
+    match command {
+        BaselineCommand::Show => liminal_xtask::haq::dormant::baseline_show(&root)?,
+        BaselineCommand::Prepare => liminal_xtask::haq::dormant::baseline_prepare(&root)?,
+        BaselineCommand::Pin {
+            commit,
+            receipt,
+            supersede,
+        } => {
+            let pin = liminal_xtask::haq::dormant::baseline_pin(
+                &root,
+                &commit,
+                &receipt,
+                supersede.as_deref(),
+            )?;
+            println!(
+                "pinned {} (manifest {}); wrote {}",
+                pin.commit,
+                pin.materialization.manifest_blake3,
+                liminal_xtask::haq::dormant::DORMANT_PIN_RECORD_PATH
+            );
+        }
     }
     Ok(())
 }
@@ -397,6 +426,34 @@ enum HaqCommand {
     ScopeProbe {
         /// Closed qualification scope name (for example `generated`).
         scope: String,
+    },
+    /// The dormant HAQP baseline the instrument is pinned to while Liminal is
+    /// built (ADR-0023 §3, LIM-SAS-RQ-020, LIM-WAR-0014).
+    Baseline {
+        #[command(subcommand)]
+        command: BaselineCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum BaselineCommand {
+    /// Print the committed pin and where its copy lives.
+    Show,
+    /// Build, if absent, and verify the pinned baseline copy.
+    Prepare,
+    /// Derive the pin record for COMMIT from git objects, prove the dormant
+    /// gates pass at the copy, and write the record.
+    Pin {
+        /// The full id of the commit to pin.
+        commit: String,
+        /// The repository-relative merge-profile receipt of a clean run of
+        /// COMMIT that passed the inventory and canaries gates.
+        #[arg(long)]
+        receipt: String,
+        /// The accepted ADR that re-pins, as ADR-NNNN; required to overwrite
+        /// an existing record.
+        #[arg(long)]
+        supersede: Option<String>,
     },
 }
 
