@@ -257,15 +257,21 @@ class BootstrapRunnerTests(unittest.TestCase):
             output = root / "evidence"
             output.mkdir()
             evidence = runner.Evidence(output)
+            # The parent must start, spawn its child, write the pid and print
+            # before the timeout fires, or there is nothing to assert. A 0.1 s
+            # window lost that race on a loaded machine (FileNotFoundError on
+            # child.pid). The window is now wide enough for a slow start, and
+            # both processes sleep far longer than it, so only the kill can
+            # end them inside the elapsed bound below.
             program = (
                 "import pathlib, subprocess, sys, time; "
-                "child=subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2)']); "
+                "child=subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
                 "pathlib.Path(sys.argv[1]).write_text(str(child.pid)); "
-                "print('parent partial', flush=True); time.sleep(5)"
+                "print('parent partial', flush=True); time.sleep(60)"
             )
             command = [sys.executable, "-c", program, str(pid_file)]
             started = time.monotonic()
-            with mock.patch.object(runner, "TIMEOUT_SECONDS", 0.1):
+            with mock.patch.object(runner, "TIMEOUT_SECONDS", 5):
                 with self.assertRaises(runner.BootstrapFailure):
                     evidence.command(
                         "timeout-tree",
@@ -275,6 +281,10 @@ class BootstrapRunnerTests(unittest.TestCase):
                         runner._default_process_runner,
                     )
             elapsed = time.monotonic() - started
+            self.assertTrue(
+                pid_file.exists(),
+                "the parent was killed before it wrote the child's pid; the timeout window is too short",
+            )
             child_pid = int(pid_file.read_text())
             try:
                 try:
@@ -293,7 +303,7 @@ class BootstrapRunnerTests(unittest.TestCase):
                     os.kill(child_pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-            self.assertLess(elapsed, 1.5)
+            self.assertLess(elapsed, 30)
             self.assertEqual(
                 (output / "commands/01-timeout-tree.stdout").read_text(),
                 "parent partial\n",
