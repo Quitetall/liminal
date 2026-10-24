@@ -16013,9 +16013,12 @@ mod tests {
     /// protections, ADR-0023 §5's gate attribute, the running instrument's
     /// structure and oracle coordinates, HEAD's CI toolchain policy, and the
     /// sanitizer replay, whose `git worktree add` runs in HEAD's checkout.
-    /// `the_inventory_gate_accepts_the_committed_tree` judges the baseline and
-    /// reads HEAD only for the held-out alias scan.
-    const HEAD_READING_TESTS: [&str; 8] = [
+    /// `the_inventory_gate_accepts_the_committed_tree` runs the dormant
+    /// inventory gate with HEAD as the live checkout: it judges the baseline,
+    /// and reads HEAD for the pin record, the frozen surface and the held-out
+    /// alias scan. `the_running_instrument_keeps_its_oracles_independent`
+    /// reads the running instrument's own source.
+    const HEAD_READING_TESTS: [&str; 9] = [
         "the_locked_corpus_must_exist_to_be_shown_untouched",
         "the_locked_corpus_has_no_second_name",
         "the_expected_gate_attribute_exists_in_the_tree",
@@ -16024,6 +16027,8 @@ mod tests {
         "every_sanitizer_build_names_the_same_pinned_toolchain",
         "sanitizer_replay_reproduces_the_canonical_build_and_refuses_the_rest",
         "the_inventory_gate_accepts_the_committed_tree",
+        // The running instrument's oracle closures, which the pin cannot judge.
+        "the_running_instrument_keeps_its_oracles_independent",
     ];
 
     /// The tests whose tree inputs are frozen files, HEAD's commit id and the
@@ -18378,7 +18383,7 @@ mod tests {
 
     #[test]
     fn the_inventory_gate_accepts_the_committed_tree() {
-        verify_inventory_repo(&baseline_root(), &head_root())
+        dormant::verify_dormant_inventory(&head_root())
             .expect("the committed packet must satisfy its own inventory gate");
     }
 
@@ -23271,6 +23276,57 @@ charlie
         fs::write(&file, "fn incremental_paragraph_oracle(input: &str) -> Vec<u8> {\n    paragraph::parse(input)\n}\n").expect("write");
         let err = verify_oracle_independence(&root).expect_err("coupled oracle");
         assert!(err.to_string().contains("paragraph::parse"), "{err}");
+    }
+
+    /// While HAQP is dormant the inventory judges the oracles at the pin, so
+    /// nothing else would see HEAD's instrument pull a production path into an
+    /// oracle's closure (verdict §7). The closure follows functions by name
+    /// across all of `liminal-xtask/src`, so a new module's generic name could
+    /// do it. HEAD's instrument source is checked as it stands; the query
+    /// crate is a fixture, so production drift there cannot decide this.
+    #[test]
+    fn the_running_instrument_keeps_its_oracles_independent() {
+        let source = head_root().join("crates/liminal-xtask/src");
+        let scratch = liminal_scratch::ScratchDir::new("haq-instrument-oracles").expect("scratch");
+        let root = scratch.path().to_owned();
+        let target = root.join("crates/liminal-xtask/src");
+        let mut pending = vec![source.clone()];
+        let mut copied = 0;
+        while let Some(dir) = pending.pop() {
+            for entry in fs::read_dir(&dir).expect("list the instrument source") {
+                let path = Utf8PathBuf::from_path_buf(entry.expect("entry").path())
+                    .expect("UTF-8 instrument path");
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension() == Some("rs") {
+                    let relative = path.strip_prefix(&source).expect("inside the source");
+                    let destination = target.join(relative);
+                    fs::create_dir_all(destination.parent().expect("parent")).expect("mkdir");
+                    fs::copy(&path, &destination).expect("copy an instrument source file");
+                    copied += 1;
+                }
+            }
+        }
+        for module in ["haq.rs", "haq/dormant.rs", "main.rs"] {
+            assert!(
+                target.join(module).is_file(),
+                "the copy must hold the running instrument's {module}"
+            );
+        }
+        assert!(
+            copied > 3,
+            "only {copied} instrument source files were copied"
+        );
+        let query = root.join("crates/liminal-query/src/lib.rs");
+        fs::create_dir_all(query.parent().expect("parent")).expect("mkdir");
+        fs::write(
+            &query,
+            "fn incremental_paragraph_oracle(input: &str) -> Vec<&str> {\n    \
+             input.split(\"\\n\\n\").collect()\n}\n",
+        )
+        .expect("write the fixture query oracle");
+        verify_oracle_independence(&root)
+            .expect("no oracle's closure in the running instrument reaches its production path");
     }
 
     /// Blind pass 1 at aa00d41 (A09): nothing outside this runner showed that

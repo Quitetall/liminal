@@ -39,6 +39,16 @@ test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_th
 # the pin's commit, so these run only where history is fetched.
 + test(=haq::dormant::tests::the_pin_record_rederives_from_git)
 + test(=haq::dormant::tests::the_materialized_baseline_matches_its_manifest)
+# The dormant gates' controls (verdict §7), on the real repository and on
+# scratch mirrors that borrow its objects, and the inventory gate's accept test,
+# which runs the dormant inventory gate on the real repository.
++ test(=haq::dormant::tests::the_dormant_gates_accept_the_pinned_baseline)
++ test(=haq::dormant::tests::a_wrong_pin_refuses_the_dormant_gates)
++ test(=haq::dormant::tests::a_consistent_pin_off_the_main_line_is_refused)
++ test(=haq::dormant::tests::object_replacement_cannot_substitute_the_baseline)
++ test(=haq::dormant::tests::drift_at_head_does_not_change_the_dormant_verdict)
++ test(=haq::dormant::tests::the_held_out_check_still_reads_head)
++ test(=haq::tests::the_inventory_gate_accepts_the_committed_tree)
 #
 # The haq tests that read baseline_root(), the verified copy of the pin
 # (verdict §6, group B). Three more read it and are listed above under their
@@ -50,7 +60,6 @@ test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_th
 + test(=haq::tests::qualified_layer_rejects_a_kill_witnessed_by_an_ignored_test)
 + test(=haq::tests::qualified_layer_rejects_a_kill_with_no_killing_test_at_all)
 + test(=haq::tests::the_seed_manifest_counts_tracked_seeds_only)
-+ test(=haq::tests::the_inventory_gate_accepts_the_committed_tree)
 + test(=haq::tests::the_qualified_gate_refuses_a_packet_that_has_not_run)
 + test(=haq::tests::every_evidence_binder_rejects_a_claim_its_artifact_contradicts)
 + test(=haq::tests::the_inventory_gate_refuses_a_doctored_tree)

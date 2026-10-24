@@ -11,6 +11,9 @@ crash = { max-threads = 1 }
 # crash group, so a crash replay never shares the machine with the ASan
 # build (F-82) and replays in two test processes never rewrite a binary the
 # other is running. Within one process, verify_crash_replay serializes them.
+# The dormant gates' controls that replay the canaries, build a copy of the
+# pin or check its corpus-free tree out in a scratch mirror (about 360 MB
+# each) run here too, one at a time.
 baseline-heavy = { max-threads = 1 }
 
 [profile.default]
@@ -21,7 +24,7 @@ slow-timeout = { period = "30s" }
 # Before the crash override: the first override that sets a value wins, and
 # two of these are named crash_*. The crash replays run on binaries
 # `haq baseline prepare` built, so 120 s is a hang guard, not a build budget.
-filter = 'test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_the_rest) | test(=haq::tests::crash_evidence_must_match_an_independent_replay) | test(=haq::tests::crash_replay_reads_the_committed_evidence)'
+filter = 'test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_the_rest) | test(=haq::tests::crash_evidence_must_match_an_independent_replay) | test(=haq::tests::crash_replay_reads_the_committed_evidence) | test(=haq::dormant::tests::the_dormant_gates_accept_the_pinned_baseline) | test(=haq::dormant::tests::drift_at_head_does_not_change_the_dormant_verdict) | test(=haq::dormant::tests::object_replacement_cannot_substitute_the_baseline) | test(=haq::dormant::tests::a_consistent_pin_off_the_main_line_is_refused) | test(=haq::dormant::tests::the_held_out_check_still_reads_head)'
 test-group = "baseline-heavy"
 slow-timeout = { period = "120s", terminate-after = 3 }
 retries = 0
