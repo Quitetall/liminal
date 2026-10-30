@@ -149,3 +149,25 @@ in no ledger at commit `68b629c8`, were ratified by Brian in ADR-0025, Table B, 
 the follow-up that restates M20's exit criterion, is in M20.md and
 `docs/execution/phase1-amendments.md`; Brian ratified it on 2026-10-20. They
 amend work orders, so they are not entries here.
+
+```text
+AM-S0.2 (2026-10-29, Brian): overlay_debt_visible_without_agenda's walk skips
+the one exact directory conformance/corpora/heldout and follows no symlink.
+
+Rationale: The sweep recurses crates/ and conformance/ with read_dir and
+reads every .rs file it meets, panicking on one it cannot read
+(conformance/tests/gate_final.rs:131-150, 565-567), so it lists and stats the
+locked corpus and reads any .rs file in it. 00-protocol §5.14 and ADR-0023
+item 10 forbid that. The held-out walk audit of 2026-10-24 found it (site
+A2). Brian ruled on S1 decision row 42, "Fix in S0 after an audit
+(Recommended)", and on the audit, "All of it in S0 (Recommended)". As in
+AM-S0.1, the skip is a scope boundary of one exact repository-relative path,
+compared before any stat, and not a residue allowance: AM-12.4's two exact
+coordinates are unchanged. No source file outside the corpus leaves the
+sweep, and the swept trees hold no tracked symlink today. M12.md stays
+unedited, as AM-S1.5 leaves it. Brian approved this text: "Approve
+(Recommended)".
+
+Touches: conformance/tests/gate_final.rs; overlay_debt_visible_without_agenda,
+scan_token_hits, new test the_final_token_sweep_skips_the_locked_corpus.
+```
