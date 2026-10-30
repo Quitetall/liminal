@@ -86,3 +86,7 @@ test(=haq::tests::sanitizer_replay_reproduces_the_canonical_build_and_refuses_th
 + test(=haq::tests::mutant_evidence_is_bound_to_provenance_lockfile_and_packet)
 + test(=haq::tests::every_declared_mutant_anchors_a_line_its_operator_can_mutate)
 + test(=haq::tests::crash_replay_reads_the_committed_evidence)
+# GNU coreutils: scripts/check_tracked_file_sizes.sh sizes files with
+# `stat -c`, which a bare macOS runner's BSD stat lacks; CI runs the script
+# itself only on Linux (AM-S0.3 B1).
++ test(=tracked_size_guard_skips_only_the_locked_corpus)

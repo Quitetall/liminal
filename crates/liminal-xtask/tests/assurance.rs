@@ -1622,3 +1622,59 @@ fn profile_survives_atomic_replacement_of_running_tool() {
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(output_dir).unwrap();
 }
+
+/// AM-S0.3 B1: the `tracked-sizes` guard (also the pre-push hook and the CI
+/// test job) never lists or stats the locked corpus, and still checks every
+/// other tracked file. In a scratch repository every tracked file is over a
+/// 4-byte ceiling: one under the repository's own
+/// `conformance/corpora/heldout`, and others beside it, in a sibling that only
+/// shares its prefix, and in a nested copy of its path. The guard must flag
+/// all of them except the corpus file.
+#[test]
+fn tracked_size_guard_skips_only_the_locked_corpus() {
+    let scratch = liminal_scratch::ScratchDir::new("tracked-sizes").expect("scratch");
+    let root = scratch.as_std_path();
+    let outside = [
+        "conformance/corpora/dev/big.md",
+        "conformance/corpora/heldout-notes/big.md",
+        "src/big.rs",
+        "vendor/conformance/corpora/heldout/big.md",
+    ];
+    for path in outside
+        .iter()
+        .chain(&["conformance/corpora/heldout/v1/big.md"])
+    {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "oversized\n").unwrap();
+    }
+    fixture_git(root, &["init", "--quiet"]);
+    fixture_git(root, &["add", "."]);
+
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/check_tracked_file_sizes.sh");
+    let mut command = Command::new("bash");
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(root)
+        .env("TRACKED_FILE_CEILING_BYTES", "4")
+        .arg(script)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut flagged: Vec<&str> = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("ERROR: tracked file "))
+        .filter_map(|rest| rest.split(" is ").next())
+        .collect();
+    flagged.sort_unstable();
+    assert!(!output.status.success(), "oversized files passed: {stderr}");
+    assert_eq!(
+        flagged, outside,
+        "the guard must flag every oversized tracked file except the locked corpus's"
+    );
+}
