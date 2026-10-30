@@ -10701,6 +10701,18 @@ fn verify_mutant_source_coordinates(root: &Utf8Path, packet: &Packet) -> Result<
 /// impossible. If the locked corpus has exactly one name, then matching that
 /// name is sufficient, and the existing filter becomes sound rather than
 /// lucky.
+///
+/// AM-S0.3 C4 guard: a directory named `heldout` in any ASCII case outside the
+/// canonical corpus, or a symlink of that name that does not resolve into it,
+/// is refused by its path. The directory is never entered; the symlink is
+/// resolved only to tell it from an alias, and what it names is never listed.
+/// Known gaps, not closed here:
+///
+/// - A copy under any directory named `target` or `.git` is not seen: the
+///   walk skips those names at every depth, not only at the root.
+/// - A renamed copy (`heldout.bak`, `held-out`, a bare `v1/`) is not
+///   detected. The guard is name-based, and its inodes are its own.
+/// - A directory whose path is not UTF-8 is neither walked nor refused.
 fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
     use std::os::unix::fs::MetadataExt as _;
     let locked = root.join("conformance/corpora/heldout");
@@ -10767,27 +10779,35 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
             let Some(path) = converted else {
                 continue;
             };
-            if meta.file_type().is_symlink() {
-                // A link INTO the locked tree gives its bytes a second name.
-                if let Ok(resolved) = fs::canonicalize(entry.path())
-                    && (resolved == canonical || resolved.starts_with(&canonical))
-                    && path != locked
-                {
-                    aliases.push(path.to_string());
-                }
-            } else if meta.is_dir() {
-                // AM-S0.3 C4 guard (ADR-0023 item 10, ADR-0028 C4; Brian,
-                // 2026-10-24, audit question 9): a copy of the corpus is no
-                // alias, since its inodes differ, so a full copy elsewhere in
-                // the checkout passed and this walk listed every entry in it.
-                // A directory named `heldout` in any case, outside the
-                // canonical one, is refused by its path and never entered, so
-                // nothing in it is listed or stat'ed. The canonical corpus,
-                // and everything under it, is walked as before.
-                let held_out = path
+            // AM-S0.3 C4 guard (ADR-0023 item 10, ADR-0028 C4; Brian,
+            // 2026-10-24, audit question 9): a copy of the corpus is no alias,
+            // since its inodes differ, so a full copy elsewhere in the
+            // checkout passed and this walk listed every entry in it. An entry
+            // named `heldout` in any case, outside the canonical one, is
+            // refused by its path: a directory is never entered, so nothing in
+            // it is listed or stat'ed, and a symlink is never followed. The
+            // canonical corpus, and everything under it, is walked as before.
+            let misplaced_name = !path.starts_with(&locked)
+                && path
                     .file_name()
                     .is_some_and(|name| name.eq_ignore_ascii_case("heldout"));
-                if held_out && !path.starts_with(&locked) {
+            if meta.file_type().is_symlink() {
+                // A link INTO the locked tree gives its bytes a second name.
+                let into_corpus = fs::canonicalize(entry.path()).is_ok_and(|resolved| {
+                    resolved == canonical || resolved.starts_with(&canonical)
+                });
+                if into_corpus {
+                    if path != locked {
+                        aliases.push(path.to_string());
+                    }
+                } else if misplaced_name {
+                    // One that leads anywhere else, perhaps to a copy outside
+                    // the checkout, gives that place the corpus's name. It is
+                    // resolved only for the test above and never listed.
+                    misplaced.push(path.strip_prefix(root).unwrap_or(&path).to_string());
+                }
+            } else if meta.is_dir() {
+                if misplaced_name {
                     misplaced.push(path.strip_prefix(root).unwrap_or(&path).to_string());
                 } else {
                     stack.push(path);
@@ -20207,11 +20227,13 @@ mod tests {
     /// its inodes differ, so a full copy elsewhere in the checkout passed the
     /// scan and the walk listed every entry in it. A directory named `heldout`
     /// in any case, outside the canonical place, is refused by its path alone
-    /// and never entered.
+    /// and never entered. So is a symlink of that name that does not resolve
+    /// into the canonical corpus, and it is never followed.
     ///
-    /// Scratch fixtures only; the real corpus is never touched. The copy holds
-    /// a directory no one may read, so a walk that enters the copy fails with
-    /// the scan's own read error instead of the refusal.
+    /// Scratch fixtures only; the real corpus is never touched. The refused
+    /// directories, a directory inside the copy, and the directory the symlink
+    /// names are sealed (mode 0o000), so a walk that lists any of them fails
+    /// with the scan's own read error instead of the refusal.
     #[test]
     fn the_alias_scan_refuses_a_held_out_directory_outside_the_canonical_place() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -20228,11 +20250,25 @@ mod tests {
         write("other/HeldOut/x.txt");
         let sealed = root.join("vendor/old/conformance/corpora/heldout/v1/sealed");
         fs::create_dir(&sealed).expect("mkdir sealed");
-        fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).expect("seal");
-        let blind = fs::read_dir(&sealed).is_ok();
+        // Innermost first, and unsealed in the reverse order: a sealed parent
+        // bars any change below it. The refused directories are sealed
+        // themselves, so any listing of one trips the scan's read error, not
+        // only a walk that reaches `sealed`.
+        let seals = [
+            sealed.clone(),
+            root.join("vendor/old/conformance/corpora/heldout"),
+            root.join("other/HeldOut"),
+        ];
+        let mut blind = false;
+        for path in &seals {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o000)).expect("seal");
+            blind |= fs::read_dir(path).is_ok();
+        }
         let verdict =
             verify_locked_corpus_has_no_aliases(&root).map_err(|error| format!("{error:#}"));
-        fs::set_permissions(&sealed, fs::Permissions::from_mode(0o755)).expect("unseal");
+        for path in seals.iter().rev() {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("unseal");
+        }
 
         assert!(
             !blind,
@@ -20254,12 +20290,127 @@ mod tests {
             );
         }
 
+        // A symlink named `heldout` that leads out of the canonical corpus is
+        // refused like a copy. The directory it names lies outside the walked
+        // tree and is sealed, so following the link trips the read error.
+        let linked = liminal_scratch::ScratchDir::new("haq-heldout-symlink").expect("scratch");
+        let tree = linked.path().join("tree");
+        let outside = linked.path().join("outside");
+        let corpus = tree.join("conformance/corpora/heldout/v1");
+        fs::create_dir_all(&corpus).expect("mkdir");
+        fs::write(corpus.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        fs::create_dir_all(tree.join("other")).expect("mkdir other");
+        fs::create_dir_all(&outside).expect("mkdir outside");
+        std::os::unix::fs::symlink(&outside, tree.join("other/heldout")).expect("symlink");
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o000)).expect("seal");
+        let blind = fs::read_dir(&outside).is_ok();
+        let verdict =
+            verify_locked_corpus_has_no_aliases(&tree).map_err(|error| format!("{error:#}"));
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).expect("unseal");
+
+        assert!(
+            !blind,
+            "the directory the symlink names is readable here, so following it cannot fail"
+        );
+        let message = verdict
+            .expect_err("a heldout-named symlink that leads out of the corpus must be refused");
+        assert!(
+            message.contains("1 held-out directory outside the canonical")
+                && message.contains(r#"["other/heldout"]"#),
+            "the refusal must name other/heldout as one misplaced directory: {message}"
+        );
+        assert!(
+            !message.contains("alias"),
+            "a symlink that leads out of the corpus is no alias: {message}"
+        );
+
         let canonical = liminal_scratch::ScratchDir::new("haq-heldout-canonical").expect("scratch");
         let only = canonical.path().join("conformance/corpora/heldout/v1");
         fs::create_dir_all(&only).expect("mkdir");
         fs::write(only.join("a.txt"), "fixture, not the real corpus\n").expect("write");
         verify_locked_corpus_has_no_aliases(canonical.path())
             .expect("the canonical corpus alone is not refused");
+    }
+
+    /// AM-S0.3 C4 guard follow-up: the misplaced refusal's form is pinned. It
+    /// names each directory by its repository-relative path, never by the
+    /// checkout's absolute one, after its count. When an alias is found as
+    /// well, the alias refusal comes first and the two are joined by "; ". A
+    /// symlink named `heldout` that resolves into the canonical corpus stays
+    /// an alias and is not counted as misplaced.
+    ///
+    /// Scratch fixtures only; the real corpus is never touched.
+    #[test]
+    fn a_misplaced_held_out_refusal_is_repository_relative_and_joins_with_aliases() {
+        let corpus = |root: &Utf8Path| {
+            let version = root.join("conformance/corpora/heldout/v1");
+            fs::create_dir_all(&version).expect("mkdir");
+            fs::write(version.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        };
+
+        // A copy and a symlink that leads out of the corpus: two misplaced
+        // directories, named relative to the walked tree.
+        let scratch = liminal_scratch::ScratchDir::new("haq-heldout-relative").expect("scratch");
+        let root = scratch.path().join("tree");
+        corpus(&root);
+        fs::create_dir_all(root.join("vendor/heldout/v1")).expect("mkdir copy");
+        fs::create_dir_all(root.join("other")).expect("mkdir other");
+        let outside = scratch.path().join("outside");
+        fs::create_dir_all(&outside).expect("mkdir outside");
+        std::os::unix::fs::symlink(&outside, root.join("other/heldout")).expect("symlink");
+        let message = verify_locked_corpus_has_no_aliases(&root)
+            .map_err(|error| format!("{error:#}"))
+            .expect_err("two misplaced held-out directories must be refused");
+        assert!(
+            !message.contains(scratch.path().as_str()),
+            "the refusal must name repository-relative paths only: {message}"
+        );
+        assert!(
+            message.starts_with(
+                r#"2 held-out directories outside the canonical conformance/corpora/heldout: ["other/heldout", "vendor/heldout"]. "#
+            ),
+            "the refusal must give the count, then the sorted relative paths: {message}"
+        );
+        assert!(
+            !message.contains("alias"),
+            "no alias was planted, so no alias may be reported: {message}"
+        );
+
+        // A symlink named `heldout` into the canonical corpus, and a copy.
+        let scratch = liminal_scratch::ScratchDir::new("haq-heldout-joined").expect("scratch");
+        let root = scratch.path().to_owned();
+        corpus(&root);
+        fs::create_dir_all(root.join("vendor/heldout/v1")).expect("mkdir copy");
+        fs::create_dir_all(root.join("mirror")).expect("mkdir mirror");
+        std::os::unix::fs::symlink(
+            root.join("conformance/corpora/heldout"),
+            root.join("mirror/heldout"),
+        )
+        .expect("symlink");
+        let message = verify_locked_corpus_has_no_aliases(&root)
+            .map_err(|error| format!("{error:#}"))
+            .expect_err("an alias and a misplaced copy must both be refused");
+        // The alias text names no "; ", so the first one is the join. It keeps
+        // its absolute paths; only the misplaced text is repository-relative.
+        let (alias, misplaced) = message
+            .split_once("; ")
+            .unwrap_or_else(|| panic!("the two refusals must be joined by \"; \": {message}"));
+        assert!(
+            alias.starts_with("the locked acceptance corpus is reachable under 1 alias(es)")
+                && alias.contains("mirror/heldout")
+                && !alias.contains("held-out director"),
+            "the alias refusal must come first and name the symlink alone: {message}"
+        );
+        assert!(
+            misplaced.starts_with(
+                r#"1 held-out directory outside the canonical conformance/corpora/heldout: ["vendor/heldout"]. "#
+            ),
+            "the misplaced refusal must follow, naming the copy alone: {message}"
+        );
+        assert!(
+            !misplaced.contains(scratch.path().as_str()),
+            "the misplaced refusal must name repository-relative paths only: {message}"
+        );
     }
 
     /// §4's fuzz rows are only evidence if the retained log is the bytes the

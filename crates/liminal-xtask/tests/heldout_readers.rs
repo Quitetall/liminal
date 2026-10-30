@@ -166,7 +166,8 @@ const LISTED: &[Entry] = &[
         4,
         Reader(4),
         "C4: the locked path, as the walk's boundary and as locked_corpus_identities' root; \
-         the name a copy elsewhere is refused by; that refusal's text",
+         the name that refuses a copy, or a symlink out of the corpus, outside the canonical \
+         place; that refusal's text",
     ),
     entry(
         HAQ,
@@ -477,6 +478,14 @@ const LISTED: &[Entry] = &[
     ),
     entry(
         HAQ,
+        "tests::a_misplaced_held_out_refusal_is_repository_relative_and_joins_with_aliases",
+        9,
+        Fixture,
+        "C4 guard follow-up: canonical and copied corpora, a heldout-named symlink out of \
+         and one into a scratch corpus, and the refusal text expected for them",
+    ),
+    entry(
+        HAQ,
         "tests::a_relative_write_that_climbs_into_the_locked_corpus_is_refused",
         1,
         Fixture,
@@ -520,9 +529,10 @@ const LISTED: &[Entry] = &[
     entry(
         HAQ,
         "tests::the_alias_scan_refuses_a_held_out_directory_outside_the_canonical_place",
-        7,
+        11,
         Fixture,
-        "C4 guard: canonical, copied and case-variant corpora in scratch trees",
+        "C4 guard: canonical, copied and case-variant corpora in scratch trees, the copy's \
+         and the variant's seals, and a heldout-named symlink out of a scratch corpus",
     ),
     entry(
         HAQ,
