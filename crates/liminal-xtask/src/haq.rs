@@ -5808,9 +5808,18 @@ pub fn run_mutants_repo(root: &Utf8Path, ids: &[String], run_ignored: bool) -> R
     Ok(())
 }
 
-/// Leaf names of every `#[ignore]`d test in the tree.
-fn ignored_test_names(root: &Utf8Path) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
+/// The locked corpus, relative to the root a test-tree walk is handed. The
+/// walk never lists, stats or reads anything in it (00-protocol §5.14;
+/// ADR-0023 item 10; AM-S0.3 D3), and the corpus holds no tests.
+const TEST_TREE_LOCKED_CORPUS: &str = "conformance/corpora/heldout";
+
+/// Calls `visit` with the path and text of every regular `.rs` file under
+/// `root/conformance` and `root/crates`, outside any `target` directory: the
+/// test tree the three name scans below judge. `root/conformance/corpora/heldout`
+/// is skipped by path before anything in it is stat'ed, and no symlink is
+/// followed, so no link leads the walk into it either.
+fn visit_test_tree_sources(root: &Utf8Path, mut visit: impl FnMut(&Utf8Path, &str)) {
+    let locked = root.join(TEST_TREE_LOCKED_CORPUS);
     let mut stack = vec![root.join("conformance"), root.join("crates")];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -5820,17 +5829,32 @@ fn ignored_test_names(root: &Utf8Path) -> BTreeSet<String> {
             let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
                 continue;
             };
-            if path.is_dir() {
+            if path == locked {
+                continue;
+            }
+            // `file_type` follows no symlink: a link is neither a directory
+            // to walk nor a regular file to read.
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
                 if path.file_name() != Some("target") {
                     stack.push(path);
                 }
-            } else if path.extension() == Some("rs")
+            } else if kind.is_file()
+                && path.extension() == Some("rs")
                 && let Ok(text) = fs::read_to_string(&path)
             {
-                collect_ignored(&text, &mut names);
+                visit(&path, &text);
             }
         }
     }
+}
+
+/// Leaf names of every `#[ignore]`d test in the tree.
+fn ignored_test_names(root: &Utf8Path) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    visit_test_tree_sources(root, |_, text| collect_ignored(text, &mut names));
     names
 }
 
@@ -5866,31 +5890,14 @@ fn collect_ignored(text: &str, names: &mut BTreeSet<String>) {
 /// exactly one runnable test in the tree.
 fn verify_killing_test_leaves_are_unambiguous(root: &Utf8Path, packet: &Packet) -> Result<()> {
     let mut leaves: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut stack = vec![root.join("conformance"), root.join("crates")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if path.file_name() != Some("target") {
-                    stack.push(path);
-                }
-            } else if path.extension() == Some("rs")
-                && let Ok(text) = fs::read_to_string(&path)
-            {
-                let mut local = BTreeMap::new();
-                collect_runnable_test_functions(&text, &mut local);
-                let where_ = path.strip_prefix(root).unwrap_or(&path).to_string();
-                for name in local.keys() {
-                    leaves.entry(name.clone()).or_default().push(where_.clone());
-                }
-            }
+    visit_test_tree_sources(root, |path, text| {
+        let mut local = BTreeMap::new();
+        collect_runnable_test_functions(text, &mut local);
+        let where_ = path.strip_prefix(root).unwrap_or(path).to_string();
+        for name in local.keys() {
+            leaves.entry(name.clone()).or_default().push(where_.clone());
         }
-    }
+    });
     let declared = packet
         .tests
         .iter()
@@ -5920,44 +5927,27 @@ fn verify_killing_test_leaves_are_unambiguous(root: &Utf8Path, packet: &Packet) 
 
 fn verify_test_names_exist(root: &Utf8Path, packet: &Packet) -> Result<()> {
     let mut runnable = BTreeMap::new();
-    let mut stack = vec![root.join("conformance"), root.join("crates")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if path.file_name() != Some("target") {
-                    stack.push(path);
-                }
-            } else if path.extension() == Some("rs")
-                && let Ok(text) = fs::read_to_string(&path)
-            {
-                let mut local = BTreeMap::new();
-                collect_runnable_test_functions(&text, &mut local);
-                let prefix = path
-                    .strip_prefix(root.join("conformance/tests"))
-                    .ok()
-                    .and_then(|relative| {
-                        let mut parts = relative
-                            .components()
-                            .map(|component| component.as_str().to_owned())
-                            .collect::<Vec<_>>();
-                        let stem = parts.pop()?.strip_suffix(".rs")?.to_owned();
-                        parts.push(stem);
-                        Some(parts.join("::"))
-                    });
-                for (leaf, count) in local {
-                    if let Some(prefix) = &prefix {
-                        runnable.insert(format!("{prefix}::{leaf}"), count);
-                    }
-                }
+    visit_test_tree_sources(root, |path, text| {
+        let mut local = BTreeMap::new();
+        collect_runnable_test_functions(text, &mut local);
+        let prefix = path
+            .strip_prefix(root.join("conformance/tests"))
+            .ok()
+            .and_then(|relative| {
+                let mut parts = relative
+                    .components()
+                    .map(|component| component.as_str().to_owned())
+                    .collect::<Vec<_>>();
+                let stem = parts.pop()?.strip_suffix(".rs")?.to_owned();
+                parts.push(stem);
+                Some(parts.join("::"))
+            });
+        for (leaf, count) in local {
+            if let Some(prefix) = &prefix {
+                runnable.insert(format!("{prefix}::{leaf}"), count);
             }
         }
-    }
+    });
 
     let mut missing = Vec::new();
     for test in &packet.tests {
@@ -22777,6 +22767,160 @@ charlie
         assert!(err.to_string().contains("must be unique"), "{err}");
         fs::remove_file(root.join("crates/a/src/t1.rs")).expect("remove");
         verify_killing_test_leaves_are_unambiguous(&root, &packet).expect("one leaf, one test");
+    }
+
+    /// A packet declaring test `T<i>` for each name, each the killing test of
+    /// one killed mutant `M<i>`, built here rather than read from a root.
+    fn tree_walk_packet(names: &[&str]) -> Packet {
+        let tests = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                serde_json::json!({
+                    "id": format!("T{index}"),
+                    "name": name,
+                    "requirements": [],
+                    "evidence": [],
+                })
+            })
+            .collect::<Vec<_>>();
+        let mutants = (0..names.len())
+            .map(|index| {
+                serde_json::json!({
+                    "id": format!("M{index}"),
+                    "family": "fixture",
+                    "operator": "fixture",
+                    "source": "fixture",
+                    "defect": "fixture",
+                    "killing_tests": [format!("T{index}")],
+                    "disposition": "killed",
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::from_value(serde_json::json!({
+            "suite_version": "fixture",
+            "status": "fixture",
+            "ratification": "fixture",
+            "qualification_state": "fixture",
+            "qualification_stage": "1b",
+            "concurrent_code": "fixture",
+            "locked_acceptance_corpora_touched": false,
+            "requirements": [],
+            "tests": tests,
+            "mutants": mutants,
+            "canaries": [],
+            "generated": [],
+            "crash_boundaries": [],
+            "crash_boundary_scope": {
+                "in_scope": [],
+                "deferred": [],
+                "deferred_to": "fixture",
+                "rationale": "fixture",
+            },
+            "reviews": [],
+        }))
+        .expect("a fixture packet")
+    }
+
+    /// AM-S0.3 D3: the walk behind `ignored_test_names`,
+    /// `verify_killing_test_leaves_are_unambiguous` and
+    /// `verify_test_names_exist` never enters `conformance/corpora/heldout`
+    /// under the root it is handed (00-protocol §5.14; ADR-0023 item 10), and
+    /// follows no symlink, which could lead there. A scratch tree holds a live
+    /// test file; decoys in its own locked corpus; a file link, a directory
+    /// link and a link to the corpus; and, still walked, the dev corpus, a
+    /// sibling sharing the corpus's prefix and a nested copy of its path. The
+    /// corpus holds no tests, so only the decoys may leave the scans' view.
+    /// Portable: a scratch tree, no git, no root helper.
+    #[test]
+    fn the_test_tree_walks_skip_the_locked_corpus() {
+        let scratch = liminal_scratch::ScratchDir::new("haq-tree-walk").expect("scratch");
+        let root = scratch.path().to_owned();
+        for (path, text) in [
+            (
+                "conformance/tests/laws.rs",
+                "#[test]\nfn twinned() {}\n#[test]\n#[ignore]\nfn live_ignored() {}\n",
+            ),
+            (
+                "conformance/corpora/heldout/v1/decoy.rs",
+                "#[test]\nfn twinned() {}\n#[ignore]\nfn locked_decoy() {}\n",
+            ),
+            (
+                "conformance/corpora/heldout-notes/notes.rs",
+                "#[ignore]\nfn beside_the_corpus() {}\n",
+            ),
+            (
+                "conformance/corpora/dev/open.rs",
+                "#[ignore]\nfn in_the_dev_corpus() {}\n",
+            ),
+            (
+                "crates/vendor/conformance/corpora/heldout/nested.rs",
+                "#[ignore]\nfn in_a_nested_copy() {}\n",
+            ),
+            (
+                "outside/linked.rs",
+                "#[test]\nfn twinned() {}\n#[ignore]\nfn through_a_file_link() {}\n",
+            ),
+            (
+                "outside/dir/inner.rs",
+                "#[test]\nfn through_a_directory_link() {}\n",
+            ),
+        ] {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            fs::write(&path, text).expect("write fixture source");
+        }
+        for (target, link) in [
+            ("../../../outside/linked.rs", "crates/a/src/linked.rs"),
+            ("../../outside/dir", "conformance/tests/linked"),
+            ("../../conformance/corpora/heldout", "crates/a/corpus"),
+        ] {
+            let link = root.join(link);
+            fs::create_dir_all(link.parent().expect("parent")).expect("mkdir");
+            std::os::unix::fs::symlink(target, link).expect("symlink");
+        }
+
+        let mut visited = Vec::new();
+        visit_test_tree_sources(&root, |path, _| {
+            visited.push(
+                path.strip_prefix(&root)
+                    .expect("under the root")
+                    .to_string(),
+            );
+        });
+        visited.sort();
+        let leaves = verify_killing_test_leaves_are_unambiguous(
+            &root,
+            &tree_walk_packet(&["laws::twinned"]),
+        )
+        .map_or_else(|err| format!("{err:#}"), |()| "unique".to_owned());
+        let names = ["laws::twinned", "linked::inner::through_a_directory_link"]
+            .map(|name| verify_test_names_exist(&root, &tree_walk_packet(&[name])).is_ok());
+        assert_eq!(
+            (visited, ignored_test_names(&root), leaves, names),
+            (
+                [
+                    "conformance/corpora/dev/open.rs",
+                    "conformance/corpora/heldout-notes/notes.rs",
+                    "conformance/tests/laws.rs",
+                    "crates/vendor/conformance/corpora/heldout/nested.rs",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+                [
+                    "beside_the_corpus",
+                    "in_a_nested_copy",
+                    "in_the_dev_corpus",
+                    "live_ignored",
+                ]
+                .map(str::to_owned)
+                .into(),
+                "unique".to_owned(),
+                [true, false],
+            ),
+            "(files walked, ignored names, the killing leaf, which names exist): a walk \
+             entered the locked corpus or followed a link, or dropped a live file"
+        );
     }
 
     /// Review of c455cdf: a brace group mangled the alias, and a string
