@@ -10721,6 +10721,7 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
     let canonical = fs::canonicalize(&locked)
         .with_context(|| format!("{locked}: locked corpus must resolve"))?;
     let mut aliases = Vec::new();
+    let mut misplaced = Vec::new();
     let mut stack = vec![root.to_owned()];
     while let Some(dir) = stack.pop() {
         // A directory this cannot read is a directory it cannot clear of
@@ -10775,16 +10776,48 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
                     aliases.push(path.to_string());
                 }
             } else if meta.is_dir() {
-                stack.push(path);
+                // AM-S0.3 C4 guard (ADR-0023 item 10, ADR-0028 C4; Brian,
+                // 2026-10-24, audit question 9): a copy of the corpus is no
+                // alias, since its inodes differ, so a full copy elsewhere in
+                // the checkout passed and this walk listed every entry in it.
+                // A directory named `heldout` in any case, outside the
+                // canonical one, is refused by its path and never entered, so
+                // nothing in it is listed or stat'ed. The canonical corpus,
+                // and everything under it, is walked as before.
+                let held_out = path
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("heldout"));
+                if held_out && !path.starts_with(&locked) {
+                    misplaced.push(path.strip_prefix(root).unwrap_or(&path).to_string());
+                } else {
+                    stack.push(path);
+                }
             }
         }
     }
-    anyhow::ensure!(
-        aliases.is_empty(),
-        "the locked acceptance corpus is reachable under {} alias(es), so a traced \
-         path can read it without naming it: {aliases:?}",
-        aliases.len()
-    );
+    let mut refusals = Vec::new();
+    if !aliases.is_empty() {
+        refusals.push(format!(
+            "the locked acceptance corpus is reachable under {} alias(es), so a traced \
+             path can read it without naming it: {aliases:?}",
+            aliases.len()
+        ));
+    }
+    if !misplaced.is_empty() {
+        // Each path ends at its `heldout` component, so the refusal names
+        // nothing inside a directory it never entered.
+        misplaced.sort();
+        refusals.push(format!(
+            "{} held-out director{} outside the canonical conformance/corpora/heldout: \
+             {misplaced:?}. ADR-0023 item 10 and ADR-0028 C4 admit one held-out corpus, \
+             at that path; a copy elsewhere has inodes of its own, so no link check sees \
+             it, but the walks that skip the corpus by its path would enter it. Move it \
+             out of the checkout",
+            misplaced.len(),
+            if misplaced.len() == 1 { "y" } else { "ies" }
+        ));
+    }
+    anyhow::ensure!(refusals.is_empty(), "{}", refusals.join("; "));
     Ok(())
 }
 
@@ -20167,6 +20200,66 @@ mod tests {
         }
         verify_locked_corpus_has_no_aliases(&root)
             .expect("links inside .git and target are not corpus aliases");
+    }
+
+    /// AM-S0.3 C4 guard (ADR-0023 item 10, ADR-0028 C4; Brian, 2026-10-24,
+    /// audit question 9): a copy of the held-out corpus is not an alias, since
+    /// its inodes differ, so a full copy elsewhere in the checkout passed the
+    /// scan and the walk listed every entry in it. A directory named `heldout`
+    /// in any case, outside the canonical place, is refused by its path alone
+    /// and never entered.
+    ///
+    /// Scratch fixtures only; the real corpus is never touched. The copy holds
+    /// a directory no one may read, so a walk that enters the copy fails with
+    /// the scan's own read error instead of the refusal.
+    #[test]
+    fn the_alias_scan_refuses_a_held_out_directory_outside_the_canonical_place() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let scratch = liminal_scratch::ScratchDir::new("haq-heldout-copy").expect("scratch");
+        let root = scratch.path().to_owned();
+        let write = |relative: &str| {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            fs::write(&path, "fixture, not the real corpus\n").expect("write");
+        };
+        write("conformance/corpora/heldout/v1/a.txt");
+        write("vendor/old/conformance/corpora/heldout/v1/copy.txt");
+        write("other/HeldOut/x.txt");
+        let sealed = root.join("vendor/old/conformance/corpora/heldout/v1/sealed");
+        fs::create_dir(&sealed).expect("mkdir sealed");
+        fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).expect("seal");
+        let blind = fs::read_dir(&sealed).is_ok();
+        let verdict =
+            verify_locked_corpus_has_no_aliases(&root).map_err(|error| format!("{error:#}"));
+        fs::set_permissions(&sealed, fs::Permissions::from_mode(0o755)).expect("unseal");
+
+        assert!(
+            !blind,
+            "the sealed directory is readable here, so a walk into it cannot fail"
+        );
+        let message =
+            verdict.expect_err("a held-out directory outside the canonical place must be refused");
+        for named in ["vendor/old/conformance/corpora/heldout", "other/HeldOut"] {
+            assert!(
+                message.contains(named),
+                "the refusal must name {named}: {message}"
+            );
+        }
+        for below in ["copy.txt", "sealed", "x.txt", "/v1"] {
+            assert!(
+                !message.contains(below),
+                "the refusal must name nothing below a held-out directory, yet it holds \
+                 {below:?}: {message}"
+            );
+        }
+
+        let canonical = liminal_scratch::ScratchDir::new("haq-heldout-canonical").expect("scratch");
+        let only = canonical.path().join("conformance/corpora/heldout/v1");
+        fs::create_dir_all(&only).expect("mkdir");
+        fs::write(only.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        verify_locked_corpus_has_no_aliases(canonical.path())
+            .expect("the canonical corpus alone is not refused");
     }
 
     /// §4's fuzz rows are only evidence if the retained log is the bytes the
