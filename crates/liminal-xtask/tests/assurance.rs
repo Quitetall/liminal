@@ -1826,3 +1826,212 @@ fn cargo_doc_never_lists_the_locked_corpus() {
         readme.2
     );
 }
+
+/// The only place a trace archive may be tracked: the frozen fuzz access
+/// evidence. The trailing slash keeps a sibling such as `access-notes/` out.
+const TRACE_ARCHIVE_HOME: &str = "conformance/haqp/evidence/access/";
+
+/// The most bytes one read hands the archive scan.
+const TRACE_SCAN_READ: usize = 1 << 22;
+
+/// How the trace-archive guard sees one tracked path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TraceArchive {
+    /// Not a trace archive.
+    No,
+    /// A trace archive under [`TRACE_ARCHIVE_HOME`].
+    Allowed,
+    /// A trace archive anywhere else.
+    Misplaced,
+}
+
+/// A trace archive is a file whose name ends in `.trace`, `.trace.zst` or
+/// `.strace`, in any ASCII case. A labeled `.trace.ndjson` fixture is not one.
+fn classify_trace_archive(path: &str) -> TraceArchive {
+    let name = path
+        .rsplit_once('/')
+        .map_or(path, |(_, name)| name)
+        .to_ascii_lowercase();
+    if ![".trace", ".trace.zst", ".strace"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
+    {
+        TraceArchive::No
+    } else if path.starts_with(TRACE_ARCHIVE_HOME) {
+        TraceArchive::Allowed
+    } else {
+        TraceArchive::Misplaced
+    }
+}
+
+/// How often one archive names the locked corpus: the occurrences of
+/// "corpora/heldout" plus those of "heldout/", in its bytes after zstd
+/// decompression when its name ends in `.zst`. The bytes are streamed through
+/// a window and are never kept or printed.
+///
+/// Both needles hold the ASCII "heldout", so each occurrence of it is found
+/// once, in the UTF-8 runs of the window (an ASCII match never crosses an
+/// invalid byte), and the bytes on either side of it decide the two needles.
+/// One search for the stem keeps the scan of today's 9.8 GiB to about 10 s;
+/// unoptimized on the pinned toolchain, a `str::contains` pass took twice as
+/// long.
+fn locked_corpus_mentions(path: &std::path::Path) -> usize {
+    use std::io::Read as _;
+
+    const STEM: &str = "heldout";
+    const BEFORE: &[u8] = b"corpora/";
+    const AFTER: &[u8] = b"/";
+    let file = std::fs::File::open(path)
+        .unwrap_or_else(|error| panic!("{}: cannot open: {error}", path.display()));
+    let mut reader: Box<dyn std::io::Read> = if path
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .ends_with(".zst")
+    {
+        Box::new(
+            zstd::stream::read::Decoder::new(file)
+                .unwrap_or_else(|error| panic!("{}: not zstd: {error}", path.display())),
+        )
+    } else {
+        Box::new(file)
+    };
+    // A needle that straddles two reads is found whole in the bytes carried
+    // over; one lying wholly in them was counted in the window before.
+    let carry = BEFORE.len() + STEM.len() - 1;
+    let mut window = Vec::with_capacity(carry + TRACE_SCAN_READ);
+    let mut chunk = vec![0; TRACE_SCAN_READ];
+    let mut mentions = 0;
+    loop {
+        let read = match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => panic!("{}: cannot read: {error}", path.display()),
+        };
+        let carried = window.len();
+        window.extend_from_slice(&chunk[..read]);
+        let mut offset = 0;
+        for run in window.utf8_chunks() {
+            for (at, _) in run.valid().match_indices(STEM) {
+                let start = offset + at;
+                let end = start + STEM.len();
+                if window[..start].ends_with(BEFORE) && end > carried {
+                    mentions += 1;
+                }
+                if window[end..].starts_with(AFTER) && end + AFTER.len() > carried {
+                    mentions += 1;
+                }
+            }
+            offset += run.valid().len() + run.invalid().len();
+        }
+        window.drain(..window.len().saturating_sub(carry));
+    }
+    mentions
+}
+
+/// AM-S0.3 B20 (ADR-0023 item 10, ADR-0028): no trace archive is tracked
+/// outside the frozen fuzz access evidence. An strace of a run that walked
+/// `conformance/corpora/heldout/` records its entry names and sizes, so an
+/// archive anywhere else is a copy of them outside the closed list of readers;
+/// the review lanes in docs/execution/reviews held five until S0 removed them.
+/// The archives that stay must not name the locked corpus either. The listing
+/// reads the index only, with the corpus excluded, and a failure names paths
+/// and match counts, never content.
+#[test]
+fn no_trace_archive_is_tracked_outside_the_frozen_access_evidence() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut command = Command::new("git");
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(&root)
+        .args([
+            "ls-files",
+            "-z",
+            "--",
+            ":(top,exclude)conformance/corpora/heldout",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut misplaced = Vec::new();
+    let mut naming_the_corpus = Vec::new();
+    for path in output.stdout.split(|&byte| byte == 0) {
+        let path = String::from_utf8_lossy(path);
+        match classify_trace_archive(&path) {
+            TraceArchive::No => {}
+            TraceArchive::Misplaced => misplaced.push(path.into_owned()),
+            TraceArchive::Allowed => {
+                let mentions = locked_corpus_mentions(&root.join(&*path));
+                if mentions > 0 {
+                    naming_the_corpus.push((path.into_owned(), mentions));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        (misplaced, naming_the_corpus),
+        (Vec::<String>::new(), Vec::<(String, usize)>::new()),
+        "(trace archives tracked outside {TRACE_ARCHIVE_HOME}, archives there that name \
+         the locked corpus with their match counts)"
+    );
+}
+
+/// The classifier behind the trace-archive guard: which file names are
+/// archives, and that only the access evidence directory itself, trailing
+/// slash included, may hold them.
+#[test]
+fn trace_archives_are_allowed_only_in_the_frozen_access_evidence() {
+    let flagged = [
+        "docs/x/a.trace",
+        "docs/x/a.TRACE.zst",
+        "scripts/x.strace",
+        "conformance/haqp/evidence/access-notes/x.trace",
+    ];
+    let allowed = ["conformance/haqp/evidence/access/x.trace.zst"];
+    let not_archives = [
+        "conformance/fixtures/traces/labeled/x.trace.ndjson",
+        "docs/x/a.trace.json",
+    ];
+    let expected: Vec<(&str, TraceArchive)> = flagged
+        .iter()
+        .map(|&path| (path, TraceArchive::Misplaced))
+        .chain(allowed.iter().map(|&path| (path, TraceArchive::Allowed)))
+        .chain(not_archives.iter().map(|&path| (path, TraceArchive::No)))
+        .collect();
+    let classified: Vec<(&str, TraceArchive)> = expected
+        .iter()
+        .map(|&(path, _)| (path, classify_trace_archive(path)))
+        .collect();
+    assert_eq!(classified, expected);
+}
+
+/// The archive scan behind the guard counts both needles, in a plain archive
+/// and a zstd one, when a match straddles two reads or sits beside bytes that
+/// are not UTF-8, and it counts no near miss.
+#[test]
+fn the_trace_archive_scan_counts_every_mention_of_the_locked_corpus() {
+    let scratch = liminal_scratch::ScratchDir::new("trace-archive-scan").expect("scratch");
+    let mut bytes = vec![b'.'; TRACE_SCAN_READ - 10];
+    // Two mentions across the first read's end, one between invalid bytes.
+    bytes.extend_from_slice(b"corpora/heldout/v1 \xff heldout/ \xc3");
+    bytes.extend_from_slice(b" held out heldout corpora/ heldout-notes corpora/held");
+    let plain = scratch.as_std_path().join("a.trace");
+    let compressed = scratch.as_std_path().join("a.TRACE.ZST");
+    std::fs::write(&plain, &bytes).unwrap();
+    std::fs::write(&compressed, zstd::encode_all(&bytes[..], 0).unwrap()).unwrap();
+    assert_eq!(
+        [
+            locked_corpus_mentions(&plain),
+            locked_corpus_mentions(&compressed)
+        ],
+        [3, 3]
+    );
+}
