@@ -116,7 +116,30 @@ None.
 
 ## Entries
 
-No entries yet.
+```text
+AM-S0.1 (2026-10-29, Brian): no_agenda_symbols's walk skips the one exact
+directory conformance/corpora/heldout and follows no symlink.
+
+Rationale: The sweep recurses crates/ and conformance/ with read_dir and
+reads every .rs file it meets (conformance/tests/milestones/m05.rs:186-188,
+225-250), so it lists and stats the locked corpus and reads any .rs file in
+it. 00-protocol §5.14 and ADR-0023 item 10 forbid that. The held-out walk
+audit of 2026-10-24 found it (site A1). Brian ruled on S1 decision row 42,
+"Fix in S0 after an audit (Recommended)", and on the audit, "All of it in S0
+(Recommended)". The skip is a scope boundary of one exact
+repository-relative path, compared before any stat. It is not a residue
+allowance: AM-12.4's rule that only two exact coordinates may hold the token
+is unchanged, and no prefix, wildcard, substring or whole-file allowance is
+added. The files skipped are corpus data the test was never allowed to read,
+and no source file of crates/ or conformance/ outside it leaves the sweep.
+The swept trees hold no tracked symlink today, so not following symlinks
+changes nothing the sweep reads now and closes the alias route. M05.md stays
+unedited, as the S1 packet's sweep widenings (AM-S1.4) leave their work
+orders. Brian approved this text: "Approve (Recommended)".
+
+Touches: conformance/tests/milestones/m05.rs; no_agenda_symbols,
+scan_for_needle, new test the_token_sweep_skips_the_locked_corpus.
+```
 
 ## Open amendments outside this ledger
 
