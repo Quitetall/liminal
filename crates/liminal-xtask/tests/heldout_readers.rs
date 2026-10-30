@@ -34,21 +34,41 @@
 //! space are dropped, its last component is `corpora` in any ASCII case,
 //! alone or after a prefix such as `conformance/`, `!/` or `:(top,exclude)`.
 //! That covers `conformance/corpora`, with or without a trailing slash, and a
-//! bare `corpora` joined to the conformance crate's directory. A line is
-//! matched when it holds `corpora`, in any ASCII case, with no
+//! bare `corpora` joined to the conformance crate's directory. A path that
+//! goes below the corpora tree through a component that could be the locked
+//! directory reaches it too. So a literal is matched as well when one of its
+//! runs of non-white-space characters, without the quotes, parentheses,
+//! commas and semicolons around it, holds a `corpora` component, in any ASCII
+//! case, followed by a component that is not empty, and the open components
+//! after it (empty, `.`, `..`, or holding a glob metacharacter `*`, `?` or
+//! `[`, or a format placeholder `{`) run to the end of that path or include a
+//! glob or a placeholder: `conformance/corpora/*/x`,
+//! `conformance/corpora/{v}/x` and `conformance/corpora/..` match, while
+//! `conformance/corpora/dev/*` and `conformance/corpora/../x` do not. A line
+//! is matched when it holds `corpora`, in any ASCII case, with no
 //! `[A-Za-z0-9_.-]` before it and none after it once any `/` that follows is
-//! skipped. These mentions have a table of their own, keyed the same way.
+//! skipped, along with any `.` or `..` component after such a `/`. A glob or a
+//! placeholder after the `/` already ends the name. These mentions have a
+//! table of their own, keyed the same way.
 //!
 //! **What uses a locked path or a reader.** A new reader need not add a
 //! literal: it can reuse a constant that holds a locked path, or call a
 //! sanctioned reader. So every use of such a name is pinned as well: the
 //! consts and statics whose value holds a literal of either kind above, as the
-//! scan finds them, and the reader functions in `READER_FUNCTIONS`. A use is a
-//! path expression whose last segment is the name (a call's callee among
-//! them), a method call of that name, an identifier in a macro's tokens or an
-//! attribute's arguments, and a name that a format string in those tokens
-//! captures inline (`"{LOCKED_CORPUS}"`). A use is keyed by the file where it
-//! occurs, the enclosing item and the name, and its count is pinned. An item
+//! scan finds them, and the reader functions in `READER_FUNCTIONS`. The scan
+//! also finds a const or static that a macro's tokens declare, as in
+//! `lazy_static!`, `thread_local!` or a `macro_rules!` body: the name after
+//! `const`, `static`, `static ref` or `static mut` at the start of an item
+//! holds the literals up to that item's `;`. A use is a path expression whose
+//! last segment is the name (a call's callee among them), a method call of
+//! that name, an identifier in a macro's tokens or an attribute's arguments, a
+//! name that a format string in those tokens captures inline
+//! (`"{LOCKED_CORPUS}"`), and a name that a `use` imports, each name of a group
+//! included. `use path::name as alias` pins `alias` in that file, and a
+//! re-export (a `use` with a visibility written, as in `pub use` or
+//! `pub(crate) use`) pins it in every file; a re-export of that alias is
+//! followed in turn. A use is keyed by the file where it occurs, the
+//! enclosing item and the name as written, and its count is pinned. An item
 //! of the same name in another file is pinned as well.
 //!
 //! **Where the readers are.** Each reader's function must exist at the file
@@ -98,9 +118,9 @@
 //! view are:
 //!
 //! - a path built at run time from pieces none of which names the directory
-//!   or ends at the corpora tree, such as `join("conformance").join("corpora")`,
-//!   and a path read from input or handed in as an argument, as C7 and C8
-//!   take theirs;
+//!   or reaches the corpora tree, such as `join(["corp", "ora"].concat())` on
+//!   the conformance crate's directory, and a path read from input or handed
+//!   in as an argument, as C7 and C8 take theirs;
 //! - a path that `concat!` or a like macro assembles from pieces none of
 //!   which matches;
 //! - a script variable, or any value a script computes;
@@ -108,9 +128,16 @@
 //!   pipeline's `run`, which C1 and C8 call: only the functions in
 //!   `READER_FUNCTIONS` and the consts and statics the scan finds have their
 //!   uses pinned;
+//! - a pinned name bound to another name at run time, as in `let check =
+//!   verify_heldout_manifest;` or a const that holds it: the binding is
+//!   counted where it stands, and the later uses of `check` are not;
+//! - in a macro's tokens, a const or static whose name the macro takes as an
+//!   argument (`const $name: &str = ...`), and the alias of a `use ... as`,
+//!   whose original name is counted but whose later uses are not;
 //! - a walk from a higher ancestor, such as `conformance/` or the repository
-//!   root, which names neither the directory nor the corpora tree. The
-//!   exact-path skips listed below are what keep those walks out.
+//!   root, or through a glob or placeholder that stands for `corpora` itself
+//!   (`conformance/*/*`), none of which names the directory or the corpora
+//!   tree. The exact-path skips listed below are what keep those walks out.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -1459,6 +1486,98 @@ fn line_ends_at_the_corpora(line: &str) -> bool {
     })
 }
 
+/// Whether a path component holds a glob metacharacter (`*`, `?`, `[`) or a
+/// format placeholder (`{`), so that it may stand for any name, the locked
+/// directory's among them.
+fn wildcard_component(component: &str) -> bool {
+    component.contains(['*', '?', '[', '{'])
+}
+
+/// Whether a path component leaves open where the path goes: it is empty, `.`
+/// or `..`, or a wildcard.
+fn open_component(component: &str) -> bool {
+    component.is_empty() || component == "." || component == ".." || wildcard_component(component)
+}
+
+/// Whether a string literal's path goes below the corpora tree through a
+/// component that could be the locked directory. Each run of the literal's
+/// non-white-space characters is read as a path, without the quotes,
+/// parentheses, commas and semicolons around it, since a path in a message or
+/// in trace text ends at white space. A path matches when a `corpora`
+/// component, in any ASCII case, is followed by a component that is not empty,
+/// and the open components after `corpora` run to the end of the path or one
+/// of them is a wildcard. `conformance/corpora/*/x`,
+/// `conformance/corpora/{v}/x` and `conformance/corpora/..` match;
+/// `conformance/corpora/dev/*`, `conformance/corpora/../x` and the message
+/// "outside conformance/corpora/heldout: [...]" do not.
+fn literal_walks_below_the_corpora(value: &str) -> bool {
+    value.split_whitespace().any(|word| {
+        let path =
+            word.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '(' | ')' | ',' | ';'));
+        let components: Vec<&str> = path.split(['/', '\\']).collect();
+        components.iter().enumerate().any(|(index, component)| {
+            if !component.eq_ignore_ascii_case("corpora") {
+                return false;
+            }
+            let rest = &components[index + 1..];
+            let open = rest.iter().take_while(|next| open_component(next)).count();
+            rest[..open].iter().any(|next| wildcard_component(next))
+                || (open == rest.len() && rest.iter().any(|next| !next.is_empty()))
+        })
+    })
+}
+
+/// Whether a string literal reaches the locked directory through the corpora
+/// tree: its path ends there or goes below it through a wildcard.
+fn literal_reaches_the_corpora(value: &str) -> bool {
+    literal_ends_at_the_corpora(value) || literal_walks_below_the_corpora(value)
+}
+
+/// Whether a line of a script or other non-Rust file goes below the corpora
+/// tree through `.` or `..`: `corpora`, in any ASCII case, with no
+/// `[A-Za-z0-9_.-]` before it, then one or more `.` or `..` components, each
+/// after a `/`, and no `[A-Za-z0-9_.-]` after them once any `/` that follows
+/// is skipped. A glob or a placeholder after `corpora/` already ends the name
+/// for `line_ends_at_the_corpora`.
+fn line_walks_below_the_corpora(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.');
+    lower.match_indices("corpora").any(|(at, needle)| {
+        if at.checked_sub(1).is_some_and(|index| name(bytes[index])) {
+            return false;
+        }
+        let mut after = at + needle.len();
+        let mut dotted = false;
+        loop {
+            let slash = after;
+            while bytes.get(after) == Some(&b'/') {
+                after += 1;
+            }
+            let dots = bytes[after..]
+                .iter()
+                .take_while(|&&byte| byte == b'.')
+                .count();
+            if after == slash
+                || !(1..=2).contains(&dots)
+                || bytes.get(after + dots).copied().is_some_and(name)
+            {
+                break;
+            }
+            after += dots;
+            dotted = true;
+        }
+        dotted && !bytes.get(after).copied().is_some_and(name)
+    })
+}
+
+/// Whether a line of a script or other non-Rust file reaches the locked
+/// directory through the corpora tree: its path ends there or goes below it
+/// through `.` or `..`.
+fn line_reaches_the_corpora(line: &str) -> bool {
+    line_ends_at_the_corpora(line) || line_walks_below_the_corpora(line)
+}
+
 /// The names a format string captures inline, as in `"{LOCKED_CORPUS}"` or
 /// `"{name:?}"`. An escaped `{{` captures nothing.
 fn format_captures(text: &str) -> Vec<&str> {
@@ -1511,6 +1630,11 @@ struct Survey {
     holders: BTreeSet<String>,
     /// Uses of a pinned name.
     references: Referenced,
+    /// The aliases that `use ... as` gives a pinned name, by file.
+    aliases: BTreeMap<String, BTreeSet<String>>,
+    /// The aliases that a re-export (`pub use ... as`) gives a pinned name,
+    /// pinned in every file.
+    exported: BTreeSet<String>,
     /// Every fn's item path, by file.
     defined: BTreeSet<(String, String)>,
 }
@@ -1523,6 +1647,12 @@ struct Walk<'a> {
     /// The enclosing items, innermost last, each marked when it is a const or
     /// static.
     item: Vec<(String, bool)>,
+    /// The consts and statics that a macro's tokens declare, innermost last,
+    /// each while the tokens up to its `;` are walked.
+    declared: Vec<String>,
+    /// Whether the `use` being walked re-exports its names: it has a
+    /// visibility written.
+    exported: bool,
     /// The names whose uses are pinned.
     pinned: &'a BTreeSet<String>,
     survey: &'a mut Survey,
@@ -1554,11 +1684,13 @@ impl Walk<'_> {
 
     fn record(&mut self, line: usize, value: String) {
         let named = literal_names_the_locked_corpus(&value);
-        let parent = literal_ends_at_the_corpora(&value);
+        let parent = literal_reaches_the_corpora(&value);
         if !named && !parent {
             return;
         }
-        if let Some((name, true)) = self.item.last() {
+        if let Some(name) = self.declared.last() {
+            self.survey.holders.insert(name.clone());
+        } else if let Some((name, true)) = self.item.last() {
             self.survey.holders.insert(name.clone());
         }
         let key = (self.file.to_owned(), self.at());
@@ -1589,6 +1721,23 @@ impl Walk<'_> {
         self.survey.references.entry(key).or_default().push(line);
     }
 
+    /// Pins the alias that `use name as alias` gives a pinned name: in this
+    /// file, or in every file when the `use` re-exports it.
+    fn rename(&mut self, name: &str, alias: &str) {
+        if !self.pinned.contains(name) || alias == "_" {
+            return;
+        }
+        if self.exported {
+            self.survey.exported.insert(alias.to_owned());
+        } else {
+            self.survey
+                .aliases
+                .entry(self.file.to_owned())
+                .or_default()
+                .insert(alias.to_owned());
+        }
+    }
+
     fn record_token(&mut self, literal: &Literal) {
         let line = literal.span().start().line;
         match syn::Lit::new(literal.clone()) {
@@ -1612,9 +1761,11 @@ impl Walk<'_> {
     /// Walks a token stream syn leaves unparsed (a macro's body, an
     /// attribute's arguments), skipping doc comments, which reach a token
     /// stream as `#[doc = "..."]` or `#![doc = "..."]`. A `#[doc]` with any
-    /// other value is walked like the rest.
+    /// other value is walked like the rest. A const or static declared in the
+    /// tokens holds the literals up to its `;` (see `declaration`).
     fn scan_tokens(&mut self, tokens: TokenStream) {
         let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+        let depth = self.declared.len();
         let mut index = 0;
         while index < tokens.len() {
             match &tokens[index] {
@@ -1632,16 +1783,64 @@ impl Walk<'_> {
                         continue;
                     }
                 }
+                TokenTree::Punct(semicolon) if semicolon.as_char() == ';' => {
+                    self.declared.truncate(depth);
+                }
                 TokenTree::Group(group) => self.scan_tokens(group.stream()),
                 TokenTree::Literal(literal) => self.record_token(literal),
                 TokenTree::Ident(ident) => {
+                    if let Some((name, at)) = declaration(&tokens, index) {
+                        // The name is declared here, not used.
+                        self.declared.truncate(depth);
+                        self.declared.push(name);
+                        index = at + 1;
+                        continue;
+                    }
                     self.refer(&ident.to_string(), ident.span().start().line);
                 }
                 TokenTree::Punct(_) => {}
             }
             index += 1;
         }
+        self.declared.truncate(depth);
     }
+}
+
+/// The const or static that a macro's tokens declare at `index`, with the
+/// index of its name: `const NAME`, `static NAME`, `static ref NAME` or
+/// `static mut NAME` at the start of an item, that is after nothing, a `;`, a
+/// group (an attribute, `pub(crate)` or the item before) or `pub`. A const fn,
+/// a `*const` type, a `'static` lifetime and a const generic declare nothing.
+fn declaration(tokens: &[TokenTree], index: usize) -> Option<(String, usize)> {
+    let TokenTree::Ident(keyword) = &tokens[index] else {
+        return None;
+    };
+    if keyword != "const" && keyword != "static" {
+        return None;
+    }
+    let starts_an_item = match index.checked_sub(1).map(|before| &tokens[before]) {
+        None | Some(TokenTree::Group(_)) => true,
+        Some(TokenTree::Punct(punct)) => punct.as_char() == ';',
+        Some(TokenTree::Ident(ident)) => ident == "pub",
+        Some(TokenTree::Literal(_)) => false,
+    };
+    if !starts_an_item {
+        return None;
+    }
+    let mut at = index + 1;
+    if keyword == "static"
+        && matches!(tokens.get(at), Some(TokenTree::Ident(word)) if word == "ref" || word == "mut")
+    {
+        at += 1;
+    }
+    let Some(TokenTree::Ident(name)) = tokens.get(at) else {
+        return None;
+    };
+    let name = name.to_string();
+    if matches!(name.as_str(), "fn" | "unsafe" | "async" | "extern" | "_") {
+        return None;
+    }
+    Some((name, at))
 }
 
 /// Whether an attribute's tokens are `doc = "..."`, a doc comment's form.
@@ -1784,6 +1983,25 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         self.scan_tokens(node.tokens.clone());
     }
 
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        let exported = !matches!(node.vis, syn::Visibility::Inherited);
+        let outer = std::mem::replace(&mut self.exported, exported);
+        visit::visit_item_use(self, node);
+        self.exported = outer;
+    }
+
+    fn visit_use_name(&mut self, node: &'ast syn::UseName) {
+        self.refer(&node.ident.to_string(), node.ident.span().start().line);
+        visit::visit_use_name(self, node);
+    }
+
+    fn visit_use_rename(&mut self, node: &'ast syn::UseRename) {
+        let name = node.ident.to_string();
+        self.refer(&name, node.ident.span().start().line);
+        self.rename(&name, &node.rename.to_string());
+        visit::visit_use_rename(self, node);
+    }
+
     fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
         if let Some(last) = node.path.segments.last() {
             self.refer(&last.ident.to_string(), last.ident.span().start().line);
@@ -1819,6 +2037,8 @@ fn walk_file(file: &str, parsed: &syn::File, pinned: &BTreeSet<String>, survey: 
     Walk {
         file,
         item: Vec::new(),
+        declared: Vec::new(),
+        exported: false,
         pinned,
         survey,
     }
@@ -1840,9 +2060,25 @@ fn scan_rust(file: &str, source: &str, found: &mut Found) -> Result<(), syn::Err
     Ok(())
 }
 
-/// Walks Rust sources twice: once for the literals, the fns defined and the
-/// consts and statics that hold a matched literal, then for every use of
-/// those consts and statics and of `READER_FUNCTIONS`.
+/// The names whose uses are pinned in `file`: `READER_FUNCTIONS`, the consts
+/// and statics that hold a matched literal, every re-exported alias of one,
+/// and the aliases that `file` gives one.
+fn pinned_in(file: &str, survey: &Survey) -> BTreeSet<String> {
+    READER_FUNCTIONS
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(survey.holders.iter().cloned())
+        .chain(survey.exported.iter().cloned())
+        .chain(survey.aliases.get(file).into_iter().flatten().cloned())
+        .collect()
+}
+
+/// Walks Rust sources until the pinned names settle, then counts their uses.
+/// The first walk finds the literals, the fns defined and the consts and
+/// statics that hold a matched literal. The next walks find the aliases that
+/// a `use ... as` gives a pinned name, until one finds no new alias, since a
+/// re-export can rename an alias that another file re-exports. The last walk
+/// counts every use of the names pinned in each file.
 fn survey_rust(sources: &[(String, String)]) -> Result<Survey, String> {
     let parsed = sources
         .iter()
@@ -1856,14 +2092,28 @@ fn survey_rust(sources: &[(String, String)]) -> Result<Survey, String> {
     for (file, parsed) in &parsed {
         walk_file(file, parsed, &BTreeSet::new(), &mut survey);
     }
-    let pinned: BTreeSet<String> = READER_FUNCTIONS
-        .iter()
-        .map(|name| (*name).to_owned())
-        .chain(survey.holders.iter().cloned())
-        .collect();
+    loop {
+        let mut renames = Survey::default();
+        for (file, parsed) in &parsed {
+            walk_file(file, parsed, &pinned_in(file, &survey), &mut renames);
+        }
+        let mut grew = false;
+        for alias in renames.exported {
+            grew |= survey.exported.insert(alias);
+        }
+        for (file, aliases) in renames.aliases {
+            let known = survey.aliases.entry(file).or_default();
+            for alias in aliases {
+                grew |= known.insert(alias);
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
     let mut uses = Survey::default();
     for (file, parsed) in &parsed {
-        walk_file(file, parsed, &pinned, &mut uses);
+        walk_file(file, parsed, &pinned_in(file, &survey), &mut uses);
     }
     survey.references = uses.references;
     Ok(survey)
@@ -1891,7 +2141,7 @@ fn scan_lines(file: &str, text: &str, found: &mut Found) {
 
 fn survey_lines(file: &str, text: &str, survey: &mut Survey) {
     scan_lines(file, text, &mut survey.named);
-    scan_lines_by(file, text, line_ends_at_the_corpora, &mut survey.parents);
+    scan_lines_by(file, text, line_reaches_the_corpora, &mut survey.parents);
 }
 
 fn repository_root() -> std::path::PathBuf {
@@ -2552,4 +2802,267 @@ fn a_moved_or_renamed_reader_fails_the_definition_check() {
         "{}",
         problems[0]
     );
+}
+
+/// A `use` of a pinned name is a use where it stands, each name of a group
+/// included. `use ... as` pins the alias in its own file, and a re-export pins
+/// it in every file, through a re-export of that re-export too. A private
+/// alias stays in its file: `check` in c.rs is another name.
+#[test]
+fn a_renamed_or_re_exported_import_of_a_pinned_name_is_pinned() {
+    let sources = [
+        (
+            "c.rs",
+            "use crate::b::again;\nfn h(root: &Path) {\n    again(root);\n    check(root);\n}\n",
+        ),
+        (
+            "b.rs",
+            "pub use crate::a::no_aliases as again;\n\
+             fn g(root: &Path) {\n    crate::a::no_aliases(root);\n}\n",
+        ),
+        (
+            "a.rs",
+            r#"use crate::x::verify_heldout_manifest as check;
+use crate::harness::{collect_hashes, generate_heldout_manifest as generate};
+pub use crate::haq::verify_locked_corpus_has_no_aliases as no_aliases;
+use crate::slo::heldout_run as _;
+const LOCKED_CORPUS: &str = "conformance/corpora/heldout";
+fn f(root: &Path) {
+    check(..);
+    let _ = generate(root);
+    use self::LOCKED_CORPUS as LC;
+    let _ = root.join(LC);
+}
+"#,
+        ),
+    ];
+    let sources: Vec<(String, String)> = sources
+        .iter()
+        .map(|(file, source)| ((*file).to_owned(), (*source).to_owned()))
+        .collect();
+    let survey = survey_rust(&sources).expect("parse the fixture");
+    let counts: BTreeMap<(&str, &str, &str), usize> = survey
+        .references
+        .iter()
+        .map(|((file, at, name), lines)| ((file.as_str(), at.as_str(), name.as_str()), lines.len()))
+        .collect();
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            (("a.rs", "<file>", "collect_hashes"), 1),
+            (("a.rs", "<file>", "generate_heldout_manifest"), 1),
+            (("a.rs", "<file>", "heldout_run"), 1),
+            (("a.rs", "<file>", "verify_heldout_manifest"), 1),
+            (("a.rs", "<file>", "verify_locked_corpus_has_no_aliases"), 1),
+            (("a.rs", "f", "LC"), 1),
+            (("a.rs", "f", "LOCKED_CORPUS"), 1),
+            (("a.rs", "f", "check"), 1),
+            (("a.rs", "f", "generate"), 1),
+            (("b.rs", "<file>", "no_aliases"), 1),
+            (("b.rs", "g", "no_aliases"), 1),
+            (("c.rs", "<file>", "again"), 1),
+            (("c.rs", "h", "again"), 1),
+        ])
+    );
+}
+
+/// A path through a glob, a format placeholder, `.` or `..` below the corpora
+/// tree reaches the locked directory without naming it, so the scan takes it
+/// as a parent walk; a path through a plain name below the tree does not. A
+/// script line through a `.` or `..` component is taken too.
+#[test]
+fn a_wildcard_below_the_corpora_tree_is_a_parent_walk() {
+    let source = r#"
+fn walk(v: &str) {
+    let _ = glob("conformance/corpora/*/x");
+    let _ = format!("conformance/corpora/{v}/x");
+    let _ = Path::new("conformance/corpora/./[h]*");
+    let _ = Path::new("conformance/corpora/..");
+}
+fn stays(v: &str) {
+    let _ = glob("conformance/corpora/dev/*");
+    let _ = format!("conformance/corpora/dev/{v}");
+    let _ = Path::new("conformance/corpora/./dev");
+    let _ = Path::new("conformance/corpora/../x");
+}
+"#;
+    let survey = survey_rust(&[("x.rs".to_owned(), source.to_owned())]).expect("parse the fixture");
+    let parents: BTreeMap<&str, Vec<&str>> = survey
+        .parents
+        .iter()
+        .map(|((_, at), mentions)| {
+            (
+                at.as_str(),
+                mentions
+                    .iter()
+                    .map(|mention| mention.text.as_str())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        parents,
+        BTreeMap::from([(
+            "walk",
+            vec![
+                "conformance/corpora/*/x",
+                "conformance/corpora/{v}/x",
+                "conformance/corpora/./[h]*",
+                "conformance/corpora/..",
+            ]
+        )])
+    );
+
+    let mut scripts = Survey::default();
+    survey_lines(
+        "s.sh",
+        "find conformance/corpora/. -type f\nls conformance/corpora/../\n\
+         cat conformance/corpora/./dev/x\ncat conformance/corpora/../x\n",
+        &mut scripts,
+    );
+    let keys: Vec<&str> = scripts
+        .parents
+        .keys()
+        .map(|(_, line)| line.as_str())
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "find conformance/corpora/. -type f",
+            "ls conformance/corpora/../"
+        ]
+    );
+}
+
+/// A const or static that a macro's tokens declare holds the matched literals
+/// up to its `;`, as a syn-parsed one does: in `lazy_static!`,
+/// `thread_local!` and a `macro_rules!` body. A const fn, a `*const` type, a
+/// `'static` lifetime and a declaration with no matched literal declare no
+/// holder, and the declaration itself is not a use.
+#[test]
+fn a_const_or_static_a_macro_declares_is_a_holder() {
+    let source = r#"
+lazy_static! {
+    static ref P: &str = "conformance/corpora/heldout";
+    static ref Q: usize = 1;
+}
+thread_local! {
+    pub static T: RefCell<&'static str> = RefCell::new("conformance/corpora");
+}
+macro_rules! m {
+    () => {
+        const M: &str = "conformance/corpora/heldout/v1";
+        const fn n(_: *const u8) -> &'static str { "conformance/corpora/heldout" }
+    };
+}
+fn f() {
+    let _ = P.len();
+    T.with(|t| println!("{t}"));
+    m!();
+    let _ = (M, Q);
+}
+"#;
+    let survey = survey_rust(&[("x.rs".to_owned(), source.to_owned())]).expect("parse the fixture");
+    assert_eq!(
+        survey.holders,
+        BTreeSet::from(["M".to_owned(), "P".to_owned(), "T".to_owned()])
+    );
+    let counts: BTreeMap<(&str, &str), usize> = survey
+        .references
+        .iter()
+        .map(|((_, at, name), lines)| ((at.as_str(), name.as_str()), lines.len()))
+        .collect();
+    assert_eq!(
+        counts,
+        BTreeMap::from([(("f", "M"), 1), (("f", "P"), 1), (("f", "T"), 1)])
+    );
+}
+
+/// The parent matcher below the tree: a `corpora` component followed by open
+/// components that run to the end or hold a wildcard, never by a plain name
+/// first, and never a longer name or a word in a message.
+#[test]
+fn a_literal_walks_below_the_corpora_tree_only_through_a_wildcard() {
+    for below in [
+        "conformance/corpora/*/x",
+        "conformance/corpora/{v}/x",
+        "conformance/corpora/{}",
+        "conformance/corpora/?eldout/v1",
+        "conformance/corpora/[h]*/v1",
+        "conformance/corpora/.",
+        "conformance/corpora/..",
+        "conformance/corpora/./*",
+        "conformance/corpora//{v}",
+        "CONFORMANCE\\Corpora\\{version}\\x",
+        "{}/corpora/**/*.json",
+        "copy conformance/corpora/{v} first",
+        "openat(AT_FDCWD, \"{root}/conformance/corpora/{v}\", O_RDONLY) = 3",
+    ] {
+        assert!(
+            literal_walks_below_the_corpora(below),
+            "{below:?} walks below it"
+        );
+        assert!(literal_reaches_the_corpora(below), "{below:?} reaches it");
+    }
+    for not_below in [
+        "conformance/corpora/dev/*",
+        "conformance/corpora/dev/{v}",
+        "conformance/corpora/./dev",
+        "conformance/corpora/../x",
+        "conformance/corpora/heldout",
+        "conformance/corpora.md/*",
+        "conformance/{tree}/x",
+        "conformance/corpora/",
+        "the corpora are counted",
+        "outside the canonical conformance/corpora/heldout: [\"other/heldout\"]. ",
+        "4242 chdir(\"{root}/conformance/corpora/heldout\") = 0\n4242 openat(7, \"x.md\") = 8\n{exit}",
+    ] {
+        assert!(
+            !literal_walks_below_the_corpora(not_below),
+            "{not_below:?} does not walk below it"
+        );
+    }
+}
+
+/// The parent line matcher below the tree: `corpora`, then `.` or `..`
+/// components, each after a `/`, before a character that ends the name. A
+/// glob or a placeholder after the `/` already ends it.
+#[test]
+fn a_script_line_walks_below_the_corpora_tree_through_a_dot_component() {
+    for below in [
+        "find conformance/corpora/. -type f",
+        "ls conformance/corpora/../",
+        "tar cf x.tar conformance/corpora/./*",
+        "du -s CONFORMANCE/CORPORA/.",
+    ] {
+        assert!(
+            line_walks_below_the_corpora(below),
+            "{below:?} walks below it"
+        );
+        assert!(line_reaches_the_corpora(below), "{below:?} reaches it");
+    }
+    for not_below in [
+        "cat conformance/corpora/./dev/x",
+        "cat conformance/corpora/../x",
+        "ls conformance/corpora/.hidden",
+        "ls conformance/corpora/...",
+        "the corpora. end",
+        "corpora.md",
+    ] {
+        assert!(
+            !line_walks_below_the_corpora(not_below),
+            "{not_below:?} does not walk below it"
+        );
+    }
+    for wildcard in [
+        "ls conformance/corpora/*/x",
+        "ls conformance/corpora/{a,b}/x",
+        "ls conformance/corpora/$v/x",
+        "ls conformance/corpora/?eldout",
+    ] {
+        assert!(
+            line_reaches_the_corpora(wildcard),
+            "{wildcard:?} reaches it"
+        );
+    }
 }
