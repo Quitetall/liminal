@@ -471,6 +471,14 @@ const LISTED: &[Entry] = &[
         "C1 follow-up: an empty dir inside a fabricated locked corpus in a scratch tree",
     ),
     entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_locked_splice_off_a_char_boundary_quotes_no_content",
+        1,
+        Fixture,
+        "C1 replay: a fabricated locked corpus, in a scratch tree, of a trace whose splice cuts \
+         a character",
+    ),
+    entry(
         DEBT,
         "tests::the_meter_never_reads_the_locked_corpus",
         3,

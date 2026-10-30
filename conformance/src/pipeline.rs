@@ -260,8 +260,8 @@ fn holder_intervals(events: &[TraceEvent]) -> Vec<(u64, u64)> {
 ///
 /// # Errors
 /// Replay/setup/IO failures, or a structurally invalid trace (e.g. an edit
-/// on an unopened buffer, an out-of-bounds splice) — corpus defects fail
-/// loudly (D11.5 spirit).
+/// on an unopened buffer, a splice out of bounds or inside a character) —
+/// corpus defects fail loudly (D11.5 spirit).
 pub fn replay_trace(trace: &Trace) -> anyhow::Result<TraceReplay> {
     replay_trace_in(trace, ReplayScratch::Retainable)
 }
@@ -378,6 +378,15 @@ fn replay_trace_in(trace: &Trace, scratch: ReplayScratch) -> anyhow::Result<Trac
                     start <= end && end <= old.len(),
                     "buffer_edit splice out of bounds ({start}..{end} of {})",
                     old.len()
+                );
+                // A splice inside a character would panic on the slices
+                // below, and the panic message quotes from the buffer, which
+                // is the trace's own text. Brian ruled on 2026-10-30, "Error,
+                // all corpora (Recommended)": it is a corpus defect like the
+                // one above, and its error quotes no text.
+                anyhow::ensure!(
+                    old.is_char_boundary(start) && old.is_char_boundary(end),
+                    "buffer_edit at bytes {start}..{end} does not fall on character boundaries"
                 );
                 let new = format!("{}{}{}", &old[..start], insert, &old[end..]);
                 runner.step(&step(
@@ -1226,5 +1235,106 @@ mod tests {
             !path.as_str().contains(SENTINEL),
             "a locked trace's replay workspace is named by its trace id: {path}"
         );
+    }
+
+    /// The two-byte character every splice test below cuts. On the pinned
+    /// toolchain a slice that cuts a character panics with a message quoting
+    /// that character; older toolchains quoted up to 256 bytes of the string.
+    const CUT: char = 'é';
+
+    /// The trace file every splice test below writes.
+    fn splice_file() -> String {
+        format!("{SECRET_NAME}.trace.ndjson")
+    }
+
+    /// A valid trace that opens `notes.md`, whose bytes are the sentinel,
+    /// [`CUT`] and a newline, and splices `start..end` of it.
+    fn splice_trace(start: usize, end: usize) -> String {
+        let header = HEADER.replace("hello", &format!("{SENTINEL}{CUT}"));
+        format!(
+            "{header}\n{{\"type\":\"buffer_open\",\"at\":0,\"session\":\"s\",\"client\":\"c\",\
+             \"buffer\":\"b\",\"path\":\"notes.md\"}}\n{{\"type\":\"buffer_edit\",\"at\":1,\
+             \"session\":\"s\",\"buffer\":\"b\",\"range\":{{\"start\":{start},\"end\":{end}}},\
+             \"insert\":\"x\"}}\n"
+        )
+    }
+
+    /// Splices of [`splice_trace`]'s buffer that pass the bounds check but
+    /// cut its [`CUT`]: at both ends, at the end only, and at the start only.
+    fn off_boundary_splices() -> [(usize, usize); 3] {
+        let (from, to) = (SENTINEL.len(), SENTINEL.len() + CUT.len_utf8());
+        [(from + 1, from + 1), (from, from + 1), (from + 1, to)]
+    }
+
+    /// Runs `f`, failing the test if it panics; the panic hook has printed
+    /// the panic's own message by then.
+    fn without_panic<T>(what: &str, f: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+            .unwrap_or_else(|_| panic!("{what} panicked instead of returning an error"))
+    }
+
+    /// Brian ruled on 2026-10-30, "Error, all corpora (Recommended)": a
+    /// `buffer_edit` whose range is in bounds but falls inside a character
+    /// is a replay error for every corpus, not a panic, whose message would
+    /// quote from the buffer. The error quotes no text, and outside a locked
+    /// corpus `run` still names the trace.
+    #[test]
+    fn a_splice_off_a_char_boundary_is_an_error_not_a_panic() {
+        for (start, end) in off_boundary_splices() {
+            let expected = format!(
+                "buffer_edit at bytes {start}..{end} does not fall on character boundaries"
+            );
+            let ndjson = splice_trace(start, end);
+            let trace = Trace::parse(&ndjson).expect("the splice trace parses");
+            let err = without_panic("replay_trace", || replay_trace(&trace))
+                .expect_err("a splice off a char boundary fails the replay");
+            assert_eq!(format!("{err:#}"), expected, "{start}..{end}: replay_trace");
+
+            let scratch = liminal_scratch::ScratchDir::new("pipeline-splice").expect("scratch dir");
+            let corpus = corpus_holding(&scratch, "dev", &splice_file(), ndjson.as_bytes());
+            let path = corpus.join(splice_file());
+            let err = without_panic("run", || run(&corpus, "external-file"))
+                .expect_err("a splice off a char boundary fails the run");
+            assert_eq!(
+                format!("{err:#}"),
+                format!("{path}: replay failed: {expected}"),
+                "{start}..{end}: run names the unlocked trace and the splice"
+            );
+            let shown = renderings(&err);
+            assert!(
+                !shown.contains(SENTINEL) && !shown.contains(CUT),
+                "{start}..{end}: the splice error quotes the buffer:\n{shown}"
+            );
+        }
+    }
+
+    /// The same splices in a locked corpus: `run` reports the error every
+    /// failed locked replay gets, naming the trace by position and quoting
+    /// nothing (ADR-0028, C1 and C8), where the panic quoted from the buffer.
+    #[test]
+    fn a_locked_splice_off_a_char_boundary_quotes_no_content() {
+        let label = "heldout/v9";
+        for (start, end) in off_boundary_splices() {
+            let scratch =
+                liminal_scratch::ScratchDir::new("pipeline-locked-splice").expect("scratch dir");
+            let ndjson = splice_trace(start, end);
+            let corpus = corpus_holding(&scratch, label, &splice_file(), ndjson.as_bytes());
+            let err = without_panic("run", || run(&corpus, "external-file"))
+                .expect_err("a splice off a char boundary fails the run");
+            let shown = renderings(&err);
+            assert!(
+                !shown.contains(SECRET_NAME) && !shown.contains(SENTINEL) && !shown.contains(CUT),
+                "{start}..{end}: a locked splice's error names its trace or quotes it:\n{shown}"
+            );
+            assert_eq!(
+                format!("{err:#}"),
+                format!(
+                    "trace 1 of 1 in {label}: replay failed (detail withheld: the corpus is \
+                     locked, ADR-0028)"
+                ),
+                "{start}..{end}: the locked splice's error is one line"
+            );
+            assert_no_byte_list_and_no_source(&err, "replay failed");
+        }
     }
 }
