@@ -10705,7 +10705,11 @@ fn verify_mutant_source_coordinates(root: &Utf8Path, packet: &Packet) -> Result<
 /// AM-S0.3 C4 guard: a directory named `heldout` in any ASCII case outside the
 /// canonical corpus, or a symlink of that name that does not resolve into it,
 /// is refused by its path. The directory is never entered; the symlink is
-/// resolved only to tell it from an alias, and what it names is never listed.
+/// resolved only to tell it from an alias, and what it names is never listed
+/// or walked. A heldout-named symlink, like a directory, is refused only when
+/// it lies outside the canonical corpus (`!path.starts_with(locked)`), so the
+/// misplaced refusal never names a path inside the canonical corpus. One that
+/// lies inside the canonical corpus and leads out of it is not refused.
 /// Known gaps, not closed here:
 ///
 /// - A copy under any directory named `target` or `.git` is not seen: the
@@ -10713,6 +10717,10 @@ fn verify_mutant_source_coordinates(root: &Utf8Path, packet: &Packet) -> Result<
 /// - A renamed copy (`heldout.bak`, `held-out`, a bare `v1/`) is not
 ///   detected. The guard is name-based, and its inodes are its own.
 /// - A directory whose path is not UTF-8 is neither walked nor refused.
+/// - A symlink of any other name that does not resolve into the canonical
+///   corpus, including one that points at a directory above an out-of-tree
+///   copy, is neither walked nor refused: the guard sees only the link's own
+///   name.
 fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
     use std::os::unix::fs::MetadataExt as _;
     let locked = root.join("conformance/corpora/heldout");
@@ -10785,8 +10793,9 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
             // checkout passed and this walk listed every entry in it. An entry
             // named `heldout` in any case, outside the canonical one, is
             // refused by its path: a directory is never entered, so nothing in
-            // it is listed or stat'ed, and a symlink is never followed. The
-            // canonical corpus, and everything under it, is walked as before.
+            // it is listed or stat'ed, and a symlink is resolved, never listed
+            // or walked. The canonical corpus, and everything under it, is
+            // walked as before.
             let misplaced_name = !path.starts_with(&locked)
                 && path
                     .file_name()
@@ -20228,7 +20237,7 @@ mod tests {
     /// scan and the walk listed every entry in it. A directory named `heldout`
     /// in any case, outside the canonical place, is refused by its path alone
     /// and never entered. So is a symlink of that name that does not resolve
-    /// into the canonical corpus, and it is never followed.
+    /// into the canonical corpus, and it is resolved, never listed or walked.
     ///
     /// Scratch fixtures only; the real corpus is never touched. The refused
     /// directories, a directory inside the copy, and the directory the symlink
@@ -20292,7 +20301,7 @@ mod tests {
 
         // A symlink named `heldout` that leads out of the canonical corpus is
         // refused like a copy. The directory it names lies outside the walked
-        // tree and is sealed, so following the link trips the read error.
+        // tree and is sealed, so a walk through the link trips the read error.
         let linked = liminal_scratch::ScratchDir::new("haq-heldout-symlink").expect("scratch");
         let tree = linked.path().join("tree");
         let outside = linked.path().join("outside");
@@ -20333,11 +20342,11 @@ mod tests {
     }
 
     /// AM-S0.3 C4 guard follow-up: the misplaced refusal's form is pinned. It
-    /// names each directory by its repository-relative path, never by the
-    /// checkout's absolute one, after its count. When an alias is found as
-    /// well, the alias refusal comes first and the two are joined by "; ". A
-    /// symlink named `heldout` that resolves into the canonical corpus stays
-    /// an alias and is not counted as misplaced.
+    /// names each directory by its repository-relative path, after its count,
+    /// and holds no copy of the scratch root's absolute path. When an alias is
+    /// found as well, the alias refusal comes first and the two are joined by
+    /// "; ". A symlink named `heldout` that resolves into the canonical corpus
+    /// stays an alias and is not counted as misplaced.
     ///
     /// Scratch fixtures only; the real corpus is never touched.
     #[test]
