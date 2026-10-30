@@ -134,6 +134,10 @@
 > -
 - doc:docs/adr/0027-admit-vstd-with-default-features-off.md · document · - · 0027. Admit vstd with its default features off · docs/adr/0027-admit-vstd-with-default-features-off.md:1
 
+## docs/adr/0028-name-the-closed-list-of-held-out-readers.md
+> -
+- doc:docs/adr/0028-name-the-closed-list-of-held-out-readers.md · document · - · 0028. Name the closed list of held-out corpus readers · docs/adr/0028-name-the-closed-list-of-held-out-readers.md:1
+
 ## docs/adr/README.md
 > -
 - doc:docs/adr/README.md · document · - · Architecture Decision Records · docs/adr/README.md:1
@@ -369,6 +373,10 @@
 ## docs/execution/rulings/R-008-a-ruling-answers-a-claim-within-its-file.md
 > -
 - doc:docs/execution/rulings/R-008-a-ruling-answers-a-claim-within-its-file.md · document · - · R-008 — a file-scoped ruling is RISK-004, disclosed, not a defect · docs/execution/rulings/R-008-a-ruling-answers-a-claim-within-its-file.md:1
+
+## docs/execution/stages/S0-dormancy.md
+> -
+- doc:docs/execution/stages/S0-dormancy.md · document · - · S0 step 3: HAQP dormancy record · docs/execution/stages/S0-dormancy.md:1
 
 ## docs/execution/template.md
 > -
