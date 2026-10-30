@@ -327,6 +327,13 @@ const LISTED: &[Entry] = &[
         "C1 fix: inputs to locked_label, and the labels it must yield",
     ),
     entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_trace_is_locked_by_its_corpus_or_its_own_directory",
+        9,
+        Text,
+        "C1 follow-up: inputs to trace_lock, and the labels it must yield",
+    ),
+    entry(
         "conformance/src/slo.rs",
         "tests::perfect",
         1,
@@ -389,6 +396,21 @@ const LISTED: &[Entry] = &[
         1,
         Fixture,
         "C1 fix: a fabricated locked corpus of failing traces in a scratch tree",
+    ),
+    entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_locked_trace_below_an_unlocked_root_names_no_trace_and_quotes_no_content",
+        1,
+        Fixture,
+        "C1 follow-up: a fabricated locked corpus of failing traces below an unlocked root \
+         in a scratch tree",
+    ),
+    entry(
+        "conformance/src/pipeline.rs",
+        "tests::an_empty_measurement_names_a_locked_corpus_by_its_label_only",
+        1,
+        Fixture,
+        "C1 follow-up: an empty dir inside a fabricated locked corpus in a scratch tree",
     ),
     entry(
         DEBT,

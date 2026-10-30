@@ -33,6 +33,12 @@
 //! not accumulate. Directory paths are always printed when retained, so a
 //! failing run says where its evidence went.
 //!
+//! One kind of directory is exempt. [`ScratchDir::new_unretained`] makes one
+//! whose contents must not outlive their use, such as a replay workspace
+//! holding a locked corpus's trace (ADR-0028). It is deleted on drop whatever
+//! happened, a panic and `LIMINAL_KEEP_SCRATCH` included, and nothing printed
+//! names it.
+//!
 //! # Known limit
 //!
 //! `Drop` does not run when a process is killed or aborts. The crash-injection
@@ -60,6 +66,9 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 pub struct ScratchDir {
     path: Utf8PathBuf,
     keep: bool,
+    /// False for [`ScratchDir::new_unretained`]: deleted on drop whatever
+    /// happened.
+    retainable: bool,
 }
 
 impl ScratchDir {
@@ -68,6 +77,26 @@ impl ScratchDir {
     /// # Errors
     /// If the directory cannot be created.
     pub fn new(label: &str) -> std::io::Result<Self> {
+        Self::create(label, true)
+    }
+
+    /// Create a fresh scratch directory tagged with `label` that is never
+    /// retained. Dropping it deletes it even while the thread is panicking
+    /// and even with [`KEEP_ENV`] set, [`ScratchDir::keep`] has no effect on
+    /// it, and nothing this crate prints names it. It is for contents that
+    /// must not outlive their use, such as a replay workspace holding a
+    /// locked corpus's trace (ADR-0028). Anyone who lists the temp dir sees
+    /// its name while it exists, so `label` should name nothing in it. Like
+    /// any scratch dir, it is left behind by a process that is killed or
+    /// aborts (see the known limit above).
+    ///
+    /// # Errors
+    /// If the directory cannot be created.
+    pub fn new_unretained(label: &str) -> std::io::Result<Self> {
+        Self::create(label, false)
+    }
+
+    fn create(label: &str, retainable: bool) -> std::io::Result<Self> {
         let base = Utf8PathBuf::from_path_buf(std::env::temp_dir()).map_err(|path| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -87,7 +116,11 @@ impl ScratchDir {
         // anyway so a stale world can never be mistaken for a fresh one.
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
-        Ok(Self { path, keep: false })
+        Ok(Self {
+            path,
+            keep: false,
+            retainable,
+        })
     }
 
     /// The directory's path.
@@ -96,7 +129,8 @@ impl ScratchDir {
         &self.path
     }
 
-    /// Retain this directory even if the run succeeds.
+    /// Retain this directory even if the run succeeds. Has no effect on a
+    /// directory from [`ScratchDir::new_unretained`].
     pub fn keep(&mut self) {
         self.keep = true;
     }
@@ -110,6 +144,12 @@ impl ScratchDir {
 
 impl Drop for ScratchDir {
     fn drop(&mut self) {
+        // An unretained directory's contents must not outlive their use, so
+        // it goes whatever happened, and nothing names it.
+        if !self.retainable {
+            let _ = std::fs::remove_dir_all(&self.path);
+            return;
+        }
         // A panicking test keeps its evidence. This is the whole reason the
         // directories were never deleted in the first place, and it costs
         // nothing to preserve.
@@ -189,6 +229,123 @@ mod tests {
              discarding the evidence a failed replay exists to provide"
         );
         std::fs::remove_dir_all(&path).expect("clean up the selftest");
+    }
+
+    /// An unretained directory is deleted even by a failing run: its
+    /// contents, such as a locked corpus's trace, must not outlive their use.
+    #[test]
+    fn an_unretained_dir_is_removed_even_while_panicking() {
+        let captured = std::sync::Mutex::new(None);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let dir = ScratchDir::new_unretained("selftest-unretained-panic").expect("create");
+            std::fs::write(dir.join("world.txt"), b"withheld").expect("write");
+            *captured.lock().expect("lock") = Some(dir.path().to_owned());
+            panic!("deliberate failure, so `Drop` runs while panicking");
+        }));
+        assert!(result.is_err(), "the closure must panic");
+
+        let path = captured
+            .lock()
+            .expect("lock")
+            .clone()
+            .expect("the scratch path was recorded before the panic");
+        let survived = path.exists();
+        if survived {
+            std::fs::remove_dir_all(&path).expect("clean up the selftest");
+        }
+        assert!(
+            !survived,
+            "unretained scratch at {path} survived a panicking run"
+        );
+    }
+
+    /// Set in a child run of a keep-env test below. Edition 2024 makes
+    /// `std::env::set_var` unsafe and the workspace forbids unsafe code, so
+    /// a test cannot set [`KEEP_ENV`] for itself: it runs itself again in a
+    /// child process with the variable set.
+    const CHILD_ENV: &str = "LIMINAL_SCRATCH_SELFTEST_CHILD";
+
+    /// Precedes the child's scratch path on its stdout.
+    const CHILD_PATH: &str = "selftest scratch at: ";
+
+    /// In a child run (`CHILD_ENV` set): creates a scratch dir with
+    /// `create`, writes a file into it, prints its path, drops it and
+    /// returns true. Otherwise returns false.
+    fn ran_as_child(create: impl FnOnce() -> std::io::Result<ScratchDir>) -> bool {
+        if std::env::var_os(CHILD_ENV).is_none() {
+            return false;
+        }
+        let dir = create().expect("create");
+        std::fs::write(dir.join("world.txt"), b"content").expect("write");
+        println!("\n{CHILD_PATH}{dir}");
+        true
+    }
+
+    /// Runs `test`, a test in this binary, again in a child process with
+    /// [`KEEP_ENV`] set. Returns the path of the scratch dir the child
+    /// dropped, and the child's stderr.
+    fn rerun_with_keep_env(test: &str) -> (Utf8PathBuf, String) {
+        let exe = std::env::current_exe().expect("this test binary");
+        let output = std::process::Command::new(exe)
+            .args([test, "--exact", "--nocapture", "--test-threads=1"])
+            .env(KEEP_ENV, "1")
+            .env(CHILD_ENV, "1")
+            .output()
+            .expect("run the child");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(
+            output.status.success(),
+            "the child run of {test} failed:\n{stdout}\n{stderr}"
+        );
+        let Some((_, path)) = stdout.lines().find_map(|line| line.split_once(CHILD_PATH)) else {
+            panic!("the child run of {test} printed no scratch path:\n{stdout}");
+        };
+        (Utf8PathBuf::from(path.trim_end()), stderr)
+    }
+
+    /// With `LIMINAL_KEEP_SCRATCH` set an unretained directory is still
+    /// deleted, and nothing printed names it.
+    #[test]
+    fn an_unretained_dir_is_removed_and_unnamed_with_the_keep_env_set() {
+        if ran_as_child(|| ScratchDir::new_unretained("selftest-unretained-keep")) {
+            return;
+        }
+        let (path, stderr) = rerun_with_keep_env(
+            "tests::an_unretained_dir_is_removed_and_unnamed_with_the_keep_env_set",
+        );
+        let survived = path.exists();
+        if survived {
+            std::fs::remove_dir_all(&path).expect("clean up the selftest");
+        }
+        assert!(
+            !survived,
+            "unretained scratch at {path} survived with {KEEP_ENV} set"
+        );
+        assert!(
+            !stderr.contains(path.as_str()),
+            "the child's stderr names its unretained scratch:\n{stderr}"
+        );
+    }
+
+    /// The default is unchanged: with `LIMINAL_KEEP_SCRATCH` set, a passing
+    /// run keeps its scratch dir and prints where.
+    #[test]
+    fn a_dir_is_kept_and_named_with_the_keep_env_set() {
+        if ran_as_child(|| ScratchDir::new("selftest-keep-env")) {
+            return;
+        }
+        let (path, stderr) =
+            rerun_with_keep_env("tests::a_dir_is_kept_and_named_with_the_keep_env_set");
+        let kept = path.is_dir();
+        if kept {
+            std::fs::remove_dir_all(&path).expect("clean up the selftest");
+        }
+        assert!(kept, "scratch at {path} was deleted with {KEEP_ENV} set");
+        assert!(
+            stderr.contains(&format!("scratch retained: {path}")),
+            "the child did not print where it kept its scratch:\n{stderr}"
+        );
     }
 
     #[test]
