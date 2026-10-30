@@ -1838,10 +1838,14 @@ const TRACE_SCAN_READ: usize = 1 << 22;
 /// scan decodes the zstd ones and refuses the rest.
 const TRACE_COMPRESSION_SUFFIXES: [&str; 6] = [".zst", ".zstd", ".gz", ".xz", ".bz2", ".lz4"];
 
+/// The index mode of a symbolic link, as `git ls-files -s` prints it.
+const SYMLINK_MODE: &str = "120000";
+
 /// The allowed archives the guard need not scan again, by path and the blob id
 /// the index held when they were scanned. The guard skips an archive pinned
 /// here at the blob the index holds now and scans every other allowed archive
-/// in full; `every_pinned_access_archive_is_in_the_index_at_its_blob` fails
+/// in full, from the blob the index holds, so a pin and a scan vouch for the
+/// same bytes; `every_pinned_access_archive_is_in_the_index_at_its_blob` fails
 /// when a pin no longer matches the index. To re-pin, drop the pin, let the
 /// guard scan the archive in full, and pin its blob again only if it passes.
 const SCANNED_CLEAN_ACCESS_ARCHIVES: &[(&str, &str)] = &[
@@ -1887,11 +1891,11 @@ enum TraceArchive {
     Misplaced,
 }
 
-/// A trace archive is a file whose name, in any ASCII case, ends in `.trace`
-/// or `.strace` once at most one compression suffix and then at most one
-/// all-digit `.<pid>` suffix (as `strace -ff` writes) are stripped, or whose
-/// name starts with `strace` and has the extension `.log`, `.txt` or `.out`.
-/// A labeled `.trace.ndjson` fixture is not one.
+/// A trace archive is a file whose name, in any ASCII case, once at most one
+/// compression suffix and then at most one all-digit `.<pid>` suffix (as
+/// `strace -ff` writes) are stripped, ends in `.trace` or `.strace`, or starts
+/// with `strace` and has the extension `.log`, `.txt` or `.out`. So
+/// `strace.log.12345.zst` is one. A labeled `.trace.ndjson` fixture is not.
 fn classify_trace_archive(path: &str) -> TraceArchive {
     let name = path
         .rsplit_once('/')
@@ -1905,8 +1909,8 @@ fn classify_trace_archive(path: &str) -> TraceArchive {
         .rsplit_once('.')
         .filter(|(_, pid)| !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit()))
         .map_or(unpacked, |(stem, _)| stem);
-    let strace_log = name.starts_with("strace")
-        && name
+    let strace_log = traced.starts_with("strace")
+        && traced
             .rsplit_once('.')
             .is_some_and(|(_, extension)| matches!(extension, "log" | "txt" | "out"));
     let archive = [".trace", ".strace"]
@@ -1921,11 +1925,23 @@ fn classify_trace_archive(path: &str) -> TraceArchive {
     }
 }
 
-/// Opens one archive for the scan: zstd-decoded when its name ends in `.zst`
-/// or `.zstd`, in any ASCII case, and read as it is when it carries no
+/// How the guard sees one index entry: as [`classify_trace_archive`] sees its
+/// path, except that an allowed archive whose index mode is [`SYMLINK_MODE`]
+/// is refused as misplaced. A symbolic link's blob is only its target, and the
+/// bytes it stands for lie wherever that points, so the guard never opens it.
+fn classify_trace_archive_entry(path: &str, mode: &str) -> TraceArchive {
+    match classify_trace_archive(path) {
+        TraceArchive::Allowed if mode == SYMLINK_MODE => TraceArchive::Misplaced,
+        verdict => verdict,
+    }
+}
+
+/// Whether the scan zstd-decodes an archive named `path`: yes when the name
+/// ends in `.zst` or `.zstd`, in any ASCII case, and no when it carries no
 /// compression suffix. The scan has no decoder for the other suffixes, so an
-/// archive under one fails the guard instead of passing on compressed bytes.
-fn trace_archive_reader(path: &std::path::Path) -> Box<dyn std::io::Read> {
+/// archive under one fails the guard, before anything is opened, instead of
+/// passing on compressed bytes.
+fn trace_archive_is_zstd(path: &std::path::Path) -> bool {
     let name = path.to_string_lossy().to_ascii_lowercase();
     let compression = TRACE_COMPRESSION_SUFFIXES
         .into_iter()
@@ -1937,22 +1953,79 @@ fn trace_archive_reader(path: &std::path::Path) -> Box<dyn std::io::Read> {
             path.display()
         );
     }
-    let file = std::fs::File::open(path)
-        .unwrap_or_else(|error| panic!("{}: cannot open: {error}", path.display()));
-    if compression.is_some() {
+    compression.is_some()
+}
+
+/// The bytes the scan reads from the archive named `path`, given its stored
+/// bytes: zstd-decoded when `zstd_coded`, as they are otherwise.
+fn trace_archive_decoder(
+    path: &std::path::Path,
+    zstd_coded: bool,
+    stored: impl std::io::Read + 'static,
+) -> Box<dyn std::io::Read> {
+    if zstd_coded {
         Box::new(
-            zstd::stream::read::Decoder::new(file)
+            zstd::stream::read::Decoder::new(stored)
                 .unwrap_or_else(|error| panic!("{}: not zstd: {error}", path.display())),
         )
     } else {
-        Box::new(file)
+        Box::new(stored)
     }
+}
+
+/// Opens one archive file for the scan, decoded as [`trace_archive_is_zstd`]
+/// decides. The guard reads index blobs instead
+/// ([`locked_corpus_mentions_in_blob`]); the scan's own tests read scratch
+/// files through this.
+fn trace_archive_reader(path: &std::path::Path) -> Box<dyn std::io::Read> {
+    let zstd_coded = trace_archive_is_zstd(path);
+    let file = std::fs::File::open(path)
+        .unwrap_or_else(|error| panic!("{}: cannot open: {error}", path.display()));
+    trace_archive_decoder(path, zstd_coded, file)
 }
 
 /// How often one archive names the locked corpus: [`locked_corpus_tokens`] at
 /// the production read size, on the bytes [`trace_archive_reader`] yields.
 fn locked_corpus_mentions(path: &std::path::Path) -> usize {
     locked_corpus_tokens(trace_archive_reader(path), TRACE_SCAN_READ, path)
+}
+
+/// How often the allowed archive `path` names the locked corpus in the blob
+/// `blob` of the repository at `root`: [`locked_corpus_tokens`] at the
+/// production read size, on the bytes `git cat-file blob` streams, decoded as
+/// the archive's name says. The guard's pins name index blobs, so its scan
+/// reads them too and never the work tree: a pin and a scan vouch for the same
+/// bytes. A failed `git cat-file` fails the guard instead of counting nothing.
+fn locked_corpus_mentions_in_blob(root: &std::path::Path, path: &str, blob: &str) -> usize {
+    let label = std::path::Path::new(path);
+    let zstd_coded = trace_archive_is_zstd(label);
+    let mut cat_file = git_at(root)
+        .args(["cat-file", "blob", blob])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{path}: cannot run git cat-file: {error}"));
+    let stored = cat_file
+        .stdout
+        .take()
+        .expect("git cat-file's stdout is piped");
+    // The scan reads the stream to its end, so git is not left blocked on a
+    // full pipe when it is waited for.
+    let mentions = locked_corpus_tokens(
+        trace_archive_decoder(label, zstd_coded, stored),
+        TRACE_SCAN_READ,
+        label,
+    );
+    let finished = cat_file
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("{path}: git cat-file did not finish: {error}"));
+    assert!(
+        finished.status.success(),
+        "{path}: git cat-file blob {blob} failed: {}",
+        String::from_utf8_lossy(&finished.stderr)
+    );
+    mentions
 }
 
 /// How often a stream names the locked corpus: each occurrence of the token
@@ -2074,29 +2147,32 @@ fn pinned_clean(path: &str, index_blobs: &std::collections::BTreeMap<String, Str
     })
 }
 
-/// AM-S0.3 B20 (ADR-0023 item 10, ADR-0028): no trace archive is tracked
-/// outside the frozen fuzz access evidence. An strace of a run that walked
-/// `conformance/corpora/heldout/` records its entry names and sizes, so an
-/// archive anywhere else is a copy of them outside the closed list of readers;
-/// the review lanes in docs/execution/reviews held five until S0 removed them.
-/// The archives that stay must not name the locked corpus either. One pinned
-/// in [`SCANNED_CLEAN_ACCESS_ARCHIVES`] at the blob the index holds was scanned
-/// clean when it was pinned and is skipped; any other is scanned in full, and
-/// the test says so on stderr. The listings read the index only, with the
-/// corpus excluded, and a failure names paths and match counts, never content.
-#[test]
-fn no_trace_archive_is_tracked_outside_the_frozen_access_evidence() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+/// `git` at `root` with no inherited `GIT_*` variable, so that it reads the
+/// repository there and no other.
+fn git_at(root: &std::path::Path) -> Command {
     let mut command = Command::new("git");
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") {
             command.env_remove(key);
         }
     }
-    let output = command
-        .current_dir(&root)
+    command.current_dir(root);
+    command
+}
+
+/// What the trace-archive guard finds in the index of the repository at
+/// `root`: the archives it refuses (tracked outside [`TRACE_ARCHIVE_HOME`], or
+/// a symbolic link there), and the allowed archives whose index blob names
+/// the locked corpus, with their match counts. The listing reads the index
+/// only, with the corpus excluded, and gives each entry's mode and blob. An
+/// allowed archive pinned in [`SCANNED_CLEAN_ACCESS_ARCHIVES`] at the blob the
+/// index holds was scanned clean when it was pinned and is skipped; any other
+/// is scanned in full from its index blob, and stderr says so.
+fn trace_archive_findings(root: &std::path::Path) -> (Vec<String>, Vec<(String, usize)>) {
+    let output = git_at(root)
         .args([
             "ls-files",
+            "-s",
             "-z",
             "--",
             ":(top,exclude)conformance/corpora/heldout",
@@ -2108,26 +2184,52 @@ fn no_trace_archive_is_tracked_outside_the_frozen_access_evidence() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let index_blobs = access_archive_blobs(&root);
+    let index_blobs = access_archive_blobs(root);
     let mut misplaced = Vec::new();
     let mut naming_the_corpus = Vec::new();
-    for path in output.stdout.split(|&byte| byte == 0) {
-        let path = String::from_utf8_lossy(path);
-        match classify_trace_archive(&path) {
+    for entry in output.stdout.split(|&byte| byte == 0) {
+        if entry.is_empty() {
+            continue;
+        }
+        let entry = String::from_utf8_lossy(entry);
+        let (status, path) = entry
+            .split_once('\t')
+            .unwrap_or_else(|| panic!("not a `git ls-files -s` entry: {entry:?}"));
+        let mut fields = status.split(' ');
+        let (Some(mode), Some(blob)) = (fields.next(), fields.next()) else {
+            panic!("not a `git ls-files -s` entry: {entry:?}");
+        };
+        match classify_trace_archive_entry(path, mode) {
             TraceArchive::No => {}
-            TraceArchive::Misplaced => misplaced.push(path.into_owned()),
-            TraceArchive::Allowed if pinned_clean(&path, &index_blobs) => {}
+            TraceArchive::Misplaced => misplaced.push(path.to_owned()),
+            TraceArchive::Allowed if pinned_clean(path, &index_blobs) => {}
             TraceArchive::Allowed => {
-                let mentions = locked_corpus_mentions(&root.join(&*path));
+                let mentions = locked_corpus_mentions_in_blob(root, path, blob);
                 eprintln!(
                     "{path}: not pinned at its index blob; scanned in full, {mentions} mentions"
                 );
                 if mentions > 0 {
-                    naming_the_corpus.push((path.into_owned(), mentions));
+                    naming_the_corpus.push((path.to_owned(), mentions));
                 }
             }
         }
     }
+    (misplaced, naming_the_corpus)
+}
+
+/// AM-S0.3 B20 (ADR-0023 item 10, ADR-0028): no trace archive is tracked
+/// outside the frozen fuzz access evidence. An strace of a run that walked
+/// `conformance/corpora/heldout/` records its entry names and sizes, so an
+/// archive anywhere else is a copy of them outside the closed list of readers;
+/// the review lanes in docs/execution/reviews held five until S0 removed them.
+/// A symbolic link there is refused too: the bytes it stands for lie wherever
+/// it points. The archives that stay must not name the locked corpus either;
+/// [`trace_archive_findings`] says which are scanned, and they are read from
+/// the index. A failure names paths and match counts, never content.
+#[test]
+fn no_trace_archive_is_tracked_outside_the_frozen_access_evidence() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (misplaced, naming_the_corpus) = trace_archive_findings(&root);
     assert_eq!(
         (misplaced, naming_the_corpus),
         (Vec::<String>::new(), Vec::<(String, usize)>::new()),
@@ -2373,5 +2475,148 @@ fn every_pinned_access_archive_is_in_the_index_at_its_blob() {
          no_trace_archive_is_tracked_outside_the_frozen_access_evidence, which then scans \
          it in full, and pin the blob the index holds only if that passes; drop the pin \
          of an archive that left the index"
+    );
+}
+
+/// The `strace*` clause strips suffixes as the `.trace` clause does: at most
+/// one compression suffix, then at most one all-digit `.<pid>` suffix, before
+/// it reads the extension. So `strace -ff -o strace.log` output, a compressed
+/// log, and the two together are archives.
+#[test]
+fn strace_logs_are_archives_under_a_compression_and_a_pid_suffix() {
+    let flagged = [
+        "docs/x/strace.log.12345",
+        "docs/x/strace.log.gz",
+        "docs/x/strace.log.12345.zst",
+        "docs/x/STRACE.out.12345.XZ",
+        "docs/x/strace-run.txt.zstd",
+    ];
+    let allowed = [
+        "conformance/haqp/evidence/access/strace.log.12345",
+        "conformance/haqp/evidence/access/strace.log.12345.zst",
+    ];
+    let not_archives = [
+        "docs/x/strace.log.12a45",
+        "docs/x/strace.log.12345.67890",
+        "docs/x/strace.log.gz.zst",
+        "conformance/haqp/evidence/access/strace.version.gz",
+    ];
+    let expected: Vec<(&str, TraceArchive)> = flagged
+        .iter()
+        .map(|&path| (path, TraceArchive::Misplaced))
+        .chain(allowed.iter().map(|&path| (path, TraceArchive::Allowed)))
+        .chain(not_archives.iter().map(|&path| (path, TraceArchive::No)))
+        .collect();
+    let classified: Vec<(&str, TraceArchive)> = expected
+        .iter()
+        .map(|&(path, _)| (path, classify_trace_archive(path)))
+        .collect();
+    assert_eq!(classified, expected, "(path, verdict)");
+}
+
+/// An index entry's mode joins its name in the guard's verdict: an allowed
+/// archive whose mode is `120000`, a symbolic link, is refused as misplaced
+/// and so is never opened. Other modes, and a path that is not an allowed
+/// archive, keep the verdict its name gives.
+#[test]
+fn an_allowed_trace_archive_that_is_a_symbolic_link_is_refused() {
+    let cases = [
+        (
+            "conformance/haqp/evidence/access/x.trace.zst",
+            "100644",
+            TraceArchive::Allowed,
+        ),
+        (
+            "conformance/haqp/evidence/access/x.trace.zst",
+            "100755",
+            TraceArchive::Allowed,
+        ),
+        (
+            "conformance/haqp/evidence/access/x.trace.zst",
+            "120000",
+            TraceArchive::Misplaced,
+        ),
+        (
+            "conformance/haqp/evidence/access/strace.log.12345",
+            "120000",
+            TraceArchive::Misplaced,
+        ),
+        ("docs/x/a.trace", "100644", TraceArchive::Misplaced),
+        ("docs/x/a.trace", "120000", TraceArchive::Misplaced),
+        (
+            "conformance/haqp/evidence/access/strace.version",
+            "120000",
+            TraceArchive::No,
+        ),
+    ];
+    let classified: Vec<(&str, &str, TraceArchive)> = cases
+        .iter()
+        .map(|&(path, mode, _)| (path, mode, classify_trace_archive_entry(path, mode)))
+        .collect();
+    assert_eq!(classified, cases, "(path, index mode, verdict)");
+}
+
+/// The guard end to end on a scratch repository whose index and work tree
+/// disagree: it scans each allowed archive's index blob, never the work tree,
+/// and refuses a symbolic link under [`TRACE_ARCHIVE_HOME`] without reading
+/// it. `staged.trace.zst` names the locked corpus in its staged blob only and
+/// `unstaged.trace` in its work-tree file only. `link.trace` is a symbolic
+/// link in the index, whose target names the corpus, over a clean regular
+/// file in the work tree.
+#[test]
+fn the_trace_archive_guard_reads_index_blobs_and_refuses_archive_symlinks() {
+    let scratch = liminal_scratch::ScratchDir::new("trace-archive-index").expect("scratch");
+    let root = scratch.as_std_path().join("repo");
+    let home = root.join(TRACE_ARCHIVE_HOME);
+    std::fs::create_dir_all(&home).unwrap();
+    let git = |args: &[&str]| {
+        let output = git_at(&root).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let naming = b"openat(AT_FDCWD, \"conformance/corpora/heldout/v1\", O_RDONLY) = 3\n";
+    let clean = b"openat(AT_FDCWD, \"src/lib.rs\", O_RDONLY) = 3\n";
+    let zstd_of = |bytes: &[u8]| zstd::encode_all(bytes, 0).unwrap();
+    let staged = home.join("staged.trace.zst");
+    let unstaged = home.join("unstaged.trace");
+    git(&["-c", "init.templateDir=", "init", "--quiet"]);
+    std::fs::write(&staged, zstd_of(naming)).unwrap();
+    std::fs::write(&unstaged, clean).unwrap();
+    git(&["add", "--", TRACE_ARCHIVE_HOME]);
+    std::fs::write(&staged, zstd_of(clean)).unwrap();
+    std::fs::write(&unstaged, naming).unwrap();
+    let target = scratch.as_std_path().join("link-target");
+    std::fs::write(
+        &target,
+        "../../../../conformance/corpora/heldout/v1/a.trace",
+    )
+    .unwrap();
+    let link_blob = git(&[
+        "hash-object",
+        "-w",
+        "--no-filters",
+        "--",
+        &target.to_string_lossy(),
+    ]);
+    let link = format!("{TRACE_ARCHIVE_HOME}link.trace");
+    git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("{SYMLINK_MODE},{link_blob},{link}"),
+    ]);
+    std::fs::write(root.join(&link), clean).unwrap();
+    assert_eq!(
+        trace_archive_findings(&root),
+        (
+            vec![link],
+            vec![(format!("{TRACE_ARCHIVE_HOME}staged.trace.zst"), 1)]
+        ),
+        "(refused archives, allowed archives whose index blob names the locked corpus): \
+         the guard read the work tree, or read or accepted a symbolic link"
     );
 }

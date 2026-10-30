@@ -313,10 +313,10 @@ const LISTED: &[Entry] = &[
     ),
     entry(
         ASSURANCE_TESTS,
-        "no_trace_archive_is_tracked_outside_the_frozen_access_evidence",
+        "trace_archive_findings",
         1,
         Exclusion,
-        "B20: its index listing excludes the corpus by pathspec",
+        "B20: the trace-archive guard's index listing excludes the corpus by pathspec",
     ),
     entry(
         ASSURANCE_TESTS,
@@ -676,6 +676,14 @@ const LISTED: &[Entry] = &[
         1,
         Fixture,
         "B3: the scratch repository's placeholder",
+    ),
+    entry(
+        ASSURANCE_TESTS,
+        "the_trace_archive_guard_reads_index_blobs_and_refuses_archive_symlinks",
+        2,
+        Fixture,
+        "B20 second follow-up: a staged archive's bytes and a symbolic link's target, both \
+         in a scratch repository's index",
     ),
     entry(
         ASSURANCE_TESTS,
