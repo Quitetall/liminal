@@ -154,13 +154,14 @@ latest change:
 | 6 | Superseding Warrants via `war`; warrant index and crosswalk updated | Done 2026-10-20: LIM-WAR-0001–0012 revised and LIM-WAR-0013–0016 created, all committed as unauthorized drafts on Brian's ruling ("Commit as drafts"); `docs/migration/warrant-index.json` lists all sixteen. The crosswalk stays the 0.1.0 record (see Warrants) |
 | 7 | This index; an overlay in `docs/execution/phases.md`; status banners on M18–M24 outside their wording-bound clauses; a dormant banner on `docs/execution/phase1-suite-review.md`; a new `docs/execution/phase1-amendments.md` | Partly done: this index, the overlay and `phase1-amendments.md` have landed, with `docs/execution/build-amendments.md` accepted for stage-plan amendments. The M18–M24 and `phase1-suite-review.md` banners come after step 3 |
 | 8 | README banner: "PRE-ALPHA — BUILD-FIRST (ADR-0023); nothing qualified, ratified or released" | Done |
+| 9 | Held-out walk fixes (AM-S0.3): every code path the 2026-10-24 audit found walking `conformance/corpora/heldout/` without sanction is fixed, one commit each with a red test first (A1–A4, B1–B4, the D3 haq walker prune); the readers ADR names the closed list of sanctioned readers and a guard pins it; the review trace archives leave HEAD with a guard; an alias-scan guard refuses a non-canonical held-out directory; the pass-entry list grows | Open. Done: A1 (AM-S0.1) and A2 (AM-S0.2). `liminal-5.3-spark/` moved out of the checkout on 2026-10-24 |
 
 The local HAQP lane waiter (the `liminal-haqp-wait` user unit) was retired on
 2026-10-20. It was machine-local, so no commit records it.
 
 **S0 exit:** `just ci` is green on the dormant tooling; the GO gate passes;
 `just gates` shows Phase 0 closed except for the named deferral
-`Phase 0 M17: 1 deferred`; Brian has accepted the ADR closing the Phase 0
+`Phase 0 M17: 1 deferred`; step 9's held-out walk fixes have landed (AM-S0.3); Brian has accepted the ADR closing the Phase 0
 amendment ledger (done: ADR-0025) and settled its follow-ups; the superseding
 Warrants are recorded (done 2026-10-20); and Brian acknowledges the exit.
 
@@ -274,6 +275,7 @@ the use period's exit criteria hold and Brian calls it.
 |---|---|---|---|
 | Dormancy retarget (S0 step 3) | S1 entry | S0 performer; Brian at S0 exit | Inventory, canaries and both census tests verify the pinned baseline; wrong-pin and tampered-baseline controls refuse; HEAD drift leaves the verdict unchanged; the held-out aliasing and manifest checks still read HEAD (RQ-020); new workspace-wide durable-transition, concurrency and runtime-dependency censuses classify what the build adds; the production APIs that `haq.rs` calls stay frozen in behaviour; `just ci` green |
 | ADR-0025's last follow-up | S0 exit | S0 performer | Status banners on M18–M24 outside their bound clauses, after step 3 |
+| Held-out walk fixes (S0 step 9, AM-S0.3) | S0 exit | S0 performer; Brian on each assertion edit | Every unsanctioned site of the 2026-10-24 audit fixed with a recorded red run; the readers ADR accepted and its guard green; no review trace archive at HEAD; `just ci` green |
 | OpenWarrant registration of the accepted SAS revisions | Tool ingestion; authoritative phase status | Brian, T1 | A human-authored authority register and signed acceptance responses, ingested as each receipt describes; generated views verified |
 | Program-specific OpenWarrant phases | Authoritative status of all fourteen LIM phases (RQ-004) | OpenWarrant compatibility Warrant performer and independent reviewer | Signed references for all fourteen phases; OW compatibility; duplicate, malformed, undeclared and wrong-program refusals; missing, ambiguous or drifted authority returns unavailable. Adoption status: `docs/migration/VERIFICATION.md`. Known tool defect: `war` 1.0.0-alpha.4's generated `CORPUS_STATUS` omits the draft-inspection caveat and the `LIM-PHASE--1` objective, and lists completed LIM-WAR-0001 stages as next actionable |
 | Integration interfaces absent | S6 adapter (RQ-013, GAP-007) | Integration T1 design owner; Brian accepts | Reviewed protocol, canonical IR and document semantics before implementation; profile before pins; observable list before parity |

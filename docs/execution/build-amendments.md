@@ -171,3 +171,31 @@ unedited, as AM-S1.5 leaves it. Brian approved this text: "Approve
 Touches: conformance/tests/gate_final.rs; overlay_debt_visible_without_agenda,
 scan_token_hits, new test the_final_token_sweep_skips_the_locked_corpus.
 ```
+
+```text
+AM-S0.3 (2026-10-29, Brian): S0 gains step 9, the held-out walk fixes, and
+S0's exit waits for it.
+
+Rationale: S1 decision row 42 found two active tests that walk the held-out
+corpus, and Brian moved the fix into S0: "Fix in S0 after an audit
+(Recommended)" (2026-10-23). The audit of 2026-10-24 found 57 sites, and he
+ruled on its four questions: "All of it in S0 (Recommended)", "New ADR + guard
+(Recommended)", "Move it out, same disk (Recommended)" and "Accept all
+(Recommended)". Step 9 holds that work, one commit each with a red test
+first:
+- A1 and A2 (AM-S0.1, AM-S0.2);
+- A3 (the M09 spike's git describe --dirty) and A4 (the debt meter's
+  git ls-files and fallback walk);
+- B1-B4: the tracked-size guard, the assurance runner's whole-tree git
+  status and diff, cargo doc's fingerprint walk, and rust-cache's glob;
+- the prune of the three haq walkers the audit names under D3;
+- the readers ADR and its guard;
+- the removal of the four review trace archives at HEAD, with a guard;
+- an alias-scan guard against a non-canonical held-out directory;
+- the pass-entry list's additions.
+C1's and C2's content-free failure messages are separate entries, each for
+Brian's ruling.
+
+Touches: docs/roadmap/PRODUCTION_ROADMAP.md (S0 step table, S0 exit,
+blockers); each step 9 commit names its own files and tests.
+```
