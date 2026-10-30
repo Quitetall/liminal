@@ -1678,3 +1678,151 @@ fn tracked_size_guard_skips_only_the_locked_corpus() {
         "the guard must flag every oversized tracked file except the locked corpus's"
     );
 }
+
+/// A scratch git repository under `root` shaped like the conformance package
+/// for `cargo doc`: conformance/Cargo.toml's real `include`, the real boundary
+/// at conformance/corpora/Cargo.toml if the checkout has one, and a
+/// placeholder in the repository's own conformance/corpora/heldout.
+fn cargo_doc_walk_fixture(root: &std::path::Path) {
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let manifest: toml::Table = std::fs::read_to_string(checkout.join("conformance/Cargo.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let boundary = std::fs::read_to_string(checkout.join("conformance/corpora/Cargo.toml")).ok();
+    let mut package = toml::Table::new();
+    for (key, value) in [
+        ("name", "conformance-fixture"),
+        ("version", "0.0.0"),
+        ("edition", "2024"),
+    ] {
+        package.insert(key.into(), value.into());
+    }
+    if let Some(include) = manifest["package"].get("include") {
+        package.insert("include".into(), include.clone());
+    }
+    let package = toml::to_string(&toml::Table::from_iter([(
+        "package".to_owned(),
+        toml::Value::Table(package),
+    )]))
+    .unwrap();
+    let mut files = vec![
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"conformance\"]\n".to_owned(),
+        ),
+        ("conformance/Cargo.toml", package),
+        ("conformance/src/lib.rs", "//! Fixture.\n".to_owned()),
+        ("conformance/README.md", "fixture\n".to_owned()),
+        (
+            "conformance/corpora/heldout/v1/placeholder.md",
+            "fixture\n".to_owned(),
+        ),
+    ];
+    if let Some(boundary) = boundary {
+        assert!(
+            boundary.parse::<toml::Table>().unwrap().is_empty(),
+            "the boundary must be neither a package nor a workspace"
+        );
+        files.push(("conformance/corpora/Cargo.toml", boundary));
+    }
+    for (path, text) in files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    fixture_git(root, &["init", "--quiet"]);
+    fixture_git(root, &["add", "."]);
+}
+
+/// `cargo doc` of the fixture package into `target`: whether it built,
+/// whether rustdoc ran, and cargo's stderr.
+fn fixture_cargo_doc(root: &std::path::Path, target: &std::path::Path) -> (bool, bool, String) {
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    for (key, _) in std::env::vars_os() {
+        let key_text = key.to_string_lossy();
+        if key_text.starts_with("GIT_")
+            || key_text.contains("RUSTFLAGS")
+            || key_text.contains("RUSTDOCFLAGS")
+        {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(root)
+        .args(["doc", "--offline", "--no-deps", "-p", "conformance-fixture"])
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_BUILD_DIR", target)
+        .env("CARGO_TERM_COLOR", "never")
+        .env("RUSTC_WRAPPER", "")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (
+        output.status.success(),
+        stderr.contains("Documenting conformance-fixture"),
+        stderr,
+    )
+}
+
+/// AM-S0.3 B3: the merge gate's `cargo doc` lists liminal-conformance's files
+/// for the package's fingerprint, and that listing never opens
+/// conformance/corpora/heldout (00-protocol §5.14; ADR-0023 item 10). Without
+/// `include`, cargo lists a package in a git work tree with git's dirwalk,
+/// which opens every directory under the package, sub-packages' included, and
+/// only then drops their files. With `include`, cargo walks the tree itself
+/// and does not descend into a directory holding a Cargo.toml.
+///
+/// The fixture repository takes the real `include` and boundary. Its corpus
+/// also holds a directory no one may read: a dirwalk that opens the corpus
+/// fails the doc build, and a walk that lists the placeholder re-runs rustdoc
+/// once the placeholder is newer. A newer README must still re-run it, so the
+/// listing still covers the rest of the package.
+#[test]
+#[cfg(unix)]
+fn cargo_doc_never_lists_the_locked_corpus() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let scratch = liminal_scratch::ScratchDir::new("cargo-doc-walk").expect("scratch");
+    let root = scratch.as_std_path().join("repo");
+    let target = scratch.as_std_path().join("target");
+    cargo_doc_walk_fixture(&root);
+    let sealed = root.join("conformance/corpora/heldout/sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let newer = |path: &str, hours: u64| {
+        let time = std::time::SystemTime::now() + std::time::Duration::from_secs(hours * 3600);
+        std::fs::File::options()
+            .write(true)
+            .open(root.join(path))
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    };
+    let blind = std::fs::read_dir(&sealed).is_ok();
+    let first = fixture_cargo_doc(&root, &target);
+    newer("conformance/corpora/heldout/v1/placeholder.md", 1);
+    let corpus = fixture_cargo_doc(&root, &target);
+    newer("conformance/README.md", 2);
+    let readme = fixture_cargo_doc(&root, &target);
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(
+        !blind,
+        "the sealed directory is readable here, so a walk into it cannot fail"
+    );
+    assert_eq!(
+        [
+            (first.0, first.1),
+            (corpus.0, corpus.1),
+            (readme.0, readme.1)
+        ],
+        [(true, true), (true, false), (true, true)],
+        "(doc built, rustdoc ran) for the first doc build, after a newer corpus \
+         placeholder, and after a newer README: the listing entered the locked corpus, \
+         or stopped covering the package\n--- first:\n{}\n--- corpus:\n{}\n--- readme:\n{}",
+        first.2,
+        corpus.2,
+        readme.2
+    );
+}
