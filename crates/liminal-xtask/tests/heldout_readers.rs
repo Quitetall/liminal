@@ -312,6 +312,21 @@ const LISTED: &[Entry] = &[
         "the scorecard label heldout/<version>, from the corpus path's parent name",
     ),
     entry(
+        "conformance/src/pipeline.rs",
+        "locked_label",
+        1,
+        Text,
+        "C1 fix: the component by which run calls a corpus locked and withholds its traces' \
+         names and detail from its errors",
+    ),
+    entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_corpus_is_locked_by_any_heldout_component_in_any_case",
+        8,
+        Text,
+        "C1 fix: inputs to locked_label, and the labels it must yield",
+    ),
+    entry(
         "conformance/src/slo.rs",
         "tests::perfect",
         1,
@@ -367,6 +382,13 @@ const LISTED: &[Entry] = &[
         2,
         Fixture,
         "A3: a placeholder in a scratch repository, and its assert message",
+    ),
+    entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_locked_corpus_error_names_no_trace_and_quotes_no_content",
+        1,
+        Fixture,
+        "C1 fix: a fabricated locked corpus of failing traces in a scratch tree",
     ),
     entry(
         DEBT,

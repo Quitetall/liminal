@@ -617,6 +617,46 @@ fn corpus_label(corpus_dir: &Utf8Path) -> String {
     }
 }
 
+/// The label a locked corpus's errors name it by, or `None` when
+/// `corpus_dir` is not locked (ADR-0028: a reader's output names no held-out
+/// file beyond the version directory). A dir is locked when any of its path
+/// components is `heldout` in any ASCII case: wider than [`corpus_label`]'s
+/// test of the parent's exact name, so a case variant, or a dir inside a
+/// version, is locked too. The label is that component and the one after
+/// it, the version directory, so it names nothing inside a version.
+fn locked_label(corpus_dir: &Utf8Path) -> Option<String> {
+    let mut components = corpus_dir.components().map(|component| component.as_str());
+    let locked = components
+        .by_ref()
+        .find(|component| component.eq_ignore_ascii_case("heldout"))?;
+    Some(match components.next() {
+        Some(version) => format!("{locked}/{version}"),
+        None => locked.to_owned(),
+    })
+}
+
+/// The error `run` reports about its `position`th trace (1-based, of
+/// `total`, in `run`'s sorted order). In a locked corpus (`locked` is its
+/// label) the error names the trace by position only and withholds
+/// `unlocked`, whose text can name the file and quote the trace and whose
+/// source error can hold the trace's bytes; `unlocked` is never built.
+/// Otherwise the error is `unlocked`, as it always was.
+fn trace_error(
+    locked: Option<&str>,
+    position: usize,
+    total: usize,
+    failure: &str,
+    unlocked: impl FnOnce() -> anyhow::Error,
+) -> anyhow::Error {
+    match locked {
+        Some(label) => anyhow::anyhow!(
+            "trace {position} of {total} in {label}: {failure} (detail withheld: the corpus is \
+             locked, ADR-0028)"
+        ),
+        None => unlocked(),
+    }
+}
+
 /// Recursively collect `*.trace.ndjson` under a corpus dir, sorted.
 fn corpus_traces(corpus_dir: &Utf8Path) -> anyhow::Result<Vec<Utf8PathBuf>> {
     let mut found = Vec::new();
@@ -663,6 +703,9 @@ pub fn read_trace_file(path: &Utf8Path) -> anyhow::Result<String> {
 /// # Errors
 /// IO/parse/replay failures, or a corpus containing NO trace for the
 /// requested profile (an empty measurement is meaningless and fails loudly).
+/// In a locked corpus (C1 and C8 of ADR-0028 run this on `heldout/v1`) an
+/// error about a trace names it by position only and withholds the detail;
+/// see [`trace_error`].
 pub fn run(
     corpus_dir: &Utf8Path,
     profile: &str,
@@ -672,23 +715,37 @@ pub fn run(
     let mut max_incidents = 0u64;
     let mut matched = 0u64;
 
-    for path in corpus_traces(corpus_dir)? {
-        let ndjson = read_trace_file(&path)?;
-        let trace =
-            Trace::parse(&ndjson).map_err(|e| anyhow::anyhow!("{path}: corpus defect: {e}"))?;
+    let locked = locked_label(corpus_dir);
+    let locked = locked.as_deref();
+    let traces = corpus_traces(corpus_dir)?;
+    let total = traces.len();
+    for (index, path) in traces.iter().enumerate() {
+        let position = index + 1;
+        let ndjson = read_trace_file(path)
+            .map_err(|e| trace_error(locked, position, total, "unreadable", || e))?;
+        let trace = Trace::parse(&ndjson).map_err(|e| {
+            trace_error(locked, position, total, "corpus defect", || {
+                anyhow::anyhow!("{path}: corpus defect: {e}")
+            })
+        })?;
         let TraceEvent::TraceHeader {
             profile: trace_profile,
             ..
         } = &trace.header
         else {
-            anyhow::bail!("{path}: no header");
+            return Err(trace_error(locked, position, total, "no header", || {
+                anyhow::anyhow!("{path}: no header")
+            }));
         };
         if trace_profile != profile {
             continue;
         }
         matched += 1;
-        let replay =
-            replay_trace(&trace).map_err(|e| anyhow::anyhow!("{path}: replay failed: {e}"))?;
+        let replay = replay_trace(&trace).map_err(|e| {
+            trace_error(locked, position, total, "replay failed", || {
+                anyhow::anyhow!("{path}: replay failed: {e}")
+            })
+        })?;
         totals.ops += replay.ops;
         totals.excluded_ops += replay.excluded_ops;
         totals.failed_ops += replay.failed_ops;
@@ -797,5 +854,148 @@ mod tests {
         assert_eq!(replay.drafts.aged_into_debt, 0);
         assert_eq!(replay.drafts.reconciled_within_window, 1);
         assert_eq!(replay.excluded_ops, 1, "the offline save is excluded");
+    }
+
+    /// Line 1 of every failing trace below: a valid `external-file` header.
+    const HEADER: &str = r#"{"type":"trace_header","version":1,"trace_id":"t","source":"synthetic","capture_tool":"test","consent":"public-git","profile":"external-file","setup":{"files":[{"path":"notes.md","contents":"hello\n"}],"graph":[]}}"#;
+
+    /// The stem of every failing trace's file name below.
+    const SECRET_NAME: &str = "secretname";
+
+    /// Stands for the bytes of a trace: each failure below could quote it.
+    const SENTINEL: &str = "SENTINELBYTES";
+
+    /// One failing trace per kind of error `run` builds about a trace:
+    /// (file name, bytes, what `run` calls the failure).
+    fn failing_traces() -> [(&'static str, Vec<u8>, &'static str); 3] {
+        [
+            // Line 2 is no trace event, and serde's message quotes its type.
+            (
+                "secretname.trace.ndjson",
+                format!("{HEADER}\n{{\"type\":\"{SENTINEL}\"}}\n").into_bytes(),
+                "corpus defect",
+            ),
+            // A valid trace that edits a buffer it never opened; the replay
+            // error names the buffer.
+            (
+                "secretname.trace.ndjson",
+                format!(
+                    "{HEADER}\n{{\"type\":\"buffer_edit\",\"at\":1,\"session\":\"s\",\"buffer\":\
+                     \"{SENTINEL}\",\"range\":{{\"start\":0,\"end\":0}},\"insert\":\"x\"}}\n"
+                )
+                .into_bytes(),
+                "replay failed",
+            ),
+            // Compressed bytes that decode to non-UTF-8: the decode error
+            // keeps them.
+            (
+                "secretname.trace.ndjson.zst",
+                zstd::encode_all([SENTINEL.as_bytes(), &[0xff]].concat().as_slice(), 0)
+                    .expect("compress the fixture"),
+                "unreadable",
+            ),
+        ]
+    }
+
+    /// Writes one trace into `<scratch>/<dir>` and returns that corpus dir.
+    fn corpus_holding(scratch: &Utf8Path, dir: &str, file: &str, bytes: &[u8]) -> Utf8PathBuf {
+        let corpus = scratch.join(dir);
+        std::fs::create_dir_all(&corpus).expect("create the corpus dir");
+        std::fs::write(corpus.join(file), bytes).expect("write the trace");
+        corpus
+    }
+
+    /// Every way anyhow renders an error: Display, the chain (`{:#}`), and
+    /// both Debug forms. `.expect` prints `{:?}`; `{:#?}` prints the source
+    /// error's own Debug, which for a UTF-8 error holds the decoded bytes.
+    fn renderings(err: &anyhow::Error) -> String {
+        format!("{err}\n{err:#}\n{err:?}\n{err:#?}")
+    }
+
+    /// ADR-0028: "Every reader's output carries no corpus content". C1
+    /// (slo.rs `heldout_run`) and C8 (the scorecard bin) hand `run` the
+    /// locked corpus, so an error about one of its traces names the trace by
+    /// position only, quotes nothing read from it, and carries no source
+    /// error that could.
+    #[test]
+    fn a_locked_corpus_error_names_no_trace_and_quotes_no_content() {
+        let label = "heldout/v9";
+        for (file, bytes, failure) in failing_traces() {
+            let scratch = liminal_scratch::ScratchDir::new("pipeline-locked").expect("scratch dir");
+            let corpus = corpus_holding(&scratch, label, file, &bytes);
+            let err = run(&corpus, "external-file").expect_err("a failing trace fails the run");
+            let shown = renderings(&err);
+            assert!(
+                !shown.contains(SECRET_NAME) && !shown.contains(SENTINEL),
+                "{failure}: a locked corpus's error names its trace or quotes it:\n{shown}"
+            );
+            assert_eq!(
+                format!("{err:#}"),
+                format!(
+                    "trace 1 of 1 in {label}: {failure} (detail withheld: the corpus is locked, \
+                     ADR-0028)"
+                ),
+                "{failure}: the error is one line, with no source error under it"
+            );
+        }
+    }
+
+    /// Outside a locked corpus `run`'s errors are what they were: a parse or
+    /// replay error names the trace file and quotes its cause, and a read
+    /// error is the read error itself.
+    #[test]
+    fn an_unlocked_corpus_error_still_names_the_trace() {
+        for (file, bytes, failure) in failing_traces() {
+            let scratch =
+                liminal_scratch::ScratchDir::new("pipeline-unlocked").expect("scratch dir");
+            let corpus = corpus_holding(&scratch, "dev", file, &bytes);
+            let path = corpus.join(file);
+            let err = run(&corpus, "external-file").expect_err("a failing trace fails the run");
+            let expected = match failure {
+                "corpus defect" => {
+                    let ndjson = std::str::from_utf8(&bytes).expect("the fixture is UTF-8");
+                    let cause = Trace::parse(ndjson).expect_err("the fixture is malformed");
+                    format!("{path}: corpus defect: {cause}")
+                }
+                "replay failed" => {
+                    format!("{path}: replay failed: buffer_edit on unopened buffer {SENTINEL}")
+                }
+                "unreadable" => {
+                    format!(
+                        "{:#}",
+                        read_trace_file(&path).expect_err("the fixture is unreadable")
+                    )
+                }
+                other => unreachable!("no fixture fails as {other}"),
+            };
+            assert_eq!(
+                format!("{err:#}"),
+                expected,
+                "{failure}: the message changed"
+            );
+            if failure != "unreadable" {
+                assert!(
+                    err.to_string().contains(SECRET_NAME),
+                    "{failure}: the error no longer names the trace: {err}"
+                );
+            }
+        }
+    }
+
+    /// A corpus is locked by any `heldout` component in any ASCII case, and
+    /// its label stops at the version directory.
+    #[test]
+    fn a_corpus_is_locked_by_any_heldout_component_in_any_case() {
+        for (dir, label) in [
+            ("conformance/corpora/heldout/v1", Some("heldout/v1")),
+            ("/abs/HeldOut/v2", Some("HeldOut/v2")),
+            ("x/heldout/v3/inner/deeper", Some("heldout/v3")),
+            ("x/heldout", Some("heldout")),
+            ("conformance/corpora/dev", None),
+            ("x/heldout-notes/v1", None),
+            ("x/withheldout/v1", None),
+        ] {
+            assert_eq!(locked_label(Utf8Path::new(dir)).as_deref(), label, "{dir}");
+        }
     }
 }
