@@ -277,10 +277,10 @@ const LISTED: &[Entry] = &[
     ),
     entry(
         ASSURANCE_TESTS,
-        "locked_corpus_mentions::STEM",
+        "locked_corpus_tokens::TOKEN",
         1,
         Exclusion,
-        "B20: the needle by which a tracked trace archive naming the corpus is refused",
+        "B20: the token by which a tracked trace archive naming the corpus is refused",
     ),
     entry(
         "justfile",
@@ -381,6 +381,13 @@ const LISTED: &[Entry] = &[
         2,
         Text,
         "doctored pin fields, refused by the record checks before use as a path",
+    ),
+    entry(
+        ASSURANCE_TESTS,
+        "the_trace_archive_scan_counts_the_locked_corpus_as_a_token",
+        5,
+        Text,
+        "B20 follow-up: inputs to the archive scan's token rule, read from memory",
     ),
     // ── Fixtures: a path inside a scratch tree ───────────────────────────
     entry(
@@ -600,6 +607,13 @@ const LISTED: &[Entry] = &[
         1,
         Fixture,
         "B20: the bytes of a scratch archive",
+    ),
+    entry(
+        ASSURANCE_TESTS,
+        "the_trace_archive_scan_finds_the_token_across_read_boundaries",
+        1,
+        Fixture,
+        "B20 follow-up: the bytes of a scratch archive, read a few bytes at a time",
     ),
     entry(
         ASSURANCE_TESTS,

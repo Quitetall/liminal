@@ -14,9 +14,10 @@ Pass 1 verified five findings, classed under AM-17.20: A02 (S1), A08 (S1), A04
 the two S1 findings regardless of the ci stage.
 
 The receipt, both structured and raw reviewer outputs, the pass-1 session,
-scope traces, scope rows, and lane parts are preserved here. `SHA256SUMS`
-records each archived file's digest. This evidence stays bound to the failed
-base and must not be presented as a later run's evidence.
+scope traces, scope rows, and lane parts are preserved here. The two trace
+archives were removed at HEAD by S0 held-out fix B20; see the last section.
+`SHA256SUMS` records each archived file's digest. This evidence stays bound to
+the failed base and must not be presented as a later run's evidence.
 
 ## Trace archives removed (S0 held-out fix B20)
 

@@ -12,9 +12,10 @@ verified findings. The disagreement does not clear the independently verified
 pass-1 findings.
 
 The original receipt, both structured/raw reviewer outputs, the pass-1 session,
-scope traces, scope rows, and lane parts are preserved here. `SHA256SUMS`
-records each archived file's digest. Evidence remains bound to the failed base;
-it must not be presented as a later run's evidence.
+scope traces, scope rows, and lane parts are preserved here. The two trace
+archives were removed at HEAD by S0 held-out fix B20; see the last section.
+`SHA256SUMS` records each archived file's digest. Evidence remains bound to the
+failed base; it must not be presented as a later run's evidence.
 
 ## Trace archives removed (S0 held-out fix B20)
 
