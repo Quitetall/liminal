@@ -24,6 +24,12 @@ defaults:
   run:
     shell: bash
 
+# Swatinem/rust-cache's own key globs <workspace>/** for toolchain and config
+# files, which lists and stats every file under conformance/corpora/heldout
+# (00-protocol §5.14; AM-S0.3 B4). Every rust-cache step turns that key off
+# and keys on named top-level files instead, plus any toolchain the job adds
+# beyond rust-toolchain.toml. With the key off, rust-cache has no fallback
+# restore: a changed key starts a cold cache.
 jobs:
   style:
     name: fmt / toml / typos
@@ -43,6 +49,9 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          add-rust-environment-hash-key: "false"
+          key: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
       - uses: taiki-e/install-action@v2
         with:
           tool: just
@@ -67,6 +76,9 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          add-rust-environment-hash-key: "false"
+          key: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,just
@@ -138,6 +150,9 @@ jobs:
       - run: rustup toolchain install
       - run: rustup toolchain install "$SANITIZER_TOOLCHAIN"
       - uses: Swatinem/rust-cache@v2
+        with:
+          add-rust-environment-hash-key: "false"
+          key: ${{ env.SANITIZER_TOOLCHAIN }}-${{ env.CARGO_FUZZ_VERSION }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,just
@@ -182,6 +197,9 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          add-rust-environment-hash-key: "false"
+          key: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
       - uses: taiki-e/install-action@v2
         with:
           tool: just

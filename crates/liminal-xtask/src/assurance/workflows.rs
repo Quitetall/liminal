@@ -135,3 +135,74 @@ pub fn generate(root: &Utf8Path) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CI, SCHEDULED};
+
+    /// The steps of a workflow template, each with its job: every `      - `
+    /// item with the deeper lines under it, after a `  <job>:` line.
+    fn steps(template: &str) -> Vec<(String, String)> {
+        let mut steps: Vec<(String, String)> = Vec::new();
+        let mut job = String::new();
+        let mut open = false;
+        for line in template.lines() {
+            if line.starts_with("      - ") {
+                steps.push((job.clone(), format!("{line}\n")));
+                open = true;
+            } else if open && (line.is_empty() || line.starts_with("        ")) {
+                let step = &mut steps.last_mut().expect("an open step").1;
+                step.push_str(line);
+                step.push('\n');
+            } else {
+                open = false;
+                if let Some(name) = line.strip_prefix("  ").and_then(|l| l.strip_suffix(':'))
+                    && !name.starts_with([' ', '#'])
+                {
+                    name.clone_into(&mut job);
+                }
+            }
+        }
+        steps
+    }
+
+    /// AM-S0.3 B4: no hosted step globs the checkout, so none lists or stats
+    /// `conformance/corpora/heldout` (00-protocol §5.14; ADR-0023 item 10).
+    /// `Swatinem/rust-cache` keys on `<workspace>/**` globs unless
+    /// `add-rust-environment-hash-key` is "false", and a `hashFiles` pattern
+    /// with a wildcard walks from its literal prefix, so every rust-cache step
+    /// must turn that key off and every `hashFiles` argument must be a literal
+    /// path.
+    #[test]
+    fn no_workflow_step_globs_the_checkout() {
+        let mut globbing = Vec::new();
+        for (name, template) in [
+            ("ci.template.yml", CI),
+            ("scheduled.template.yml", SCHEDULED),
+        ] {
+            for (job, step) in steps(template) {
+                if step.contains("uses: Swatinem/rust-cache@")
+                    && !step
+                        .lines()
+                        .any(|line| line.trim() == "add-rust-environment-hash-key: \"false\"")
+                {
+                    globbing.push(format!(
+                        "{name}, job {job}: rust-cache keys on <workspace>/**"
+                    ));
+                }
+            }
+            for call in template.split("hashFiles(").skip(1) {
+                let arguments = call.split(')').next().unwrap_or_default();
+                for pattern in arguments.split(',') {
+                    if pattern.contains(['*', '?', '[']) {
+                        globbing.push(format!("{name}: hashFiles globs {}", pattern.trim()));
+                    }
+                }
+            }
+        }
+        assert!(
+            globbing.is_empty(),
+            "workflow steps glob the checkout, walking the locked corpus: {globbing:#?}"
+        );
+    }
+}

@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# Swatinem/rust-cache's own key globs <workspace>/** for toolchain and config
+# files, which lists and stats every file under conformance/corpora/heldout
+# (00-protocol §5.14; AM-S0.3 B4). Every rust-cache step turns that key off
+# and keys on named top-level files instead, plus any toolchain the job adds
+# beyond rust-toolchain.toml. With the key off, rust-cache has no fallback
+# restore: a changed key starts a cold cache.
 jobs:
   advisories:
     name: cargo-deny advisories
@@ -28,6 +34,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install beta --profile minimal
+      - id: beta
+        run: echo "rustc=$(rustc +beta -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@v2
+        with:
+          add-rust-environment-hash-key: "false"
+          key: ${{ steps.beta.outputs.rustc }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
       - run: |
           'cargo' '+beta' 'check' '--workspace' '--all-targets'
