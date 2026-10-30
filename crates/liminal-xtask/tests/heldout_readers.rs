@@ -14,7 +14,10 @@
 //! listed from the index; no pathspec here covers conformance/corpora. In a
 //! Rust file every string literal counts: byte, C and raw strings, and those
 //! inside macro invocations and attribute arguments, included. Doc comments
-//! and ordinary comments are prose and do not count. A literal names the
+//! and ordinary comments are prose and do not count: a `#[doc]` attribute is
+//! skipped only when its value is a plain string literal, as a doc comment's
+//! is, and any other value (`include_str!(...)`, `concat!(...)`) is walked
+//! like code, in a macro's tokens too. A literal names the
 //! directory when one of its path components, split on `/` and `\`, is
 //! `heldout` in any ASCII case, or when it holds `corpora/heldout`. Message
 //! text such as "heldout replay must succeed" has no such component: it is a
@@ -24,6 +27,36 @@
 //! when it holds `heldout`, in any ASCII case, with no `[A-Za-z0-9_-]` on
 //! either side. A symbolic link is never followed; its target is read as one
 //! line.
+//!
+//! **What reaches it through its parent.** A walk of the corpora tree reaches
+//! the locked directory without naming it. So a literal is also matched when
+//! its path ends at `corpora`: after any trailing `/`, `\`, `*` and white
+//! space are dropped, its last component is `corpora` in any ASCII case,
+//! alone or after a prefix such as `conformance/`, `!/` or `:(top,exclude)`.
+//! That covers `conformance/corpora`, with or without a trailing slash, and a
+//! bare `corpora` joined to the conformance crate's directory. A line is
+//! matched when it holds `corpora`, in any ASCII case, with no
+//! `[A-Za-z0-9_.-]` before it and none after it once any `/` that follows is
+//! skipped. These mentions have a table of their own, keyed the same way.
+//!
+//! **What uses a locked path or a reader.** A new reader need not add a
+//! literal: it can reuse a constant that holds a locked path, or call a
+//! sanctioned reader. So every use of such a name is pinned as well: the
+//! consts and statics whose value holds a literal of either kind above, as the
+//! scan finds them, and the reader functions in `READER_FUNCTIONS`. A use is a
+//! path expression whose last segment is the name (a call's callee among
+//! them), a method call of that name, an identifier in a macro's tokens or an
+//! attribute's arguments, and a name that a format string in those tokens
+//! captures inline (`"{LOCKED_CORPUS}"`). A use is keyed by the file where it
+//! occurs, the enclosing item and the name, and its count is pinned. An item
+//! of the same name in another file is pinned as well.
+//!
+//! **Where the readers are.** Each reader's function must exist at the file
+//! and item path `DEFINED` names: for the bins C7 and C8 their `main`, and
+//! for C7 the harness function that walks the version directory. C6 is a
+//! script, so its sparse build root's lines must stand as written. A missing
+//! one fails with "a sanctioned reader was moved or renamed: ADR-0028 needs a
+//! new ADR".
 //!
 //! **What is pinned.** A Rust mention is keyed by its file and the path of the
 //! items around it: modules, then an impl's type and fn, or a const, static,
@@ -35,13 +68,19 @@
 //! nothing.
 //!
 //! **How the sentence is read.** It admits two kinds of code path: the readers
-//! C1–C8, and exclusions that keep a walk out of the directory. A reader's
-//! helpers, and a test that runs a reader on the checkout, carry that reader's
-//! class when they serve only it. Exclusion covers an exact-path skip
-//! (AM-S0.1's and the later S0 fixes'), a pathspec exclude, and a check that
-//! refuses a path, or a trace or manifest line, because it names the corpus.
-//! Code also names the directory in two ways that touch nothing in it, and
-//! the sentence does not speak to them:
+//! C1–C8, and exclusions that keep a walk out of the directory. Exclusion
+//! covers an exact-path skip (AM-S0.1's and the later S0 fixes'), a pathspec
+//! exclude, and a refusal check: one that refuses a path, or a trace or
+//! manifest line, because it names the corpus. A reader's helpers carry that
+//! reader's class. Brian ruled on 2026-10-30, "Yes, C4 covers its callers
+//! (Recommended)": the access class belongs to the function, so every caller
+//! of `verify_locked_corpus_has_no_aliases` or `locked_corpus_identities` is
+//! Reader(4), whether it runs on the checkout or on a scratch tree. Two of
+//! them, `locked_corpus_write` and `corpus_identity_touched`, are dormant HAQP
+//! write checks, on the pass-entry list for review at Q. A call of another
+//! reader's function is read the same way and carries that function's
+//! reader, except inside a reader's own definition, which carries its own.
+//! Code also names the directory in two ways that touch nothing in it:
 //!
 //! - Fixture: a test builds, or runs against, a scratch tree and names a path
 //!   inside that tree: a fabricated corpus or placeholder, a doctored index
@@ -51,16 +90,27 @@
 //!   label, a message, a matcher's input, trace text parsed in memory, or a
 //!   doctored record field refused before it is used as a path.
 //!
-//! This guard reads "a code path that names the locked directory" as one that
-//! reaches the repository's directory, so a Fixture or Text mention needs no
-//! ADR. Those mentions are still listed and counted, so a change to one is
-//! seen.
+//! Brian ruled on these two classes on 2026-10-30: "Pin Fixture and Text too
+//! (Recommended)". They are pinned like the rest: listed, counted and
+//! classed, so a change to one fails until the table changes with it.
 //!
-//! **What it cannot see.** The guard sees names, not behavior. A path built
-//! without a literal that names the directory, or handed in from outside, is
-//! out of its view. C5 and C6 name conformance/corpora, C7 and C8 take the
-//! version directory as an argument, and C2's harness functions take it from
-//! trace_replay.rs, so none of them has an entry of its own.
+//! **What it cannot see.** The guard sees names, not behavior. Out of its
+//! view are:
+//!
+//! - a path built at run time from pieces none of which names the directory
+//!   or ends at the corpora tree, such as `join("conformance").join("corpora")`,
+//!   and a path read from input or handed in as an argument, as C7 and C8
+//!   take theirs;
+//! - a path that `concat!` or a like macro assembles from pieces none of
+//!   which matches;
+//! - a script variable, or any value a script computes;
+//! - a reader reached through an unlisted generic helper, such as the
+//!   pipeline's `run`, which C1 and C8 call: only the functions in
+//!   `READER_FUNCTIONS` and the consts and statics the scan finds have their
+//!   uses pinned;
+//! - a walk from a higher ancestor, such as `conformance/` or the repository
+//!   root, which names neither the directory nor the corpora tree. The
+//!   exact-path skips listed below are what keep those walks out.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -133,6 +183,13 @@ const GATE_FINAL: &str = "conformance/tests/gate_final.rs";
 const M05: &str = "conformance/tests/milestones/m05.rs";
 const DEBT: &str = "conformance/src/debt.rs";
 const RUNNER: &str = "crates/liminal-xtask/src/assurance/runner.rs";
+const HARNESS: &str = "conformance/src/harness.rs";
+const TRACE_REPLAY: &str = "conformance/tests/classes/trace_replay.rs";
+const SLO_TESTS: &str = "conformance/tests/slo.rs";
+const GEN_MANIFEST: &str = "conformance/src/bin/gen_manifest.rs";
+const SCORECARD: &str = "conformance/src/bin/scorecard.rs";
+const FUZZ_CAMPAIGN: &str = "scripts/haqp_fuzz_campaign.sh";
+const M11: &str = "conformance/tests/milestones/m11.rs";
 
 /// Every code path in scope that names the locked directory, as of ADR-0028.
 const LISTED: &[Entry] = &[
@@ -168,21 +225,6 @@ const LISTED: &[Entry] = &[
         "C4: the locked path, as the walk's boundary and as locked_corpus_identities' root; \
          the name that refuses a copy, or a symlink out of the corpus, outside the canonical \
          place; that refusal's text",
-    ),
-    entry(
-        HAQ,
-        "tests::the_locked_corpus_has_no_second_name",
-        1,
-        Reader(4),
-        "runs C4 on the checkout (head_root); the mention is its expect message",
-    ),
-    entry(
-        HAQ,
-        "tests::the_locked_corpus_must_exist_to_be_shown_untouched",
-        1,
-        Reader(4),
-        "runs C4 on the checkout (head_root), then on scratch trees; the mention builds a \
-         scratch corpus",
     ),
     // ── Exclusions ───────────────────────────────────────────────────────
     entry(
@@ -377,6 +419,14 @@ const LISTED: &[Entry] = &[
         "inputs to the path matcher",
     ),
     entry(
+        HAQ,
+        "tests::the_locked_corpus_has_no_second_name",
+        1,
+        Text,
+        "the expect message of a test that runs C4 on the checkout (head_root); its C4 call \
+         is pinned in REFERENCED",
+    ),
+    entry(
         DORMANT,
         "tests::dormant_assert_record_shapes",
         2,
@@ -543,6 +593,14 @@ const LISTED: &[Entry] = &[
     ),
     entry(
         HAQ,
+        "tests::the_locked_corpus_must_exist_to_be_shown_untouched",
+        1,
+        Fixture,
+        "a corpus in a scratch tree, hard-linked to an innocent name; the test's C4 calls, \
+         on the checkout (head_root) and on scratch trees, are pinned in REFERENCED",
+    ),
+    entry(
+        HAQ,
         "tests::the_test_tree_walks_skip_the_locked_corpus",
         6,
         Fixture,
@@ -634,6 +692,700 @@ const LISTED: &[Entry] = &[
     ),
 ];
 
+/// Every literal or line in scope whose path ends at the corpora tree, the
+/// locked directory's parent: a walk of it reaches the locked directory
+/// without naming it.
+const PARENT_LISTED: &[Entry] = &[
+    // ── Readers: ADR-0028 C4 callers, C5 and C6 ──────────────────────────
+    entry(
+        HAQ,
+        "add_sparse_worktree",
+        3,
+        Reader(5),
+        "C5: the sparse root that leaves conformance/corpora out of the worktree, the check \
+         that it was not materialized, and that check's message",
+    ),
+    entry(
+        HAQ,
+        "corpus_identity_touched",
+        1,
+        Reader(4),
+        "C4 caller: the corpora tree handed to locked_corpus_identities, whose inodes a fuzz \
+         part's paths are judged against; dormant HAQP write check; on the pass-entry list for \
+         review at Q",
+    ),
+    entry(
+        HAQ,
+        "locked_corpus_write",
+        4,
+        Reader(4),
+        "C4 caller: the corpora tree handed to locked_corpus_identities, and three lexical \
+         refusals of a write that names it; dormant HAQP write check; on the pass-entry list \
+         for review at Q",
+    ),
+    entry(
+        FUZZ_CAMPAIGN,
+        r#"git -C "$BUILD_ROOT" sparse-checkout set --no-cone '/*' '!/conformance/corpora/'"#,
+        1,
+        Reader(6),
+        "C6: the sparse build root leaves conformance/corpora out",
+    ),
+    entry(
+        FUZZ_CAMPAIGN,
+        r#"if [ -e "$BUILD_ROOT/conformance/corpora" ]; then"#,
+        1,
+        Reader(6),
+        "C6: the check that the sparse build root did not materialize it",
+    ),
+    // ── Exclusions ───────────────────────────────────────────────────────
+    entry(
+        HAQ,
+        "FORBIDDEN_TRACE_FRAGMENTS",
+        1,
+        Exclusion,
+        "HAQP trace filter: a scope trace or traced path naming the corpora tree is refused",
+    ),
+    entry(
+        HAQ,
+        "is_locked_acceptance_path",
+        1,
+        Exclusion,
+        "refuses review targets, coordinates and evidence paths whose components hold \
+         conformance/corpora",
+    ),
+    entry(
+        HAQ,
+        "verify_corpus_audit_campaign_binding",
+        2,
+        Exclusion,
+        "HAQP trace filter: an access manifest or raw trace naming the corpora tree is refused",
+    ),
+    entry(
+        HAQ,
+        "verify_requirement_sources",
+        1,
+        Exclusion,
+        "refuses a requirement source in the corpora tree before stat'ing it",
+    ),
+    entry(
+        DORMANT,
+        "DORMANT_EXCLUDED",
+        1,
+        Exclusion,
+        "the subtree the dormant baseline copy never holds and the materializer never opens",
+    ),
+    entry(
+        DORMANT,
+        "dormant_pruned_tree",
+        1,
+        Exclusion,
+        "drops the corpora entry from the pinned conformance tree by name; its id is seen and \
+         never opened",
+    ),
+    entry(
+        DORMANT,
+        "tests::dormant_tracked_stats",
+        1,
+        Exclusion,
+        "the stat census of the checkout's tracked files excludes the corpora tree by pathspec",
+    ),
+    entry(
+        DORMANT,
+        "tests::dormant_tracked_status",
+        1,
+        Exclusion,
+        "the status of the checkout's tracked files excludes the corpora tree by pathspec",
+    ),
+    entry(
+        DORMANT,
+        "tests::the_held_out_check_still_reads_head",
+        1,
+        Exclusion,
+        "the real baseline copy's index must hold no path under the corpora tree",
+    ),
+    entry(
+        FUZZ_CAMPAIGN,
+        "*heldout*|*conformance/corpora*) return 1 ;;",
+        1,
+        Exclusion,
+        "HAQP trace filter: resolve_corpus_paths refuses a traced fuzz input in the corpora \
+         tree",
+    ),
+    // ── Text: nothing on any file system derives from it ─────────────────
+    entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_trace_is_locked_by_its_corpus_or_its_own_directory",
+        4,
+        Text,
+        "C1 follow-up: a corpora root handed to trace_lock as input, read from memory",
+    ),
+    entry(
+        DORMANT,
+        "tests::dormant_expected_materialized_commit",
+        1,
+        Text,
+        "the commit text a pin record promises, hashed in memory",
+    ),
+    entry(
+        DORMANT,
+        "tests::dormant_tamper_the_working_tree",
+        2,
+        Text,
+        "a tamper case's label and the refusal text expected for it",
+    ),
+    entry(
+        "scripts/haqp_flip_packet.py",
+        r#"text = field_row(text, "locked acceptance corpora touched", "NO" if not touched else "YES")"#,
+        1,
+        Text,
+        "a packet field's label",
+    ),
+    entry(
+        FUZZ_CAMPAIGN,
+        r#"echo "ERROR: sparse worktree still materialized conformance/corpora" >&2"#,
+        1,
+        Text,
+        "C6's failure message",
+    ),
+    // ── Fixtures: a path inside a scratch tree ───────────────────────────
+    entry(
+        HAQ,
+        "tests::a_stage_may_read_the_locked_corpus_but_never_write_it",
+        1,
+        Fixture,
+        "a symlink to a scratch scope fixture's corpora tree",
+    ),
+    entry(
+        DORMANT,
+        "tests::dormant_fixture_pin",
+        2,
+        Fixture,
+        "a scratch fixture's pin: the commit text it promises and its excluded field",
+    ),
+    entry(
+        DORMANT,
+        "tests::dormant_fixture_pruned_tree",
+        1,
+        Fixture,
+        "drops the corpora tree from a scratch index of the scratch fixture",
+    ),
+    entry(
+        DORMANT,
+        "tests::dormant_fixture_repo",
+        2,
+        Fixture,
+        "leaves the corpora tree out of the scratch fixture's expected file list",
+    ),
+    entry(
+        DORMANT,
+        "tests::the_materializer_never_opens_the_locked_subtree",
+        2,
+        Fixture,
+        "the scratch fixture's corpora tree, whose objects the trap deletes, and its absence \
+         from the fixture's copy",
+    ),
+    entry(
+        DORMANT,
+        "tests::the_pruning_drops_one_corpora_tree_and_refuses_any_other_locked_name",
+        3,
+        Fixture,
+        "a scratch fixture's corpora tree replaced by a file, or removed",
+    ),
+];
+
+/// One listed key of uses: a pinned name used in an item of a file.
+#[derive(Debug)]
+struct Reference {
+    file: &'static str,
+    at: &'static str,
+    name: &'static str,
+    count: usize,
+    class: Class,
+    why: &'static str,
+}
+
+const fn uses(
+    file: &'static str,
+    at: &'static str,
+    name: &'static str,
+    count: usize,
+    class: Class,
+    why: &'static str,
+) -> Reference {
+    Reference {
+        file,
+        at,
+        name,
+        count,
+        class,
+        why,
+    }
+}
+
+/// Every use, in scope, of a const or static that holds a locked path and of
+/// a sanctioned reader's function.
+const REFERENCED: &[Reference] = &[
+    // ── Readers: ADR-0028 C1–C8, and every caller of a reader's function ─
+    uses(
+        SLO_TESTS,
+        "external_file_profile_graduates_on_heldout_corpus",
+        "heldout_run",
+        1,
+        Reader(1),
+        "C1: one of the three M11 graduation tests",
+    ),
+    uses(
+        SLO_TESTS,
+        "graph_native_profile_graduates_on_heldout_corpus",
+        "heldout_run",
+        1,
+        Reader(1),
+        "C1: one of the three M11 graduation tests",
+    ),
+    uses(
+        SLO_TESTS,
+        "transient_drafts_are_reported_separately_and_age_into_debt",
+        "heldout_run",
+        1,
+        Reader(1),
+        "C1: one of the three M11 graduation tests",
+    ),
+    uses(
+        TRACE_REPLAY,
+        "heldout_manifest_locked",
+        "heldout_root",
+        1,
+        Reader(2),
+        "C2: the held-out root whose version directories it lists",
+    ),
+    uses(
+        TRACE_REPLAY,
+        "heldout_manifest_locked",
+        "verify_heldout_manifest",
+        1,
+        Reader(2),
+        "C2: checks each version directory against its manifest",
+    ),
+    uses(
+        HARNESS,
+        "verify_heldout_manifest",
+        "collect_hashes",
+        1,
+        Reader(2),
+        "C2: hashes the version directory to compare it with its manifest",
+    ),
+    uses(
+        HARNESS,
+        "collect_hashes",
+        "collect_hashes",
+        1,
+        Reader(2),
+        "C2: its walk descends into each subdirectory",
+    ),
+    uses(
+        HARNESS,
+        "tests::a_bad_manifest_line_is_reported_by_number_not_content",
+        "verify_heldout_manifest",
+        1,
+        Reader(2),
+        "C2 caller: the C2 fix's test runs it on a scratch version directory",
+    ),
+    uses(
+        M11,
+        "gen_manifest_output_passes_verifier",
+        "verify_heldout_manifest",
+        1,
+        Reader(2),
+        "C2 caller: M11.6's round trip checks a scratch version directory",
+    ),
+    uses(
+        GATE_FINAL,
+        "denominators_frozen_and_split_locked",
+        "verify_heldout_manifest",
+        2,
+        Reader(3),
+        "C3: gate 9's split check, on an empty scratch probe and on corpora/heldout/v1",
+    ),
+    uses(
+        HAQ,
+        "verify_locked_corpus_has_no_aliases",
+        "locked_corpus_identities",
+        1,
+        Reader(4),
+        "C4: the held-out corpus's inodes",
+    ),
+    uses(
+        HAQ,
+        "verify_inventory_repo",
+        "verify_locked_corpus_has_no_aliases",
+        1,
+        Reader(4),
+        "C4 caller: the inventory gate runs the alias scan on the head tree",
+    ),
+    uses(
+        HAQ,
+        "verify_qualified_repo",
+        "verify_locked_corpus_has_no_aliases",
+        1,
+        Reader(4),
+        "C4 caller: the qualification gate runs the alias scan on the repository",
+    ),
+    uses(
+        HAQ,
+        "locked_corpus_write",
+        "locked_corpus_identities",
+        1,
+        Reader(4),
+        "C4 caller: the inodes of the whole corpora tree, against which a stage's writes are \
+         judged; dormant HAQP write check; on the pass-entry list for review at Q",
+    ),
+    uses(
+        HAQ,
+        "corpus_identity_touched",
+        "locked_corpus_identities",
+        1,
+        Reader(4),
+        "C4 caller: the inodes of the whole corpora tree, against which a fuzz part's paths are \
+         judged; dormant HAQP write check; on the pass-entry list for review at Q",
+    ),
+    uses(
+        HAQ,
+        "tests::the_locked_corpus_has_no_second_name",
+        "verify_locked_corpus_has_no_aliases",
+        1,
+        Reader(4),
+        "C4 caller: runs the alias scan on the checkout (head_root)",
+    ),
+    uses(
+        HAQ,
+        "tests::the_locked_corpus_must_exist_to_be_shown_untouched",
+        "verify_locked_corpus_has_no_aliases",
+        4,
+        Reader(4),
+        "C4 caller: runs the alias scan on the checkout (head_root), then on scratch trees",
+    ),
+    uses(
+        HAQ,
+        "tests::a_misplaced_held_out_refusal_is_repository_relative_and_joins_with_aliases",
+        "verify_locked_corpus_has_no_aliases",
+        2,
+        Reader(4),
+        "C4 caller: runs the alias scan on scratch trees",
+    ),
+    uses(
+        HAQ,
+        "tests::a_second_name_for_the_locked_corpus_is_refused",
+        "verify_locked_corpus_has_no_aliases",
+        5,
+        Reader(4),
+        "C4 caller: runs the alias scan on scratch trees",
+    ),
+    uses(
+        HAQ,
+        "tests::the_alias_scan_refuses_a_held_out_directory_outside_the_canonical_place",
+        "verify_locked_corpus_has_no_aliases",
+        3,
+        Reader(4),
+        "C4 caller: runs the alias scan on scratch trees",
+    ),
+    uses(
+        HAQ,
+        "verify_sanitizer_build_replay",
+        "add_sparse_worktree",
+        1,
+        Reader(5),
+        "C5 caller: the sanitizer replay's build worktree",
+    ),
+    uses(
+        GEN_MANIFEST,
+        "main",
+        "generate_heldout_manifest",
+        1,
+        Reader(7),
+        "C7: generates the manifest of the version directory it is handed",
+    ),
+    uses(
+        GEN_MANIFEST,
+        "main",
+        "verify_heldout_manifest",
+        1,
+        Reader(7),
+        "C7: round-trips the manifest it has just generated",
+    ),
+    uses(
+        HARNESS,
+        "generate_heldout_manifest",
+        "collect_hashes",
+        1,
+        Reader(7),
+        "C7: hashes the version directory through C2's walk",
+    ),
+    uses(
+        M11,
+        "gen_manifest_output_passes_verifier",
+        "generate_heldout_manifest",
+        2,
+        Reader(7),
+        "C7 caller: M11.6's round trip generates, then regenerates, a scratch version \
+         directory's manifest",
+    ),
+    // ── Exclusions ───────────────────────────────────────────────────────
+    uses(
+        M05,
+        "scan_for_needle",
+        "LOCKED_CORPUS",
+        1,
+        Exclusion,
+        "AM-S0.1 (A1): the M05 token sweep skips this exact path",
+    ),
+    uses(
+        GATE_FINAL,
+        "scan_token_hits",
+        "LOCKED_CORPUS",
+        1,
+        Exclusion,
+        "AM-S0.2 (A2): the final gate's token sweep skips this exact path",
+    ),
+    uses(
+        DEBT,
+        "scan_tracked_workspace_debt",
+        "LOCKED_CORPUS",
+        1,
+        Exclusion,
+        "A4: the debt meter's listing excludes it by pathspec",
+    ),
+    uses(
+        DEBT,
+        "scan_filesystem_debt",
+        "LOCKED_CORPUS",
+        1,
+        Exclusion,
+        "A4: the debt meter's walk skips this exact path",
+    ),
+    uses(
+        RUNNER,
+        "source_status",
+        "LOCKED_CORPUS",
+        1,
+        Exclusion,
+        "B2: the dirty probe's tracked status excludes it by pathspec",
+    ),
+    uses(
+        RUNNER,
+        "beside_locked_corpus",
+        "LOCKED_CORPUS",
+        2,
+        Exclusion,
+        "B2: the untracked probe lists only the repository root, conformance and the corpora \
+         tree on the way to the corpus, and skips the corpus by name before any stat",
+    ),
+    uses(
+        RUNNER,
+        "changed_paths",
+        "LOCKED_CORPUS",
+        1,
+        Exclusion,
+        "B2: the impact probe's diff excludes it by pathspec",
+    ),
+    uses(
+        HAQ,
+        "visit_test_tree_sources",
+        "TEST_TREE_LOCKED_CORPUS",
+        1,
+        Exclusion,
+        "D3: the test-tree walks skip this exact path",
+    ),
+    uses(
+        HAQ,
+        "scan_scope_trace",
+        "FORBIDDEN_TRACE_FRAGMENTS",
+        1,
+        Exclusion,
+        "HAQP trace filter: a scope trace line naming the corpus marks the trace forbidden",
+    ),
+    uses(
+        HAQ,
+        "resolved_corpus_paths_digest_from",
+        "FORBIDDEN_TRACE_FRAGMENTS",
+        1,
+        Exclusion,
+        "HAQP trace filter: a traced fuzz input resolving into the corpus is refused",
+    ),
+    uses(
+        DORMANT,
+        "DormantPin::dormant_check_shape",
+        "DORMANT_EXCLUDED",
+        1,
+        Exclusion,
+        "refuses a pin whose excluded subtree is not the corpora tree",
+    ),
+    uses(
+        DORMANT,
+        "dormant_pruned_tree",
+        "DORMANT_EXCLUDED",
+        1,
+        Exclusion,
+        "the message of the refusal that requires exactly one corpora tree to drop",
+    ),
+    uses(
+        DORMANT,
+        "dormant_verify_copy",
+        "DORMANT_EXCLUDED",
+        2,
+        Exclusion,
+        "refuses a baseline copy that holds the corpora tree, and that refusal's message",
+    ),
+    uses(
+        DORMANT,
+        "tests::the_held_out_check_still_reads_head",
+        "DORMANT_EXCLUDED",
+        1,
+        Exclusion,
+        "the real baseline copy must not hold the corpora tree",
+    ),
+    uses(
+        DORMANT,
+        "tests::the_materialized_baseline_matches_its_manifest",
+        "DORMANT_EXCLUDED",
+        1,
+        Exclusion,
+        "the materialized baseline copy must not hold the corpora tree",
+    ),
+    uses(
+        ASSURANCE_TESTS,
+        "locked_corpus_tokens",
+        "TOKEN",
+        3,
+        Exclusion,
+        "B20: the token the archive scan counts, by which a tracked trace archive naming the \
+         corpus is refused",
+    ),
+    // ── Text: nothing on any file system derives from it ─────────────────
+    uses(
+        DORMANT,
+        "dormant_build_copy",
+        "DORMANT_EXCLUDED",
+        1,
+        Text,
+        "a refusal message naming the pruned subtree",
+    ),
+    uses(
+        DORMANT,
+        "dormant_construct",
+        "DORMANT_EXCLUDED",
+        1,
+        Text,
+        "the baseline commit's message",
+    ),
+    uses(
+        DORMANT,
+        "dormant_derive_pin",
+        "DORMANT_EXCLUDED",
+        1,
+        Text,
+        "the pin record's excluded field, which dormant_check_shape requires to be this path",
+    ),
+    // ── Fixtures: a path inside a scratch tree ───────────────────────────
+    uses(
+        DORMANT,
+        "tests::dormant_fixture_repo",
+        "DORMANT_FIXTURE_FILES",
+        1,
+        Fixture,
+        "writes the fabricated files, the corpus's among them, into the scratch fixture",
+    ),
+    uses(
+        DORMANT,
+        "tests::dormant_mirror_checkout_child",
+        "DORMANT_PLACEHOLDER_PATH",
+        1,
+        Fixture,
+        "the placeholder committed in a scratch mirror's child",
+    ),
+];
+
+/// The sanctioned readers' functions whose every use is pinned: C1's and
+/// C2's roots, C2's manifest check and its walk, C7's generator, C4's alias
+/// scan and its identity walk, and C5's sparse worktree. C3 has no helper of
+/// its own: it calls C2's `verify_heldout_manifest`.
+const READER_FUNCTIONS: [&str; 8] = [
+    "heldout_run",
+    "heldout_root",
+    "verify_heldout_manifest",
+    "collect_hashes",
+    "generate_heldout_manifest",
+    "verify_locked_corpus_has_no_aliases",
+    "locked_corpus_identities",
+    "add_sparse_worktree",
+];
+
+/// How a reader is found where ADR-0028 names it.
+#[derive(Clone, Copy, Debug)]
+enum Defined {
+    /// A fn at this item path of a Rust file.
+    Item,
+    /// A script line, trimmed.
+    Line,
+}
+
+/// One place a sanctioned reader must be.
+#[derive(Debug)]
+struct Definition {
+    reader: u8,
+    file: &'static str,
+    at: &'static str,
+    kind: Defined,
+}
+
+const fn defined(reader: u8, file: &'static str, at: &'static str) -> Definition {
+    Definition {
+        reader,
+        file,
+        at,
+        kind: Defined::Item,
+    }
+}
+
+const fn line(reader: u8, file: &'static str, at: &'static str) -> Definition {
+    Definition {
+        reader,
+        file,
+        at,
+        kind: Defined::Line,
+    }
+}
+
+/// ADR-0028's readers C1–C8, each where the ADR names it.
+const DEFINED: &[Definition] = &[
+    defined(1, SLO_TESTS, "heldout_run"),
+    defined(2, TRACE_REPLAY, "heldout_manifest_locked"),
+    defined(2, TRACE_REPLAY, "heldout_root"),
+    defined(2, HARNESS, "verify_heldout_manifest"),
+    defined(2, HARNESS, "collect_hashes"),
+    defined(3, GATE_FINAL, "denominators_frozen_and_split_locked"),
+    defined(4, HAQ, "verify_locked_corpus_has_no_aliases"),
+    defined(4, HAQ, "locked_corpus_identities"),
+    defined(5, HAQ, "add_sparse_worktree"),
+    line(
+        6,
+        FUZZ_CAMPAIGN,
+        "git worktree add --quiet --detach --no-checkout \"$BUILD_ROOT\" \"$source_commit\"",
+    ),
+    line(
+        6,
+        FUZZ_CAMPAIGN,
+        "git -C \"$BUILD_ROOT\" sparse-checkout set --no-cone '/*' '!/conformance/corpora/'",
+    ),
+    line(
+        6,
+        FUZZ_CAMPAIGN,
+        "if [ -e \"$BUILD_ROOT/conformance/corpora\" ]; then",
+    ),
+    defined(7, GEN_MANIFEST, "main"),
+    defined(7, HARNESS, "generate_heldout_manifest"),
+    defined(8, SCORECARD, "main"),
+];
+
 /// Whether a string literal's value names the locked directory: a path
 /// component, split on `/` and `\`, equal to `heldout` in any ASCII case, or
 /// the text `corpora/heldout`. Message text such as "heldout replay must
@@ -660,6 +1412,63 @@ fn line_names_the_locked_corpus(line: &str) -> bool {
     })
 }
 
+/// Whether a string literal's path ends at the corpora tree, the locked
+/// directory's parent: once any trailing `/`, `\`, `*` and white space are
+/// dropped, its last component, split on `/` and `\`, is `corpora` in any
+/// ASCII case. Message text such as "the copy must hold no corpora" has no
+/// such component.
+fn literal_ends_at_the_corpora(value: &str) -> bool {
+    value
+        .trim_end_matches(|c: char| c == '/' || c == '\\' || c == '*' || c.is_whitespace())
+        .rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|last| last.eq_ignore_ascii_case("corpora"))
+}
+
+/// Whether a line of a script or other non-Rust file holds a path that ends
+/// at the corpora tree: `corpora`, in any ASCII case, with no
+/// `[A-Za-z0-9_.-]` before it and none after it once any `/` that follows is
+/// skipped.
+fn line_ends_at_the_corpora(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.');
+    lower.match_indices("corpora").any(|(at, needle)| {
+        let before = at.checked_sub(1).map(|index| bytes[index]);
+        let mut after = at + needle.len();
+        while bytes.get(after) == Some(&b'/') {
+            after += 1;
+        }
+        !before.is_some_and(name) && !bytes.get(after).copied().is_some_and(name)
+    })
+}
+
+/// The names a format string captures inline, as in `"{LOCKED_CORPUS}"` or
+/// `"{name:?}"`. An escaped `{{` captures nothing.
+fn format_captures(text: &str) -> Vec<&str> {
+    let mut names = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        if let Some(escaped) = after.strip_prefix('{') {
+            rest = escaped;
+            continue;
+        }
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let name = &after[..end];
+        if !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && after[end..].starts_with(['}', ':'])
+        {
+            names.push(name);
+        }
+        rest = &after[end..];
+    }
+    names
+}
+
 /// One literal or line that names the locked directory.
 #[derive(Debug)]
 struct Mention {
@@ -671,40 +1480,109 @@ struct Mention {
 /// every other file.
 type Found = BTreeMap<(String, String), Vec<Mention>>;
 
-/// Collects every string literal in a parsed Rust file that names the locked
-/// directory, keyed by the path of the item that encloses it.
-struct LiteralScan<'a> {
-    file: &'a str,
-    item: Vec<String>,
-    found: &'a mut Found,
+/// Uses of a pinned name keyed by (file, item path, name), each by its line.
+type Referenced = BTreeMap<(String, String, String), Vec<usize>>;
+
+/// What a walk of the scope collects.
+#[derive(Debug, Default)]
+struct Survey {
+    /// Literals and lines that name the locked directory.
+    named: Found,
+    /// Literals and lines whose path ends at the corpora tree.
+    parents: Found,
+    /// The consts and statics whose value holds a literal of either kind, by
+    /// name.
+    holders: BTreeSet<String>,
+    /// Uses of a pinned name.
+    references: Referenced,
+    /// Every fn's item path, by file.
+    defined: BTreeSet<(String, String)>,
 }
 
-impl LiteralScan<'_> {
-    fn within(&mut self, name: String, walk: impl FnOnce(&mut Self)) {
-        self.item.push(name);
+/// Walks a parsed Rust file: every string literal that names the locked
+/// directory or ends at the corpora tree, every fn defined, and every use of
+/// a pinned name, keyed by the path of the item that encloses it.
+struct Walk<'a> {
+    file: &'a str,
+    /// The enclosing items, innermost last, each marked when it is a const or
+    /// static.
+    item: Vec<(String, bool)>,
+    /// The names whose uses are pinned.
+    pinned: &'a BTreeSet<String>,
+    survey: &'a mut Survey,
+}
+
+impl Walk<'_> {
+    fn within(&mut self, name: String, holder: bool, walk: impl FnOnce(&mut Self)) {
+        self.item.push((name, holder));
         walk(self);
         self.item.pop();
     }
 
-    fn record(&mut self, line: usize, value: String) {
-        if !literal_names_the_locked_corpus(&value) {
-            return;
-        }
-        let item = if self.item.is_empty() {
+    fn at(&self) -> String {
+        if self.item.is_empty() {
             "<file>".to_owned()
         } else {
-            self.item.join("::")
-        };
-        self.found
-            .entry((self.file.to_owned(), item))
-            .or_default()
-            .push(Mention { line, text: value });
+            self.item
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join("::")
+        }
+    }
+
+    fn define(&mut self) {
+        let at = self.at();
+        self.survey.defined.insert((self.file.to_owned(), at));
+    }
+
+    fn record(&mut self, line: usize, value: String) {
+        let named = literal_names_the_locked_corpus(&value);
+        let parent = literal_ends_at_the_corpora(&value);
+        if !named && !parent {
+            return;
+        }
+        if let Some((name, true)) = self.item.last() {
+            self.survey.holders.insert(name.clone());
+        }
+        let key = (self.file.to_owned(), self.at());
+        if parent {
+            self.survey
+                .parents
+                .entry(key.clone())
+                .or_default()
+                .push(Mention {
+                    line,
+                    text: value.clone(),
+                });
+        }
+        if named {
+            self.survey
+                .named
+                .entry(key)
+                .or_default()
+                .push(Mention { line, text: value });
+        }
+    }
+
+    fn refer(&mut self, name: &str, line: usize) {
+        if !self.pinned.contains(name) {
+            return;
+        }
+        let key = (self.file.to_owned(), self.at(), name.to_owned());
+        self.survey.references.entry(key).or_default().push(line);
     }
 
     fn record_token(&mut self, literal: &Literal) {
         let line = literal.span().start().line;
         match syn::Lit::new(literal.clone()) {
-            syn::Lit::Str(text) => self.record(line, text.value()),
+            syn::Lit::Str(text) => {
+                let value = text.value();
+                for name in format_captures(&value) {
+                    self.refer(name, line);
+                }
+                self.record(line, value);
+            }
             syn::Lit::ByteStr(bytes) => {
                 self.record(line, String::from_utf8_lossy(&bytes.value()).into_owned());
             }
@@ -717,7 +1595,8 @@ impl LiteralScan<'_> {
 
     /// Walks a token stream syn leaves unparsed (a macro's body, an
     /// attribute's arguments), skipping doc comments, which reach a token
-    /// stream as `#[doc = "..."]` or `#![doc = "..."]`.
+    /// stream as `#[doc = "..."]` or `#![doc = "..."]`. A `#[doc]` with any
+    /// other value is walked like the rest.
     fn scan_tokens(&mut self, tokens: TokenStream) {
         let tokens: Vec<TokenTree> = tokens.into_iter().collect();
         let mut index = 0;
@@ -731,7 +1610,7 @@ impl LiteralScan<'_> {
                     }
                     if let Some(TokenTree::Group(group)) = tokens.get(next)
                         && group.delimiter() == Delimiter::Bracket
-                        && is_doc(&group.stream())
+                        && is_plain_doc(&group.stream())
                     {
                         index = next + 1;
                         continue;
@@ -739,15 +1618,26 @@ impl LiteralScan<'_> {
                 }
                 TokenTree::Group(group) => self.scan_tokens(group.stream()),
                 TokenTree::Literal(literal) => self.record_token(literal),
-                TokenTree::Punct(_) | TokenTree::Ident(_) => {}
+                TokenTree::Ident(ident) => {
+                    self.refer(&ident.to_string(), ident.span().start().line);
+                }
+                TokenTree::Punct(_) => {}
             }
             index += 1;
         }
     }
 }
 
-fn is_doc(attribute: &TokenStream) -> bool {
-    matches!(attribute.clone().into_iter().next(), Some(TokenTree::Ident(ident)) if ident == "doc")
+/// Whether an attribute's tokens are `doc = "..."`, a doc comment's form.
+fn is_plain_doc(attribute: &TokenStream) -> bool {
+    let tokens: Vec<TokenTree> = attribute.clone().into_iter().collect();
+    matches!(
+        tokens.as_slice(),
+        [TokenTree::Ident(ident), TokenTree::Punct(equals), TokenTree::Literal(value)]
+            if ident == "doc"
+                && equals.as_char() == '='
+                && matches!(syn::Lit::new(value.clone()), syn::Lit::Str(_))
+    )
 }
 
 fn type_name(ty: &syn::Type) -> String {
@@ -762,46 +1652,47 @@ fn type_name(ty: &syn::Type) -> String {
     }
 }
 
-impl<'ast> Visit<'ast> for LiteralScan<'_> {
+impl<'ast> Visit<'ast> for Walk<'_> {
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_item_mod(scan, node);
+        self.within(node.ident.to_string(), false, |walk| {
+            visit::visit_item_mod(walk, node);
         });
     }
 
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        self.within(node.sig.ident.to_string(), |scan| {
-            visit::visit_item_fn(scan, node);
+        self.within(node.sig.ident.to_string(), false, |walk| {
+            walk.define();
+            visit::visit_item_fn(walk, node);
         });
     }
 
     fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_item_const(scan, node);
+        self.within(node.ident.to_string(), true, |walk| {
+            visit::visit_item_const(walk, node);
         });
     }
 
     fn visit_item_static(&mut self, node: &'ast syn::ItemStatic) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_item_static(scan, node);
+        self.within(node.ident.to_string(), true, |walk| {
+            visit::visit_item_static(walk, node);
         });
     }
 
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_item_struct(scan, node);
+        self.within(node.ident.to_string(), false, |walk| {
+            visit::visit_item_struct(walk, node);
         });
     }
 
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_item_enum(scan, node);
+        self.within(node.ident.to_string(), false, |walk| {
+            visit::visit_item_enum(walk, node);
         });
     }
 
     fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_item_trait(scan, node);
+        self.within(node.ident.to_string(), false, |walk| {
+            visit::visit_item_trait(walk, node);
         });
     }
 
@@ -816,42 +1707,54 @@ impl<'ast> Visit<'ast> for LiteralScan<'_> {
             },
             ToString::to_string,
         );
-        self.within(name, |scan| visit::visit_item_macro(scan, node));
+        self.within(name, false, |walk| visit::visit_item_macro(walk, node));
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-        self.within(type_name(&node.self_ty), |scan| {
-            visit::visit_item_impl(scan, node);
+        self.within(type_name(&node.self_ty), false, |walk| {
+            visit::visit_item_impl(walk, node);
         });
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        self.within(node.sig.ident.to_string(), |scan| {
-            visit::visit_impl_item_fn(scan, node);
+        self.within(node.sig.ident.to_string(), false, |walk| {
+            walk.define();
+            visit::visit_impl_item_fn(walk, node);
         });
     }
 
     fn visit_impl_item_const(&mut self, node: &'ast syn::ImplItemConst) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_impl_item_const(scan, node);
+        self.within(node.ident.to_string(), true, |walk| {
+            visit::visit_impl_item_const(walk, node);
         });
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
-        self.within(node.sig.ident.to_string(), |scan| {
-            visit::visit_trait_item_fn(scan, node);
+        self.within(node.sig.ident.to_string(), false, |walk| {
+            walk.define();
+            visit::visit_trait_item_fn(walk, node);
         });
     }
 
     fn visit_trait_item_const(&mut self, node: &'ast syn::TraitItemConst) {
-        self.within(node.ident.to_string(), |scan| {
-            visit::visit_trait_item_const(scan, node);
+        self.within(node.ident.to_string(), true, |walk| {
+            visit::visit_trait_item_const(walk, node);
         });
     }
 
     fn visit_attribute(&mut self, node: &'ast syn::Attribute) {
-        // Doc comments are prose, not code.
-        if node.path().is_ident("doc") {
+        // A doc comment, or `#[doc = "..."]`, is prose. Any other doc value,
+        // such as `include_str!(...)`, is walked like code.
+        if let syn::Meta::NameValue(pair) = &node.meta
+            && pair.path.is_ident("doc")
+            && matches!(
+                &pair.value,
+                syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(_),
+                    ..
+                })
+            )
+        {
             return;
         }
         visit::visit_attribute(self, node);
@@ -863,6 +1766,18 @@ impl<'ast> Visit<'ast> for LiteralScan<'_> {
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
         visit::visit_macro(self, node);
         self.scan_tokens(node.tokens.clone());
+    }
+
+    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+        if let Some(last) = node.path.segments.last() {
+            self.refer(&last.ident.to_string(), last.ident.span().start().line);
+        }
+        visit::visit_expr_path(self, node);
+    }
+
+    fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
+        self.refer(&node.method.to_string(), node.method.span().start().line);
+        visit::visit_expr_method_call(self, node);
     }
 
     fn visit_lit_str(&mut self, node: &'ast syn::LitStr) {
@@ -884,21 +1799,64 @@ impl<'ast> Visit<'ast> for LiteralScan<'_> {
     }
 }
 
-fn scan_rust(file: &str, source: &str, found: &mut Found) -> Result<(), syn::Error> {
-    let parsed = syn::parse_file(source)?;
-    LiteralScan {
+fn walk_file(file: &str, parsed: &syn::File, pinned: &BTreeSet<String>, survey: &mut Survey) {
+    Walk {
         file,
         item: Vec::new(),
-        found,
+        pinned,
+        survey,
     }
-    .visit_file(&parsed);
+    .visit_file(parsed);
+}
+
+fn merge(into: &mut Found, from: Found) {
+    for (key, mentions) in from {
+        into.entry(key).or_default().extend(mentions);
+    }
+}
+
+/// The literals in one Rust file that name the locked directory.
+fn scan_rust(file: &str, source: &str, found: &mut Found) -> Result<(), syn::Error> {
+    let parsed = syn::parse_file(source)?;
+    let mut survey = Survey::default();
+    walk_file(file, &parsed, &BTreeSet::new(), &mut survey);
+    merge(found, survey.named);
     Ok(())
 }
 
-fn scan_lines(file: &str, text: &str, found: &mut Found) {
+/// Walks Rust sources twice: once for the literals, the fns defined and the
+/// consts and statics that hold a matched literal, then for every use of
+/// those consts and statics and of `READER_FUNCTIONS`.
+fn survey_rust(sources: &[(String, String)]) -> Result<Survey, String> {
+    let parsed = sources
+        .iter()
+        .map(|(file, source)| {
+            syn::parse_file(source)
+                .map(|parsed| (file.as_str(), parsed))
+                .map_err(|error| format!("{file}: syn cannot parse it: {error}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut survey = Survey::default();
+    for (file, parsed) in &parsed {
+        walk_file(file, parsed, &BTreeSet::new(), &mut survey);
+    }
+    let pinned: BTreeSet<String> = READER_FUNCTIONS
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(survey.holders.iter().cloned())
+        .collect();
+    let mut uses = Survey::default();
+    for (file, parsed) in &parsed {
+        walk_file(file, parsed, &pinned, &mut uses);
+    }
+    survey.references = uses.references;
+    Ok(survey)
+}
+
+fn scan_lines_by(file: &str, text: &str, matches: fn(&str) -> bool, found: &mut Found) {
     for (index, line) in text.lines().enumerate() {
         let trimmed = line.trim();
-        if trimmed.starts_with('#') || !line_names_the_locked_corpus(trimmed) {
+        if trimmed.starts_with('#') || !matches(trimmed) {
             continue;
         }
         found
@@ -909,6 +1867,15 @@ fn scan_lines(file: &str, text: &str, found: &mut Found) {
                 text: trimmed.to_owned(),
             });
     }
+}
+
+fn scan_lines(file: &str, text: &str, found: &mut Found) {
+    scan_lines_by(file, text, line_names_the_locked_corpus, found);
+}
+
+fn survey_lines(file: &str, text: &str, survey: &mut Survey) {
+    scan_lines(file, text, &mut survey.named);
+    scan_lines_by(file, text, line_ends_at_the_corpora, &mut survey.parents);
 }
 
 fn repository_root() -> std::path::PathBuf {
@@ -944,11 +1911,12 @@ fn tracked_files(root: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Scans every tracked file in scope and returns the mentions and the number
-/// of files scanned. A symbolic link is never followed: its target is scanned
-/// as one line.
-fn scan_scope(root: &Path) -> (Found, usize) {
-    let mut found = Found::new();
+/// Surveys every tracked file in scope and returns what it found and the
+/// number of files scanned. A symbolic link is never followed: its target is
+/// scanned as one line.
+fn survey_scope(root: &Path) -> (Survey, usize) {
+    let mut survey = Survey::default();
+    let mut rust = Vec::new();
     let files = tracked_files(root);
     for file in &files {
         let path = root.join(file);
@@ -956,7 +1924,7 @@ fn scan_scope(root: &Path) -> (Found, usize) {
             fs::symlink_metadata(&path).unwrap_or_else(|error| panic!("{file}: {error}"));
         if metadata.file_type().is_symlink() {
             let target = fs::read_link(&path).unwrap_or_else(|error| panic!("{file}: {error}"));
-            scan_lines(file, &target.to_string_lossy(), &mut found);
+            survey_lines(file, &target.to_string_lossy(), &mut survey);
             continue;
         }
         let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{file}: {error}"));
@@ -966,13 +1934,25 @@ fn scan_scope(root: &Path) -> (Found, usize) {
         {
             let source = String::from_utf8(bytes)
                 .unwrap_or_else(|error| panic!("{file}: not UTF-8: {error}"));
-            scan_rust(file, &source, &mut found)
-                .unwrap_or_else(|error| panic!("{file}: syn cannot parse it: {error}"));
+            rust.push((file.clone(), source));
         } else {
-            scan_lines(file, &String::from_utf8_lossy(&bytes), &mut found);
+            survey_lines(file, &String::from_utf8_lossy(&bytes), &mut survey);
         }
     }
-    (found, files.len())
+    let walked = survey_rust(&rust).unwrap_or_else(|error| panic!("{error}"));
+    merge(&mut survey.named, walked.named);
+    merge(&mut survey.parents, walked.parents);
+    survey.holders = walked.holders;
+    survey.references = walked.references;
+    survey.defined = walked.defined;
+    (survey, files.len())
+}
+
+/// Scans every tracked file in scope and returns the mentions of the locked
+/// directory and the number of files scanned.
+fn scan_scope(root: &Path) -> (Found, usize) {
+    let (survey, scanned) = survey_scope(root);
+    (survey.named, scanned)
 }
 
 fn shown(text: &str) -> String {
@@ -1043,6 +2023,110 @@ fn problems(found: &Found, table: &[Entry]) -> Vec<String> {
             problems.push(format!(
                 "stale: {} {:?} is listed with {} and matched nothing",
                 entry.file, entry.at, entry.count
+            ));
+        }
+    }
+    problems
+}
+
+/// Compares the uses of the pinned names with their table and returns one
+/// line per problem.
+fn reference_problems(found: &Referenced, table: &[Reference]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut listed: BTreeMap<(&str, &str, &str), &Reference> = BTreeMap::new();
+    for entry in table {
+        if listed
+            .insert((entry.file, entry.at, entry.name), entry)
+            .is_some()
+        {
+            problems.push(format!(
+                "listed twice: {} {:?} {}",
+                entry.file, entry.at, entry.name
+            ));
+        }
+        if let Reader(reader) = entry.class
+            && !(1..=8).contains(&reader)
+        {
+            problems.push(format!(
+                "not an ADR-0028 reader: C{reader} for {} {:?} {}",
+                entry.file, entry.at, entry.name
+            ));
+        }
+        if entry.why.trim().is_empty() {
+            problems.push(format!(
+                "no justification: {} {:?} {}",
+                entry.file, entry.at, entry.name
+            ));
+        }
+    }
+    for ((file, at, name), lines) in found {
+        match listed.get(&(file.as_str(), at.as_str(), name.as_str())) {
+            None => {
+                for line in lines {
+                    problems.push(format!("unlisted: {file}:{line} in {at:?} uses {name}"));
+                }
+            }
+            Some(entry) if entry.count != lines.len() => {
+                let at_lines: Vec<String> = lines.iter().map(ToString::to_string).collect();
+                problems.push(format!(
+                    "count: {file} {at:?} uses {name} {} times and is listed with {}, at lines {}",
+                    lines.len(),
+                    entry.count,
+                    at_lines.join(", ")
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    for entry in table {
+        let key = (
+            entry.file.to_owned(),
+            entry.at.to_owned(),
+            entry.name.to_owned(),
+        );
+        if !found.contains_key(&key) {
+            problems.push(format!(
+                "stale: {} {:?} {} is listed with {} and matched nothing",
+                entry.file, entry.at, entry.name, entry.count
+            ));
+        }
+    }
+    problems
+}
+
+/// The item path of every fn a Rust source defines, or `None` when syn
+/// cannot parse it.
+fn defined_items(file: &str, source: &str) -> Option<BTreeSet<String>> {
+    let parsed = syn::parse_file(source).ok()?;
+    let mut survey = Survey::default();
+    walk_file(file, &parsed, &BTreeSet::new(), &mut survey);
+    Some(survey.defined.into_iter().map(|(_, at)| at).collect())
+}
+
+/// Checks that every reader in `table` is where it names, reading each file
+/// through `read`, and returns one line per reader that is not.
+fn definition_problems(read: &dyn Fn(&str) -> Option<String>, table: &[Definition]) -> Vec<String> {
+    let mut sources: BTreeMap<&str, Option<String>> = BTreeMap::new();
+    let mut items: BTreeMap<&str, Option<BTreeSet<String>>> = BTreeMap::new();
+    let mut problems = Vec::new();
+    for definition in table {
+        let source = sources
+            .entry(definition.file)
+            .or_insert_with(|| read(definition.file));
+        let present = match (definition.kind, source.as_deref()) {
+            (_, None) => false,
+            (Defined::Line, Some(text)) => text.lines().any(|line| line.trim() == definition.at),
+            (Defined::Item, Some(text)) => items
+                .entry(definition.file)
+                .or_insert_with(|| defined_items(definition.file, text))
+                .as_ref()
+                .is_some_and(|defined| defined.contains(definition.at)),
+        };
+        if !present {
+            problems.push(format!(
+                "a sanctioned reader was moved or renamed: ADR-0028 needs a new ADR \
+                 (C{}: {} {:?} is not there)",
+                definition.reader, definition.file, definition.at
             ));
         }
     }
@@ -1175,4 +2259,281 @@ mod outer {
     );
     let keys: Vec<&str> = lines.keys().map(|(_, line)| line.as_str()).collect();
     assert_eq!(keys, ["git ls-files -- ':!conformance/corpora/heldout'"]);
+}
+
+/// ADR-0028's guard on the parent: every literal and line in scope whose path
+/// ends at the corpora tree is listed, with its count and class.
+#[test]
+fn every_path_ending_at_the_corpora_tree_is_listed() {
+    let (survey, scanned) = survey_scope(&repository_root());
+    let problems = problems(&survey.parents, PARENT_LISTED);
+    let mentions: usize = survey.parents.values().map(Vec::len).sum();
+    let files: BTreeSet<&str> = survey
+        .parents
+        .keys()
+        .map(|(file, _)| file.as_str())
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "ADR-0028: code reaching conformance/corpora/heldout through the corpora tree must be \
+         one of readers C1-C8, a C4 caller, or a listed exclusion, fixture or text ({mentions} \
+         mentions under {} keys in {} of {scanned} files scanned):\n{}",
+        survey.parents.len(),
+        files.len(),
+        problems.join("\n")
+    );
+}
+
+/// ADR-0028's guard on reuse: every use of a const or static that holds a
+/// locked path, and of a sanctioned reader's function, is listed, with its
+/// count and class.
+#[test]
+fn every_use_of_a_locked_path_or_a_reader_is_listed() {
+    let (survey, _) = survey_scope(&repository_root());
+    let problems = reference_problems(&survey.references, REFERENCED);
+    let uses: usize = survey.references.values().map(Vec::len).sum();
+    assert!(
+        problems.is_empty(),
+        "ADR-0028: a use of a locked path's const or static, or of a sanctioned reader's \
+         function, must be listed ({uses} uses under {} keys; the consts and statics found: \
+         {:?}):\n{}",
+        survey.references.len(),
+        survey.holders,
+        problems.join("\n")
+    );
+}
+
+/// ADR-0028's readers are where it names them, and the tables agree: each of
+/// C1–C8 has a definition, and each pinned reader function is one.
+#[test]
+fn every_sanctioned_reader_is_defined_where_adr_0028_names_it() {
+    let root = repository_root();
+    let mut problems = definition_problems(
+        &|file: &str| fs::read_to_string(root.join(file)).ok(),
+        DEFINED,
+    );
+    for reader in 1..=8 {
+        if !DEFINED.iter().any(|definition| definition.reader == reader) {
+            problems.push(format!("C{reader} has no definition"));
+        }
+    }
+    for definition in DEFINED {
+        if !(1..=8).contains(&definition.reader) {
+            problems.push(format!(
+                "not an ADR-0028 reader: C{} for {} {:?}",
+                definition.reader, definition.file, definition.at
+            ));
+        }
+    }
+    for name in READER_FUNCTIONS {
+        if !DEFINED.iter().any(|definition| {
+            matches!(definition.kind, Defined::Item)
+                && definition.at.rsplit("::").next() == Some(name)
+        }) {
+            problems.push(format!("{name} is pinned but no reader defines it"));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "ADR-0028's readers must stay where it names them:\n{}",
+        problems.join("\n")
+    );
+}
+
+/// The parent matcher: a path whose last component is `corpora`, never a
+/// path below it, a longer name or a word in a message.
+#[test]
+fn a_literal_ends_at_the_corpora_tree_only_as_a_path() {
+    for parent in [
+        "conformance/corpora",
+        "conformance/corpora/",
+        "!/conformance/corpora/",
+        ":(top,exclude)conformance/corpora",
+        "{}:conformance/corpora",
+        "corpora",
+        "CONFORMANCE\\Corpora\\",
+        "dropped without conformance/corpora\n",
+        "conformance/corpora/**",
+    ] {
+        assert!(literal_ends_at_the_corpora(parent), "{parent:?} ends there");
+    }
+    for not_parent in [
+        "conformance/corpora/dev",
+        "conformance/corpora/heldout",
+        "conformance/corpora/Cargo.toml",
+        "conformance/corpora must be exactly one tree",
+        "the copy must hold no corpora",
+        "incorporated",
+        "locked_acceptance_corpora",
+    ] {
+        assert!(
+            !literal_ends_at_the_corpora(not_parent),
+            "{not_parent:?} does not end there"
+        );
+    }
+}
+
+/// The parent line matcher: `corpora` as a token that ends a path.
+#[test]
+fn a_script_line_ends_at_the_corpora_tree_only_as_a_token() {
+    for parent in [
+        "git -C \"$BUILD_ROOT\" sparse-checkout set --no-cone '/*' '!/conformance/corpora/'",
+        "if [ -e \"$BUILD_ROOT/conformance/corpora\" ]; then",
+        "*heldout*|*conformance/corpora*) return 1 ;;",
+        "ls corpora",
+        "git ls-files -- conformance/corpora/**",
+    ] {
+        assert!(line_ends_at_the_corpora(parent), "{parent:?} ends there");
+    }
+    for not_parent in [
+        "git ls-files -- ':!conformance/corpora/heldout/**'",
+        "cat conformance/corpora/dev/x",
+        "every byte is incorporated",
+        "packet[\"locked_acceptance_corpora_touched\"]",
+        "corpora.md",
+    ] {
+        assert!(
+            !line_ends_at_the_corpora(not_parent),
+            "{not_parent:?} does not end there"
+        );
+    }
+}
+
+/// A `#[doc]` attribute is skipped only when its value is a plain string, as
+/// a doc comment's is; `include_str!` and the list form are walked, inside a
+/// macro too.
+#[test]
+fn a_doc_attribute_is_prose_only_when_its_value_is_a_plain_string() {
+    let source = r#"
+#[doc = include_str!("../../conformance/corpora/heldout/x")]
+fn included() {}
+#[doc = "conformance/corpora/heldout in a plain doc string"]
+/// heldout/v1 in a doc comment
+fn plain() {}
+#[doc(alias = "heldout")]
+fn aliased() {}
+outer! {
+    #[doc = include_str!("../../conformance/corpora/heldout/y")]
+    /// heldout/z in a doc comment inside a macro
+    #[doc = "heldout/w in a plain doc string inside a macro"]
+    fn nested() {}
+}
+"#;
+    let mut found = Found::new();
+    scan_rust("x.rs", source, &mut found).expect("parse the fixture");
+    let counts: BTreeMap<&str, usize> = found
+        .iter()
+        .map(|((_, item), mentions)| (item.as_str(), mentions.len()))
+        .collect();
+    assert_eq!(
+        counts,
+        BTreeMap::from([("aliased", 1), ("included", 1), ("outer!", 1)])
+    );
+    let included = &found[&("x.rs".to_owned(), "included".to_owned())];
+    assert_eq!(included[0].text, "../../conformance/corpora/heldout/x");
+}
+
+/// The scan finds the consts and statics that hold a matched literal and
+/// counts every use of them and of the reader functions, by item: a path, a
+/// call's callee, a method call, an identifier in a macro's tokens and a
+/// format string's inline capture, but not an escaped brace.
+#[test]
+fn the_scan_counts_every_use_of_a_locked_path_or_a_reader() {
+    let source = r#"
+const LOCKED_CORPUS: &str = "conformance/corpora/heldout";
+static PARENT: &str = "conformance/corpora/";
+const UNRELATED: &str = "conformance/corpora/dev";
+fn walk(root: &Path, harness: &Harness) {
+    let _ = root.join(LOCKED_CORPUS);
+    let _ = crate::haq::verify_locked_corpus_has_no_aliases(root);
+    let _ = format!(":(exclude){LOCKED_CORPUS}");
+    let _ = format!("{}", PARENT);
+    let _ = harness.verify_heldout_manifest();
+    let _ = format!("{{LOCKED_CORPUS}} {UNRELATED}");
+    let _ = UNRELATED;
+}
+mod tests {
+    fn uses() {
+        assert!(super::LOCKED_CORPUS.len() > 0, "{PARENT:?}");
+    }
+}
+"#;
+    let survey = survey_rust(&[("x.rs".to_owned(), source.to_owned())]).expect("parse the fixture");
+    assert_eq!(
+        survey.holders,
+        BTreeSet::from(["LOCKED_CORPUS".to_owned(), "PARENT".to_owned()])
+    );
+    let counts: BTreeMap<(&str, &str), usize> = survey
+        .references
+        .iter()
+        .map(|((_, at, name), lines)| ((at.as_str(), name.as_str()), lines.len()))
+        .collect();
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            (("tests::uses", "LOCKED_CORPUS"), 1),
+            (("tests::uses", "PARENT"), 1),
+            (("walk", "LOCKED_CORPUS"), 2),
+            (("walk", "PARENT"), 1),
+            (("walk", "verify_heldout_manifest"), 1),
+            (("walk", "verify_locked_corpus_has_no_aliases"), 1),
+        ])
+    );
+    let parents: Vec<&str> = survey.parents.keys().map(|(_, at)| at.as_str()).collect();
+    assert_eq!(parents, ["PARENT"]);
+}
+
+/// A reader renamed, moved into another item, dropped with its file, or a
+/// script line edited, is reported by the definition check.
+#[test]
+fn a_moved_or_renamed_reader_fails_the_definition_check() {
+    let table = [
+        defined(1, "a.rs", "heldout_run"),
+        defined(4, "a.rs", "checks::Scan::aliases"),
+        defined(7, "b.rs", "main"),
+        line(
+            6,
+            "s.sh",
+            "git sparse-checkout set '!/conformance/corpora/'",
+        ),
+    ];
+    let intact = BTreeMap::from([
+        (
+            "a.rs",
+            "fn heldout_run() {}\nmod checks { struct Scan; impl Scan { fn aliases(&self) {} } }\n",
+        ),
+        ("b.rs", "fn main() {}\n"),
+        (
+            "s.sh",
+            "  git sparse-checkout set '!/conformance/corpora/'\n",
+        ),
+    ]);
+    let read_intact = |file: &str| intact.get(file).map(|text| (*text).to_owned());
+    assert_eq!(
+        definition_problems(&read_intact, &table),
+        Vec::<String>::new()
+    );
+
+    let moved = BTreeMap::from([
+        (
+            "a.rs",
+            "fn heldout_runs() {}\nstruct Scan;\nimpl Scan { fn aliases(&self) {} }\n",
+        ),
+        ("s.sh", "  git sparse-checkout set '/*'\n"),
+    ]);
+    let read_moved = |file: &str| moved.get(file).map(|text| (*text).to_owned());
+    let problems = definition_problems(&read_moved, &table);
+    assert_eq!(problems.len(), 4, "{problems:#?}");
+    for problem in &problems {
+        assert!(
+            problem
+                .starts_with("a sanctioned reader was moved or renamed: ADR-0028 needs a new ADR"),
+            "{problem}"
+        );
+    }
+    assert!(
+        problems[0].ends_with("(C1: a.rs \"heldout_run\" is not there)"),
+        "{}",
+        problems[0]
+    );
 }
