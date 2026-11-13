@@ -413,6 +413,13 @@ const LISTED: &[Entry] = &[
     ),
     entry(
         HAQ,
+        "alias_label",
+        1,
+        Text,
+        "C4 alias refusal: the component at which an alias's printed path stops",
+    ),
+    entry(
+        HAQ,
         "tests::a_requirement_source_that_does_not_resolve_is_refused",
         1,
         Text,
@@ -619,6 +626,14 @@ const LISTED: &[Entry] = &[
         3,
         Fixture,
         "a corpus in a scratch tree, and an access manifest and trace naming it",
+    ),
+    entry(
+        HAQ,
+        "tests::the_alias_refusal_names_no_alias_below_its_directory",
+        8,
+        Fixture,
+        "C4 alias refusal: a corpus in a scratch tree, and alias paths in that tree handed to \
+         alias_label, with the names it must print",
     ),
     entry(
         HAQ,
@@ -1131,6 +1146,14 @@ const REFERENCED: &[Reference] = &[
         5,
         Reader(4),
         "C4 caller: runs the alias scan on scratch trees",
+    ),
+    uses(
+        HAQ,
+        "tests::the_alias_refusal_names_no_alias_below_its_directory",
+        "verify_locked_corpus_has_no_aliases",
+        1,
+        Reader(4),
+        "C4 caller: runs the alias scan on a scratch tree",
     ),
     uses(
         HAQ,

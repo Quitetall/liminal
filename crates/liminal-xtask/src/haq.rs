@@ -10778,7 +10778,7 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
                     .as_ref()
                     .is_some_and(|path| path.starts_with(&locked));
                 if !inside {
-                    aliases.push(entry.path().display().to_string());
+                    aliases.push(alias_label(root, &locked, &entry.path()));
                     continue;
                 }
             }
@@ -10807,7 +10807,7 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
                 });
                 if into_corpus {
                     if path != locked {
-                        aliases.push(path.to_string());
+                        aliases.push(alias_label(root, &locked, path.as_std_path()));
                     }
                 } else if misplaced_name {
                     // One that leads anywhere else, perhaps to a copy outside
@@ -10826,10 +10826,14 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
     }
     let mut refusals = Vec::new();
     if !aliases.is_empty() {
+        // Each alias is named by alias_label, which never prints a name
+        // below a directory; the count is of aliases, not of names.
+        let count = aliases.len();
+        aliases.sort();
+        aliases.dedup();
         refusals.push(format!(
-            "the locked acceptance corpus is reachable under {} alias(es), so a traced \
-             path can read it without naming it: {aliases:?}",
-            aliases.len()
+            "the locked acceptance corpus is reachable under {count} alias(es), so a traced \
+             path can read it without naming it: {aliases:?}"
         ));
     }
     if !misplaced.is_empty() {
@@ -10848,6 +10852,37 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
     }
     anyhow::ensure!(refusals.is_empty(), "{}", refusals.join("; "));
     Ok(())
+}
+
+/// How the alias refusal names an alias at `path`, content-free (ADR-0028:
+/// "no held-out file names beyond the version directory"). The name is
+/// repository-relative. Under the canonical corpus `locked` it stops at the
+/// version directory. Elsewhere it stops at the first component named
+/// `heldout` in any ASCII case, or failing that at the alias's parent
+/// directory (`.` at the root), since a hard link's own file name may copy a
+/// held-out one.
+fn alias_label(root: &Utf8Path, locked: &Utf8Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let canonical = locked.strip_prefix(root).unwrap_or(locked);
+    let mut components: Vec<String> = relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if relative.starts_with(canonical) {
+        components.truncate(canonical.components().count() + 1);
+    } else if let Some(at) = components
+        .iter()
+        .position(|component| component.eq_ignore_ascii_case("heldout"))
+    {
+        components.truncate(at + 1);
+    } else {
+        components.pop();
+    }
+    if components.is_empty() {
+        ".".to_owned()
+    } else {
+        components.join("/")
+    }
 }
 
 /// The calls that carry a durable transition. Shared by the operator contract
@@ -20399,8 +20434,8 @@ mod tests {
         let message = verify_locked_corpus_has_no_aliases(&root)
             .map_err(|error| format!("{error:#}"))
             .expect_err("an alias and a misplaced copy must both be refused");
-        // The alias text names no "; ", so the first one is the join. It keeps
-        // its absolute paths; only the misplaced text is repository-relative.
+        // The alias text names no "; ", so the first one is the join. Both
+        // texts are repository-relative.
         let (alias, misplaced) = message
             .split_once("; ")
             .unwrap_or_else(|| panic!("the two refusals must be joined by \"; \": {message}"));
@@ -20420,6 +20455,65 @@ mod tests {
             !misplaced.contains(scratch.path().as_str()),
             "the misplaced refusal must name repository-relative paths only: {message}"
         );
+    }
+
+    /// ADR-0028: "Every reader's output carries no corpus content … no
+    /// held-out file names beyond the version directory". A hard link to a
+    /// corpus file may copy a held-out file's name, so the alias refusal
+    /// names each alias repository-relative and by the directory that holds
+    /// it, deduplicated, and keeps the count of aliases. A path under a
+    /// `heldout` component stops there, and one under the canonical corpus
+    /// stops at its version directory.
+    #[test]
+    fn the_alias_refusal_names_no_alias_below_its_directory() {
+        let scratch = liminal_scratch::ScratchDir::new("haq-alias-names").expect("scratch");
+        let root = scratch.path().to_owned();
+        let corpus = root.join("conformance/corpora/heldout/v1");
+        fs::create_dir_all(&corpus).expect("mkdir corpus");
+        fs::write(corpus.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        let mirror = root.join("vendor/mirror/v1");
+        fs::create_dir_all(&mirror).expect("mkdir mirror");
+        for name in ["secretname.txt", "secretname-two.txt"] {
+            fs::hard_link(corpus.join("a.txt"), mirror.join(name)).expect("hard link");
+        }
+        fs::create_dir_all(root.join("other")).expect("mkdir other");
+        std::os::unix::fs::symlink(corpus.join("a.txt"), root.join("other/link")).expect("symlink");
+
+        let message = verify_locked_corpus_has_no_aliases(&root)
+            .map_err(|error| format!("{error:#}"))
+            .expect_err("a hard link and a symlink into the corpus must be refused");
+        assert!(
+            !message.contains("secretname") && !message.contains("link"),
+            "the refusal names an alias by its own name: {message}"
+        );
+        assert!(
+            !message.contains(scratch.path().as_str()),
+            "the refusal must name repository-relative paths only: {message}"
+        );
+        assert!(
+            message.contains(
+                r#"reachable under 3 alias(es), so a traced path can read it without naming it: ["other", "vendor/mirror/v1"]"#
+            ),
+            "the refusal must keep the count and name each holding directory once: {message}"
+        );
+
+        let locked = root.join("conformance/corpora/heldout");
+        for (path, label) in [
+            (
+                "conformance/corpora/heldout/v1/inner/secretname",
+                "conformance/corpora/heldout/v1",
+            ),
+            ("mirror/HeldOut/v1/secretname", "mirror/HeldOut"),
+            ("mirror/heldout", "mirror/heldout"),
+            ("vendor/mirror/v1/secretname.txt", "vendor/mirror/v1"),
+            ("secretname.bin", "."),
+        ] {
+            assert_eq!(
+                alias_label(&root, &locked, root.join(path).as_std_path()),
+                label,
+                "{path}"
+            );
+        }
     }
 
     /// §4's fuzz rows are only evidence if the retained log is the bytes the
