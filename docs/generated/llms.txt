@@ -378,6 +378,10 @@
 > -
 - doc:docs/execution/stages/S0-dormancy.md · document · - · S0 step 3: HAQP dormancy record · docs/execution/stages/S0-dormancy.md:1
 
+## docs/execution/stages/S0-heldout.md
+> -
+- doc:docs/execution/stages/S0-heldout.md · document · - · S0 step 9: held-out walk fixes · docs/execution/stages/S0-heldout.md:1
+
 ## docs/execution/template.md
 > -
 - doc:docs/execution/template.md · document · - · Work-order template · docs/execution/template.md:1

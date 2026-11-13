@@ -154,7 +154,7 @@ latest change:
 | 6 | Superseding Warrants via `war`; warrant index and crosswalk updated | Done 2026-10-20: LIM-WAR-0001–0012 revised and LIM-WAR-0013–0016 created, all committed as unauthorized drafts on Brian's ruling ("Commit as drafts"); `docs/migration/warrant-index.json` lists all sixteen. The crosswalk stays the 0.1.0 record (see Warrants) |
 | 7 | This index; an overlay in `docs/execution/phases.md`; status banners on M18–M24 outside their wording-bound clauses; a dormant banner on `docs/execution/phase1-suite-review.md`; a new `docs/execution/phase1-amendments.md` | Partly done: this index, the overlay and `phase1-amendments.md` have landed, with `docs/execution/build-amendments.md` accepted for stage-plan amendments. The M18–M24 and `phase1-suite-review.md` banners come after step 3 |
 | 8 | README banner: "PRE-ALPHA — BUILD-FIRST (ADR-0023); nothing qualified, ratified or released" | Done |
-| 9 | Held-out walk fixes (AM-S0.3): every code path the 2026-10-24 audit found walking `conformance/corpora/heldout/` without sanction is fixed, one commit each with a red test first (A1–A4, B1–B4, the D3 haq walker prune); the readers ADR names the closed list of sanctioned readers and a guard pins it; the review trace archives leave HEAD with a guard; an alias-scan guard refuses a non-canonical held-out directory; the pass-entry list grows | Open. Done: A1 (AM-S0.1) and A2 (AM-S0.2). `liminal-5.3-spark/` moved out of the checkout on 2026-10-24 |
+| 9 | Held-out walk fixes (AM-S0.3): every code path the 2026-10-24 audit found walking `conformance/corpora/heldout/` without sanction is fixed, one commit each with a red test first (A1–A4, B1–B4, the D3 haq walker prune); the readers ADR names the closed list of sanctioned readers and a guard pins it; the review trace archives leave HEAD with a guard; an alias-scan guard refuses a non-canonical held-out directory; the pass-entry list grows | Done in code by 2026-11-12: every audited site fixed, ADR-0028 accepted and its guard green, the review trace archives gone from HEAD, and the alias scan refusing non-canonical copies. AM-S0.1, AM-S0.2 and AM-S0.4 are ruled. Record: [S0-heldout.md](../execution/stages/S0-heldout.md). Not yet run: `just ci` on the series. |
 
 The local HAQP lane waiter (the `liminal-haqp-wait` user unit) was retired on
 2026-10-20. It was machine-local, so no commit records it.
@@ -392,3 +392,32 @@ Append-only. Add each entry at the bottom; never edit an earlier one.
   held-out readers ADR as drafted ("Accept as drafted (Recommended)"). It takes
   ADR-0028, so the S1 packet's salsa and pulldown-cmark admissions take the
   next free numbers at S1's entry, as its memo provides.
+
+### 2026-10-30
+
+- Step 9's tooling fixes landed: B1–B4, D3, B20 (five review trace archives
+  removed at HEAD), the C4 non-canonical guard and the ADR-0028 reader guard.
+  So did C1's and C2's content-free errors, each followed by fixes from
+  adversarial review.
+- Brian ruled, each time choosing the recommended option:
+  - C1's and C2's messages are fixed in the library (T2);
+  - B3's boundary file is kept and noted for pass entry;
+  - the guard pins Fixture and Text mentions too;
+  - C4's sanction covers its callers;
+  - war is held until its corpus walk is fixed (OpenWarrant #365);
+  - a replay splice off a character boundary becomes an error for every
+    corpus;
+  - Claude Code's rust-analyzer is disabled for liminal.
+- Four scratch directories left by C1 replays that panicked on 2026-10-22 and
+  2026-10-24 held held-out trace setup files. They were deleted unread, and the
+  C1 follow-up stops a locked replay's scratch from being retained.
+
+### 2026-11-12
+
+- Brian ruled "A" on AM-S0.4: the test that pinned redacted errors for a replay
+  on an ancestor of the locked corpus now expects that replay to refuse. The
+  C1 second follow-up and a content-free C4 alias refusal landed.
+- OpenWarrant 1.0.0-alpha.6 carries the war fix, and alpha.7 made no corpus
+  access, so war is in use again. The step 9 record is
+  [S0-heldout.md](../execution/stages/S0-heldout.md). This is a checkpoint:
+  `just ci` has not run on the series, at Brian's direction.
