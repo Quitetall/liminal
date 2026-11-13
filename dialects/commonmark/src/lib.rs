@@ -1,0 +1,182 @@
+//! `commonmark@0.31.2` — a native CommonMark dialect for Liminal.
+//!
+//! The pipeline is bytes → [`parse`] → a tree of [`Node`]s that each carry
+//! their exact source byte range → [`to_html`], or → [`lower`] into the Human
+//! IR that `liminal-cir` resolves into the graph.
+//!
+//! The parser follows the reference algorithm of the CommonMark spec's
+//! appendix: a line-by-line block phase that builds containers and leaves,
+//! then an inline phase with a delimiter stack. It never rejects input.
+//!
+//! The bar for this crate is the specification's own 652 examples
+//! (`tests/spec.rs`).
+
+mod blocks;
+mod entities;
+mod html;
+mod inlines;
+mod lower;
+mod punct;
+mod scan;
+
+use std::ops::Range;
+
+pub use html::to_html;
+pub use lower::lower;
+
+/// One node of a parsed CommonMark document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    /// What the node is, with its own data.
+    pub kind: Kind,
+    /// Byte range in the source the node was read from.
+    pub span: Range<usize>,
+    /// Ordered children.
+    pub children: Vec<Node>,
+}
+
+/// The kind of a [`Node`]. Block kinds come first, then inline kinds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// The document root.
+    Document,
+    /// A block quote.
+    BlockQuote,
+    /// A bullet or ordered list.
+    List {
+        /// Ordered (`1.`) or bullet (`-`).
+        ordered: bool,
+        /// Start number of an ordered list.
+        start: u64,
+        /// Tight lists render their paragraphs without `<p>`.
+        tight: bool,
+        /// The bullet character, or the ordered delimiter (`.` or `)`).
+        marker: u8,
+    },
+    /// A list item.
+    Item,
+    /// A paragraph.
+    Paragraph,
+    /// An ATX or setext heading.
+    Heading {
+        /// 1 to 6.
+        level: u8,
+    },
+    /// A thematic break.
+    ThematicBreak,
+    /// A fenced or indented code block.
+    CodeBlock {
+        /// The info string, unescaped. Empty for indented code.
+        info: String,
+        /// The code text.
+        literal: String,
+        /// Fenced rather than indented.
+        fenced: bool,
+    },
+    /// A raw HTML block.
+    HtmlBlock(String),
+    /// Text, with escapes and character references already decoded.
+    Text(String),
+    /// A soft line break.
+    SoftBreak,
+    /// A hard line break.
+    HardBreak,
+    /// A code span.
+    Code(String),
+    /// Emphasis.
+    Emph,
+    /// Strong emphasis.
+    Strong,
+    /// A link.
+    Link {
+        /// Percent-encoded destination.
+        destination: String,
+        /// Title, or empty.
+        title: String,
+    },
+    /// An image. Its children are the alternative text.
+    Image {
+        /// Percent-encoded destination.
+        destination: String,
+        /// Title, or empty.
+        title: String,
+    },
+    /// Raw inline HTML.
+    HtmlInline(String),
+}
+
+impl Kind {
+    /// Stable lower-case name of the kind, as used in dumps and in the graph.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Kind::Document => "document",
+            Kind::BlockQuote => "block-quote",
+            Kind::List { .. } => "list",
+            Kind::Item => "item",
+            Kind::Paragraph => "paragraph",
+            Kind::Heading { .. } => "heading",
+            Kind::ThematicBreak => "thematic-break",
+            Kind::CodeBlock { .. } => "code-block",
+            Kind::HtmlBlock(_) => "html-block",
+            Kind::Text(_) => "text",
+            Kind::SoftBreak => "soft-break",
+            Kind::HardBreak => "hard-break",
+            Kind::Code(_) => "code",
+            Kind::Emph => "emph",
+            Kind::Strong => "strong",
+            Kind::Link { .. } => "link",
+            Kind::Image { .. } => "image",
+            Kind::HtmlInline(_) => "html-inline",
+        }
+    }
+}
+
+/// Parse CommonMark source into a document tree. Never fails: every input is
+/// a valid CommonMark document.
+#[must_use]
+pub fn parse(source: &str) -> Node {
+    blocks::parse(source)
+}
+
+/// Write an indented outline of a tree: one line per node with its kind, its
+/// source byte range and its literal text.
+#[must_use]
+pub fn outline(node: &Node) -> String {
+    fn walk(node: &Node, depth: usize, out: &mut String) {
+        use std::fmt::Write as _;
+        let _ = write!(
+            out,
+            "{:indent$}{} {}..{}",
+            "",
+            node.kind.name(),
+            node.span.start,
+            node.span.end,
+            indent = depth * 2
+        );
+        let _ = match &node.kind {
+            Kind::Heading { level } => write!(out, " level={level}"),
+            Kind::List {
+                ordered,
+                start,
+                tight,
+                ..
+            } => write!(out, " ordered={ordered} start={start} tight={tight}"),
+            Kind::CodeBlock { info, literal, .. } => write!(out, " info={info:?} {literal:?}"),
+            Kind::HtmlBlock(s) | Kind::Text(s) | Kind::Code(s) | Kind::HtmlInline(s) => {
+                write!(out, " {s:?}")
+            }
+            Kind::Link { destination, title } | Kind::Image { destination, title } => {
+                write!(out, " destination={destination:?} title={title:?}")
+            }
+            _ => Ok(()),
+        };
+        out.push('\n');
+        for child in &node.children {
+            walk(child, depth + 1, out);
+        }
+    }
+    let mut out = String::new();
+    walk(node, 0, &mut out);
+    out
+}

@@ -566,6 +566,7 @@ dependencies = [
  "camino",
  "clap",
  "liminal-cir",
+ "liminal-commonmark",
  "liminal-daemon",
  "liminal-format",
  "liminal-graph",
@@ -576,6 +577,16 @@ dependencies = [
  "liminal-source",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "liminal-commonmark"
+version = "0.0.0"
+dependencies = [
+ "liminal-hir",
+ "liminal-id",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

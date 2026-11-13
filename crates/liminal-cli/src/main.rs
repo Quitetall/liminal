@@ -46,6 +46,14 @@ enum Cmd {
     Fmt,
     /// Emit one canonical Phase 1 stable debug-JSON document.
     Expand,
+    /// Compile one CommonMark file to HTML, or show its tree, Human IR or graph.
+    Compile {
+        /// The CommonMark source file.
+        file: Utf8PathBuf,
+        /// What to write to standard output.
+        #[arg(long, value_enum, default_value = "html")]
+        to: Target,
+    },
     /// Repair operations.
     Repair {
         #[command(subcommand)]
@@ -56,6 +64,18 @@ enum Cmd {
         #[command(subcommand)]
         cmd: JurisdictionCmd,
     },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Target {
+    /// HTML, as the CommonMark specification renders it.
+    Html,
+    /// The syntax tree, with source byte ranges.
+    Tree,
+    /// The Human IR as JSON.
+    Hir,
+    /// The resolved graph as debug JSON.
+    Graph,
 }
 
 #[derive(Subcommand)]
@@ -120,6 +140,28 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Cmd::Compile { file, to } => {
+            let target = match to {
+                Target::Html => liminal_cli::CompileTarget::Html,
+                Target::Tree => liminal_cli::CompileTarget::Tree,
+                Target::Hir => liminal_cli::CompileTarget::Hir,
+                Target::Graph => liminal_cli::CompileTarget::Graph,
+            };
+            match liminal_cli::compile_file(&file, target) {
+                Ok(bytes) => {
+                    use std::io::Write as _;
+                    if std::io::stdout().write_all(&bytes).is_ok() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(1)
+                    }
+                }
+                Err(error) => {
+                    eprintln!("{error:#}");
+                    ExitCode::from(1)
+                }
+            }
+        }
         Cmd::Repair {
             cmd: RepairCmd::Undo { repair_id },
         } => cmd::repair_undo::run(&args.workspace, &repair_id),

@@ -19,6 +19,7 @@ camino.workspace = true
 clap.workspace = true
 liminal-daemon.workspace = true
 liminal-cir.workspace = true
+liminal-commonmark.workspace = true
 liminal-format.workspace = true
 liminal-graph.workspace = true
 liminal-hir.workspace = true

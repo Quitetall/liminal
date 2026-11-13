@@ -6,7 +6,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/*", "conformance", "benches", "conformance/spikes/*"]
+members = ["crates/*", "dialects/*", "conformance", "benches", "conformance/spikes/*"]
 
 [workspace.package]
 version = "0.0.0"                                       # pre-publication; the first publish is a deliberate bump (ADR-0002)
@@ -73,6 +73,7 @@ liminal-lua = { path = "crates/liminal-lua" }
 liminal-protocol = { path = "crates/liminal-protocol" }
 liminal-daemon = { path = "crates/liminal-daemon" }
 liminal-cli = { path = "crates/liminal-cli" }
+liminal-commonmark = { path = "dialects/commonmark" }
 liminal-xtask = { path = "crates/liminal-xtask" }
 
 [workspace.lints.rust]

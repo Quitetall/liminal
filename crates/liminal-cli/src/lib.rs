@@ -1,6 +1,9 @@
 //! Shared Phase 1 source pipeline used by `lim` and conformance tests.
 
+mod compile;
 mod format;
+
+pub use compile::{CompileTarget, compile_file};
 
 pub use format::{
     FormatOutcome, check_workspace, expand_workspace, format_workspace,
