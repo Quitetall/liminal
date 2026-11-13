@@ -80,27 +80,28 @@ pub fn compile_file(
     let source =
         std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
     let parsed = chosen.parse(source);
-    let diagnostics = parsed
+    let diagnostics: Vec<String> = parsed
         .diagnostics()
         .iter()
         .map(|diagnostic| describe(path, source, diagnostic))
         .collect();
-    let done = |output: Vec<u8>| Compiled {
-        dialect: chosen.id(),
+    let dialect_id = chosen.id();
+    let done = |output: Vec<u8>, diagnostics: Vec<String>| Compiled {
+        dialect: dialect_id,
         output,
         diagnostics,
     };
     match target {
         CompileTarget::Html => {
             let html = parsed.html(&|name, text| registry.embed(name, text));
-            return Ok(done(html.into_bytes()));
+            return Ok(done(html.into_bytes(), diagnostics));
         }
-        CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes())),
+        CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes(), diagnostics)),
         CompileTarget::Canonical => {
             let Some(text) = parsed.canonical() else {
                 bail!("{} has no canonical form yet", chosen.id());
             };
-            return Ok(done(text.into_bytes()));
+            return Ok(done(text.into_bytes(), diagnostics));
         }
         CompileTarget::Hir | CompileTarget::Graph => {}
     }
@@ -112,12 +113,14 @@ pub fn compile_file(
         content_hash: ContentHash::of(&bytes),
     };
     let hir = parsed
-        .lower(source_basis.clone(), bytes.len() as u64)
+        .lower(source_basis.clone(), bytes.len() as u64, &|name, text, basis| {
+            registry.lower_embedded(name, text, basis)
+        })
         .with_context(|| format!("lower {path}"))?;
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;
         json.push(b'\n');
-        return Ok(done(json));
+        return Ok(done(json, diagnostics));
     }
     let basis = WorkspaceBasis {
         transaction: TransactionId::new(),
@@ -133,5 +136,12 @@ pub fn compile_file(
     let resolved = liminal_cir::resolve(&hir, &basis).with_context(|| format!("resolve {path}"))?;
     let graph = liminal_cir::to_debug_v1(&resolved.graph, holder, source_basis);
     let json = liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
-    Ok(done(json))
+    let mut diagnostics = diagnostics;
+    diagnostics.extend(
+        resolved
+            .diagnostics
+            .iter()
+            .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
+    );
+    Ok(done(json, diagnostics))
 }

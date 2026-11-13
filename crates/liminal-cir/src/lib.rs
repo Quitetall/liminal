@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use liminal_graph::{Node, NodeFlags, PayloadRef, Relation, RelationFlags, Target};
-use liminal_hir::{HirDocument, HirId, HirItemKind, HirReference, HirValue};
+use liminal_hir::{HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue};
 use liminal_id::{
     ContentHash, IdentityGrade, JurisdictionKey, KindId, NodeId, RelationId, RevisionId, SourceId,
 };
@@ -459,6 +459,16 @@ fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid 
     Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
 }
 
+/// The item with this id. Items are dense and sorted by id, so the id is
+/// its index; a document that breaks that is still searched in full.
+fn item_by_id(hir: &HirDocument, id: HirId) -> Option<&HirItem> {
+    usize::try_from(id.0)
+        .ok()
+        .and_then(|index| hir.items.get(index))
+        .filter(|item| item.id == id)
+        .or_else(|| hir.items.iter().find(|item| item.id == id))
+}
+
 /// Return source identity from one HIR document.
 #[must_use]
 pub fn source_basis(document: &HirDocument) -> SourceBasis {
@@ -493,7 +503,7 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
         parents: &mut HashMap<HirId, HirId>,
     ) {
         paths.insert(id, path.clone());
-        if let Some(item) = hir.items.iter().find(|item| item.id == id) {
+        if let Some(item) = item_by_id(hir, id) {
             for (index, child) in item.children.iter().copied().enumerate() {
                 parents.insert(child, id);
                 path.push(u32::try_from(index).unwrap_or(u32::MAX));
@@ -666,7 +676,7 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
                 .unwrap_or(document_id);
             let parent_item = parents
                 .get(&item.id)
-                .and_then(|id| hir.items.iter().find(|candidate| candidate.id == *id));
+                .and_then(|id| item_by_id(hir, *id));
             let should_contain = parent_item.is_none_or(|candidate| {
                 matches!(
                     candidate.kind,

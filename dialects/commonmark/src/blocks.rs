@@ -821,6 +821,12 @@ impl<'a> Parser<'a> {
                 info: block.info.clone(),
                 literal: clean(&block.content[block.content_start..]),
                 fenced: block.fenced,
+                lines: block
+                    .segs
+                    .iter()
+                    .filter(|seg| seg.0 >= block.content_start)
+                    .map(|seg| (seg.0 - block.content_start, seg.1))
+                    .collect(),
             },
             BKind::HtmlBlock => Kind::HtmlBlock(clean(&block.content)),
             BKind::Paragraph | BKind::Heading => {

@@ -16,8 +16,8 @@ pub mod rules;
 use std::ops::Range;
 
 use liminal_dialect::{
-    Diagnostic, Dialect, Embed, Form, HirDocument, HirError, HirValue, Parsed, SourceBasis,
-    SyntaxNode, lower_tree,
+    Diagnostic, Dialect, Embed, EmbedLower, Form, HirDocument, HirError, HirValue, Link, Parsed,
+    SourceBasis, SyntaxNode, lower_tree,
 };
 
 pub use rules::Played;
@@ -106,7 +106,7 @@ impl Kind {
             Kind::Result(_) => "chess.result",
             Kind::Escape(_) => "chess.escape",
             Kind::Unknown(_) => "chess.unknown",
-            Kind::Position { .. } => "chess.position",
+            Kind::Position { .. } => "chess.record",
         }
     }
 }
@@ -163,6 +163,37 @@ impl SyntaxNode for Node {
             literal,
         }
     }
+
+    /// A game, a move and a FEN record each point at a position. A position
+    /// is one shared node, so two games that reach it meet there.
+    fn links(&self) -> Vec<Link> {
+        let (relation, fen) = match &self.kind {
+            Kind::Game { start: Some(fen) } => ("chess.starts-from", fen),
+            Kind::Move(MoveData {
+                played: Some(played),
+                ..
+            }) => ("chess.position-after", &played.fen),
+            Kind::Position {
+                fen, legal: true, ..
+            } => ("chess.describes", fen),
+            _ => return Vec::new(),
+        };
+        let key = position_key(fen);
+        vec![Link {
+            relation,
+            name: "chess.position",
+            attributes: vec![("position", HirValue::String(key.clone()))],
+            key,
+        }]
+    }
+}
+
+/// What makes two positions the same: piece placement, side to move,
+/// castling rights and the en passant square (given only when a capture
+/// there is legal). The move counters are not part of it.
+#[must_use]
+pub fn position_key(fen: &str) -> String {
+    fen.split(' ').take(4).collect::<Vec<_>>().join(" ")
 }
 
 /// A parsed PGN or FEN document.
@@ -201,8 +232,13 @@ impl Parsed for Document {
         self.diagnostics.clone()
     }
 
-    fn lower(&self, basis: SourceBasis, source_len: u64) -> Result<HirDocument, HirError> {
-        lower_tree(&self.nodes, basis, source_len)
+    fn lower(
+        &self,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree(&self.nodes, basis, source_len, embed)
     }
 
     fn html(&self, _embed: &Embed<'_>) -> String {

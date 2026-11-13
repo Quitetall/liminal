@@ -165,11 +165,51 @@ fn damaged_games_parse_and_lower() {
                 content_hash: liminal_id::ContentHash::of(input.as_bytes()),
             };
             document
-                .lower(basis, input.len() as u64)
+                .lower(basis, input.len() as u64, &liminal_dialect::no_embed)
                 .unwrap_or_else(|error| panic!("{error} for {input:?}"));
             let _ = document.html(&|_, _| None);
             let _ = document.canonical();
             let _ = document.outline();
         }
     }
+}
+
+/// Two games that pass through the same positions meet at one shared node
+/// per position, however many moves reach it.
+#[test]
+fn games_that_reach_the_same_position_share_its_node() {
+    use liminal_hir::{HirItemKind, HirReference, HirValue};
+    let source = "1. e4 e5 2. Nf3 *\n\n1. e4 e5 2. Nc3 *\n\n1. Nf3 e5 2. e4 *\n";
+    let document = parse_pgn(source);
+    assert_eq!(document.diagnostics, []);
+    let basis = liminal_hir::SourceBasis {
+        source: liminal_id::SourceId::from_name("games"),
+        content_hash: liminal_id::ContentHash::of(source.as_bytes()),
+    };
+    let hir = document
+        .lower(basis, source.len() as u64, &liminal_dialect::no_embed)
+        .expect("lowers");
+    let positions: Vec<_> = hir
+        .items
+        .iter()
+        .filter(|item| matches!(&item.kind, HirItemKind::NodeConstruction { name } if name == "chess.position"))
+        .collect();
+    // Start, after e4, after e4 e5, then Nf3 / Nc3; and Nf3, Nf3 e5. The
+    // third game reaches game one's final position by another move order.
+    assert_eq!(positions.len(), 7);
+    let pointing_at = |key: &str| {
+        let target = positions
+            .iter()
+            .find(|item| item.attributes.get("position") == Some(&HirValue::String(key.to_owned())))
+            .expect("position exists")
+            .id;
+        hir.items
+            .iter()
+            .filter(|item| matches!(&item.kind, HirItemKind::RelationConstruction { target: HirReference::Resolved(id), .. } if *id == target))
+            .count()
+    };
+    // Three games start from the starting position.
+    assert_eq!(pointing_at("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"), 3);
+    // Games one and three end on the same position.
+    assert_eq!(pointing_at("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"), 2);
 }

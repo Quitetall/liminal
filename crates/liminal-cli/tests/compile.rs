@@ -58,3 +58,50 @@ fn canonical_output_is_refused_where_the_dialect_has_none() {
     assert!(compile_file(&example("commonmark/hello.md"), CompileTarget::Canonical, None).is_err());
     assert!(text("chess/opera.pgn", CompileTarget::Canonical).contains("17. Rd8# 1-0"));
 }
+
+/// A `pgn` block and a `fen` block in one Markdown file lower into the same
+/// document: the game's moves keep their place in the Markdown source, and
+/// the position both blocks show is one node.
+#[test]
+fn embedded_chess_reaches_the_graph_and_shares_positions() {
+    let name = "mixed/chess-note.md";
+    let source = std::fs::read_to_string(example(name)).unwrap();
+    let hir: serde_json::Value = serde_json::from_str(&text(name, CompileTarget::Hir)).unwrap();
+    let items = hir["items"].as_array().unwrap();
+    let named = |kind: &str| -> Vec<&serde_json::Value> {
+        items
+            .iter()
+            .filter(|item| item["kind"]["node-construction"]["name"] == kind)
+            .collect()
+    };
+    assert_eq!(named("chess.game").len(), 1);
+    assert_eq!(named("chess.record").len(), 1);
+    let last_move = *named("chess.move").last().unwrap();
+    let range = &last_move["range"];
+    let (start, end) = (range["start"].as_u64().unwrap(), range["end"].as_u64().unwrap());
+    assert_eq!(&source[start as usize..end as usize], "Qxf7#");
+
+    let mate = "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq -";
+    let shared: Vec<_> = named("chess.position")
+        .into_iter()
+        .filter(|item| item["attributes"]["position"]["string"] == mate)
+        .collect();
+    assert_eq!(shared.len(), 1);
+    let relations: Vec<&str> = items
+        .iter()
+        .filter(|item| item["kind"]["relation-construction"]["target"]["resolved"] == shared[0]["id"])
+        .map(|item| item["kind"]["relation-construction"]["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(relations, ["chess.position-after", "chess.describes"]);
+
+    // The graph resolves with no complaint (no duplicate or dangling ids).
+    let graph: serde_json::Value = serde_json::from_str(&text(name, CompileTarget::Graph)).unwrap();
+    // Every node but the document is contained once, and every relation
+    // item became a relation.
+    let explicit = items
+        .iter()
+        .filter(|item| item["kind"]["relation-construction"].is_object())
+        .count();
+    let nodes = graph["nodes"].as_array().unwrap().len();
+    assert_eq!(graph["relations"].as_array().unwrap().len(), nodes - 1 + explicit);
+}

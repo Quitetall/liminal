@@ -22,7 +22,7 @@ mod scan;
 use std::ops::Range;
 
 pub use html::{to_html, to_html_with};
-pub use lower::lower;
+pub use lower::{lower, lower_with};
 
 /// One node of a parsed CommonMark document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +72,9 @@ pub enum Kind {
         literal: String,
         /// Fenced rather than indented.
         fenced: bool,
+        /// `(offset in literal, offset in source)` at the start of each line
+        /// of the code.
+        lines: Vec<(usize, usize)>,
     },
     /// A raw HTML block.
     HtmlBlock(String),
@@ -197,10 +200,6 @@ impl liminal_dialect::Dialect for CommonMark {
         &["md", "markdown"]
     }
 
-    fn embed_names(&self) -> &'static [&'static str] {
-        &["markdown", "commonmark"]
-    }
-
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
         Box::new(Document(parse(source)))
     }
@@ -223,8 +222,9 @@ impl liminal_dialect::Parsed for Document {
         &self,
         basis: liminal_dialect::SourceBasis,
         source_len: u64,
+        embed: &liminal_dialect::EmbedLower<'_>,
     ) -> Result<liminal_dialect::HirDocument, liminal_dialect::HirError> {
-        lower(&self.0, basis, source_len)
+        lower_with(&self.0, basis, source_len, embed)
     }
 
     fn html(&self, embed: &liminal_dialect::Embed<'_>) -> String {
