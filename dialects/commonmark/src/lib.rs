@@ -21,7 +21,7 @@ mod scan;
 
 use std::ops::Range;
 
-pub use html::to_html;
+pub use html::{to_html, to_html_with};
 pub use lower::lower;
 
 /// One node of a parsed CommonMark document.
@@ -179,4 +179,55 @@ pub fn outline(node: &Node) -> String {
     let mut out = String::new();
     walk(node, 0, &mut out);
     out
+}
+
+/// The `commonmark@0.31.2` dialect.
+pub struct CommonMark;
+
+impl liminal_dialect::Dialect for CommonMark {
+    fn id(&self) -> &'static str {
+        "commonmark@0.31.2"
+    }
+
+    fn summary(&self) -> &'static str {
+        "CommonMark Markdown, as specified by CommonMark 0.31.2"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["md", "markdown"]
+    }
+
+    fn embed_names(&self) -> &'static [&'static str] {
+        &["markdown", "commonmark"]
+    }
+
+    fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
+        Box::new(Document(parse(source)))
+    }
+}
+
+/// A parsed CommonMark document, as the dialect contract sees it.
+struct Document(Node);
+
+impl liminal_dialect::Parsed for Document {
+    fn outline(&self) -> String {
+        outline(&self.0)
+    }
+
+    fn diagnostics(&self) -> Vec<liminal_dialect::Diagnostic> {
+        // Every text is valid CommonMark.
+        Vec::new()
+    }
+
+    fn lower(
+        &self,
+        basis: liminal_dialect::SourceBasis,
+        source_len: u64,
+    ) -> Result<liminal_dialect::HirDocument, liminal_dialect::HirError> {
+        lower(&self.0, basis, source_len)
+    }
+
+    fn html(&self, embed: &liminal_dialect::Embed<'_>) -> String {
+        to_html_with(&self.0, embed)
+    }
 }

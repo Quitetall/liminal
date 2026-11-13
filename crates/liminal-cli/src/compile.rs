@@ -1,18 +1,19 @@
-//! `lim compile`: one CommonMark file through the dialect pipeline
-//! (bytes → tree → Human IR → graph) to a chosen output.
+//! `lim compile`: one file through its dialect (bytes → tree → Human IR →
+//! graph) to a chosen output.
 
 use std::collections::BTreeMap;
 use std::fs;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
+use liminal_dialect::{Diagnostic, Dialect, Registry};
 use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId, TransactionId};
 use liminal_revision::{BasisComponent, BasisPerspective, WorkspaceBasis};
 
 /// What `lim compile` writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompileTarget {
-    /// HTML, as the CommonMark specification renders it.
+    /// HTML.
     Html,
     /// An indented outline of the syntax tree with source byte ranges.
     Tree,
@@ -20,22 +21,87 @@ pub enum CompileTarget {
     Hir,
     /// The resolved graph as stable debug JSON.
     Graph,
+    /// The document rewritten in its own dialect's canonical form.
+    Canonical,
 }
 
-/// Compile the CommonMark file at `path` to `target`.
+/// The result of compiling one file.
+#[derive(Debug)]
+pub struct Compiled {
+    /// The id of the dialect that read the file.
+    pub dialect: &'static str,
+    /// The requested output.
+    pub output: Vec<u8>,
+    /// Problems the dialect found, as `path:line:column: message`.
+    pub diagnostics: Vec<String>,
+}
+
+/// Every dialect `lim` knows.
+#[must_use]
+pub fn dialects() -> Registry {
+    let mut registry = Registry::new();
+    registry.register(&liminal_commonmark::CommonMark);
+    registry.register(&liminal_chess::Pgn);
+    registry.register(&liminal_chess::Fen);
+    registry
+}
+
+fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
+    let at = diagnostic.range.start.min(source.len());
+    let before = &source.as_bytes()[..at];
+    let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
+    let line_start = before.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
+    let column = String::from_utf8_lossy(&before[line_start..]).chars().count() + 1;
+    format!("{path}:{line}:{column}: {}", diagnostic.message)
+}
+
+/// Compile the file at `path` to `target`. The dialect is the one named by
+/// `dialect`, or else the one that claims the file's extension.
 ///
 /// # Errors
 ///
-/// Fails if the file cannot be read, is not UTF-8, or cannot be lowered or
-/// resolved.
-pub fn compile_file(path: &Utf8Path, target: CompileTarget) -> Result<Vec<u8>> {
+/// Fails if the file cannot be read, is not UTF-8, no dialect claims it, the
+/// dialect has no such output, or it cannot be lowered or resolved.
+pub fn compile_file(
+    path: &Utf8Path,
+    target: CompileTarget,
+    dialect: Option<&str>,
+) -> Result<Compiled> {
+    let registry = dialects();
+    let chosen: &'static dyn Dialect = match dialect {
+        Some(id) => registry
+            .by_id(id)
+            .with_context(|| format!("no dialect is called {id:?}; see `lim dialects`"))?,
+        None => registry.for_file_name(path.as_str()).with_context(|| {
+            format!("no dialect claims {path}; name one with --dialect (see `lim dialects`)")
+        })?,
+    };
     let bytes = fs::read(path).with_context(|| format!("read {path}"))?;
     let source =
         std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
-    let tree = liminal_commonmark::parse(source);
+    let parsed = chosen.parse(source);
+    let diagnostics = parsed
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| describe(path, source, diagnostic))
+        .collect();
+    let done = |output: Vec<u8>| Compiled {
+        dialect: chosen.id(),
+        output,
+        diagnostics,
+    };
     match target {
-        CompileTarget::Html => return Ok(liminal_commonmark::to_html(&tree).into_bytes()),
-        CompileTarget::Tree => return Ok(liminal_commonmark::outline(&tree).into_bytes()),
+        CompileTarget::Html => {
+            let html = parsed.html(&|name, text| registry.embed(name, text));
+            return Ok(done(html.into_bytes()));
+        }
+        CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes())),
+        CompileTarget::Canonical => {
+            let Some(text) = parsed.canonical() else {
+                bail!("{} has no canonical form yet", chosen.id());
+            };
+            return Ok(done(text.into_bytes()));
+        }
         CompileTarget::Hir | CompileTarget::Graph => {}
     }
     let name = path.as_str().trim_start_matches("./").to_owned();
@@ -45,12 +111,13 @@ pub fn compile_file(path: &Utf8Path, target: CompileTarget) -> Result<Vec<u8>> {
         source: SourceId::from_name(&name),
         content_hash: ContentHash::of(&bytes),
     };
-    let hir = liminal_commonmark::lower(&tree, source_basis.clone(), bytes.len() as u64)
+    let hir = parsed
+        .lower(source_basis.clone(), bytes.len() as u64)
         .with_context(|| format!("lower {path}"))?;
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;
         json.push(b'\n');
-        return Ok(json);
+        return Ok(done(json));
     }
     let basis = WorkspaceBasis {
         transaction: TransactionId::new(),
@@ -65,5 +132,6 @@ pub fn compile_file(path: &Utf8Path, target: CompileTarget) -> Result<Vec<u8>> {
     };
     let resolved = liminal_cir::resolve(&hir, &basis).with_context(|| format!("resolve {path}"))?;
     let graph = liminal_cir::to_debug_v1(&resolved.graph, holder, source_basis);
-    liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))
+    let json = liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
+    Ok(done(json))
 }

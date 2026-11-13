@@ -1,16 +1,10 @@
-//! Lowering: a CommonMark tree becomes Liminal Human IR, which `liminal-cir`
-//! resolves into the graph.
+//! The CommonMark schema: how each node of the tree appears in Human IR.
 //!
 //! Every node becomes a node construction named after its kind, with its data
-//! as attributes and its children in order. Literal text (text, code, raw
-//! HTML) becomes a literal item. Each item keeps its exact source range.
+//! as attributes and its children in order. Text becomes a literal item, and
+//! code and raw HTML carry theirs as a literal child.
 
-use std::collections::BTreeMap;
-
-use liminal_hir::{
-    Annotation, AnnotationKind, HirDocument, HirError, HirId, HirItem, HirItemKind, HirValue,
-    SourceBasis, SourceMap, SourceRange, validate_source_map,
-};
+use liminal_dialect::{Form, HirDocument, HirError, HirValue, SourceBasis, SyntaxNode, lower_tree};
 
 use crate::{Kind, Node};
 
@@ -22,141 +16,62 @@ use crate::{Kind, Node};
 /// Fails if a node's range lies outside the source, which would mean the
 /// tree was not parsed from that source.
 pub fn lower(document: &Node, basis: SourceBasis, source_len: u64) -> Result<HirDocument, HirError> {
-    let mut lowering = Lowering {
-        items: Vec::new(),
-        annotations: Vec::new(),
-    };
-    let roots = document
-        .children
-        .iter()
-        .map(|child| lowering.node(child))
-        .collect();
-    let Lowering {
-        items,
-        mut annotations,
-    } = lowering;
-    annotations.sort_by_key(|a| (a.range.start, a.range.end, a.kind, a.hir));
-    let source_map = SourceMap {
-        basis: basis.clone(),
-        annotations,
-    };
-    validate_source_map(&source_map, source_len)?;
-    Ok(HirDocument {
-        basis,
-        roots,
-        items,
-        source_map,
-    })
+    lower_tree(&document.children, basis, source_len)
 }
 
-struct Lowering {
-    items: Vec<HirItem>,
-    annotations: Vec<Annotation>,
-}
-
-impl Lowering {
-    fn push(
-        &mut self,
-        range: SourceRange,
-        kind: HirItemKind,
-        attributes: BTreeMap<String, HirValue>,
-    ) -> HirId {
-        let id = HirId(u32::try_from(self.items.len()).unwrap_or(u32::MAX));
-        self.annotations.push(Annotation {
-            kind: if matches!(kind, HirItemKind::Literal { .. }) {
-                AnnotationKind::Token
-            } else {
-                AnnotationKind::Form
-            },
-            range,
-            hir: Some(id),
-        });
-        self.items.push(HirItem {
-            id,
-            range,
-            kind,
-            attributes,
-            children: Vec::new(),
-        });
-        id
+impl SyntaxNode for Node {
+    fn span(&self) -> std::ops::Range<usize> {
+        self.span.clone()
     }
 
-    fn node(&mut self, node: &Node) -> HirId {
-        let range = SourceRange {
-            start: node.span.start as u64,
-            end: node.span.end as u64,
-        };
+    fn children(&self) -> &[Self] {
+        &self.children
+    }
+
+    fn form(&self) -> Form<'_> {
         let text = |value: &str| HirValue::String(value.to_owned());
-        let mut attributes = BTreeMap::new();
         let mut literal = None;
-        match &node.kind {
-            Kind::Text(value) => {
-                return self.push(
-                    range,
-                    HirItemKind::Literal {
-                        value: value.clone(),
-                    },
-                    attributes,
-                );
-            }
-            Kind::Heading { level } => {
-                attributes.insert("level".to_owned(), HirValue::Integer(i64::from(*level)));
-            }
+        let attributes = match &self.kind {
+            Kind::Text(value) => return Form::Literal(value),
+            Kind::Heading { level } => vec![("level", HirValue::Integer(i64::from(*level)))],
             Kind::List {
                 ordered,
                 start,
                 tight,
                 marker,
             } => {
-                attributes.insert("ordered".to_owned(), HirValue::Bool(*ordered));
-                attributes.insert("tight".to_owned(), HirValue::Bool(*tight));
-                attributes.insert("marker".to_owned(), text(&char::from(*marker).to_string()));
+                let mut attributes = vec![
+                    ("ordered", HirValue::Bool(*ordered)),
+                    ("tight", HirValue::Bool(*tight)),
+                    ("marker", text(&char::from(*marker).to_string())),
+                ];
                 if *ordered {
-                    attributes.insert(
-                        "start".to_owned(),
-                        HirValue::Integer(i64::try_from(*start).unwrap_or(i64::MAX)),
-                    );
+                    let start = i64::try_from(*start).unwrap_or(i64::MAX);
+                    attributes.push(("start", HirValue::Integer(start)));
                 }
+                attributes
             }
             Kind::CodeBlock {
                 info,
                 literal: code,
                 fenced,
             } => {
-                attributes.insert("info".to_owned(), text(info));
-                attributes.insert("fenced".to_owned(), HirValue::Bool(*fenced));
-                literal = Some(code);
+                literal = Some(code.as_str());
+                vec![("info", text(info)), ("fenced", HirValue::Bool(*fenced))]
             }
             Kind::HtmlBlock(value) | Kind::Code(value) | Kind::HtmlInline(value) => {
-                literal = Some(value);
+                literal = Some(value.as_str());
+                Vec::new()
             }
             Kind::Link { destination, title } | Kind::Image { destination, title } => {
-                attributes.insert("destination".to_owned(), text(destination));
-                attributes.insert("title".to_owned(), text(title));
+                vec![("destination", text(destination)), ("title", text(title))]
             }
-            _ => {}
-        }
-        let id = self.push(
-            range,
-            HirItemKind::NodeConstruction {
-                name: node.kind.name().to_owned(),
-            },
+            _ => Vec::new(),
+        };
+        Form::Node {
+            name: self.kind.name(),
             attributes,
-        );
-        let mut children = Vec::with_capacity(node.children.len() + 1);
-        if let Some(value) = literal {
-            children.push(self.push(
-                range,
-                HirItemKind::Literal {
-                    value: value.clone(),
-                },
-                BTreeMap::new(),
-            ));
+            literal,
         }
-        for child in &node.children {
-            children.push(self.node(child));
-        }
-        self.items[id.0 as usize].children = children;
-        id
     }
 }

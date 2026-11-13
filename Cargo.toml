@@ -74,6 +74,8 @@ liminal-protocol = { path = "crates/liminal-protocol" }
 liminal-daemon = { path = "crates/liminal-daemon" }
 liminal-cli = { path = "crates/liminal-cli" }
 liminal-commonmark = { path = "dialects/commonmark" }
+liminal-chess = { path = "dialects/chess" }
+liminal-dialect = { path = "crates/liminal-dialect" }
 liminal-xtask = { path = "crates/liminal-xtask" }
 
 [workspace.lints.rust]

@@ -1,0 +1,382 @@
+//! Output: the outline, HTML with board diagrams, and canonical PGN.
+
+use std::fmt::Write as _;
+
+use crate::{Kind, Node};
+
+const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+/// One line per node: kind, source range, data.
+pub(crate) fn outline(node: &Node, depth: usize, out: &mut String) {
+    let _ = write!(
+        out,
+        "{:indent$}{} {}..{}",
+        "",
+        node.kind.name(),
+        node.span.start,
+        node.span.end,
+        indent = depth * 2
+    );
+    let _ = match &node.kind {
+        Kind::Game { start } => match start {
+            Some(fen) if fen != START_FEN => write!(out, " start={fen:?}"),
+            _ => Ok(()),
+        },
+        Kind::Tag { name, value } => write!(out, " {name}={value:?}"),
+        Kind::Line { variation } => write!(out, "{}", if *variation { " variation" } else { "" }),
+        Kind::Move(data) => {
+            let dots = if data.white { "." } else { "..." };
+            let _ = write!(out, " {}{dots} {}", data.number, data.written);
+            match &data.played {
+                Some(played) => write!(out, " san={} uci={} fen={:?}", played.san, played.uci, played.fen),
+                None => write!(out, " NOT PLAYED"),
+            }
+        }
+        Kind::Nag(code) => write!(out, " ${code}"),
+        Kind::Result(value) => write!(out, " {value}"),
+        Kind::Comment(text) | Kind::Escape(text) | Kind::Unknown(text) => write!(out, " {text:?}"),
+        Kind::Position {
+            fen,
+            legal,
+            operations,
+        } => write!(out, " legal={legal} {fen:?} {operations:?}"),
+    };
+    out.push('\n');
+    for child in &node.children {
+        outline(child, depth + 1, out);
+    }
+}
+
+fn escape(text: &str, out: &mut String) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+}
+
+/// The text of a move for output: canonical SAN when it was played.
+fn move_text(data: &crate::MoveData) -> &str {
+    data.played.as_ref().map_or(&data.written, |p| &p.san)
+}
+
+fn nag_glyph(code: u16) -> Option<&'static str> {
+    Some(match code {
+        1 => "!",
+        2 => "?",
+        3 => "!!",
+        4 => "??",
+        5 => "!?",
+        6 => "?!",
+        _ => return None,
+    })
+}
+
+/// A board diagram for the piece placement of `fen`.
+fn board(fen: &str, out: &mut String) {
+    let placement = fen.split(' ').next().unwrap_or_default();
+    out.push_str("<table class=\"chess-board\">\n");
+    for (row, rank) in placement.split('/').enumerate() {
+        out.push_str("<tr>");
+        let mut file = 0;
+        let mut cell = |piece: &str, out: &mut String| {
+            let shade = if (row + file) % 2 == 0 { "light" } else { "dark" };
+            let _ = write!(out, "<td class=\"{shade}\">{piece}</td>");
+            file += 1;
+        };
+        for c in rank.chars() {
+            if let Some(empty) = c.to_digit(10) {
+                for _ in 0..empty {
+                    cell("", out);
+                }
+                continue;
+            }
+            cell(
+                match c {
+                    'K' => "♔",
+                    'Q' => "♕",
+                    'R' => "♖",
+                    'B' => "♗",
+                    'N' => "♘",
+                    'P' => "♙",
+                    'k' => "♚",
+                    'q' => "♛",
+                    'r' => "♜",
+                    'b' => "♝",
+                    'n' => "♞",
+                    'p' => "♟",
+                    _ => "?",
+                },
+                out,
+            );
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</table>\n");
+}
+
+const STYLE: &str = "<style>\n\
+.chess-board { border-collapse: collapse; font-size: 2em; line-height: 1; }\n\
+.chess-board td { width: 1.2em; height: 1.2em; text-align: center; padding: 0; }\n\
+.chess-board .light { background: #f0d9b5; color: #000; }\n\
+.chess-board .dark { background: #b58863; color: #000; }\n\
+.chess-comment { color: #666; font-style: italic; }\n\
+.chess-variation { color: #555; }\n\
+</style>\n";
+
+fn line_html(line: &Node, out: &mut String) {
+    let mut need_number = true;
+    let mut first = true;
+    for item in &line.children {
+        if !first {
+            out.push(' ');
+        }
+        first = false;
+        match &item.kind {
+            Kind::Move(data) => {
+                if data.white {
+                    let _ = write!(out, "{}. ", data.number);
+                } else if need_number {
+                    let _ = write!(out, "{}... ", data.number);
+                }
+                need_number = false;
+                out.push_str("<span class=\"chess-move\"");
+                if let Some(played) = &data.played {
+                    let _ = write!(out, " data-uci=\"{}\" data-fen=\"{}\"", played.uci, played.fen);
+                }
+                out.push('>');
+                escape(move_text(data), out);
+                out.push_str("</span>");
+            }
+            Kind::Nag(code) => match nag_glyph(*code) {
+                Some(glyph) => out.push_str(glyph),
+                None => {
+                    let _ = write!(out, "${code}");
+                }
+            },
+            Kind::Comment(text) => {
+                out.push_str("<span class=\"chess-comment\">");
+                escape(text, out);
+                out.push_str("</span>");
+                need_number = true;
+            }
+            Kind::Line { .. } => {
+                out.push_str("<span class=\"chess-variation\">(");
+                line_html(item, out);
+                out.push_str(")</span>");
+                need_number = true;
+            }
+            Kind::Unknown(text) => {
+                out.push_str("<span class=\"chess-unknown\">");
+                escape(text, out);
+                out.push_str("</span>");
+            }
+            _ => first = true,
+        }
+    }
+}
+
+/// HTML for a list of games or positions.
+pub(crate) fn html(nodes: &[Node]) -> String {
+    let mut out = String::from(STYLE);
+    for node in nodes {
+        match &node.kind {
+            Kind::Game { start } => {
+                out.push_str("<section class=\"chess-game\">\n<table class=\"chess-tags\">\n");
+                let mut final_fen = start.clone();
+                for child in &node.children {
+                    if let Kind::Tag { name, value } = &child.kind {
+                        out.push_str("<tr><th>");
+                        escape(name, &mut out);
+                        out.push_str("</th><td>");
+                        escape(value, &mut out);
+                        out.push_str("</td></tr>\n");
+                    }
+                }
+                out.push_str("</table>\n<p class=\"chess-moves\">");
+                let mut wrote_line = false;
+                for child in &node.children {
+                    match &child.kind {
+                        Kind::Line { .. } => {
+                            line_html(child, &mut out);
+                            wrote_line = true;
+                            let last_played = child.children.iter().rev().find_map(|n| match &n.kind {
+                                Kind::Move(data) => Some(data.played.as_ref().map(|p| p.fen.clone())),
+                                _ => None,
+                            });
+                            if let Some(fen) = last_played {
+                                final_fen = fen;
+                            }
+                        }
+                        Kind::Result(value) => {
+                            if wrote_line {
+                                out.push(' ');
+                            }
+                            escape(value, &mut out);
+                        }
+                        _ => {}
+                    }
+                }
+                out.push_str("</p>\n");
+                if let Some(fen) = final_fen {
+                    board(&fen, &mut out);
+                }
+                out.push_str("</section>\n");
+            }
+            Kind::Position {
+                fen,
+                legal,
+                operations,
+            } => {
+                out.push_str("<section class=\"chess-position\">\n");
+                if *legal {
+                    board(fen, &mut out);
+                }
+                out.push_str("<p><code>");
+                escape(fen, &mut out);
+                if !operations.is_empty() {
+                    out.push(' ');
+                    escape(operations, &mut out);
+                }
+                out.push_str("</code></p>\n</section>\n");
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Movetext tokens of a line for PGN export.
+fn line_tokens(line: &Node, tokens: &mut Vec<String>) {
+    let mut need_number = true;
+    for item in &line.children {
+        match &item.kind {
+            Kind::Move(data) => {
+                if data.white {
+                    tokens.push(format!("{}.", data.number));
+                } else if need_number {
+                    tokens.push(format!("{}...", data.number));
+                }
+                need_number = false;
+                tokens.push(move_text(data).to_owned());
+            }
+            Kind::Nag(code) => tokens.push(format!("${code}")),
+            Kind::Comment(text) => {
+                // A `}` would end the comment early; PGN has no escape for it.
+                let text = text.replace('}', ")");
+                let words: Vec<&str> = text.split_whitespace().collect();
+                match words.as_slice() {
+                    [] => tokens.push("{}".to_owned()),
+                    [only] => tokens.push(format!("{{{only}}}")),
+                    [first, middle @ .., last] => {
+                        tokens.push(format!("{{{first}"));
+                        tokens.extend(middle.iter().map(|w| (*w).to_owned()));
+                        tokens.push(format!("{last}}}"));
+                    }
+                }
+                need_number = true;
+            }
+            Kind::Line { .. } => {
+                let at = tokens.len();
+                line_tokens(item, tokens);
+                if tokens.len() == at {
+                    continue;
+                }
+                tokens[at].insert(0, '(');
+                if let Some(last) = tokens.last_mut() {
+                    last.push(')');
+                }
+                need_number = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Canonical PGN: the Seven Tag Roster first, moves in canonical SAN, lines
+/// of at most 80 columns. Escape lines and unknown text are dropped.
+pub(crate) fn canonical(nodes: &[Node]) -> String {
+    const ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
+    let mut out = String::new();
+    for node in nodes {
+        match &node.kind {
+            Kind::Position {
+                fen, operations, ..
+            } => {
+                out.push_str(fen);
+                if !operations.is_empty() {
+                    out.push(' ');
+                    out.push_str(operations);
+                }
+                out.push('\n');
+            }
+            Kind::Game { .. } => {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                let tags: Vec<(&str, &str)> = node
+                    .children
+                    .iter()
+                    .filter_map(|child| match &child.kind {
+                        Kind::Tag { name, value } => Some((name.as_str(), value.as_str())),
+                        _ => None,
+                    })
+                    .collect();
+                let result = node
+                    .children
+                    .iter()
+                    .find_map(|child| match &child.kind {
+                        Kind::Result(value) => Some(value.as_str()),
+                        _ => None,
+                    })
+                    .unwrap_or("*");
+                let mut write_tag = |name: &str, value: &str| {
+                    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+                    let _ = writeln!(out, "[{name} \"{escaped}\"]");
+                };
+                for name in ROSTER {
+                    let found = tags.iter().find(|(n, _)| *n == name).map(|&(_, v)| v);
+                    let default = match name {
+                        "Date" => "????.??.??",
+                        "Result" => result,
+                        _ => "?",
+                    };
+                    write_tag(name, found.unwrap_or(default));
+                }
+                for &(name, value) in &tags {
+                    if !ROSTER.contains(&name) {
+                        write_tag(name, value);
+                    }
+                }
+                out.push('\n');
+                let mut tokens = Vec::new();
+                for child in &node.children {
+                    if matches!(child.kind, Kind::Line { .. }) {
+                        line_tokens(child, &mut tokens);
+                    }
+                }
+                tokens.push(result.to_owned());
+                let mut column = 0;
+                for token in &tokens {
+                    let width = token.chars().count();
+                    if column > 0 && column + 1 + width > 80 {
+                        out.push('\n');
+                        column = 0;
+                    } else if column > 0 {
+                        out.push(' ');
+                        column += 1;
+                    }
+                    out.push_str(token);
+                    column += width;
+                }
+                out.push('\n');
+            }
+            _ => {}
+        }
+    }
+    out
+}

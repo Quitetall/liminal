@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-liminal-hir.workspace = true
+liminal-dialect.workspace = true
 
 [dev-dependencies]
 liminal-hir.workspace = true

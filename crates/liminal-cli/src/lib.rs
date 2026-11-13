@@ -3,7 +3,7 @@
 mod compile;
 mod format;
 
-pub use compile::{CompileTarget, compile_file};
+pub use compile::{CompileTarget, Compiled, compile_file, dialects};
 
 pub use format::{
     FormatOutcome, check_workspace, expand_workspace, format_workspace,

@@ -46,14 +46,20 @@ enum Cmd {
     Fmt,
     /// Emit one canonical Phase 1 stable debug-JSON document.
     Expand,
-    /// Compile one CommonMark file to HTML, or show its tree, Human IR or graph.
+    /// Compile one file through its dialect: to HTML, or show its tree,
+    /// Human IR or graph, or rewrite it in canonical form.
     Compile {
-        /// The CommonMark source file.
+        /// The source file. Its extension picks the dialect.
         file: Utf8PathBuf,
         /// What to write to standard output.
         #[arg(long, value_enum, default_value = "html")]
         to: Target,
+        /// Read the file as this dialect instead (see `lim dialects`).
+        #[arg(long)]
+        dialect: Option<String>,
     },
+    /// List the dialects `lim compile` can read.
+    Dialects,
     /// Repair operations.
     Repair {
         #[command(subcommand)]
@@ -76,6 +82,8 @@ enum Target {
     Hir,
     /// The resolved graph as debug JSON.
     Graph,
+    /// The file rewritten in its dialect's canonical form.
+    Canonical,
 }
 
 #[derive(Subcommand)]
@@ -140,17 +148,21 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        Cmd::Compile { file, to } => {
+        Cmd::Compile { file, to, dialect } => {
             let target = match to {
                 Target::Html => liminal_cli::CompileTarget::Html,
                 Target::Tree => liminal_cli::CompileTarget::Tree,
                 Target::Hir => liminal_cli::CompileTarget::Hir,
                 Target::Graph => liminal_cli::CompileTarget::Graph,
+                Target::Canonical => liminal_cli::CompileTarget::Canonical,
             };
-            match liminal_cli::compile_file(&file, target) {
-                Ok(bytes) => {
+            match liminal_cli::compile_file(&file, target, dialect.as_deref()) {
+                Ok(compiled) => {
                     use std::io::Write as _;
-                    if std::io::stdout().write_all(&bytes).is_ok() {
+                    for diagnostic in &compiled.diagnostics {
+                        eprintln!("{diagnostic}");
+                    }
+                    if std::io::stdout().write_all(&compiled.output).is_ok() {
                         ExitCode::SUCCESS
                     } else {
                         ExitCode::from(1)
@@ -161,6 +173,17 @@ fn main() -> ExitCode {
                     ExitCode::from(1)
                 }
             }
+        }
+        Cmd::Dialects => {
+            for dialect in liminal_cli::dialects().all() {
+                println!(
+                    "{:<20} .{:<14} {}",
+                    dialect.id(),
+                    dialect.extensions().join(" ."),
+                    dialect.summary()
+                );
+            }
+            ExitCode::SUCCESS
         }
         Cmd::Repair {
             cmd: RepairCmd::Undo { repair_id },
