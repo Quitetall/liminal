@@ -376,18 +376,19 @@ const LISTED: &[Entry] = &[
     // ── Text: nothing on any file system derives from it ─────────────────
     entry(
         "conformance/src/pipeline.rs",
-        "corpus_label",
-        2,
-        Text,
-        "the scorecard label heldout/<version>, from the corpus path's parent name",
-    ),
-    entry(
-        "conformance/src/pipeline.rs",
         "locked_label",
         1,
         Text,
         "C1 fix: the component by which run calls a corpus locked and withholds its traces' \
-         names and detail from its errors",
+         names and detail from its errors; corpus_label, the scorecard label, and the \
+         ancestor-walk refusal (AM-S0.4) read it too",
+    ),
+    entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_locked_scorecard_label_never_names_anything_inside_a_version",
+        8,
+        Text,
+        "C1 second follow-up: inputs to corpus_label, and the labels it must yield",
     ),
     entry(
         "conformance/src/pipeline.rs",
@@ -487,8 +488,16 @@ const LISTED: &[Entry] = &[
         "tests::a_locked_trace_below_an_unlocked_root_names_no_trace_and_quotes_no_content",
         1,
         Fixture,
-        "C1 follow-up: a fabricated locked corpus of failing traces below an unlocked root \
-         in a scratch tree",
+        "C1 follow-up, AM-S0.4: a fabricated locked corpus of failing traces below an \
+         unlocked root in a scratch tree, which a run on the root refuses",
+    ),
+    entry(
+        "conformance/src/pipeline.rs",
+        "tests::a_run_on_an_ancestor_refuses_before_listing_the_locked_corpus",
+        1,
+        Fixture,
+        "C1 second follow-up (AM-S0.4): an unreadable fabricated locked corpus below an \
+         unlocked root in a scratch tree",
     ),
     entry(
         "conformance/src/pipeline.rs",

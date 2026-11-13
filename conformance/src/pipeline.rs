@@ -185,6 +185,17 @@ enum ReplayScratch {
     Locked { position: usize },
 }
 
+/// The scratch workspace kind `run` replays its `position`th trace (1-based)
+/// in: [`ReplayScratch::Locked`] when the trace is locked (`locked` is its
+/// label, from [`trace_lock`]), [`ReplayScratch::Retainable`] otherwise.
+fn replay_scratch(locked: Option<&str>, position: usize) -> ReplayScratch {
+    if locked.is_some() {
+        ReplayScratch::Locked { position }
+    } else {
+        ReplayScratch::Retainable
+    }
+}
+
 /// The label of one replay's scratch workspace: `pipeline-`, `unique`, and
 /// the trace id with every character but alphanumerics and `-` replaced by
 /// `_`; for a locked trace, its position in place of the id.
@@ -654,23 +665,22 @@ fn replay_trace_in(trace: &Trace, scratch: ReplayScratch) -> anyhow::Result<Trac
     Ok(out)
 }
 
-/// The corpus label a scorecard records (`Scorecard.corpus`): the corpus
-/// dir's last component, prefixed with `heldout/` for locked versions.
+/// The corpus label a scorecard records (`Scorecard.corpus`): a locked
+/// corpus's [`locked_label`], which stops at the version directory, so it
+/// never names anything inside a version; any other corpus dir's last
+/// component, or `corpus` when it has none.
 fn corpus_label(corpus_dir: &Utf8Path) -> String {
-    let name = corpus_dir.file_name().unwrap_or("corpus").to_owned();
-    match corpus_dir.parent().and_then(Utf8Path::file_name) {
-        Some("heldout") => format!("heldout/{name}"),
-        _ => name,
-    }
+    locked_label(corpus_dir)
+        .unwrap_or_else(|| corpus_dir.file_name().unwrap_or("corpus").to_owned())
 }
 
 /// The label a locked corpus's errors name it by, or `None` when
 /// `corpus_dir` is not locked (ADR-0028: a reader's output names no held-out
 /// file beyond the version directory). A dir is locked when any of its path
-/// components is `heldout` in any ASCII case: wider than [`corpus_label`]'s
-/// test of the parent's exact name, so a case variant, or a dir inside a
-/// version, is locked too. The label is that component and the one after
-/// it, the version directory, so it names nothing inside a version.
+/// components is `heldout` in any ASCII case, so a case variant, or a dir
+/// inside a version, is locked too. The label is that component and the one
+/// after it, the version directory, so it names nothing inside a version.
+/// [`corpus_label`] uses it as a locked corpus's scorecard label.
 fn locked_label(corpus_dir: &Utf8Path) -> Option<String> {
     let mut components = corpus_dir.components().map(|component| component.as_str());
     let locked = components
@@ -685,10 +695,11 @@ fn locked_label(corpus_dir: &Utf8Path) -> Option<String> {
 /// The label `run`'s errors name a trace's corpus by, or `None` when the
 /// trace is not locked. `corpus_dir`'s lock decides first. A dir that is
 /// not locked can still hold one that is, as `conformance/corpora` holds
-/// `heldout/v1`, and `run` walks every directory below `corpus_dir`, so the
-/// trace's own directory decides next. Its directory, not its path: a trace
-/// directly under a `heldout` dir is labelled by that dir alone, never by
-/// its file name.
+/// `heldout/v1`. `run` refuses to walk into a locked dir from one that is
+/// not ([`corpus_traces`], AM-S0.4); in case a walk ever does, the trace's
+/// own directory decides next, as defense in depth. Its directory, not its
+/// path: a trace directly under a `heldout` dir is labelled by that dir
+/// alone, never by its file name.
 fn trace_lock(corpus_dir: &Utf8Path, trace: &Utf8Path) -> Option<String> {
     locked_label(corpus_dir).or_else(|| trace.parent().and_then(locked_label))
 }
@@ -716,7 +727,16 @@ fn trace_error(
 }
 
 /// Recursively collect `*.trace.ndjson` under a corpus dir, sorted.
+///
+/// # Errors
+/// IO failures, and a walk from a dir that is not locked which would enter a
+/// locked corpus (AM-S0.4). ADR-0028 admits C1 and C8 only on the locked
+/// version itself, and a walk from an ancestor would fold its traces into a
+/// scorecard with others. The walk refuses on meeting an entry whose name is
+/// `heldout` in any ASCII case ([`locked_label`]), before it stats or lists
+/// it, and the refusal names only `corpus_dir` and that entry's name.
 fn corpus_traces(corpus_dir: &Utf8Path) -> anyhow::Result<Vec<Utf8PathBuf>> {
+    let unlocked = locked_label(corpus_dir).is_none();
     let mut found = Vec::new();
     let mut stack = vec![corpus_dir.to_owned()];
     while let Some(dir) = stack.pop() {
@@ -725,6 +745,17 @@ fn corpus_traces(corpus_dir: &Utf8Path) -> anyhow::Result<Vec<Utf8PathBuf>> {
             let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
                 continue;
             };
+            if unlocked
+                && let Some(label) = path
+                    .file_name()
+                    .and_then(|name| locked_label(Utf8Path::new(name)))
+            {
+                anyhow::bail!(
+                    "{corpus_dir}: refused: the walk would enter {label}, a locked corpus; a \
+                     replay runs only on the locked version itself, never on an ancestor \
+                     (ADR-0028)"
+                );
+            }
             if path.is_dir() {
                 stack.push(path);
             } else if path.as_str().ends_with(".trace.ndjson")
@@ -761,10 +792,10 @@ pub fn read_trace_file(path: &Utf8Path) -> anyhow::Result<String> {
 /// # Errors
 /// IO/parse/replay failures, or a corpus containing NO trace for the
 /// requested profile (an empty measurement is meaningless and fails loudly).
-/// C1 and C8 of ADR-0028 run this on `heldout/v1`. Whether a trace is
-/// locked is decided per trace ([`trace_lock`]), so a run on a dir above the
-/// locked corpus, such as `conformance/corpora`, reaches its traces locked
-/// too. An error about a locked trace names it by position only and
+/// C1 and C8 of ADR-0028 run this on `heldout/v1`, and only there: a run on
+/// a dir above the locked corpus, such as `conformance/corpora`, refuses
+/// before it lists it ([`corpus_traces`], AM-S0.4). Whether a trace is locked
+/// is still decided per trace ([`trace_lock`]), as defense in depth. An error about a locked trace names it by position only and
 /// withholds the detail (see [`trace_error`]), and its replay workspace is
 /// named by that position and never retained ([`ReplayScratch::Locked`]).
 /// An empty measurement names a locked `corpus_dir` by its label.
@@ -803,12 +834,7 @@ pub fn run(
             continue;
         }
         matched += 1;
-        let scratch = if locked.is_some() {
-            ReplayScratch::Locked { position }
-        } else {
-            ReplayScratch::Retainable
-        };
-        let replay = replay_trace_in(&trace, scratch).map_err(|e| {
+        let replay = replay_trace_in(&trace, replay_scratch(locked, position)).map_err(|e| {
             trace_error(locked, position, total, "replay failed", || {
                 anyhow::anyhow!("{path}: replay failed: {e}")
             })
@@ -1097,11 +1123,20 @@ mod tests {
         }
     }
 
-    /// `run` walks every directory below the one it is given, so a run on an
-    /// ancestor of the locked corpus (`conformance/corpora`, as the scorecard
-    /// bin's `--corpus conformance/corpora` would give it) reaches the locked
-    /// traces too. Each is locked by its own directory, and an error about it
-    /// is the one a run on its version directory would report.
+    /// The refusal `run` returns for a walk from `root`, an unlocked
+    /// ancestor, that would enter its `heldout` dir.
+    fn ancestor_refusal(root: &Utf8Path) -> String {
+        format!(
+            "{root}: refused: the walk would enter heldout, a locked corpus; a replay runs only \
+             on the locked version itself, never on an ancestor (ADR-0028)"
+        )
+    }
+
+    /// AM-S0.4: ADR-0028 admits C1 and C8 only on the locked version itself.
+    /// A run on an ancestor of the locked corpus (`conformance/corpora`, as
+    /// the scorecard bin's `--corpus conformance/corpora` would give it)
+    /// would fold its traces into one scorecard with dev traces, so it
+    /// refuses, and the refusal names no trace and quotes nothing.
     #[test]
     fn a_locked_trace_below_an_unlocked_root_names_no_trace_and_quotes_no_content() {
         let label = "heldout/v9";
@@ -1109,22 +1144,91 @@ mod tests {
             let root = liminal_scratch::ScratchDir::new("pipeline-root").expect("scratch dir");
             corpus_holding(&root, "dev", "ok.trace.ndjson", HEADER.as_bytes());
             corpus_holding(&root, label, file, &bytes);
-            let err = run(&root, "external-file").expect_err("the locked trace fails the run");
+            let err = run(&root, "external-file").expect_err("a run on an ancestor refuses");
             let shown = renderings(&err);
             assert!(
                 !shown.contains(SECRET_NAME) && !shown.contains(SENTINEL),
-                "{failure}: a locked trace's error names it or quotes it:\n{shown}"
+                "{failure}: a run on an ancestor names a locked trace or quotes it:\n{shown}"
             );
             assert_eq!(
                 format!("{err:#}"),
-                format!(
-                    "trace 2 of 2 in {label}: {failure} (detail withheld: the corpus is locked, \
-                     ADR-0028)"
-                ),
-                "{failure}: the dev trace replays, and the locked one's error is one line"
+                ancestor_refusal(&root),
+                "{failure}: a run on an ancestor of the locked corpus refuses"
             );
             assert_no_byte_list_and_no_source(&err, failure);
         }
+    }
+
+    /// Puts a dir's mode back to 0o755 when dropped, so a scratch tree whose
+    /// dir was made unreadable can be removed.
+    struct RestoreMode(Utf8PathBuf);
+
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755))
+                .expect("restore the dir's mode");
+        }
+    }
+
+    /// The walk refuses before it lists the `heldout` dir: with the version
+    /// dir unreadable, the error is the refusal, not a read error, and it
+    /// names nothing inside the version.
+    #[test]
+    fn a_run_on_an_ancestor_refuses_before_listing_the_locked_corpus() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = liminal_scratch::ScratchDir::new("pipeline-ancestor").expect("scratch dir");
+        corpus_holding(&root, "dev", "ok.trace.ndjson", HEADER.as_bytes());
+        let version = corpus_holding(
+            &root,
+            "heldout/v9",
+            &format!("{SECRET_NAME}.trace.ndjson"),
+            HEADER.as_bytes(),
+        );
+        std::fs::set_permissions(&version, std::fs::Permissions::from_mode(0o000))
+            .expect("make the version dir unreadable");
+        let restore = RestoreMode(version);
+        let result = run(&root, "external-file");
+        drop(restore);
+        let err = result.expect_err("a run on an ancestor refuses");
+        let shown = renderings(&err);
+        assert!(
+            !shown.contains(SECRET_NAME),
+            "a run on an ancestor names a locked trace:\n{shown}"
+        );
+        assert_eq!(
+            format!("{err:#}"),
+            ancestor_refusal(&root),
+            "the walk listed the locked corpus before refusing"
+        );
+    }
+
+    /// A scorecard's label for a locked corpus is its locked label, which
+    /// stops at the version directory; any other's is the dir's last
+    /// component, as always.
+    #[test]
+    fn a_locked_scorecard_label_never_names_anything_inside_a_version() {
+        for (dir, label) in [
+            ("conformance/corpora/heldout/v1", "heldout/v1"),
+            ("/abs/HeldOut/v2", "HeldOut/v2"),
+            ("x/heldout/v3/secretname", "heldout/v3"),
+            ("x/heldout", "heldout"),
+            ("conformance/corpora/dev", "dev"),
+            ("/", "corpus"),
+        ] {
+            assert_eq!(corpus_label(Utf8Path::new(dir)), label, "{dir}");
+        }
+    }
+
+    /// A locked trace replays in an unretained workspace named by its
+    /// position; any other in a retainable one.
+    #[test]
+    fn a_locked_trace_replays_in_locked_scratch_and_any_other_in_retainable() {
+        assert_eq!(
+            replay_scratch(Some("label"), 4),
+            ReplayScratch::Locked { position: 4 }
+        );
+        assert_eq!(replay_scratch(None, 4), ReplayScratch::Retainable);
     }
 
     /// A trace is locked by its corpus dir or, failing that, by its own
