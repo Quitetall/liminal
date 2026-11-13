@@ -563,8 +563,10 @@ version = "0.0.0"
 dependencies = [
  "cozy-chess",
  "liminal-dialect",
+ "liminal-effect",
  "liminal-hir",
  "liminal-id",
+ "serde_json",
 ]
 
 [[package]]
@@ -595,6 +597,7 @@ dependencies = [
  "liminal-commonmark",
  "liminal-daemon",
  "liminal-dialect",
+ "liminal-effect",
  "liminal-format",
  "liminal-graph",
  "liminal-hir",
@@ -692,7 +695,18 @@ dependencies = [
 name = "liminal-dialect"
 version = "0.0.0"
 dependencies = [
+ "liminal-effect",
  "liminal-hir",
+]
+
+[[package]]
+name = "liminal-effect"
+version = "0.0.0"
+dependencies = [
+ "liminal-hir",
+ "liminal-id",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

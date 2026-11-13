@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 cozy-chess = "=0.3.4" # MIT. Legal move generation; named only in src/rules.rs
 liminal-dialect.workspace = true
+liminal-effect.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 liminal-dialect.workspace = true

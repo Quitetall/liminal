@@ -105,3 +105,50 @@ fn embedded_chess_reaches_the_graph_and_shares_positions() {
     let nodes = graph["nodes"].as_array().unwrap().len();
     assert_eq!(graph["relations"].as_array().unwrap().len(), nodes - 1 + explicit);
 }
+
+/// The effect round trip: the document's requests, done by the direct
+/// runner with a real engine, recorded in the graph. Needs `stockfish`.
+#[test]
+fn positions_are_evaluated_once_and_recorded_in_the_graph() {
+    use liminal_cli::{compile_file_with, requests_for, run_directly};
+    let note = example("mixed/chess-note.md");
+    let requests = requests_for(&note, None).unwrap();
+    // The PGN block and the FEN block show the same position: one request.
+    assert_eq!(requests.requests.len(), 1);
+    assert_eq!(requests.requests[0].kind, "chess.eval");
+
+    let positions = requests_for(&example("chess/positions.fen"), None).unwrap();
+    assert_eq!(positions.requests.len(), 3);
+    let Ok(receipts) = run_directly(&positions.requests, "stockfish") else {
+        eprintln!("skipped: no `stockfish` on PATH");
+        return;
+    };
+    let again = run_directly(&positions.requests, "stockfish").unwrap();
+    assert_eq!(receipts, again, "a fixed-depth, one-thread search repeats exactly");
+    // White mates on the back rank in the third position.
+    assert_eq!(receipts.receipts[2].output["score"]["mate"], 1);
+    assert_eq!(receipts.receipts[2].output["best"], "d1d8");
+
+    let file = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("receipts.json");
+    std::fs::write(&file, serde_json::to_string(&receipts).unwrap()).unwrap();
+    let compiled = compile_file_with(
+        &example("chess/positions.fen"),
+        CompileTarget::Hir,
+        None,
+        Some(&file),
+    )
+    .unwrap();
+    assert_eq!(compiled.diagnostics, Vec::<String>::new());
+    let hir: serde_json::Value = serde_json::from_slice(&compiled.output).unwrap();
+    let evaluations = hir["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"]["node-construction"]["name"] == "chess.evaluation")
+        .count();
+    assert_eq!(evaluations, 3);
+
+    // The same receipts do not apply to another file's positions.
+    let other = compile_file_with(&note, CompileTarget::Graph, None, Some(&file)).unwrap();
+    assert_eq!(other.diagnostics.len(), 2);
+}

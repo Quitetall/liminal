@@ -55,6 +55,23 @@ fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
     format!("{path}:{line}:{column}: {}", diagnostic.message)
 }
 
+/// The dialect named by `dialect`, or else the one that claims the file's
+/// extension.
+pub(crate) fn choose_dialect(
+    registry: &Registry,
+    path: &Utf8Path,
+    dialect: Option<&str>,
+) -> Result<&'static dyn Dialect> {
+    match dialect {
+        Some(id) => registry
+            .by_id(id)
+            .with_context(|| format!("no dialect is called {id:?}; see `lim dialects`")),
+        None => registry.for_file_name(path.as_str()).with_context(|| {
+            format!("no dialect claims {path}; name one with --dialect (see `lim dialects`)")
+        }),
+    }
+}
+
 /// Compile the file at `path` to `target`. The dialect is the one named by
 /// `dialect`, or else the one that claims the file's extension.
 ///
@@ -67,15 +84,23 @@ pub fn compile_file(
     target: CompileTarget,
     dialect: Option<&str>,
 ) -> Result<Compiled> {
+    compile_file_with(path, target, dialect, None)
+}
+
+/// As [`compile_file`], and the results in `receipts` (a receipts file from
+/// an effect runner) are recorded in the Human IR and the graph.
+///
+/// # Errors
+///
+/// As [`compile_file`], or if the receipts file cannot be read.
+pub fn compile_file_with(
+    path: &Utf8Path,
+    target: CompileTarget,
+    dialect: Option<&str>,
+    receipts: Option<&Utf8Path>,
+) -> Result<Compiled> {
     let registry = dialects();
-    let chosen: &'static dyn Dialect = match dialect {
-        Some(id) => registry
-            .by_id(id)
-            .with_context(|| format!("no dialect is called {id:?}; see `lim dialects`"))?,
-        None => registry.for_file_name(path.as_str()).with_context(|| {
-            format!("no dialect claims {path}; name one with --dialect (see `lim dialects`)")
-        })?,
-    };
+    let chosen = choose_dialect(&registry, path, dialect)?;
     let bytes = fs::read(path).with_context(|| format!("read {path}"))?;
     let source =
         std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
@@ -117,6 +142,30 @@ pub fn compile_file(
             registry.lower_embedded(name, text, basis)
         })
         .with_context(|| format!("lower {path}"))?;
+    let mut hir = hir;
+    let mut diagnostics = diagnostics;
+    if let Some(receipts_path) = receipts {
+        let text = fs::read_to_string(receipts_path)
+            .with_context(|| format!("read {receipts_path}"))?;
+        let receipts: liminal_effect::Receipts =
+            serde_json::from_str(&text).with_context(|| format!("parse {receipts_path}"))?;
+        let mut seen = std::collections::HashSet::new();
+        let requests: Vec<_> = parsed
+            .requests(&|name, text| registry.requests_embedded(name, text))
+            .into_iter()
+            .filter(|request| seen.insert(request.id.clone()))
+            .collect();
+        let outcome = liminal_effect::attach(&mut hir, &requests, &receipts.receipts);
+        for (count, what) in [
+            (outcome.missing, "requests with no receipt yet"),
+            (outcome.failed, "receipts that report a failure"),
+            (outcome.stale, "receipts for work this file no longer asks for"),
+        ] {
+            if count > 0 {
+                diagnostics.push(format!("{path}: {what}: {count}"));
+            }
+        }
+    }
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;
         json.push(b'\n');
@@ -136,7 +185,6 @@ pub fn compile_file(
     let resolved = liminal_cir::resolve(&hir, &basis).with_context(|| format!("resolve {path}"))?;
     let graph = liminal_cir::to_debug_v1(&resolved.graph, holder, source_basis);
     let json = liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
-    let mut diagnostics = diagnostics;
     diagnostics.extend(
         resolved
             .diagnostics

@@ -17,7 +17,7 @@ use std::ops::Range;
 
 use liminal_dialect::{
     Diagnostic, Dialect, Embed, EmbedLower, Form, HirDocument, HirError, HirValue, Link, Parsed,
-    SourceBasis, SyntaxNode, lower_tree,
+    Request, SourceBasis, SyntaxNode, lower_tree,
 };
 
 pub use rules::Played;
@@ -248,6 +248,65 @@ impl Parsed for Document {
     fn canonical(&self) -> Option<String> {
         Some(render::canonical(&self.nodes))
     }
+
+    /// One evaluation per distinct position the document shows: where each
+    /// game's main line ends, and each legal FEN record.
+    fn requests(&self, _embed: &liminal_dialect::EmbedRequests<'_>) -> Vec<Request> {
+        let mut positions = Vec::new();
+        for node in &self.nodes {
+            match &node.kind {
+                Kind::Position {
+                    fen, legal: true, ..
+                } => positions.push(fen.clone()),
+                Kind::Game { start } => {
+                    let last = node
+                        .children
+                        .iter()
+                        .filter(|child| matches!(child.kind, Kind::Line { variation: false }))
+                        .flat_map(|line| line.children.iter().rev())
+                        .find_map(|item| match &item.kind {
+                            Kind::Move(data) => Some(data.played.as_ref().map(|p| p.fen.clone())),
+                            _ => None,
+                        });
+                    match last {
+                        Some(Some(fen)) => positions.push(fen),
+                        // The line ends on a move that was not played.
+                        Some(None) => {}
+                        None => positions.extend(start.clone()),
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        positions
+            .iter()
+            .map(|fen| position_key(fen))
+            .filter(|key| seen.insert(key.clone()))
+            .map(|key| evaluation_request(&key))
+            .collect()
+    }
+}
+
+/// Search depth of a position evaluation.
+pub const EVALUATION_DEPTH: u32 = 12;
+
+/// The request to evaluate one position with a UCI engine: one thread, a
+/// fixed depth, a fresh hash table, so the same engine gives the same answer.
+#[must_use]
+pub fn evaluation_request(position: &str) -> Request {
+    Request::new(
+        "chess.eval",
+        format!("chess.position:{position}"),
+        serde_json::json!({ "fen": format!("{position} 0 1"), "depth": EVALUATION_DEPTH }),
+        liminal_effect::Declared {
+            determinism: "BitExact".to_owned(),
+            effect: "Pure".to_owned(),
+            partiality: "Atomic".to_owned(),
+        },
+        "chess.evaluation",
+        "chess.evaluates",
+    )
 }
 
 /// The `chess.pgn@1` dialect.

@@ -57,9 +57,19 @@ enum Cmd {
         /// Read the file as this dialect instead (see `lim dialects`).
         #[arg(long)]
         dialect: Option<String>,
+        /// Record the results in this receipts file (from an effect runner)
+        /// in the Human IR and the graph.
+        #[arg(long)]
+        receipts: Option<Utf8PathBuf>,
     },
     /// List the dialects `lim compile` can read.
     Dialects,
+    /// Work a document calls for that Liminal does not do itself, such as
+    /// evaluating chess positions.
+    Effects {
+        #[command(subcommand)]
+        cmd: EffectsCmd,
+    },
     /// Repair operations.
     Repair {
         #[command(subcommand)]
@@ -84,6 +94,35 @@ enum Target {
     Graph,
     /// The file rewritten in its dialect's canonical form.
     Canonical,
+}
+
+#[derive(Subcommand)]
+enum EffectsCmd {
+    /// Write the requests file: the work the document calls for.
+    Requests {
+        /// The source file.
+        file: Utf8PathBuf,
+        /// Read the file as this dialect instead.
+        #[arg(long)]
+        dialect: Option<String>,
+    },
+    /// Write the same work as a BLUT plan, for BLUT to run.
+    Plan {
+        /// The source file.
+        file: Utf8PathBuf,
+        /// Read the file as this dialect instead.
+        #[arg(long)]
+        dialect: Option<String>,
+    },
+    /// Do the work in a requests file directly and write the receipts file.
+    /// One request at a time, no cache: for trying things without a runner.
+    Run {
+        /// The requests file.
+        requests: Utf8PathBuf,
+        /// The UCI chess engine program for `chess.eval` requests.
+        #[arg(long, default_value = "stockfish")]
+        engine: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -148,7 +187,12 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        Cmd::Compile { file, to, dialect } => {
+        Cmd::Compile {
+            file,
+            to,
+            dialect,
+            receipts,
+        } => {
             let target = match to {
                 Target::Html => liminal_cli::CompileTarget::Html,
                 Target::Tree => liminal_cli::CompileTarget::Tree,
@@ -156,7 +200,8 @@ fn main() -> ExitCode {
                 Target::Graph => liminal_cli::CompileTarget::Graph,
                 Target::Canonical => liminal_cli::CompileTarget::Canonical,
             };
-            match liminal_cli::compile_file(&file, target, dialect.as_deref()) {
+            match liminal_cli::compile_file_with(&file, target, dialect.as_deref(), receipts.as_deref())
+            {
                 Ok(compiled) => {
                     use std::io::Write as _;
                     for diagnostic in &compiled.diagnostics {
@@ -174,6 +219,16 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Cmd::Effects { cmd } => match effects(cmd) {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error:#}");
+                ExitCode::from(1)
+            }
+        },
         Cmd::Dialects => {
             for dialect in liminal_cli::dialects().all() {
                 println!(
@@ -190,4 +245,28 @@ fn main() -> ExitCode {
         } => cmd::repair_undo::run(&args.workspace, &repair_id),
         Cmd::Overlays { all } => cmd::overlays::run(&args.workspace, all),
     }
+}
+
+fn effects(cmd: EffectsCmd) -> anyhow::Result<String> {
+    use anyhow::Context as _;
+    let json = match cmd {
+        EffectsCmd::Requests { file, dialect } => {
+            serde_json::to_string_pretty(&liminal_cli::requests_for(&file, dialect.as_deref())?)?
+        }
+        EffectsCmd::Plan { file, dialect } => {
+            let requests = liminal_cli::requests_for(&file, dialect.as_deref())?;
+            let name = file.file_stem().unwrap_or("liminal");
+            let plan = liminal_effect::blut_plan(&format!("liminal-{name}"), &requests.requests)
+                .map_err(|error| anyhow::anyhow!(error))?;
+            serde_json::to_string_pretty(&plan)?
+        }
+        EffectsCmd::Run { requests, engine } => {
+            let text =
+                std::fs::read_to_string(&requests).with_context(|| format!("read {requests}"))?;
+            let requests: liminal_effect::Requests =
+                serde_json::from_str(&text).with_context(|| format!("parse {requests}"))?;
+            serde_json::to_string_pretty(&liminal_cli::run_directly(&requests.requests, &engine)?)?
+        }
+    };
+    Ok(json)
 }

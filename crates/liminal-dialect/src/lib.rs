@@ -12,6 +12,7 @@
 
 use std::ops::Range;
 
+pub use liminal_effect::Request;
 pub use liminal_hir::{HirDocument, HirError, HirValue, SourceBasis};
 
 /// A problem found while parsing. Parsing never fails; it reports.
@@ -33,6 +34,10 @@ pub type Embed<'a> = dyn Fn(&str, &str) -> Option<String> + 'a;
 /// ranges are offsets into that text, or `None` when no dialect claims the
 /// name.
 pub type EmbedLower<'a> = dyn Fn(&str, &str, &SourceBasis) -> Option<HirDocument> + 'a;
+
+/// Collects the effect requests of a region written in another dialect,
+/// given its name and its text.
+pub type EmbedRequests<'a> = dyn Fn(&str, &str) -> Vec<Request> + 'a;
 
 /// An embedder that knows no other dialect.
 #[must_use]
@@ -91,6 +96,15 @@ pub trait Parsed {
     /// dialect has one.
     fn canonical(&self) -> Option<String> {
         None
+    }
+
+    /// Work with an effect that the document calls for, such as evaluating
+    /// its chess positions. Liminal does not do the work: a runner outside
+    /// it does (see `liminal-effect`). `embed` asks the same of regions
+    /// written in other dialects.
+    fn requests(&self, embed: &EmbedRequests<'_>) -> Vec<Request> {
+        let _ = embed;
+        Vec::new()
     }
 }
 
@@ -153,6 +167,16 @@ impl Registry {
     pub fn embed(&self, name: &str, text: &str) -> Option<String> {
         let dialect = self.for_embed_name(name)?;
         Some(dialect.parse(text).html(&|inner, body| self.embed(inner, body)))
+    }
+
+    /// The effect requests of an embedded region.
+    #[must_use]
+    pub fn requests_embedded(&self, name: &str, text: &str) -> Vec<Request> {
+        self.for_embed_name(name).map_or_else(Vec::new, |dialect| {
+            dialect
+                .parse(text)
+                .requests(&|inner, body| self.requests_embedded(inner, body))
+        })
     }
 
     /// Lower an embedded region with the dialect that claims `name`. The

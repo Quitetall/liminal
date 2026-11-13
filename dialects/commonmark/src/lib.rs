@@ -230,4 +230,24 @@ impl liminal_dialect::Parsed for Document {
     fn html(&self, embed: &liminal_dialect::Embed<'_>) -> String {
         to_html_with(&self.0, embed)
     }
+
+    fn requests(&self, embed: &liminal_dialect::EmbedRequests<'_>) -> Vec<liminal_dialect::Request> {
+        fn walk(
+            node: &Node,
+            embed: &liminal_dialect::EmbedRequests<'_>,
+            out: &mut Vec<liminal_dialect::Request>,
+        ) {
+            if let Kind::CodeBlock { info, literal, .. } = &node.kind
+                && let Some(name) = info.split_ascii_whitespace().next()
+            {
+                out.extend(embed(name, literal));
+            }
+            for child in &node.children {
+                walk(child, embed, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.0, embed, &mut out);
+        out
+    }
 }
