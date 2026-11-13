@@ -199,3 +199,25 @@ Brian's ruling.
 Touches: docs/roadmap/PRODUCTION_ROADMAP.md (S0 step table, S0 exit,
 blockers); each step 9 commit names its own files and tests.
 ```
+
+```text
+AM-S0.4 (2026-11-12, Brian): a replay on an ancestor of the locked corpus
+refuses, and the test that pinned the old behaviour expects the refusal.
+
+Rationale: pipeline::tests::a_locked_trace_below_an_unlocked_root_names_no_
+trace_and_quotes_no_content (conformance/src/pipeline.rs, added in
+cb50daee) builds root/dev/ok.trace.ndjson and
+root/heldout/v9/<trace> and expects run(root) to report the locked trace by
+position. ADR-0028 admits C1 and C8 only on the locked version itself. A run
+on an ancestor read held-out traces and folded them into one scorecard with
+dev traces. The test pinned that behaviour, so it must change with the fix.
+It changes to expect run(root) to return the ancestor-walk refusal on the
+same layout, and it keeps its no-secretname and no-sentinel checks. On
+2026-11-12 Brian was offered "(a) T1 / AM-S0.n entry (Recommended): rewrite
+that test to expect the refusal on its layout, keeping its no-secretname and
+no-sentinel checks", and answered "A".
+
+Touches: conformance/src/pipeline.rs;
+pipeline::tests::a_locked_trace_below_an_unlocked_root_names_no_trace_and_
+quotes_no_content, corpus_traces, run.
+```
