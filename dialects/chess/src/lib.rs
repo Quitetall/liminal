@@ -241,8 +241,8 @@ impl Parsed for Document {
         lower_tree(&self.nodes, basis, source_len, embed)
     }
 
-    fn html(&self, _embed: &Embed<'_>) -> String {
-        render::html(&self.nodes)
+    fn html(&self, _embed: &Embed<'_>, results: &liminal_dialect::Results) -> String {
+        render::html(&self.nodes, results)
     }
 
     fn canonical(&self) -> Option<String> {

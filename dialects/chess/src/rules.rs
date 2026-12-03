@@ -386,7 +386,28 @@ impl Position {
         if matches.next().is_some() {
             return Err(MoveError::Ambiguous);
         }
-        let mut san = self.san(piece, mv, &legal);
+        Ok(self.play(piece, mv, &legal))
+    }
+
+    /// Play a move written in UCI notation, such as `e2e4` or `e7e8q`, as an
+    /// engine writes it. On an error the position is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Fails when no legal move is written that way.
+    pub fn play_uci(&mut self, text: &str) -> Result<Played, MoveError> {
+        let legal = self.legal_moves();
+        let (piece, mv) = legal
+            .iter()
+            .copied()
+            .find(|&(piece, mv)| self.uci(piece, mv) == text)
+            .ok_or(MoveError::Illegal)?;
+        Ok(self.play(piece, mv, &legal))
+    }
+
+    /// Play a legal move and describe it.
+    fn play(&mut self, piece: Piece, mv: Move, legal: &[(Piece, Move)]) -> Played {
+        let mut san = self.san(piece, mv, legal);
         let uci = self.uci(piece, mv);
         self.board.play_unchecked(mv);
         if !self.board.checkers().is_empty() {
@@ -396,10 +417,10 @@ impl Position {
                 '+'
             });
         }
-        Ok(Played {
+        Played {
             san,
             uci,
             fen: self.fen(),
-        })
+        }
     }
 }

@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-pub use liminal_effect::Request;
+pub use liminal_effect::{Found, Request, Results};
 pub use liminal_hir::{HirDocument, HirError, HirValue, SourceBasis};
 
 /// A problem found while parsing. Parsing never fails; it reports.
@@ -90,7 +90,9 @@ pub trait Parsed {
     ) -> Result<HirDocument, HirError>;
 
     /// Render as HTML. `embed` renders regions written in other dialects.
-    fn html(&self, embed: &Embed<'_>) -> String;
+    /// `results` holds the results of the document's effect requests that
+    /// are known so far, to show next to what they are about.
+    fn html(&self, embed: &Embed<'_>, results: &Results) -> String;
 
     /// Write the document back in its own dialect's canonical form, if the
     /// dialect has one.
@@ -164,9 +166,13 @@ impl Registry {
 
     /// Render an embedded region with the dialect that claims `name`.
     #[must_use]
-    pub fn embed(&self, name: &str, text: &str) -> Option<String> {
+    pub fn embed(&self, name: &str, text: &str, results: &Results) -> Option<String> {
         let dialect = self.for_embed_name(name)?;
-        Some(dialect.parse(text).html(&|inner, body| self.embed(inner, body)))
+        Some(
+            dialect
+                .parse(text)
+                .html(&|inner, body| self.embed(inner, body, results), results),
+        )
     }
 
     /// The effect requests of an embedded region.

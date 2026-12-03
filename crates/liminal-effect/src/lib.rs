@@ -219,13 +219,12 @@ fn flatten(prefix: &str, value: &Value, out: &mut BTreeMap<String, HirValue>) {
     }
 }
 
-/// Record receipts in a lowered document. For each request that has an `ok`
-/// or `gap` receipt, a node of the request's result kind is added as a root,
-/// with the receipt's output as attributes and a relation to the subject.
-///
-/// Only receipts for `requests`, the work the document asks for now, are
-/// used. The rest are counted as stale.
-pub fn attach(document: &mut HirDocument, requests: &[Request], receipts: &[Receipt]) -> Attached {
+/// The requests that have a usable receipt (`ok` or `gap`), with it, and the
+/// counts of the rest. Receipts for work not in `requests` are stale.
+fn usable<'a>(
+    requests: &'a [Request],
+    receipts: &'a [Receipt],
+) -> (Vec<(&'a Request, &'a Receipt)>, Attached) {
     let mut outcome = Attached::default();
     let wanted: HashMap<&str, &Request> = requests.iter().map(|r| (r.id.as_str(), r)).collect();
     let mut by_request: HashMap<&str, &Receipt> = HashMap::new();
@@ -236,6 +235,83 @@ pub fn attach(document: &mut HirDocument, requests: &[Request], receipts: &[Rece
             outcome.stale += 1;
         }
     }
+    let mut found = Vec::new();
+    for request in requests {
+        match by_request.get(request.id.as_str()) {
+            None => outcome.missing += 1,
+            Some(receipt) if receipt.status == Status::Failed => outcome.failed += 1,
+            Some(receipt) => found.push((request, *receipt)),
+        }
+    }
+    (found, outcome)
+}
+
+/// One result, as a renderer sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    /// The kind of result, such as `chess.evaluation`.
+    pub kind: String,
+    /// The receipt's output.
+    pub output: Value,
+    /// Who did the work.
+    pub runner: String,
+    /// The work was done only in part.
+    pub gap: bool,
+}
+
+/// The results that apply to a document, looked up by the subject they are
+/// about. Renderers use this to show results next to what they describe.
+#[derive(Debug, Clone, Default)]
+pub struct Results {
+    by_subject: HashMap<String, Vec<Found>>,
+}
+
+impl Results {
+    /// No results.
+    #[must_use]
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// The results of `receipts` for the work in `requests`, with the counts
+    /// of receipts that could not be used.
+    #[must_use]
+    pub fn new(requests: &[Request], receipts: &[Receipt]) -> (Self, Attached) {
+        let (found, mut outcome) = usable(requests, receipts);
+        let mut by_subject: HashMap<String, Vec<Found>> = HashMap::new();
+        for (request, receipt) in found {
+            by_subject.entry(request.subject.clone()).or_default().push(Found {
+                kind: request.result_kind.clone(),
+                output: receipt.output.clone(),
+                runner: receipt.runner.clone(),
+                gap: receipt.status == Status::Gap,
+            });
+            outcome.recorded += 1;
+        }
+        (Self { by_subject }, outcome)
+    }
+
+    /// The first result of `kind` about `subject`.
+    #[must_use]
+    pub fn about(&self, subject: &str, kind: &str) -> Option<&Found> {
+        self.by_subject.get(subject)?.iter().find(|found| found.kind == kind)
+    }
+
+    /// Whether there are no results.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.by_subject.is_empty()
+    }
+}
+
+/// Record receipts in a lowered document. For each request that has an `ok`
+/// or `gap` receipt, a node of the request's result kind is added as a root,
+/// with the receipt's output as attributes and a relation to the subject.
+///
+/// Only receipts for `requests`, the work the document asks for now, are
+/// used. The rest are counted as stale.
+pub fn attach(document: &mut HirDocument, requests: &[Request], receipts: &[Receipt]) -> Attached {
+    let (found, mut outcome) = usable(requests, receipts);
     let subjects: HashMap<String, (HirId, liminal_hir::SourceRange)> = document
         .items
         .iter()
@@ -244,15 +320,7 @@ pub fn attach(document: &mut HirDocument, requests: &[Request], receipts: &[Rece
             _ => None,
         })
         .collect();
-    for request in requests {
-        let Some(receipt) = by_request.get(request.id.as_str()) else {
-            outcome.missing += 1;
-            continue;
-        };
-        if receipt.status == Status::Failed {
-            outcome.failed += 1;
-            continue;
-        }
+    for (request, receipt) in found {
         let Some(&(subject, range)) = subjects.get(&request.subject) else {
             outcome.stale += 1;
             continue;
@@ -264,7 +332,7 @@ pub fn attach(document: &mut HirDocument, requests: &[Request], receipts: &[Rece
         if receipt.status == Status::Gap {
             attributes.insert("gap".to_owned(), HirValue::Bool(true));
         }
-        let mut next = || HirId(u32::try_from(document.items.len()).unwrap_or(u32::MAX));
+        let next = || HirId(u32::try_from(document.items.len()).unwrap_or(u32::MAX));
         let node = next();
         let relation = HirId(node.0 + 1);
         document.items.push(HirItem {

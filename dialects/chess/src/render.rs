@@ -2,7 +2,11 @@
 
 use std::fmt::Write as _;
 
-use crate::{Kind, Node};
+use liminal_dialect::Results;
+use serde_json::Value;
+
+use crate::rules::Position;
+use crate::{Kind, Node, position_key};
 
 const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -126,7 +130,98 @@ const STYLE: &str = "<style>\n\
 .chess-board .dark { background: #b58863; color: #000; }\n\
 .chess-comment { color: #666; font-style: italic; }\n\
 .chess-variation { color: #555; }\n\
+.chess-evaluation { font-size: 0.9em; }\n\
 </style>\n";
+
+/// Plies of the engine's line shown under a board.
+const LINE_PLIES: usize = 10;
+
+/// A score from White's point of view: `+0.32`, `-1.50`, `White mates in 2`.
+/// `output` is a `chess.evaluation` result: its `score` is `{"cp": n}` or
+/// `{"mate": n}` for the side `pov` names (`side-to-move` or `white`).
+fn score_text(output: &Value, white_to_move: bool) -> Option<String> {
+    let flip = output["pov"] == "side-to-move" && !white_to_move;
+    let sign = if flip { -1 } else { 1 };
+    if let Some(cp) = output["score"]["cp"].as_i64() {
+        let cp = cp * sign;
+        let sign = if cp < 0 { "-" } else if cp > 0 { "+" } else { "" };
+        let cp = cp.unsigned_abs();
+        return Some(format!("{sign}{}.{:02}", cp / 100, cp % 100));
+    }
+    let mate = output["score"]["mate"].as_i64()?;
+    if mate == 0 {
+        // The side to move has no moves and is in check.
+        let mated = if white_to_move { "White" } else { "Black" };
+        return Some(format!("{mated} is checkmated"));
+    }
+    let side = if mate * sign > 0 { "White" } else { "Black" };
+    Some(format!("{side} mates in {}", mate.unsigned_abs()))
+}
+
+/// The engine's line as numbered SAN, stopping at the first move that is
+/// not legal.
+fn line_text(fen: &str, pv: &[Value]) -> String {
+    let Some(mut position) = Position::from_fen(fen) else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for (index, uci) in pv.iter().filter_map(Value::as_str).take(LINE_PLIES).enumerate() {
+        let white = position.white_to_move();
+        let number = position.move_number();
+        let Ok(played) = position.play_uci(uci) else {
+            break;
+        };
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        if white {
+            let _ = write!(out, "{number}. ");
+        } else if index == 0 {
+            let _ = write!(out, "{number}... ");
+        }
+        out.push_str(&played.san);
+    }
+    out
+}
+
+/// The engine's evaluation of the position `fen`, if `results` has one.
+fn evaluation(fen: &str, results: &Results, out: &mut String) {
+    let subject = format!("chess.position:{}", position_key(fen));
+    let Some(found) = results.about(&subject, "chess.evaluation") else {
+        return;
+    };
+    let output = &found.output;
+    let white_to_move = fen.split(' ').nth(1) != Some("b");
+    let Some(score) = score_text(output, white_to_move) else {
+        return;
+    };
+    out.push_str("<p class=\"chess-evaluation\">");
+    escape(output["engine"].as_str().unwrap_or(&found.runner), out);
+    if let Some(depth) = output["depth"].as_u64().filter(|&depth| depth > 0) {
+        let _ = write!(out, ", depth {depth}");
+    }
+    out.push_str(": <strong>");
+    escape(&score, out);
+    out.push_str("</strong>");
+    let best = output["best"].as_str().and_then(|uci| {
+        let mut position = Position::from_fen(fen)?;
+        position.play_uci(uci).ok()
+    });
+    if let Some(best) = best {
+        out.push_str(". Best move <span class=\"chess-move\">");
+        escape(&best.san, out);
+        out.push_str("</span>");
+    }
+    let line = line_text(fen, output["pv"].as_array().map_or(&[], Vec::as_slice));
+    if !line.is_empty() {
+        out.push_str(". Line: ");
+        escape(&line, out);
+    }
+    if found.gap {
+        out.push_str(" (incomplete)");
+    }
+    out.push_str("</p>\n");
+}
 
 fn line_html(line: &Node, out: &mut String) {
     let mut need_number = true;
@@ -180,8 +275,9 @@ fn line_html(line: &Node, out: &mut String) {
     }
 }
 
-/// HTML for a list of games or positions.
-pub(crate) fn html(nodes: &[Node]) -> String {
+/// HTML for a list of games or positions. Under each board goes the
+/// engine's evaluation of it, when `results` has one.
+pub(crate) fn html(nodes: &[Node], results: &Results) -> String {
     let mut out = String::from(STYLE);
     for node in nodes {
         match &node.kind {
@@ -224,6 +320,7 @@ pub(crate) fn html(nodes: &[Node]) -> String {
                 out.push_str("</p>\n");
                 if let Some(fen) = final_fen {
                     board(&fen, &mut out);
+                    evaluation(&fen, results, &mut out);
                 }
                 out.push_str("</section>\n");
             }
@@ -235,6 +332,7 @@ pub(crate) fn html(nodes: &[Node]) -> String {
                 out.push_str("<section class=\"chess-position\">\n");
                 if *legal {
                     board(fen, &mut out);
+                    evaluation(fen, results, &mut out);
                 }
                 out.push_str("<p><code>");
                 escape(fen, &mut out);

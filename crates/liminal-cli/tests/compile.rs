@@ -152,3 +152,76 @@ fn positions_are_evaluated_once_and_recorded_in_the_graph() {
     let other = compile_file_with(&note, CompileTarget::Graph, None, Some(&file)).unwrap();
     assert_eq!(other.diagnostics.len(), 2);
 }
+
+/// Results show in the HTML under the board they are about, scored from
+/// White's side and with the engine's moves in SAN. The receipts are written
+/// by hand, so no engine is needed.
+#[test]
+fn evaluations_show_under_their_boards() {
+    use liminal_cli::{compile_file_with, requests_for};
+    let positions = example("chess/positions.fen");
+    let requests = requests_for(&positions, None).unwrap().requests;
+    let output = |score: serde_json::Value, best: &str, pv: &[&str]| {
+        serde_json::json!({
+            "score": score, "pov": "side-to-move", "depth": 12,
+            "best": best, "pv": pv, "engine": "Test Engine",
+        })
+    };
+    let receipts = serde_json::json!({
+        "version": 1,
+        "receipts": [
+            // Black to move in the second position: -0.20 for Black is +0.20.
+            {"request": requests[1].id, "status": "ok", "runner": "test",
+             "output": output(serde_json::json!({"cp": -20}), "g8f6", &["g8f6", "d2d3"])},
+            {"request": requests[2].id, "status": "ok", "runner": "test",
+             "output": output(serde_json::json!({"mate": 1}), "d1d8", &["d1d8"])},
+            {"request": "no-longer-asked", "status": "ok", "runner": "test", "output": {}},
+        ],
+    });
+    let file = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hand-receipts.json");
+    std::fs::write(&file, receipts.to_string()).unwrap();
+
+    let compiled = compile_file_with(&positions, CompileTarget::Html, None, Some(&file)).unwrap();
+    let html = String::from_utf8(compiled.output).unwrap();
+    let shown: Vec<&str> = html
+        .lines()
+        .filter(|line| line.starts_with("<p class=\"chess-evaluation\">"))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "<p class=\"chess-evaluation\">Test Engine, depth 12: <strong>+0.20</strong>. \
+             Best move <span class=\"chess-move\">Nf6</span>. Line: 3... Nf6 4. d3</p>",
+            "<p class=\"chess-evaluation\">Test Engine, depth 12: <strong>White mates in 1\
+             </strong>. Best move <span class=\"chess-move\">Rd8#</span>. Line: 1. Rd8#</p>",
+        ]
+    );
+    // Each sits under its own board, after the first position's, which has
+    // no receipt.
+    let second_board = html.match_indices("<table class=\"chess-board\">").nth(1).unwrap().0;
+    assert!(html.find(shown[0]).unwrap() > second_board);
+    assert_eq!(
+        compiled.diagnostics,
+        [
+            format!("{positions}: requests with no receipt yet: 1"),
+            format!("{positions}: receipts for work this file no longer asks for: 1"),
+        ]
+    );
+
+    // A position that is mated is said to be, in an embedded PGN block too.
+    let note = example("mixed/chess-note.md");
+    let request = &requests_for(&note, None).unwrap().requests[0];
+    let mated = serde_json::json!({"version": 1, "receipts": [{
+        "request": request.id, "status": "ok", "runner": "test",
+        "output": {"score": {"mate": 0}, "pov": "side-to-move", "depth": 0,
+                   "best": null, "pv": [], "engine": "Test Engine"},
+    }]});
+    std::fs::write(&file, mated.to_string()).unwrap();
+    let compiled = compile_file_with(&note, CompileTarget::Html, None, Some(&file)).unwrap();
+    let html = String::from_utf8(compiled.output).unwrap();
+    assert_eq!(
+        html.matches("<strong>Black is checkmated</strong>").count(),
+        2,
+        "the PGN block's final position and the FEN block's are the same"
+    );
+}

@@ -227,7 +227,7 @@ impl liminal_dialect::Parsed for Document {
         lower_with(&self.0, basis, source_len, embed)
     }
 
-    fn html(&self, embed: &liminal_dialect::Embed<'_>) -> String {
+    fn html(&self, embed: &liminal_dialect::Embed<'_>, _results: &liminal_dialect::Results) -> String {
         to_html_with(&self.0, embed)
     }
 

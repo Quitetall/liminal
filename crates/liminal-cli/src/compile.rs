@@ -55,6 +55,19 @@ fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
     format!("{path}:{line}:{column}: {}", diagnostic.message)
 }
 
+/// Count the receipts that could not be used as diagnostics.
+fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut Vec<String>) {
+    for (count, what) in [
+        (outcome.missing, "requests with no receipt yet"),
+        (outcome.failed, "receipts that report a failure"),
+        (outcome.stale, "receipts for work this file no longer asks for"),
+    ] {
+        if count > 0 {
+            diagnostics.push(format!("{path}: {what}: {count}"));
+        }
+    }
+}
+
 /// The dialect named by `dialect`, or else the one that claims the file's
 /// extension.
 pub(crate) fn choose_dialect(
@@ -88,7 +101,8 @@ pub fn compile_file(
 }
 
 /// As [`compile_file`], and the results in `receipts` (a receipts file from
-/// an effect runner) are recorded in the Human IR and the graph.
+/// an effect runner) are shown in the HTML and recorded in the Human IR and
+/// the graph.
 ///
 /// # Errors
 ///
@@ -110,6 +124,24 @@ pub fn compile_file_with(
         .iter()
         .map(|diagnostic| describe(path, source, diagnostic))
         .collect();
+    let mut diagnostics = diagnostics;
+    // The receipts that answer the work this file asks for now.
+    let answered = match receipts {
+        None => None,
+        Some(receipts_path) => {
+            let text = fs::read_to_string(receipts_path)
+                .with_context(|| format!("read {receipts_path}"))?;
+            let receipts: liminal_effect::Receipts =
+                serde_json::from_str(&text).with_context(|| format!("parse {receipts_path}"))?;
+            let mut seen = std::collections::HashSet::new();
+            let requests: Vec<_> = parsed
+                .requests(&|name, text| registry.requests_embedded(name, text))
+                .into_iter()
+                .filter(|request| seen.insert(request.id.clone()))
+                .collect();
+            Some((requests, receipts.receipts))
+        }
+    };
     let dialect_id = chosen.id();
     let done = |output: Vec<u8>, diagnostics: Vec<String>| Compiled {
         dialect: dialect_id,
@@ -118,7 +150,15 @@ pub fn compile_file_with(
     };
     match target {
         CompileTarget::Html => {
-            let html = parsed.html(&|name, text| registry.embed(name, text));
+            let results = match &answered {
+                Some((requests, receipts)) => {
+                    let (results, outcome) = liminal_effect::Results::new(requests, receipts);
+                    report(path, outcome, &mut diagnostics);
+                    results
+                }
+                None => liminal_effect::Results::none(),
+            };
+            let html = parsed.html(&|name, text| registry.embed(name, text, &results), &results);
             return Ok(done(html.into_bytes(), diagnostics));
         }
         CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes(), diagnostics)),
@@ -143,28 +183,9 @@ pub fn compile_file_with(
         })
         .with_context(|| format!("lower {path}"))?;
     let mut hir = hir;
-    let mut diagnostics = diagnostics;
-    if let Some(receipts_path) = receipts {
-        let text = fs::read_to_string(receipts_path)
-            .with_context(|| format!("read {receipts_path}"))?;
-        let receipts: liminal_effect::Receipts =
-            serde_json::from_str(&text).with_context(|| format!("parse {receipts_path}"))?;
-        let mut seen = std::collections::HashSet::new();
-        let requests: Vec<_> = parsed
-            .requests(&|name, text| registry.requests_embedded(name, text))
-            .into_iter()
-            .filter(|request| seen.insert(request.id.clone()))
-            .collect();
-        let outcome = liminal_effect::attach(&mut hir, &requests, &receipts.receipts);
-        for (count, what) in [
-            (outcome.missing, "requests with no receipt yet"),
-            (outcome.failed, "receipts that report a failure"),
-            (outcome.stale, "receipts for work this file no longer asks for"),
-        ] {
-            if count > 0 {
-                diagnostics.push(format!("{path}: {what}: {count}"));
-            }
-        }
+    if let Some((requests, receipts)) = &answered {
+        let outcome = liminal_effect::attach(&mut hir, requests, receipts);
+        report(path, outcome, &mut diagnostics);
     }
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;

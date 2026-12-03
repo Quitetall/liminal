@@ -65,8 +65,13 @@ Liminal records the results in the graph.
 ```sh
 lim effects requests examples/chess/positions.fen > requests.json
 lim effects run requests.json > receipts.json        # needs `stockfish`
+lim compile examples/chess/positions.fen --receipts receipts.json > positions.html
 lim compile examples/chess/positions.fen --to graph --receipts receipts.json
 ```
+
+In the HTML, each board gets the engine's verdict under it, from White's
+side: `Stockfish 19, depth 12: +0.32. Best move e4. Line: 1. e4 c5 2. Nf3 …`.
+In the graph, each result is a `chess.evaluation` node linked to its position.
 
 `lim effects run` is a small built-in runner for trying this out: one request at
 a time, no cache. For real use, run the same work with
@@ -123,7 +128,6 @@ shortest complete example.
 - Shared nodes are shared within one file, not across files.
 - Very deeply nested input can overflow the stack.
 - Other formats: plain text, org files, CSV, JSON and the rest are not started.
-- Evaluation results appear in the `hir` and `graph` outputs, not in the HTML.
 
 ## The rest of the repository
 
