@@ -1,0 +1,37 @@
+# blut-cookbook-liminal: the BLUT cookbook that does Liminal's effect requests.
+#
+# It is NOT part of Liminal's workspace and Liminal never links it. Liminal
+# writes a plan file (`lim effects plan`); this binary runs it with BLUT and
+# writes the receipts file Liminal reads (`lim compile --receipts`). It links
+# BLUT, which is AGPL-3.0, so this crate is AGPL-3.0 too; the rest of the
+# repository stays Apache-2.0.
+[workspace]
+
+[package]
+name = "blut-cookbook-liminal"
+version = "0.1.0"
+edition = "2024"
+authors = ["Brian Lam"]
+license = "AGPL-3.0-only"
+description = "BLUT cookbook for Liminal's effect requests: chess engine evaluation."
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "blut-liminal"
+path = "src/main.rs"
+
+[dependencies]
+# The published engine, the same one the KnightLM cookbook uses.
+blut = { version = "=0.2.0-alpha.2", default-features = false }
+anyhow = "1"
+async-trait = "0.1"
+schemars = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+tempfile = "3"

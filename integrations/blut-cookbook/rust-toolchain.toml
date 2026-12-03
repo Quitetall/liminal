@@ -1,0 +1,5 @@
+# BLUT 0.2.0-alpha.2 needs Rust 1.99. This crate is not part of Liminal's
+# workspace, so it pins its own toolchain.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

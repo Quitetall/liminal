@@ -69,10 +69,18 @@ lim compile examples/chess/positions.fen --to graph --receipts receipts.json
 ```
 
 `lim effects run` is a small built-in runner for trying this out: one request at
-a time, no cache. The runner meant for real use is
+a time, no cache. For real use, run the same work with
 [BLUT](https://github.com/Quitetall/blut), a separate project that schedules,
-caches and contains the work. `lim effects plan FILE` writes the same requests
-as a BLUT plan. The two projects only exchange files; neither links the other.
+caches and contains it, through the cookbook in
+[`integrations/blut-cookbook`](integrations/blut-cookbook):
+
+```sh
+lim effects plan examples/chess/positions.fen > plan.json
+blut-liminal run-liminal plan.json > receipts.json
+```
+
+Running it again comes from BLUT's cache and gives the same receipts. The two
+projects only exchange these files; Liminal never links BLUT.
 
 A receipt is used only while the document still asks for exactly that work. If
 the position changes, the old result is ignored and reported as out of date.
@@ -116,8 +124,6 @@ shortest complete example.
 - Very deeply nested input can overflow the stack.
 - Other formats: plain text, org files, CSV, JSON and the rest are not started.
 - Evaluation results appear in the `hir` and `graph` outputs, not in the HTML.
-- The BLUT side of the effect contract (a stage that runs a chess engine) does
-  not exist yet, so today only the built-in runner does the work.
 
 ## The rest of the repository
 
@@ -131,6 +137,7 @@ long-term plan. The compiler described above is the part being built now.
 | `crates/liminal-dialect` | What a dialect implements |
 | `crates/liminal-effect` | The request and receipt files |
 | `crates/liminal-cli` | The `lim` command |
+| `integrations/blut-cookbook` | The BLUT cookbook that runs effect requests (AGPL-3.0, its own workspace) |
 | `crates/liminal-hir`, `liminal-cir` | The intermediate form and the graph builder |
 | `dialects/` | `commonmark`, `chess` |
 | `examples/` | Small files to try |
@@ -158,6 +165,7 @@ listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 - `dialects/commonmark/src/entities.rs`: the WHATWG list of HTML entities,
   BSD 3-Clause.
 - `dialects/commonmark/src/punct.rs`: Unicode character data, Unicode License v3.
+- `integrations/blut-cookbook/`: AGPL-3.0-only, because it links BLUT.
 - Eight corpus files under `conformance/corpora/heldout/v1/`.
 
 Unless you say otherwise, anything you contribute is licensed as Apache-2.0.

@@ -3,7 +3,8 @@
 Liminal's own source code and documentation are licensed under the Apache
 License 2.0 ([`LICENSE`](LICENSE), ADR-0001).
 
-**There are two exceptions**, both listed below. They contain material taken
+**There are two exceptions**, both listed below, and one separately licensed
+crate. They contain material taken
 from other projects and remain under those projects' licenses. This repository
 does not relicense them under Apache-2.0.
 
@@ -50,6 +51,11 @@ is unaffected.
   into ranges by a script.
 
 These three were checked against upstream on 2026-12-03.
+
+## The BLUT cookbook (`integrations/blut-cookbook`)
+
+This crate links BLUT, which is AGPL-3.0, so the crate is AGPL-3.0-only. It is
+its own Cargo workspace; no Apache-2.0 crate in this repository depends on it.
 
 ## The conformance corpus
 

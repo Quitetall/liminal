@@ -1,8 +1,12 @@
-# integrations/ — planned tool integrations
+# integrations/ — tool integrations
 
-This tree is **deliberately empty**. Phase -1 builds no editor plugins, no
-protocol servers, and no tool bridges (v4 Law 14, Part XXII); the toy harness
-drives everything through scripted scenarios instead.
+One integration exists:
+
+- [`blut-cookbook/`](blut-cookbook/): the BLUT cookbook that runs Liminal's
+  effect requests. It is its own Cargo workspace, AGPL-3.0 because it links
+  BLUT, and Liminal does not link it.
+
+The rest of this file is the original plan for editor and tool integrations.
 
 Integrations are how sovereign external tools connect (v4 Law 7): an editor
 buffer or a file may itself *hold Jurisdiction* over text while Liminal's
