@@ -24,3 +24,19 @@ the exact bytes.
 repository merge profile was later run on clean commit `e1618ad1` with the
 repository-pinned Pandoc 3.10.2 and passed; that still does not establish HAQP
 qualification or M17.6 authority.
+
+## Trace archives removed (S0 held-out fix B20)
+
+`scope-reviews.trace` (sha256
+`c4829396ac7092ac801aa73ce35e9a4c450612ace17f279aa3cfeb608b437e14`) was removed
+from this directory at HEAD in S0, as the held-out fix B20. Its strace lines
+record the names and sizes of entries in the locked corpus
+`conformance/corpora/heldout/`, and ADR-0023 item 10 and ADR-0028 bar any copy
+of those outside the closed list of readers. Brian accepted the removal on
+2026-10-24 (held-out walk audit, section 7: "Accept all (Recommended)").
+
+`SHA256SUMS` is unchanged. Its line for it stays as the record of what was
+archived, though no file now sits beside it. The bytes remain in git history
+before the removing commit. History is not rewritten, because the dormant pin
+must stay reachable and force-pushes are not allowed. Do not restore,
+decompress or read them.

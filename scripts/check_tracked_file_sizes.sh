@@ -12,6 +12,11 @@
 # is a rewrite, not a refusal, and this check exists to stop that happening.
 set -uo pipefail
 
+#
+# The locked corpus is never listed or stat'ed (00-protocol §5.14; ADR-0023
+# item 10; AM-S0.3 B1). Its bytes are pinned by the held-out manifest check,
+# and a new corpus version is a T1 event, so the exact-path exclusion below
+# leaves every other tracked file checked.
 CEILING_BYTES="${TRACKED_FILE_CEILING_BYTES:-94371840}" # 90 MiB, under GitHub's 100 MB
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -24,7 +29,7 @@ while IFS= read -r -d '' path; do
       "$path" "$size" "$CEILING_BYTES" >&2
     status=1
   fi
-done < <(git ls-files -z)
+done < <(git ls-files -z -- ':(top,exclude)conformance/corpora/heldout')
 
 if [ "$status" -ne 0 ]; then
   cat >&2 <<'MSG'

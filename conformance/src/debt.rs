@@ -75,13 +75,21 @@ fn is_git_repository(root: &Utf8Path) -> bool {
         .is_ok_and(|output| output.status.success() && output.stdout == b"true\n")
 }
 
+/// The locked corpus, relative to the repository's top level. The meter counts
+/// the tracked Rust test surface (ADR-0014); it never lists, stats or reads
+/// anything in the corpus (00-protocol §5.14; ADR-0023 item 10; AM-S0.3 A4).
+const LOCKED_CORPUS: &str = "conformance/corpora/heldout";
+
 /// Scan only repository-tracked Rust files. The meter is a statement about the
 /// declared test surface, so an untracked checkout, fixture, or nested project
 /// must not change its denominator or active count.
 fn scan_tracked_workspace_debt(root: &Utf8Path) -> anyhow::Result<DebtReport> {
+    // `top` anchors the exclusion at the repository's top level, because one
+    // caller scans from `conformance/`.
+    let locked = format!(":(top,exclude){LOCKED_CORPUS}");
     let output = sanitized_git()
         .current_dir(root)
-        .args(["ls-files", "-z", "--", "*.rs"])
+        .args(["ls-files", "-z", "--", "*.rs", &locked])
         .output()?;
     anyhow::ensure!(
         output.status.success(),
@@ -138,16 +146,25 @@ fn scan_filesystem_debt(root: &Utf8Path, report: &mut DebtReport) {
             let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
                 continue;
             };
+            // Skip the locked corpus before anything in it is stat'ed. Its last
+            // three components name it whether the walk starts at the
+            // repository root or at `conformance/`.
+            if path.ends_with(LOCKED_CORPUS) {
+                continue;
+            }
             let name = path.file_name().unwrap_or_default();
-            // Recurse only through real directories. Following a symlinked
-            // directory can escape the workspace or loop back into its parent.
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            // `file_type` reports a symlink as a symlink, so neither branch
+            // follows one: a symlinked directory can escape the workspace or
+            // loop back into its parent, and a symlinked file can point into
+            // the locked corpus.
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
                 if name != "target" && name != ".git" && name != "spec" {
                     stack.push(path);
                 }
-            } else if path.extension() == Some("rs") {
-                // Preserve existing behavior for a symlinked Rust file; the
-                // path itself was selected by the caller's filesystem scan.
+            } else if kind.is_file() && path.extension() == Some("rs") {
                 scan_file(&path, report);
             }
         }
@@ -459,6 +476,89 @@ mod tests {
             report.total_ignored(),
             0,
             "untracked deferred tests must not enter the declared backlog"
+        );
+    }
+
+    /// AM-S0.3 A4: the meter never reads a file in the locked corpus, by either
+    /// route. Two scratch trees hold the same fabricated files: a live test in
+    /// `crates/`, in `conformance/tests/` and in the dev corpus, and deferred
+    /// decoys under the tree's own `conformance/corpora/heldout`. One is a git
+    /// repository that tracks them all; the other is not, and also holds a
+    /// symlinked `.rs` file pointing at a decoy. Each is scanned from its root
+    /// and from its `conformance/`, as the meter's two callers do. No decoy
+    /// may be counted, and every live test must be.
+    #[test]
+    fn the_meter_never_reads_the_locked_corpus() {
+        let files = [
+            ("crates/a/src/lib.rs", "#[test]\nfn crate_active() {}\n"),
+            (
+                "conformance/tests/live.rs",
+                "#[test]\nfn suite_active() {}\n",
+            ),
+            (
+                "conformance/corpora/dev/open.rs",
+                "#[test]\nfn dev_active() {}\n",
+            ),
+            (
+                "conformance/corpora/heldout/v1/decoy.rs",
+                "#[test]\n#[ignore = \"Phase 99: locked decoy\"]\nfn decoy() {}\n",
+            ),
+            (
+                "conformance/corpora/heldout/v1/linked.rs",
+                "#[test]\n#[ignore = \"Phase 98: linked decoy\"]\nfn linked() {}\n",
+            ),
+        ];
+        let tracked = liminal_scratch::ScratchDir::new("debt-locked-git").expect("scratch");
+        let untracked = liminal_scratch::ScratchDir::new("debt-locked-walk").expect("scratch");
+        for root in [&tracked, &untracked] {
+            for (path, text) in files {
+                let path = root.join(path);
+                fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+                fs::write(&path, text).expect("write fixture source");
+            }
+        }
+        for args in [&["init", "--quiet"][..], &["add", "."]] {
+            let out = Command::new("git")
+                .current_dir(&*tracked)
+                .args(args)
+                .output()
+                .expect("run git");
+            assert!(out.status.success(), "git {args:?} failed");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            "../../../conformance/corpora/heldout/v1/linked.rs",
+            untracked.join("crates/a/src/alias.rs"),
+        )
+        .expect("symlink to a decoy");
+        assert!(is_git_repository(&tracked), "fixture must be a repository");
+        assert!(
+            !is_git_repository(&untracked),
+            "fallback fixture must not be a repository"
+        );
+
+        let seen: Vec<(&str, u64, BTreeMap<String, u64>)> = [
+            ("git, root", tracked.to_path_buf()),
+            ("git, conformance/", tracked.join("conformance")),
+            ("walk, root", untracked.to_path_buf()),
+            ("walk, conformance/", untracked.join("conformance")),
+        ]
+        .into_iter()
+        .map(|(label, root)| {
+            let report = scan_workspace_debt(&root).expect("scan");
+            (label, report.active_tests, report.ignored_by_phase)
+        })
+        .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("git, root", 3, BTreeMap::new()),
+                ("git, conformance/", 2, BTreeMap::new()),
+                ("walk, root", 3, BTreeMap::new()),
+                ("walk, conformance/", 2, BTreeMap::new()),
+            ],
+            "(scan, active tests, deferred by phase): a Phase 98/99 decoy was \
+             read from the locked corpus, or a live test was dropped"
         );
     }
 

@@ -11,11 +11,10 @@ fn run_haq(command: HaqCommand) -> Result<()> {
             liminal_xtask::haq::verify_qualified_repo(&liminal_xtask::repo_root()?)?;
         }
         HaqCommand::VerifyInventory => {
-            let root = liminal_xtask::repo_root()?;
-            liminal_xtask::haq::verify_inventory_repo(&root, &root)?;
+            liminal_xtask::haq::dormant::verify_dormant_inventory(&liminal_xtask::repo_root()?)?;
         }
         HaqCommand::RunCanaries => {
-            liminal_xtask::haq::run_canaries_repo(&liminal_xtask::repo_root()?)?;
+            liminal_xtask::haq::dormant::run_dormant_canaries(&liminal_xtask::repo_root()?)?;
         }
         HaqCommand::ReviewUnresolved { record } => {
             println!(
@@ -341,9 +340,19 @@ enum FormalCommand {
 enum HaqCommand {
     /// Verify completed HAQP qualification evidence.
     Verify,
-    /// Verify committed HAQP inventories and packet status before qualification.
+    /// Verify the committed HAQP inventory at the pinned dormant baseline
+    /// (ADR-0023 §3, LIM-SAS-RQ-020).
+    ///
+    /// Every check judges the verified copy of the pinned commit; only the
+    /// held-out alias scan reads HEAD. A pass writes
+    /// target/haqp/dormant/inventory.json.
     VerifyInventory,
-    /// Execute every disposable canary against in-memory packet mutations.
+    /// Replay every disposable canary at the pinned dormant baseline
+    /// (ADR-0023 §3, LIM-SAS-RQ-020).
+    ///
+    /// The replay must equal the pin's committed canaries.json byte for byte.
+    /// It is written to target/haqp/dormant/canaries.json, never to tracked
+    /// evidence.
     RunCanaries,
     /// BLAKE3 of one file, for the fuzz campaign's `log_blake3` (M17.5 F-17).
     ///

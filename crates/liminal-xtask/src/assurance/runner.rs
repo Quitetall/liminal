@@ -69,7 +69,7 @@ pub fn run_profile(root: &Utf8Path, profile: &str, output: &Utf8Path, cache: &st
         state: "incomplete".into(),
         qualification_established: false,
         source_commit: git_text(&root, &["rev-parse", "HEAD"]),
-        source_dirty: git_text(&root, &["status", "--porcelain"]).map(|s| !s.is_empty()),
+        source_dirty: source_status(&root).map(|s| !s.is_empty()),
         platform: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
         cache_state_reported: cache.into(),
@@ -153,11 +153,89 @@ fn git_text(root: &Utf8Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).trim().into())
 }
 
+/// The locked corpus, relative to `root`, where every git probe here runs.
+/// The dirty and impact probes never list, stat or read anything in it
+/// (00-protocol §5.14; ADR-0023 item 10; AM-S0.3 B2). The held-out manifest
+/// check pins its bytes, so `source_dirty` speaks for every other path.
+const LOCKED_CORPUS: &str = "conformance/corpora/heldout";
+
+/// `git status --porcelain` for every path outside the locked corpus, from two
+/// probes that never enter it. An exclude pathspec keeps git's index refresh
+/// out of the corpus but not its untracked walk, so tracked changes come from
+/// the index with untracked scanning off, and untracked files from literal
+/// pathspecs naming every entry beside the corpus's path.
+fn source_status(root: &Utf8Path) -> Option<String> {
+    let locked = format!(":(exclude){LOCKED_CORPUS}");
+    let tracked = git_text(
+        root,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            &locked,
+        ],
+    )?;
+    let mut lines: Vec<String> = tracked.lines().map(str::to_owned).collect();
+    let beside = beside_locked_corpus(root)?;
+    if !beside.is_empty() {
+        let mut args = vec!["status", "--porcelain", "--"];
+        args.extend(beside.iter().map(String::as_str));
+        let untracked = git_text(root, &args)?;
+        lines.extend(
+            untracked
+                .lines()
+                .filter(|line| line.starts_with("??"))
+                .map(str::to_owned),
+        );
+    }
+    Some(lines.join("\n"))
+}
+
+/// Literal pathspecs, relative to `root`, for every directory entry beside the
+/// locked corpus's path: each entry of `root`, `root/conformance` and
+/// `root/conformance/corpora` except the next step toward the corpus.
+/// Together they cover the work tree outside the corpus. Only those three
+/// directories are listed, and the corpus itself is skipped by name before
+/// anything is stat'ed. `None` if one of them cannot be read or holds a
+/// non-UTF-8 name.
+fn beside_locked_corpus(root: &Utf8Path) -> Option<Vec<String>> {
+    let mut specs = Vec::new();
+    let mut parent = Utf8PathBuf::new();
+    for step in Utf8Path::new(LOCKED_CORPUS) {
+        let mut descend = false;
+        for entry in std::fs::read_dir(root.join(&parent)).ok()? {
+            let entry = entry.ok()?;
+            let path = parent.join(entry.file_name().into_string().ok()?);
+            if path == LOCKED_CORPUS {
+                continue;
+            }
+            // `file_type` follows no symlink, so only a real directory on the
+            // corpus's path is listed in turn.
+            if path.file_name() == Some(step) && entry.file_type().ok()?.is_dir() {
+                descend = true;
+                continue;
+            }
+            specs.push(format!(":(literal){path}"));
+        }
+        if !descend {
+            break;
+        }
+        parent.push(step);
+    }
+    Some(specs)
+}
+
+fn changed_paths(root: &Utf8Path) -> Option<String> {
+    let locked = format!(":(exclude){LOCKED_CORPUS}");
+    git_text(root, &["diff", "--name-only", "HEAD", "--", &locked])
+}
+
 fn impact(root: &Utf8Path, catalog: &super::Catalog) -> Vec<String> {
     // Advisory only. Unknown/untracked change sets conservatively name all
     // families. Never use this list to omit commands from any profile.
-    let changed = git_text(root, &["diff", "--name-only", "HEAD"]);
-    let status = git_text(root, &["status", "--porcelain"]);
+    let changed = changed_paths(root);
+    let status = source_status(root);
     let all = status
         .as_ref()
         .is_none_or(|s| s.lines().any(|line| line.starts_with("??")));
@@ -385,4 +463,114 @@ pub fn report(path: &Utf8Path) -> Result<()> {
     );
     println!("{}", serde_json::to_string_pretty(&receipt)?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture_git(root: &Utf8Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(root)
+            .args(["-c", "init.templateDir=", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=Runner Fixture",
+                "-c",
+                "user.email=fixture@invalid",
+            ])
+            .args(args)
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// A porcelain status as sorted `(code, path)` pairs.
+    fn entries(status: Option<String>) -> Vec<(String, String)> {
+        let mut entries: Vec<_> = status
+            .expect("git status")
+            .lines()
+            .map(|line| {
+                let (code, path) = line.trim_start().split_once(' ').expect("porcelain line");
+                (code.to_owned(), path.to_owned())
+            })
+            .collect();
+        entries.sort();
+        entries
+    }
+
+    fn paths(changed: Option<String>) -> Vec<String> {
+        let mut paths: Vec<_> = changed
+            .expect("git diff")
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    /// AM-S0.3 B2: the receipt's dirty and impact probes never enter the
+    /// locked corpus, and still report every change outside it. A scratch
+    /// repository tracks a placeholder under its own
+    /// `conformance/corpora/heldout`. Edits inside the corpus, tracked and
+    /// untracked, must leave the source clean; then a tracked edit, a tracked
+    /// deletion, and untracked files in the dev corpus and in a sibling that
+    /// only shares the corpus's prefix must all be reported.
+    #[test]
+    fn the_dirty_probes_never_enter_the_locked_corpus() {
+        let scratch = liminal_scratch::ScratchDir::new("runner-dirty").expect("scratch");
+        let root: &Utf8Path = &scratch;
+        for (path, text) in [
+            ("README.md", "readme\n"),
+            ("src/lib.rs", "pub fn f() {}\n"),
+            ("conformance/corpora/dev/case.md", "dev\n"),
+            ("conformance/corpora/heldout-notes/kept.md", "kept\n"),
+            ("conformance/corpora/heldout/v1/x", "placeholder\n"),
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            std::fs::write(path, text).expect("write fixture");
+        }
+        fixture_git(root, &["init", "--quiet"]);
+        fixture_git(root, &["add", "."]);
+        fixture_git(root, &["commit", "--quiet", "-m", "fixture"]);
+
+        std::fs::write(
+            root.join("conformance/corpora/heldout/v1/x"),
+            "edited placeholder\n",
+        )
+        .expect("edit placeholder");
+        std::fs::create_dir_all(root.join("conformance/corpora/heldout/v2")).expect("mkdir");
+        std::fs::write(root.join("conformance/corpora/heldout/v2/y"), "new\n").expect("write");
+        let corpus_only = (entries(source_status(root)), paths(changed_paths(root)));
+
+        std::fs::write(root.join("src/lib.rs"), "pub fn g() {}\n").expect("edit");
+        std::fs::remove_file(root.join("README.md")).expect("delete");
+        std::fs::write(root.join("conformance/corpora/dev/new.md"), "new\n").expect("write");
+        std::fs::write(root.join("conformance/corpora/heldout-notes/n.md"), "n\n").expect("write");
+        let outside = (entries(source_status(root)), paths(changed_paths(root)));
+
+        let entry = |code: &str, path: &str| (code.to_owned(), path.to_owned());
+        assert_eq!(
+            (corpus_only, outside),
+            (
+                (Vec::new(), Vec::new()),
+                (
+                    vec![
+                        entry("??", "conformance/corpora/dev/new.md"),
+                        entry("??", "conformance/corpora/heldout-notes/n.md"),
+                        entry("D", "README.md"),
+                        entry("M", "src/lib.rs"),
+                    ],
+                    vec!["README.md".to_owned(), "src/lib.rs".to_owned()],
+                ),
+            ),
+            "((status, diff) after corpus-only edits, (status, diff) after edits outside it): \
+             a corpus path was reported, or a change outside it was missed"
+        );
+    }
 }

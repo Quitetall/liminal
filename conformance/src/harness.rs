@@ -738,16 +738,29 @@ pub fn generate_heldout_manifest(version_dir: &Utf8Path) -> anyhow::Result<()> {
 /// (`MANIFEST.b3`: `<hex>  <relative-path>` per line, sorted by path).
 /// Any drift is a process violation (v4 §7.4: locked corpora are never tuned
 /// against; changes create a new version).
+///
+/// No error quotes the corpus (ADR-0028: "Every reader's output carries no
+/// corpus content"). A malformed manifest line holds a hash and a held-out
+/// file name, so it is reported by its 1-based line number in the file only.
 pub fn verify_heldout_manifest(version_dir: &Utf8Path) -> anyhow::Result<()> {
     let manifest_path = version_dir.join("MANIFEST.b3");
     let manifest = std::fs::read_to_string(&manifest_path)
         .map_err(|e| anyhow::anyhow!("{manifest_path}: locked corpus has no manifest: {e}"))?;
 
     let mut expected = BTreeMap::new();
-    for line in manifest.lines().filter(|l| !l.trim().is_empty()) {
-        let (hash, rel) = line
-            .split_once("  ")
-            .ok_or_else(|| anyhow::anyhow!("{manifest_path}: bad manifest line: {line:?}"))?;
+    // Numbered before blank lines are skipped, so the number is the line's
+    // own place in the file.
+    for (index, line) in manifest.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let number = index + 1;
+        let (hash, rel) = line.split_once("  ").ok_or_else(|| {
+            anyhow::anyhow!(
+                "{manifest_path}: bad manifest line {number}: no two-space separator \
+                 between hash and path (line not quoted: the corpus is locked, ADR-0028)"
+            )
+        })?;
         expected.insert(rel.trim().to_owned(), hash.trim().to_owned());
     }
     anyhow::ensure!(
@@ -792,4 +805,45 @@ fn collect_hashes(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ADR-0028: "Every reader's output carries no corpus content". C2
+    /// (trace_replay.rs `heldout_manifest_locked`, through `.expect`) prints
+    /// `verify_heldout_manifest`'s error, and a manifest line holds a hash
+    /// and a held-out file name, so a malformed line is reported by its
+    /// 1-based number in the file and never quoted.
+    #[test]
+    fn a_bad_manifest_line_is_reported_by_number_not_content() {
+        let scratch =
+            liminal_scratch::ScratchDir::new("harness-bad-manifest").expect("scratch dir");
+        let version_dir = scratch.join("v9");
+        std::fs::create_dir_all(&version_dir).expect("create the version dir");
+        let kept = b"{}\n";
+        std::fs::write(version_dir.join("kept.trace.ndjson"), kept).expect("write the real file");
+        let hash = ContentHash::of(kept).to_hex();
+        // Line 1 is well formed; line 2 has one space where the format wants
+        // two, so it cannot be split into a hash and a path.
+        std::fs::write(
+            version_dir.join("MANIFEST.b3"),
+            format!("{hash}  kept.trace.ndjson\n{hash} secretname.trace.ndjson\n"),
+        )
+        .expect("write the manifest");
+
+        let err = verify_heldout_manifest(&version_dir)
+            .expect_err("a manifest line with no two-space separator fails verification");
+        // Display, the chain, and both Debug forms: `.expect` prints `{:?}`.
+        let shown = format!("{err}\n{err:#}\n{err:?}\n{err:#?}");
+        assert!(
+            !shown.contains("secretname") && !shown.contains(&hash),
+            "the error quotes a manifest line:\n{shown}"
+        );
+        assert!(
+            shown.contains("line 2"),
+            "the error does not give the bad line's number:\n{shown}"
+        );
+    }
 }

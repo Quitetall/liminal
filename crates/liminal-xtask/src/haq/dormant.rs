@@ -16,7 +16,10 @@
 //!   store, which borrows every other object from the live repository through
 //!   `alternates`. B's HEAD is a parentless commit C' of T', so no held-out
 //!   name exists in B's tree, index or history;
-//! - [`dormant_canary_replay_matches`], the byte-exact canary comparison.
+//! - [`dormant_canary_replay_matches`], the byte-exact canary comparison;
+//! - [`verify_dormant_inventory`] and [`run_dormant_canaries`], the gates
+//!   `haq verify-inventory` and `haq run-canaries` dispatch to. They write
+//!   their reports under [`DORMANT_REPORT_DIR`] and never tracked evidence.
 //!
 //! Naming: every function here carries a `dormant_` prefix or another name
 //! found nowhere else in the crate. `verify_oracle_independence` follows
@@ -32,6 +35,7 @@ use std::io::{ErrorKind, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
@@ -1799,6 +1803,176 @@ pub fn dormant_canaries(live: &Utf8Path, baseline: &DormantBaseline) -> Result<V
     let recorded = fs::read(&recorded_path).with_context(|| format!("read {recorded_path}"))?;
     dormant_canary_replay_matches(&replay, &recorded)?;
     Ok(replay)
+}
+
+/// Where the dormant gates write their reports, relative to the live checkout
+/// (verdict §3.4). It is build output under `target/`: while HAQP is dormant
+/// no gate writes `conformance/haqp/evidence`, which is frozen at the pin.
+pub const DORMANT_REPORT_DIR: &str = "target/haqp/dormant";
+
+/// The dormant inventory gate's report, under [`DORMANT_REPORT_DIR`].
+pub const DORMANT_INVENTORY_REPORT: &str = "inventory.json";
+
+/// The dormant canaries gate's replay, under [`DORMANT_REPORT_DIR`].
+pub const DORMANT_CANARIES_REPORT: &str = "canaries.json";
+
+/// Schema tag every dormant inventory report carries.
+pub const DORMANT_INVENTORY_REPORT_SCHEMA: &str = "liminal-haqp-dormant-inventory-v1";
+
+/// What the dormant inventory gate judged, and its verdict (verdict §3.4). It
+/// holds object ids and digests only, never a filesystem path, so every
+/// checkout that judges one pin writes the same bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DormantInventoryReport {
+    /// Always [`DORMANT_INVENTORY_REPORT_SCHEMA`].
+    pub schema: String,
+    /// The decisions the gate runs under.
+    pub authority: Vec<String>,
+    /// The pinned commit P.
+    pub commit: String,
+    /// P's root tree T.
+    pub tree: String,
+    /// Packet v2 at P, by id and digest.
+    pub packet: DormantReportPacket,
+    /// The content manifest of the verified copy of P.
+    pub manifest_blake3: String,
+    /// `passed`: a refused gate writes no report.
+    pub verdict: String,
+}
+
+/// Packet v2's identity in a dormant report: the pin's fields without the path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DormantReportPacket {
+    /// The packet's blob id at P.
+    pub blob: String,
+    /// SHA-256 of the packet's bytes.
+    pub sha256: String,
+    /// BLAKE3 of the packet's bytes.
+    pub blake3: String,
+    /// `packet_digest` of the parsed packet.
+    pub typed_digest: String,
+}
+
+/// Run the dormant inventory at `baseline` and return its report's bytes.
+/// Every value comes from the pin the open path has just bound to git objects,
+/// HEAD's frozen surface and the verified copy.
+pub fn dormant_inventory_report(live: &Utf8Path, baseline: &DormantBaseline) -> Result<Vec<u8>> {
+    dormant_inventory(live, baseline)?;
+    let pin = baseline.dormant_pin();
+    let report = DormantInventoryReport {
+        schema: DORMANT_INVENTORY_REPORT_SCHEMA.to_owned(),
+        authority: vec!["ADR-0023 §3".to_owned(), "LIM-SAS-RQ-020".to_owned()],
+        commit: pin.commit.clone(),
+        tree: pin.tree.clone(),
+        packet: DormantReportPacket {
+            blob: pin.packet.blob.clone(),
+            sha256: pin.packet.sha256.clone(),
+            blake3: pin.packet.blake3.clone(),
+            typed_digest: pin.packet.typed_digest.clone(),
+        },
+        manifest_blake3: pin.materialization.manifest_blake3.clone(),
+        verdict: "passed".to_owned(),
+    };
+    let mut bytes = serde_json::to_vec_pretty(&report)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+/// A dormant gate's report path in the live checkout.
+pub fn dormant_report_path(live: &Utf8Path, name: &str) -> Utf8PathBuf {
+    live.join(DORMANT_REPORT_DIR).join(name)
+}
+
+/// A staging file for one write of a report, shared with no other writer:
+/// the process id keeps processes apart and a sequence number keeps the
+/// threads of one process apart, so no writer renames another's file away.
+fn dormant_staging_path(dir: &Utf8Path, name: &str) -> Utf8PathBuf {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    dir.join(format!(".{name}.{}.{sequence}.tmp", std::process::id()))
+}
+
+/// Write a report whole: into a staging sibling of its own first, then
+/// renamed over the old one, so a reader never sees half a report.
+fn dormant_write_report(live: &Utf8Path, name: &str, bytes: &[u8]) -> Result<Utf8PathBuf> {
+    let path = dormant_report_path(live, name);
+    let dir = path
+        .parent()
+        .with_context(|| format!("{path} has no parent"))?;
+    fs::create_dir_all(dir).with_context(|| format!("create {dir}"))?;
+    let staging = dormant_staging_path(dir, name);
+    let published = fs::write(&staging, bytes)
+        .with_context(|| format!("write {staging}"))
+        .and_then(|()| {
+            fs::rename(&staging, &path).with_context(|| format!("move {staging} to {path}"))
+        });
+    if published.is_err() {
+        // The staging file is this write's alone, so a failed publish removes
+        // it; the publish error is the one returned.
+        let _ = fs::remove_file(&staging);
+    }
+    published.map(|()| path)
+}
+
+/// Remove a report a refused run leaves stale, so the file stands only for a
+/// run that passed.
+fn dormant_withdraw_report(live: &Utf8Path, name: &str) -> Result<()> {
+    let path = dormant_report_path(live, name);
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("remove the stale report {path}")),
+    }
+}
+
+/// Publish a gate's outcome: a pass writes its report, a refusal withdraws
+/// the old one and returns the refusal.
+fn dormant_publish_report(
+    live: &Utf8Path,
+    name: &str,
+    outcome: Result<Vec<u8>>,
+) -> Result<(Utf8PathBuf, Vec<u8>)> {
+    match outcome {
+        Ok(bytes) => Ok((dormant_write_report(live, name, &bytes)?, bytes)),
+        Err(refusal) => {
+            if let Err(error) = dormant_withdraw_report(live, name) {
+                return Err(refusal.context(format!("{error:#}")));
+            }
+            Err(refusal)
+        }
+    }
+}
+
+/// `haq verify-inventory` (ADR-0023 §3, LIM-SAS-RQ-020): the inventory gate
+/// at the pinned dormant baseline. The committed pin is opened with the
+/// compiled authority, every check judges the verified copy of P, and only the
+/// held-out alias scan reads the live checkout. A pass writes
+/// [`DORMANT_INVENTORY_REPORT`] under [`DORMANT_REPORT_DIR`].
+pub fn verify_dormant_inventory(live: &Utf8Path) -> Result<()> {
+    let outcome =
+        baseline_open(live).and_then(|baseline| dormant_inventory_report(live, &baseline));
+    let (path, _) = dormant_publish_report(live, DORMANT_INVENTORY_REPORT, outcome)?;
+    println!("dormant inventory passed at the pinned baseline; report {path}");
+    Ok(())
+}
+
+/// `haq run-canaries` (ADR-0023 §3, LIM-SAS-RQ-020): every canary replayed at
+/// the pinned dormant baseline, byte for byte against P's committed
+/// `canaries.json`. A mismatch names the first canary that differs. The
+/// replay is written to [`DORMANT_CANARIES_REPORT`] under
+/// [`DORMANT_REPORT_DIR`]; tracked evidence is never written.
+pub fn run_dormant_canaries(live: &Utf8Path) -> Result<()> {
+    let outcome = baseline_open(live).and_then(|baseline| dormant_canaries(live, &baseline));
+    let (path, replay) = dormant_publish_report(live, DORMANT_CANARIES_REPORT, outcome)?;
+    let count = serde_json::from_slice::<Vec<serde_json::Value>>(&replay)?.len();
+    println!(
+        "all {count} canaries replayed byte for byte at the pinned baseline; replay {path}; \
+         blake3={}",
+        blake3::hash(&replay).to_hex()
+    );
+    Ok(())
 }
 
 /// The receipt a pin is bound to: a clean, passing merge run of P that ran
@@ -3887,6 +4061,784 @@ mod tests {
         );
     }
 
+    /// The calls one function body makes, in source order: the called path
+    /// (`a::b::c`) and its arguments' tokens. syn leaves macros opaque, so a
+    /// call inside `ensure!` is not seen; the gate steps are plain calls.
+    #[derive(Default)]
+    struct DormantCalls(Vec<(String, String)>);
+
+    impl<'ast> syn::visit::Visit<'ast> for DormantCalls {
+        fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+            if let syn::Expr::Path(callee) = &*call.func {
+                let path = callee
+                    .path
+                    .segments
+                    .iter()
+                    .map(|segment| segment.ident.to_string())
+                    .collect::<Vec<_>>()
+                    .join("::");
+                let args = quote::ToTokens::to_token_stream(&call.args).to_string();
+                self.0.push((path, args));
+            }
+            syn::visit::visit_expr_call(self, call);
+        }
+    }
+
+    /// The arms of every `match` in a body: each pattern's tokens and the
+    /// paths its arm calls.
+    #[derive(Default)]
+    struct DormantArms(Vec<(String, Vec<String>)>);
+
+    impl<'ast> syn::visit::Visit<'ast> for DormantArms {
+        fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+            let mut calls = DormantCalls::default();
+            syn::visit::Visit::visit_expr(&mut calls, &arm.body);
+            self.0.push((
+                quote::ToTokens::to_token_stream(&arm.pat).to_string(),
+                calls.0.into_iter().map(|(path, _)| path).collect(),
+            ));
+            syn::visit::visit_arm(self, arm);
+        }
+    }
+
+    fn dormant_item_fn<'a>(file: &'a syn::File, name: &str) -> &'a syn::ItemFn {
+        file.items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Fn(function) if function.sig.ident == name => Some(function),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no top-level fn {name}"))
+    }
+
+    fn dormant_calls_in(file: &syn::File, name: &str) -> Vec<(String, String)> {
+        let mut calls = DormantCalls::default();
+        syn::visit::Visit::visit_block(&mut calls, &dormant_item_fn(file, name).block);
+        calls.0
+    }
+
+    /// The last path segment of each call.
+    fn dormant_callees(calls: &[(String, String)]) -> Vec<&str> {
+        calls
+            .iter()
+            .map(|(path, _)| path.rsplit("::").next().unwrap_or(path))
+            .collect()
+    }
+
+    /// Every identifier in `tokens`, at any depth, macro arguments included.
+    fn dormant_token_names(tokens: proc_macro2::TokenStream, names: &mut BTreeSet<String>) {
+        for tree in tokens {
+            match tree {
+                proc_macro2::TokenTree::Group(group) => dormant_token_names(group.stream(), names),
+                proc_macro2::TokenTree::Ident(ident) => {
+                    names.insert(ident.to_string());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// verdict §3.3's open path, step by step: the calls `dormant_open_for_gate`
+    /// must make, exactly and in this order.
+    const DORMANT_OPEN_STEPS: [&str; 10] = [
+        "refuse_git_redirection",
+        "dormant_require_git_version",
+        "dormant_verify_pin_record",
+        "dormant_verify_pin_commit",
+        "dormant_verify_pin_history",
+        "dormant_verify_pin_inputs",
+        "dormant_verify_pin_frozen",
+        "verify_frozen_surface",
+        "verify_compatibility_surface",
+        "dormant_open_copy",
+    ];
+
+    /// The `std::fs` (and `std::os::unix::fs`) calls that change the
+    /// filesystem.
+    const DORMANT_FS_WRITES: [&str; 12] = [
+        "write",
+        "rename",
+        "copy",
+        "create_dir",
+        "create_dir_all",
+        "remove_file",
+        "remove_dir",
+        "remove_dir_all",
+        "hard_link",
+        "set_permissions",
+        "symlink",
+        "soft_link",
+    ];
+
+    /// The `File` constructors that can open a file for writing.
+    const DORMANT_FILE_WRITERS: [&str; 3] = ["create", "create_new", "options"];
+
+    /// The builders whose only use is to create or open files and directories.
+    const DORMANT_FS_BUILDERS: [&str; 2] = ["OpenOptions", "DirBuilder"];
+
+    /// Whether a called path can change the filesystem, however it is
+    /// spelled: a `std::fs` writer named through its module (`fs::write`,
+    /// `std::fs::write`) or imported bare (`write`, unless `defined`, the
+    /// functions of the file the call is in, has one of that name), a `File`
+    /// constructor that opens for writing, or a filesystem builder.
+    fn dormant_call_writes(path: &str, defined: &BTreeSet<String>) -> bool {
+        let segments = path.split("::").collect::<Vec<_>>();
+        let Some((last, init)) = segments.split_last() else {
+            return false;
+        };
+        let writes = match init.last() {
+            Some(&"fs") => DORMANT_FS_WRITES.contains(last),
+            Some(&"File") => DORMANT_FILE_WRITERS.contains(last),
+            Some(_) => false,
+            None => DORMANT_FS_WRITES.contains(last) && !defined.contains(*last),
+        };
+        writes
+            || segments
+                .iter()
+                .any(|segment| DORMANT_FS_BUILDERS.contains(segment))
+    }
+
+    /// The top-level functions a file defines.
+    fn dormant_defined_fns(file: &syn::File) -> BTreeSet<String> {
+        file.items
+            .iter()
+            .filter_map(|item| match item {
+                syn::Item::Fn(function) => Some(function.sig.ident.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The calls in a body that pass `live` itself as an argument: the
+    /// called path and the argument's position.
+    #[derive(Default)]
+    struct DormantLiveArgs(Vec<(String, usize)>);
+
+    impl<'ast> syn::visit::Visit<'ast> for DormantLiveArgs {
+        fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+            if let syn::Expr::Path(callee) = &*call.func {
+                let path = callee
+                    .path
+                    .segments
+                    .iter()
+                    .map(|segment| segment.ident.to_string())
+                    .collect::<Vec<_>>()
+                    .join("::");
+                for (index, arg) in call.args.iter().enumerate() {
+                    if let syn::Expr::Path(arg) = arg
+                        && arg.path.is_ident("live")
+                    {
+                        self.0.push((path.clone(), index));
+                    }
+                }
+            }
+            syn::visit::visit_expr_call(self, call);
+        }
+    }
+
+    /// How often `ident` occurs in `tokens`, at any depth, macro arguments
+    /// included.
+    fn dormant_ident_count(tokens: proc_macro2::TokenStream, ident: &str) -> usize {
+        tokens
+            .into_iter()
+            .map(|tree| match tree {
+                proc_macro2::TokenTree::Group(group) => dormant_ident_count(group.stream(), ident),
+                proc_macro2::TokenTree::Ident(name) => usize::from(name == ident),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// The name of parameter `index` of a top-level function in `file`.
+    fn dormant_param_name(file: &syn::File, function: &str, index: usize) -> Option<String> {
+        let signature = &dormant_item_fn(file, function).sig;
+        match signature.inputs.iter().nth(index)? {
+            syn::FnArg::Typed(typed) => match &*typed.pat {
+                syn::Pat::Ident(ident) => Some(ident.ident.to_string()),
+                _ => None,
+            },
+            syn::FnArg::Receiver(_) => None,
+        }
+    }
+
+    /// `main.rs` sends the two gate subcommands to the dormant entries, which
+    /// say what they verify, and leaves `Verify` on the live qualified gate.
+    fn dormant_assert_main_dispatches_to_the_gates() {
+        let main = syn::parse_file(include_str!("../main.rs")).expect("parse main.rs");
+        let mut arms = DormantArms::default();
+        syn::visit::Visit::visit_block(&mut arms, &dormant_item_fn(&main, "run_haq").block);
+        let arm = |variant: &str| {
+            let pattern = format!("HaqCommand :: {variant}");
+            let (_, calls) = arms
+                .0
+                .iter()
+                .find(|(pat, _)| *pat == pattern)
+                .unwrap_or_else(|| panic!("run_haq has no arm for HaqCommand::{variant}"));
+            calls.clone()
+        };
+        for (variant, gate, live) in [
+            (
+                "VerifyInventory",
+                "liminal_xtask::haq::dormant::verify_dormant_inventory",
+                "verify_inventory_repo",
+            ),
+            (
+                "RunCanaries",
+                "liminal_xtask::haq::dormant::run_dormant_canaries",
+                "run_canaries_repo",
+            ),
+        ] {
+            let calls = arm(variant);
+            assert!(
+                calls.iter().any(|call| call == gate),
+                "HaqCommand::{variant} must dispatch to {gate}; it calls {calls:?}"
+            );
+            assert!(
+                !calls.iter().any(|call| call.ends_with(live)),
+                "HaqCommand::{variant} still calls the live {live}: {calls:?}"
+            );
+        }
+        let verify = arm("Verify");
+        assert!(
+            verify
+                .iter()
+                .any(|call| call == "liminal_xtask::haq::verify_qualified_repo"),
+            "HaqCommand::Verify must stay on the live qualified gate: {verify:?}"
+        );
+        let commands = main
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Enum(commands) if commands.ident == "HaqCommand" => Some(commands),
+                _ => None,
+            })
+            .expect("the HaqCommand enum");
+        for variant in ["VerifyInventory", "RunCanaries"] {
+            let attrs = &commands
+                .variants
+                .iter()
+                .find(|candidate| candidate.ident == variant)
+                .unwrap_or_else(|| panic!("HaqCommand has no {variant}"))
+                .attrs;
+            let mut doc = String::new();
+            for attr in attrs.iter().filter(|attr| attr.path().is_ident("doc")) {
+                if let syn::Meta::NameValue(value) = &attr.meta
+                    && let syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(line),
+                        ..
+                    }) = &value.value
+                {
+                    doc.push_str(&line.value());
+                    doc.push(' ');
+                }
+            }
+            let doc = doc.split_whitespace().collect::<Vec<_>>().join(" ");
+            for citation in ["pinned dormant baseline", "ADR-0023 §3", "LIM-SAS-RQ-020"] {
+                assert!(
+                    doc.contains(citation),
+                    "HaqCommand::{variant}'s doc string must say {citation:?}: {doc:?}"
+                );
+            }
+        }
+    }
+
+    /// The open path makes verdict §3.3's checks in order and names each of
+    /// its nine steps; step 9 verifies the copy on every open; and both gates
+    /// open the committed pin with the compiled authority.
+    fn dormant_assert_the_gates_take_the_open_path(source: &str, file: &syn::File) {
+        let open = dormant_calls_in(file, "dormant_open_for_gate");
+        assert_eq!(
+            dormant_callees(&open),
+            DORMANT_OPEN_STEPS,
+            "dormant_open_for_gate must make exactly verdict §3.3's checks, in order"
+        );
+        let body = crate::haq::item_body(source, "dormant_open_for_gate").expect("the open path");
+        for step in 1..=9 {
+            assert!(
+                [
+                    format!("// {step}."),
+                    format!("// {step} and"),
+                    format!(" and {step}."),
+                ]
+                .iter()
+                .any(|marker| body.contains(marker.as_str())),
+                "the open path does not name its step {step}"
+            );
+        }
+        assert!(
+            dormant_callees(&dormant_calls_in(file, "dormant_open_copy"))
+                .contains(&"dormant_verify_copy"),
+            "step 9 must verify the copy on every open, not only when it builds one"
+        );
+        let committed = dormant_calls_in(file, "baseline_open");
+        assert_eq!(
+            dormant_callees(&committed),
+            [
+                "dormant_read_pin",
+                "dormant_process_env",
+                "dormant_cache_dir",
+                "dormant_open_for_gate"
+            ],
+            "baseline_open must open the committed record through the gate's open path"
+        );
+        let (_, args) = committed.last().expect("the open call");
+        assert!(
+            args.contains("& DORMANT_AUTHORITY"),
+            "baseline_open must judge the record against the compiled authority: {args}"
+        );
+        for (gate, body, report) in [
+            (
+                "verify_dormant_inventory",
+                "dormant_inventory_report",
+                "DORMANT_INVENTORY_REPORT",
+            ),
+            (
+                "run_dormant_canaries",
+                "dormant_canaries",
+                "DORMANT_CANARIES_REPORT",
+            ),
+        ] {
+            let calls = dormant_calls_in(file, gate);
+            assert_eq!(
+                dormant_callees(&calls).get(..3),
+                Some(&["baseline_open", body, "dormant_publish_report"][..]),
+                "{gate} must open the pinned baseline, run {body} at it and publish its report"
+            );
+            assert!(
+                calls[2].1.contains(report),
+                "{gate} must publish to {report}: {}",
+                calls[2].1
+            );
+        }
+        assert_eq!(
+            dormant_callees(&dormant_calls_in(file, "dormant_inventory_report")).first(),
+            Some(&"dormant_inventory"),
+            "the inventory report is written only after the dormant inventory passes"
+        );
+        assert_eq!(
+            dormant_calls_in(file, "dormant_inventory"),
+            [(
+                "super::verify_inventory_repo".to_owned(),
+                "baseline . dormant_root () , live".to_owned()
+            )],
+            "the dormant inventory judges the copy and hands the live checkout only to the \
+             held-out alias scan"
+        );
+    }
+
+    /// In `name`, every use of the live checkout hands it whole to a function
+    /// that may hold it: the open path `baseline_open` (which builds only in
+    /// the cache, refused inside the checkout), `verify_inventory_repo` as
+    /// `head`, which reaches only the held-out alias scan, or a function of
+    /// this file whose own parameter is `live`, which is checked in turn. The
+    /// checkout is never joined into a path, bound to another name or handed
+    /// to anything else, so nothing else in the gates can address it.
+    fn dormant_assert_live_reaches_only_its_holders(
+        file: &syn::File,
+        defined: &BTreeSet<String>,
+        name: &str,
+    ) {
+        let function = dormant_item_fn(file, name);
+        let mut handed = DormantLiveArgs::default();
+        syn::visit::Visit::visit_block(&mut handed, &function.block);
+        let refused = handed
+            .0
+            .iter()
+            .filter(|(path, index)| {
+                let held = match path.as_str() {
+                    "baseline_open" => *index == 0,
+                    "super::verify_inventory_repo" => *index == 1,
+                    local => {
+                        defined.contains(local)
+                            && dormant_param_name(file, local, *index).as_deref() == Some("live")
+                    }
+                };
+                !held
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            refused.is_empty(),
+            "{name} hands the live checkout to {refused:?}; the dormant gates hand it only to \
+             baseline_open, to verify_inventory_repo as head and to their own `live` parameters"
+        );
+        let uses = dormant_ident_count(quote::ToTokens::to_token_stream(&function.block), "live");
+        assert_eq!(
+            uses,
+            handed.0.len(),
+            "{name} uses the live checkout other than by handing it whole to a function: it \
+             joins it into a path, binds it or passes it to a method"
+        );
+    }
+
+    /// The held-out alias scan, the one check that reads the live checkout,
+    /// writes nothing: no call it makes, nor any call a `haq.rs` function it
+    /// reaches makes, can change the filesystem.
+    fn dormant_assert_the_alias_scan_writes_nothing(haq: &syn::File) {
+        let defined = dormant_defined_fns(haq);
+        let scan = "verify_locked_corpus_has_no_aliases".to_owned();
+        let mut seen = BTreeSet::from([scan.clone()]);
+        let mut pending = vec![scan];
+        while let Some(name) = pending.pop() {
+            for (path, _) in dormant_calls_in(haq, &name) {
+                assert!(
+                    !dormant_call_writes(&path, &defined),
+                    "the held-out alias scan must only read the live checkout: {name} calls {path}"
+                );
+                if defined.contains(&path) && seen.insert(path.clone()) {
+                    pending.push(path);
+                }
+            }
+        }
+    }
+
+    /// The calls that find a checkout without being handed one: `repo_root`
+    /// starts from the working directory, which the others read or set.
+    const DORMANT_AMBIENT_ROOTS: [&str; 3] = ["repo_root", "current_dir", "set_current_dir"];
+
+    /// Whether `expr` names a fixed path: a string literal, a constant, or a
+    /// path built only from those. Written to, it resolves against the working
+    /// directory or names one place on every machine, not a root it was given.
+    fn dormant_fixed_path(expr: &syn::Expr) -> bool {
+        match expr {
+            syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(_),
+                ..
+            }) => true,
+            syn::Expr::Path(path) => path.path.segments.last().is_some_and(|last| {
+                let name = last.ident.to_string();
+                name.chars().any(|c| c.is_ascii_uppercase())
+                    && !name.chars().any(|c| c.is_ascii_lowercase())
+            }),
+            syn::Expr::Reference(reference) => dormant_fixed_path(&reference.expr),
+            syn::Expr::Paren(paren) => dormant_fixed_path(&paren.expr),
+            syn::Expr::Call(call) => {
+                !call.args.is_empty() && call.args.iter().all(dormant_fixed_path)
+            }
+            syn::Expr::MethodCall(call) => {
+                dormant_fixed_path(&call.receiver) && call.args.iter().all(dormant_fixed_path)
+            }
+            _ => false,
+        }
+    }
+
+    /// The ways one body could reach a checkout it was not handed: a call to
+    /// one of [`DORMANT_AMBIENT_ROOTS`], `CARGO_MANIFEST_DIR`, or a filesystem
+    /// write (in `defined`'s sense) or `open`/`create` to a fixed path.
+    struct DormantAmbient<'a> {
+        defined: &'a BTreeSet<String>,
+        found: Vec<String>,
+    }
+
+    impl<'ast> syn::visit::Visit<'ast> for DormantAmbient<'_> {
+        fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+            if let syn::Expr::Path(callee) = &*call.func {
+                let segments = callee
+                    .path
+                    .segments
+                    .iter()
+                    .map(|segment| segment.ident.to_string())
+                    .collect::<Vec<_>>();
+                let path = segments.join("::");
+                if segments
+                    .last()
+                    .is_some_and(|last| DORMANT_AMBIENT_ROOTS.contains(&last.as_str()))
+                {
+                    self.found.push(format!("calls {path}"));
+                }
+                if dormant_call_writes(&path, self.defined)
+                    && call.args.first().is_some_and(dormant_fixed_path)
+                {
+                    self.found.push(format!(
+                        "writes a fixed path: {path}({})",
+                        quote::ToTokens::to_token_stream(&call.args)
+                    ));
+                }
+            }
+            syn::visit::visit_expr_call(self, call);
+        }
+
+        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+            if (call.method == "open" || call.method == "create")
+                && call.args.first().is_some_and(dormant_fixed_path)
+            {
+                self.found.push(format!(
+                    "opens a fixed path: .{}({})",
+                    call.method,
+                    quote::ToTokens::to_token_stream(&call.args)
+                ));
+            }
+            syn::visit::visit_expr_method_call(self, call);
+        }
+
+        fn visit_lit_str(&mut self, lit: &'ast syn::LitStr) {
+            if lit.value().contains("CARGO_MANIFEST_DIR") {
+                self.found.push("names CARGO_MANIFEST_DIR".to_owned());
+            }
+        }
+
+        fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+            let mut names = BTreeSet::new();
+            dormant_token_names(mac.tokens.clone(), &mut names);
+            if mac.tokens.to_string().contains("CARGO_MANIFEST_DIR") {
+                self.found.push("names CARGO_MANIFEST_DIR".to_owned());
+            }
+            for root in DORMANT_AMBIENT_ROOTS {
+                if names.contains(root) {
+                    self.found.push(format!(
+                        "names {root} in {}!",
+                        quote::ToTokens::to_token_stream(&mac.path)
+                    ));
+                }
+            }
+        }
+    }
+
+    /// The `haq.rs` code the gates reach past the open path finds no checkout
+    /// of its own. From each `super::` function a gate calls, every `haq.rs`
+    /// function reached by name is walked. None calls `repo_root`, reads or
+    /// sets the working directory, names `CARGO_MANIFEST_DIR` or writes to a
+    /// fixed path, which would resolve against the working directory. So these
+    /// functions write only under the roots they are handed (the copy B or
+    /// their own scratch), and the live checkout reaches them only as the
+    /// alias scan's `head`.
+    fn dormant_assert_the_reached_helpers_find_no_checkout(
+        haq: &syn::File,
+        reached: BTreeSet<String>,
+    ) {
+        let defined = dormant_defined_fns(haq);
+        for name in &reached {
+            assert!(
+                defined.contains(name),
+                "the dormant gates call super::{name}, which is no top-level fn of haq.rs, so \
+                 this walk cannot follow it"
+            );
+        }
+        let mut seen = reached.clone();
+        let mut pending = Vec::from_iter(reached);
+        while let Some(name) = pending.pop() {
+            let mut ambient = DormantAmbient {
+                defined: &defined,
+                found: Vec::new(),
+            };
+            syn::visit::Visit::visit_item_fn(&mut ambient, dormant_item_fn(haq, &name));
+            assert!(
+                ambient.found.is_empty(),
+                "the dormant gates reach {name} in haq.rs, which finds a checkout it was not \
+                 handed: {:?}",
+                ambient.found
+            );
+            for (path, _) in dormant_calls_in(haq, &name) {
+                let callee = path
+                    .strip_prefix("self::")
+                    .or_else(|| path.strip_prefix("crate::haq::"))
+                    .unwrap_or(&path);
+                if defined.contains(callee) && seen.insert(callee.to_owned()) {
+                    pending.push(callee.to_owned());
+                }
+            }
+        }
+        assert!(
+            seen.contains("run_canary_suite")
+                && seen.contains("verify_locked_corpus_has_no_aliases"),
+            "the walk must reach the canary suite and the alias scan: {seen:?}"
+        );
+    }
+
+    /// The canaries gate compares the replay's bytes with the copy's committed
+    /// evidence. Outside the open path (which builds only in the cache,
+    /// refused inside the checkout) neither gate writes anything but its
+    /// report under `target/haqp/dormant`: every filesystem write they reach
+    /// in this file is the report writer's, however it is spelled, and the
+    /// live checkout reaches `haq.rs` only as the alias scan's `head`, which
+    /// writes nothing.
+    fn dormant_assert_the_gates_write_only_reports(file: &syn::File, haq: &syn::File) {
+        let canaries = dormant_calls_in(file, "dormant_canaries");
+        for (path, args) in [
+            ("serde_json::to_vec_pretty", "& records"),
+            ("dormant_canary_replay_matches", "& replay , & recorded"),
+        ] {
+            assert!(
+                canaries.iter().any(|call| call.0 == path && call.1 == args),
+                "dormant_canaries must call {path}({args}): {canaries:?}"
+            );
+        }
+        let defined = dormant_defined_fns(file);
+        let gates = ["verify_dormant_inventory", "run_dormant_canaries"].map(str::to_owned);
+        let mut seen = BTreeSet::from(gates.clone());
+        let mut pending = Vec::from(gates);
+        let mut writers = BTreeSet::new();
+        let mut helpers = BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            for (path, _) in dormant_calls_in(file, &name) {
+                if let Some(helper) = path.strip_prefix("super::") {
+                    helpers.insert(helper.to_owned());
+                }
+                let callee = path.rsplit("::").next().unwrap_or(&path).to_owned();
+                assert!(
+                    callee != "run_canaries_repo",
+                    "{name} reaches the live canaries runner, which writes tracked evidence"
+                );
+                assert!(
+                    callee != "repo_root" && callee != "current_dir",
+                    "{name} finds a checkout through {path}; the dormant gates judge only the \
+                     live checkout they are given"
+                );
+                if dormant_call_writes(&path, &defined) {
+                    writers.insert(name.clone());
+                }
+                if defined.contains(&callee)
+                    && callee != "baseline_open"
+                    && seen.insert(callee.clone())
+                {
+                    pending.push(callee);
+                }
+            }
+            if name != "dormant_report_path" {
+                dormant_assert_live_reaches_only_its_holders(file, &defined, &name);
+            }
+        }
+        assert_eq!(
+            writers,
+            BTreeSet::from([
+                "dormant_withdraw_report".to_owned(),
+                "dormant_write_report".to_owned()
+            ]),
+            "the dormant gates may write only through the report writer"
+        );
+        for writer in &writers {
+            assert_eq!(
+                dormant_callees(&dormant_calls_in(file, writer)).first(),
+                Some(&"dormant_report_path"),
+                "{writer} must write at dormant_report_path and nowhere else"
+            );
+        }
+        assert_eq!(
+            quote::ToTokens::to_token_stream(&dormant_item_fn(file, "dormant_report_path").block)
+                .to_string(),
+            "{ live . join (DORMANT_REPORT_DIR) . join (name) }",
+            "a report path is the live checkout joined to DORMANT_REPORT_DIR and a report name"
+        );
+        assert_eq!(DORMANT_REPORT_DIR, "target/haqp/dormant");
+        assert_eq!(
+            dormant_report_path(Utf8Path::new("/live"), DORMANT_CANARIES_REPORT),
+            "/live/target/haqp/dormant/canaries.json"
+        );
+        dormant_assert_the_alias_scan_writes_nothing(haq);
+        dormant_assert_the_reached_helpers_find_no_checkout(haq, helpers);
+    }
+
+    /// In `verify_inventory_repo`, `head` reaches the held-out alias scan and
+    /// nothing else: every other check judges the baseline.
+    fn dormant_assert_only_the_alias_scan_reads_head(haq: &syn::File) {
+        let function = dormant_item_fn(haq, "verify_inventory_repo");
+        let params = function
+            .sig
+            .inputs
+            .iter()
+            .map(|input| quote::ToTokens::to_token_stream(input).to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(params, ["baseline : & Utf8Path", "head : & Utf8Path"]);
+        let readers = function
+            .block
+            .stmts
+            .iter()
+            .filter(|stmt| {
+                let mut names = BTreeSet::new();
+                dormant_token_names(quote::ToTokens::to_token_stream(*stmt), &mut names);
+                names.contains("head")
+            })
+            .map(|stmt| quote::ToTokens::to_token_stream(stmt).to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            readers,
+            ["verify_locked_corpus_has_no_aliases (head) ? ;"],
+            "in verify_inventory_repo only the held-out alias scan may read head"
+        );
+    }
+
+    /// Structural (verdict §7): the gate subcommands dispatch to the dormant
+    /// entries, the open path names its nine steps, `head` reaches only the
+    /// alias scan, and the canaries gate compares bytes. Both gates write only
+    /// their reports.
+    #[test]
+    fn the_dormant_gates_compose_the_pinned_checks() {
+        dormant_assert_main_dispatches_to_the_gates();
+        let source = include_str!("dormant.rs");
+        let file = syn::parse_file(source).expect("parse dormant.rs");
+        let haq = syn::parse_file(include_str!("../haq.rs")).expect("parse haq.rs");
+        dormant_assert_the_gates_take_the_open_path(source, &file);
+        dormant_assert_the_gates_write_only_reports(&file, &haq);
+        dormant_assert_only_the_alias_scan_reads_head(&haq);
+    }
+
+    /// Two writers of one report in one process, as threaded `cargo test`
+    /// runs the inventory gate's tests, never share a staging file, so
+    /// neither renames the other's away. Every write publishes whole and
+    /// leaves no staging file behind. Portable: a scratch live root. The
+    /// writers start each round together and the rounds are few: a rename
+    /// over an existing file flushes it on ext4, which takes seconds on a
+    /// loaded machine. A writer records a failed write and goes on, so no
+    /// writer leaves the others waiting at the barrier.
+    #[test]
+    fn concurrent_report_writes_never_share_a_staging_file() {
+        let scratch = liminal_scratch::ScratchDir::new("dormant-report-writers").expect("scratch");
+        let live = scratch.path();
+        let dir = dormant_report_path(live, DORMANT_INVENTORY_REPORT)
+            .parent()
+            .expect("the report dir")
+            .to_owned();
+        assert_ne!(
+            dormant_staging_path(&dir, DORMANT_INVENTORY_REPORT),
+            dormant_staging_path(&dir, DORMANT_INVENTORY_REPORT),
+            "two writes of one report in one process must stage in different files"
+        );
+        let payloads = (0..4)
+            .map(|writer| format!("{{\"writer\":{writer}}}\n").into_bytes())
+            .collect::<Vec<_>>();
+        let start = std::sync::Barrier::new(payloads.len());
+        let failures = std::thread::scope(|threads| {
+            let writers = payloads
+                .iter()
+                .map(|payload| {
+                    let start = &start;
+                    threads.spawn(move || {
+                        (0..2)
+                            .filter_map(|_| {
+                                start.wait();
+                                dormant_write_report(live, DORMANT_INVENTORY_REPORT, payload)
+                                    .err()
+                                    .map(|error| format!("{error:#}"))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect::<Vec<_>>();
+            writers
+                .into_iter()
+                .flat_map(|writer| writer.join().expect("a writer thread"))
+                .collect::<Vec<_>>()
+        });
+        assert!(
+            failures.is_empty(),
+            "every concurrent write must publish its report: {failures:?}"
+        );
+        let published =
+            fs::read(dormant_report_path(live, DORMANT_INVENTORY_REPORT)).expect("the report");
+        assert!(
+            payloads.contains(&published),
+            "the report is one writer's whole payload"
+        );
+        let left = fs::read_dir(&dir)
+            .expect("list the report dir")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            left,
+            [OsString::from(DORMANT_INVENTORY_REPORT)],
+            "no staging file is left"
+        );
+    }
+
     /// The checkout this crate was built from.
     fn dormant_repo_root() -> Utf8PathBuf {
         let path = fs::canonicalize(Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
@@ -3960,6 +4912,850 @@ mod tests {
         assert!(
             !root.join(DORMANT_EXCLUDED).exists(),
             "the copy must hold no corpora"
+        );
+    }
+
+    /// The real checkout's pin, environment and cache, with the real copy
+    /// open. It is opened from the real checkout before any mirror reaches
+    /// the cache, so a mirror test only ever opens the real copy: one built
+    /// from a mirror would borrow the mirror's objects, which go with the test.
+    struct DormantReal {
+        live: Utf8PathBuf,
+        pin: DormantPin,
+        env: DormantEnv,
+        cache: Utf8PathBuf,
+        baseline: DormantBaseline,
+    }
+
+    fn dormant_real() -> DormantReal {
+        let live = dormant_repo_root();
+        let env = dormant_process_env();
+        let pin = dormant_read_pin(&live).expect("the committed pin record");
+        let cache = dormant_cache_dir(&live, &env).expect("the real baseline cache");
+        let baseline =
+            baseline_open(&live).expect("open the pinned baseline from the real checkout");
+        assert_eq!(
+            baseline.dormant_root(),
+            cache.join(&pin.commit),
+            "the real copy lives in the real cache"
+        );
+        DormantReal {
+            live,
+            pin,
+            env,
+            cache,
+            baseline,
+        }
+    }
+
+    /// A scratch repository with no object of its own: `alternates` lends it
+    /// every object of the real one. It starts with no commit and nothing
+    /// checked out; its only checkout is a child of P built without the
+    /// corpus, so no tree holding the corpus reaches a disk.
+    struct DormantMirror {
+        scratch: liminal_scratch::ScratchDir,
+        repo: Utf8PathBuf,
+    }
+
+    fn dormant_mirror(real: &DormantReal, label: &str) -> DormantMirror {
+        let scratch = liminal_scratch::ScratchDir::new(&format!("dormant-mirror-{label}"))
+            .expect("scratch dir");
+        let repo = scratch.path().join("mirror");
+        fs::create_dir_all(&repo).expect("create the mirror");
+        dormant_fixture_git(
+            &repo,
+            &[
+                "init",
+                "--quiet",
+                "--template=",
+                "--initial-branch=main",
+                "--object-format=sha1",
+            ],
+        );
+        let objects = dormant_git_common_dir(&real.live)
+            .expect("the real common dir")
+            .join("objects");
+        fs::write(
+            repo.join(".git/objects/info/alternates"),
+            format!("{objects}\n"),
+        )
+        .expect("lend the mirror the real objects");
+        DormantMirror { scratch, repo }
+    }
+
+    /// Where the placeholder for the locked corpus sits in a mirror's child.
+    const DORMANT_PLACEHOLDER_PATH: &str = "conformance/corpora/heldout/placeholder.md";
+
+    /// Commit D0, a child of P whose tree is T' plus a fabricated placeholder
+    /// for the locked corpus, and check it out in the mirror. Only T', which
+    /// holds no corpus, and the placeholder are ever read or written.
+    fn dormant_mirror_checkout_child(mirror: &DormantMirror, pin: &DormantPin) -> String {
+        let repo = &mirror.repo;
+        let pruned = dormant_pruned_tree(repo, &pin.tree, repo).expect("prune P's tree");
+        assert_eq!(
+            pruned, pin.materialization.pruned_tree,
+            "the mirror prunes P to the pinned T'"
+        );
+        let placeholder = dormant_fixture_git_raw(
+            repo,
+            &["hash-object", "-w", "--stdin"],
+            &[],
+            Some(b"fabricated placeholder for the locked corpus; it holds no held-out bytes\n"),
+        );
+        let placeholder = String::from_utf8(placeholder).expect("blob id");
+        let index = repo.join(".git/dormant-child-index");
+        let env = [("GIT_INDEX_FILE", index.as_str())];
+        dormant_fixture_git_raw(repo, &["read-tree", &pruned], &env, None);
+        let info = format!("100644,{},{DORMANT_PLACEHOLDER_PATH}", placeholder.trim());
+        dormant_fixture_git_raw(
+            repo,
+            &["update-index", "--add", "--cacheinfo", &info],
+            &env,
+            None,
+        );
+        let tree = String::from_utf8(dormant_fixture_git_raw(repo, &["write-tree"], &env, None))
+            .expect("tree id");
+        fs::remove_file(&index).expect("drop the scratch index");
+        let child = dormant_fixture_git(
+            repo,
+            &[
+                "commit-tree",
+                "--no-gpg-sign",
+                "-p",
+                &pin.commit,
+                "-m",
+                "D0: the pin without its corpus, a placeholder in its place",
+                tree.trim(),
+            ],
+        );
+        dormant_fixture_git(repo, &["update-ref", "refs/heads/main", &child]);
+        dormant_fixture_git(repo, &["read-tree", "--reset", "-u", &child]);
+        child
+    }
+
+    /// Edit one file of the mirror's checkout in place.
+    fn dormant_mirror_edit(repo: &Utf8Path, path: &str, edit: impl FnOnce(String) -> String) {
+        let full = repo.join(path);
+        let text = fs::read_to_string(&full).unwrap_or_else(|error| panic!("read {path}: {error}"));
+        let edited = edit(text.clone());
+        assert_ne!(edited, text, "the drift must change {path}");
+        fs::write(&full, edited).unwrap_or_else(|error| panic!("write {path}: {error}"));
+    }
+
+    /// `text` with `line` (1-based) inserted before line `at`.
+    fn dormant_insert_line(text: &str, at: usize, line: &str) -> String {
+        let mut lines = text.split_inclusive('\n').collect::<Vec<_>>();
+        let inserted = format!("{line}\n");
+        lines.insert(at - 1, &inserted);
+        lines.concat()
+    }
+
+    /// `text` without line `at` (1-based), which must satisfy `expected`.
+    fn dormant_remove_line(text: &str, at: usize, expected: impl Fn(&str) -> bool) -> String {
+        let mut lines = text.split_inclusive('\n').collect::<Vec<_>>();
+        assert!(
+            expected(lines[at - 1]),
+            "line {at} is not the one to remove: {:?}",
+            lines[at - 1]
+        );
+        lines.remove(at - 1);
+        lines.concat()
+    }
+
+    /// The first 1-based line of `text` that satisfies `wanted`.
+    fn dormant_find_line(text: &str, wanted: impl Fn(&str) -> bool) -> usize {
+        text.lines()
+            .position(wanted)
+            .expect("the drift's coordinate exists at P")
+            + 1
+    }
+
+    /// Drift the code the dormant baseline does not judge: an anchored
+    /// coordinate, an oracle, a requirement clause, a runtime dependency, a new
+    /// concurrent and durable member, the concurrency census, the durable
+    /// census and an ignored test.
+    fn dormant_drift_production(repo: &Utf8Path, packet: &Packet) {
+        let mutant = packet
+            .mutants
+            .iter()
+            .find(|mutant| mutant.id == "P1-M001")
+            .expect("P declares P1-M001");
+        let (file, line) = mutant.source.rsplit_once(':').expect("a file:line source");
+        let line: usize = line.parse().expect("a numeric line");
+        dormant_mirror_edit(repo, file, |text| {
+            dormant_insert_line(
+                &text,
+                line,
+                "// drift at HEAD: a line above P1-M001's anchor",
+            )
+        });
+        dormant_mirror_edit(repo, "crates/liminal-query/src/lib.rs", |text| {
+            assert!(text.contains("fn incremental_paragraph_oracle("));
+            let renamed = text.replace("incremental_paragraph_oracle", "paragraph_oracle_renamed");
+            format!("{renamed}\nuse liminal_source::paragraph::parse as p;\n")
+        });
+        dormant_mirror_edit(repo, "crates/liminal-query/Cargo.toml", |text| {
+            text.replacen(
+                "[dependencies]\n",
+                "[dependencies]\nsalsa = \"0.23.0\"\n",
+                1,
+            )
+        });
+        dormant_mirror_edit(repo, "Cargo.lock", |text| {
+            assert!(
+                !text.contains("name = \"salsa\""),
+                "P's lockfile has no salsa"
+            );
+            format!(
+                "{text}\n[[package]]\nname = \"salsa\"\nversion = \"0.23.0\"\nsource = \
+                 \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+            )
+        });
+        dormant_mirror_edit(repo, "Cargo.toml", |text| {
+            text.replacen(
+                "members = [\"crates/*\", ",
+                "members = [\"crates/*\", \"dialects/*\", ",
+                1,
+            )
+        });
+        dormant_fixture_write(
+            repo,
+            "dialects/x/Cargo.toml",
+            b"[package]\nname = \"liminal-dialect-x\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+        );
+        dormant_fixture_write(
+            repo,
+            "dialects/x/src/lib.rs",
+            b"use std::sync::Mutex;\n\npub fn drift(file: &std::fs::File, slot: &Mutex<u8>) {\n    \
+              std::thread::spawn(|| {});\n    file.sync_all().ok();\n    *slot.lock().unwrap() = 1;\n}\n",
+        );
+    }
+
+    /// The censuses' coordinates, checked at P before they move: the
+    /// concurrency census's `crash.rs:34`, a `txn.commit` in `runner.rs`, and
+    /// the `#[ignore]` at `migration.rs:7`.
+    fn dormant_drift_censuses(repo: &Utf8Path) {
+        let census = fs::read_to_string(repo.join("conformance/haqp/evidence/concurrency.json"))
+            .expect("P's concurrency evidence");
+        assert!(
+            census.contains("crates/liminal-daemon/src/crash.rs:34:Mutex<"),
+            "P's concurrency census names crash.rs:34"
+        );
+        dormant_mirror_edit(repo, "crates/liminal-daemon/src/crash.rs", |text| {
+            assert!(
+                text.lines()
+                    .nth(33)
+                    .is_some_and(|line| line.contains("Mutex<"))
+            );
+            dormant_insert_line(&text, 34, "// drift at HEAD: crash.rs:34 moves down a line")
+        });
+        dormant_mirror_edit(repo, "crates/liminal-daemon/src/runner.rs", |text| {
+            let at = dormant_find_line(&text, |line| line.trim() == "txn.commit(meta.clone())?;");
+            dormant_remove_line(&text, at, |line| line.contains("txn.commit"))
+        });
+        dormant_mirror_edit(repo, "conformance/tests/classes/migration.rs", |text| {
+            dormant_remove_line(&text, 7, |line| line.starts_with("#[ignore"))
+        });
+    }
+
+    /// The requirement drift: D19.1's clause reworded, and a second D19.1
+    /// definition site.
+    fn dormant_drift_requirements(repo: &Utf8Path) {
+        dormant_mirror_edit(repo, "docs/execution/M19.md", |text| {
+            let at = dormant_find_line(&text, |line| line.starts_with("- **D19.1 —**"));
+            let mut lines = text
+                .split_inclusive('\n')
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            assert!(lines[at - 1].contains("ephemeral"), "{}", lines[at - 1]);
+            lines[at - 1] = lines[at - 1].replacen("ephemeral", "durable", 1);
+            lines.push("\n- **D19.1 —** a second definition site, added at HEAD.\n".to_owned());
+            lines.concat()
+        });
+    }
+
+    /// verdict §7's drift at HEAD, committed as D, a child of the mirror's D0.
+    fn dormant_drift_head(mirror: &DormantMirror) -> String {
+        let repo = &mirror.repo;
+        let packet = crate::haq::read_packet(repo).expect("P's packet in the mirror");
+        dormant_drift_production(repo, &packet);
+        dormant_drift_censuses(repo);
+        dormant_drift_requirements(repo);
+        dormant_fixture_commit(repo, "D: drift at HEAD outside the frozen surface");
+        dormant_fixture_git(repo, &["rev-parse", "HEAD"])
+    }
+
+    /// Both dormant reports for `live`, through the gate's open path with the
+    /// compiled authority and the real cache, which is only ever opened.
+    fn dormant_gate_reports(real: &DormantReal, live: &Utf8Path) -> (Vec<u8>, Vec<u8>) {
+        let baseline =
+            dormant_open_for_gate(live, &real.pin, &DORMANT_AUTHORITY, &real.cache, &real.env)
+                .expect("the gate opens the pinned baseline from this checkout");
+        assert_eq!(
+            baseline.dormant_root(),
+            real.baseline.dormant_root(),
+            "the mirror opens the real copy and builds none"
+        );
+        let inventory =
+            dormant_inventory_report(live, &baseline).expect("the dormant inventory passes");
+        let canaries = dormant_canaries(live, &baseline).expect("the dormant canaries pass");
+        (inventory, canaries)
+    }
+
+    /// git's view of every tracked file outside the locked corpus.
+    fn dormant_tracked_status(live: &Utf8Path) -> String {
+        let status = dormant_git_bytes(
+            live,
+            &[
+                "--no-optional-locks",
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=no",
+                "--",
+                ".",
+                ":(top,exclude)conformance/corpora",
+            ],
+        )
+        .expect("git status of the tracked files");
+        String::from_utf8_lossy(&status).replace('\0', "\n")
+    }
+
+    /// What any write changes about a file, whatever bytes it writes: device,
+    /// inode, mode, size, and modification and change times to the
+    /// nanosecond. `None` when the tracked file is absent.
+    type DormantStat = Option<(u64, u64, u32, u64, i64, i64, i64, i64)>;
+
+    /// The stat identity of every tracked file outside the corpora, by path.
+    /// `git status` compares content, so it cannot see a file rewritten with
+    /// the bytes it already holds, which is what a write of a replay that
+    /// matched P's evidence would be. This sees that write, and a rename over
+    /// the file.
+    fn dormant_tracked_stats(live: &Utf8Path) -> BTreeMap<String, DormantStat> {
+        let listed = dormant_git_bytes(
+            live,
+            &[
+                "ls-files",
+                "-z",
+                "--",
+                ".",
+                ":(top,exclude)conformance/corpora",
+            ],
+        )
+        .expect("list the tracked files outside the corpora");
+        listed
+            .split(|byte| *byte == 0)
+            .filter(|path| !path.is_empty())
+            .map(|path| {
+                let path = String::from_utf8(path.to_vec()).expect("a UTF-8 tracked path");
+                let stat = match fs::symlink_metadata(live.join(&path)) {
+                    Ok(meta) => Some((
+                        meta.dev(),
+                        meta.ino(),
+                        meta.mode(),
+                        meta.size(),
+                        meta.mtime(),
+                        meta.mtime_nsec(),
+                        meta.ctime(),
+                        meta.ctime_nsec(),
+                    )),
+                    Err(error) if error.kind() == ErrorKind::NotFound => None,
+                    Err(error) => panic!("stat the tracked {path}: {error}"),
+                };
+                (path, stat)
+            })
+            .collect()
+    }
+
+    /// Host: both gates pass at the real pinned baseline. The canaries
+    /// report is P's committed `canaries.json` byte for byte, the inventory
+    /// report holds the pin's ids and digests and no path, and the run leaves
+    /// every tracked file as it found it: its content, and also its inode and
+    /// times, so a rewrite with identical bytes is seen too.
+    #[test]
+    fn the_dormant_gates_accept_the_pinned_baseline() {
+        let real = dormant_real();
+        let live = &real.live;
+        let stats = dormant_tracked_stats(live);
+        assert!(
+            stats
+                .get("conformance/haqp/evidence/canaries.json")
+                .is_some_and(Option::is_some),
+            "the tracked canaries evidence must be on disk for its stat to be watched"
+        );
+        let before = dormant_tracked_status(live);
+        for name in [DORMANT_INVENTORY_REPORT, DORMANT_CANARIES_REPORT] {
+            dormant_withdraw_report(live, name).expect("clear an earlier report");
+        }
+        verify_dormant_inventory(live).expect("the dormant inventory gate passes at the pin");
+        run_dormant_canaries(live).expect("the dormant canaries gate passes at the pin");
+        let replay = fs::read(dormant_report_path(live, DORMANT_CANARIES_REPORT))
+            .expect("the canaries gate wrote its replay");
+        let committed = dormant_git_bytes(
+            live,
+            &[
+                "cat-file",
+                "blob",
+                &format!(
+                    "{}:conformance/haqp/evidence/canaries.json",
+                    real.pin.commit
+                ),
+            ],
+        )
+        .expect("P's committed canaries.json");
+        assert!(
+            replay == committed,
+            "the replay report must be P's committed canaries.json byte for byte"
+        );
+        let text = fs::read_to_string(dormant_report_path(live, DORMANT_INVENTORY_REPORT))
+            .expect("the inventory gate wrote its report");
+        assert!(
+            !text.contains('/'),
+            "the inventory report names a path: {text}"
+        );
+        let report: DormantInventoryReport =
+            serde_json::from_str(&text).expect("the inventory report parses");
+        let pin = &real.pin;
+        assert_eq!(
+            report,
+            DormantInventoryReport {
+                schema: DORMANT_INVENTORY_REPORT_SCHEMA.to_owned(),
+                authority: vec!["ADR-0023 §3".to_owned(), "LIM-SAS-RQ-020".to_owned()],
+                commit: pin.commit.clone(),
+                tree: pin.tree.clone(),
+                packet: DormantReportPacket {
+                    blob: pin.packet.blob.clone(),
+                    sha256: pin.packet.sha256.clone(),
+                    blake3: pin.packet.blake3.clone(),
+                    typed_digest: pin.packet.typed_digest.clone(),
+                },
+                manifest_blake3: pin.materialization.manifest_blake3.clone(),
+                verdict: "passed".to_owned(),
+            }
+        );
+        let after = dormant_tracked_status(live);
+        assert!(
+            after == before,
+            "the dormant gates changed the tracked tree; tracked evidence is never written while \
+             HAQP is dormant\nbefore:\n{before}\nafter:\n{after}"
+        );
+        let restated = dormant_tracked_stats(live);
+        let written = stats
+            .iter()
+            .filter(|(path, stat)| restated.get(*path) != Some(stat))
+            .map(|(path, _)| path.as_str())
+            .collect::<Vec<_>>();
+        assert!(
+            written.is_empty() && restated.len() == stats.len(),
+            "the dormant gates wrote tracked files, though git status shows no change in their \
+             content; tracked evidence is never written while HAQP is dormant: {written:?}"
+        );
+    }
+
+    /// The fields of a pin for `commit` that the open path reads before the
+    /// copy, derived from `commit`'s own objects; the copy's fields stay the
+    /// record's, since every case refuses before step 9 reads them.
+    fn dormant_pin_fields_at(live: &Utf8Path, commit: &str, record: &DormantPin) -> DormantPin {
+        let git = |args: &[&str]| dormant_git_text(live, args).expect("read the earlier commit");
+        let spec = format!("{commit}:{DORMANT_PACKET_PATH}");
+        let blob = git(&["rev-parse", "--verify", &spec]);
+        let bytes = dormant_git_bytes(live, &["cat-file", "blob", &blob]).expect("the packet");
+        let packet: Packet = serde_json::from_slice(&bytes).expect("the earlier packet parses");
+        let toolchain = toml::from_str::<toml::Value>(&git(&[
+            "cat-file",
+            "blob",
+            &format!("{commit}:rust-toolchain.toml"),
+        ]))
+        .expect("the earlier toolchain file")["toolchain"]["channel"]
+            .as_str()
+            .expect("a channel")
+            .to_owned();
+        DormantPin {
+            commit: commit.to_owned(),
+            tree: git(&["rev-parse", "--verify", &format!("{commit}^{{tree}}")]),
+            packet: DormantPinPacket {
+                path: DORMANT_PACKET_PATH.to_owned(),
+                blob,
+                sha256: format!("{:x}", Sha256::digest(&bytes)),
+                blake3: hex_digest(&bytes),
+                typed_digest: packet_digest(&packet).expect("typed digest"),
+            },
+            frozen: FROZEN_PATHS
+                .iter()
+                .map(|path| {
+                    (
+                        (*path).to_owned(),
+                        git(&["rev-parse", "--verify", &format!("{commit}:{path}")]),
+                    )
+                })
+                .collect(),
+            toolchain,
+            ..record.clone()
+        }
+    }
+
+    /// `4218d76b^`, the commit before M17.5 F-96, whose packet blob is
+    /// `4fa6ed17`: a real earlier state of packet v2.
+    const DORMANT_EARLIER_COMMIT: &str = "cfbc8b3d491a4b11e510e290834ef89d39145beb";
+
+    /// Host: wrong pins, each through the open path the gates use, with the
+    /// compiled authority, on the real repository. The committed record is
+    /// never edited: the variants are passed to the open path directly.
+    #[test]
+    fn a_wrong_pin_refuses_the_dormant_gates() {
+        let real = dormant_real();
+        let live = &real.live;
+        let scratch = liminal_scratch::ScratchDir::new("dormant-wrong-pin").expect("scratch");
+        // No case may reach the copy: each is refused before step 9.
+        let cache = scratch.path().join("cache");
+        let refuse = |label: &str, pin: &DormantPin, authority: &Authority<'_>, expected: &str| {
+            let refusal = dormant_refusal_of(
+                label,
+                dormant_open_for_gate(live, pin, authority, &cache, &real.env),
+            );
+            assert!(
+                refusal.contains(expected),
+                "{label}: expected {expected:?} in {refusal}"
+            );
+            assert!(
+                !cache.exists(),
+                "{label}: refused only after the cache was touched"
+            );
+        };
+        for (label, commit) in [
+            ("zeros", "0".repeat(40)),
+            ("tree-id", real.pin.tree.clone()),
+            ("blob-id", real.pin.packet.blob.clone()),
+        ] {
+            let mut pin = real.pin.clone();
+            pin.commit.clone_from(&commit);
+            refuse(
+                label,
+                &pin,
+                &DORMANT_AUTHORITY,
+                "but the compiled authority names",
+            );
+            let agreeing = Authority {
+                commit: &commit,
+                ..DORMANT_AUTHORITY
+            };
+            refuse(label, &pin, &agreeing, "names no commit in");
+        }
+        let head_tree =
+            dormant_git_text(live, &["rev-parse", "--verify", "HEAD^{tree}"]).expect("HEAD's tree");
+        assert_ne!(head_tree, real.pin.tree, "HEAD has moved past the pin");
+        let mut pin = real.pin.clone();
+        pin.tree = head_tree;
+        refuse("head-tree", &pin, &DORMANT_AUTHORITY, "pin tree: commit");
+        let mut pin = real.pin.clone();
+        pin.packet.sha256 = dormant_flip_hex(&pin.packet.sha256);
+        refuse("packet-sha256", &pin, &DORMANT_AUTHORITY, "packet sha256: ");
+        let mut pin = real.pin.clone();
+        pin.packet.blake3 = dormant_flip_hex(&pin.packet.blake3);
+        refuse(
+            "packet-blake3",
+            &pin,
+            &DORMANT_AUTHORITY,
+            "the pin record's packet blake3",
+        );
+
+        // A pin that is true of an earlier commit refuses on the compiled
+        // authority alone: steps 3-6 accept it against its own authority, and
+        // HEAD's frozen surface then holds it to P.
+        let earlier = dormant_pin_fields_at(live, DORMANT_EARLIER_COMMIT, &real.pin);
+        assert!(
+            earlier.packet.blob.starts_with("4fa6ed17")
+                && earlier.packet.blob != real.pin.packet.blob,
+            "the earlier commit carries another packet blob: {}",
+            earlier.packet.blob
+        );
+        refuse(
+            "earlier",
+            &earlier,
+            &DORMANT_AUTHORITY,
+            "but the compiled authority names",
+        );
+        let own = Authority {
+            commit: &earlier.commit,
+            packet_blake3: &earlier.packet.blake3,
+            packet_typed_digest: &earlier.packet.typed_digest,
+        };
+        dormant_verify_pin_record(&earlier, &own).expect("step 2 against its own authority");
+        dormant_verify_pin_commit(live, &earlier).expect("steps 3 and 4");
+        dormant_verify_pin_history(live, &earlier).expect("step 5");
+        dormant_verify_pin_inputs(live, &earlier).expect("step 6");
+        dormant_verify_pin_frozen(live, &earlier).expect("step 6, frozen oids");
+        refuse(
+            "earlier-own-authority",
+            &earlier,
+            &own,
+            "ADR-0023 §3 byte-freeze: HEAD:conformance/haqp is",
+        );
+    }
+
+    /// C' for `commit` with tree `tree`, hashed from the commit text a pin
+    /// record promises, independently of the materializer.
+    fn dormant_expected_materialized_commit(
+        repo: &Utf8Path,
+        pruned_tree: &str,
+        commit: &str,
+        tree: &str,
+    ) -> String {
+        let identity =
+            "Liminal dormant baseline <dormant-baseline@liminal.invalid> 1792454400 +0000";
+        let text = format!(
+            "tree {pruned_tree}\nauthor {identity}\ncommitter {identity}\n\ndormant HAQP baseline \
+             {commit} (tree {tree}) without conformance/corpora\n"
+        );
+        String::from_utf8(dormant_fixture_git_raw(
+            repo,
+            &["hash-object", "-t", "commit", "--stdin"],
+            &[],
+            Some(text.as_bytes()),
+        ))
+        .expect("commit id")
+        .trim()
+        .to_owned()
+    }
+
+    /// Host: an orphan commit of P's exact tree, in a mirror on alternates,
+    /// with a record and authority that match every digest. Only the ancestry
+    /// check refuses it: once a merge puts the orphan on HEAD's line, changing
+    /// nothing else, the same pin opens.
+    #[test]
+    fn a_consistent_pin_off_the_main_line_is_refused() {
+        let real = dormant_real();
+        let mirror = dormant_mirror(&real, "orphan");
+        let repo = &mirror.repo;
+        let child = dormant_mirror_checkout_child(&mirror, &real.pin);
+        let orphan = dormant_fixture_git(
+            repo,
+            &[
+                "commit-tree",
+                "--no-gpg-sign",
+                "-m",
+                "P's exact tree, off the main line",
+                &real.pin.tree,
+            ],
+        );
+        assert_ne!(orphan, real.pin.commit);
+        let mut pin = real.pin.clone();
+        pin.commit.clone_from(&orphan);
+        pin.materialization.commit = dormant_expected_materialized_commit(
+            repo,
+            &pin.materialization.pruned_tree,
+            &orphan,
+            &pin.tree,
+        );
+        let authority = Authority {
+            commit: &orphan,
+            ..DORMANT_AUTHORITY
+        };
+        let cache = mirror.scratch.path().join("cache");
+        let refusal = dormant_refusal(dormant_open_for_gate(
+            repo, &pin, &authority, &cache, &real.env,
+        ));
+        assert!(refusal.contains("is not an ancestor of HEAD"), "{refusal}");
+        assert!(!cache.exists(), "refused only after the cache was touched");
+
+        let tree = dormant_fixture_git(repo, &["rev-parse", "HEAD^{tree}"]);
+        let merged = dormant_fixture_git(
+            repo,
+            &[
+                "commit-tree",
+                "--no-gpg-sign",
+                "-p",
+                &child,
+                "-p",
+                &orphan,
+                "-m",
+                "the orphan on HEAD's line, D0's tree unchanged",
+                &tree,
+            ],
+        );
+        dormant_fixture_git(repo, &["update-ref", "refs/heads/main", &merged]);
+        let baseline = dormant_open_for_gate(repo, &pin, &authority, &cache, &real.env)
+            .expect("on HEAD's line the orphan pin opens: ancestry was the only refusal");
+        assert_eq!(baseline.dormant_root(), cache.join(&orphan));
+    }
+
+    /// Host: `git replace` swaps P's packet blob in a mirror. The open path,
+    /// materialization included, still reads the true objects, while a plain
+    /// `git show` in the same mirror returns the tampered bytes.
+    #[test]
+    fn object_replacement_cannot_substitute_the_baseline() {
+        let real = dormant_real();
+        let mirror = dormant_mirror(&real, "replace");
+        let repo = &mirror.repo;
+        dormant_mirror_checkout_child(&mirror, &real.pin);
+        let genuine = dormant_git_bytes(repo, &["cat-file", "blob", &real.pin.packet.blob])
+            .expect("P's packet");
+        let tampered = String::from_utf8(genuine.clone())
+            .expect("UTF-8 packet")
+            .replacen("\"proposed\"", "\"ratified\"", 1);
+        assert_ne!(tampered.as_bytes(), genuine, "the tampered packet differs");
+        let forged = String::from_utf8(dormant_fixture_git_raw(
+            repo,
+            &["hash-object", "-w", "--stdin"],
+            &[],
+            Some(tampered.as_bytes()),
+        ))
+        .expect("blob id");
+        dormant_fixture_git(repo, &["replace", &real.pin.packet.blob, forged.trim()]);
+        let spec = format!("{}:{DORMANT_PACKET_PATH}", real.pin.commit);
+        let mut plain = dormant_git_command(repo);
+        plain
+            .env_remove("GIT_NO_REPLACE_OBJECTS")
+            .args(["show", spec.as_str()]);
+        let shown = dormant_run(plain, None).expect("run git show");
+        assert!(
+            shown.status.success() && shown.stdout == tampered.as_bytes(),
+            "a plain git show must hand out the tampered packet, or this case proves nothing"
+        );
+        let cache = mirror.scratch.path().join("cache");
+        let baseline =
+            dormant_open_for_gate(repo, &real.pin, &DORMANT_AUTHORITY, &cache, &real.env)
+                .expect("the pin checks and the materializer read the true objects");
+        assert_eq!(
+            baseline.dormant_root(),
+            cache.join(&real.pin.commit),
+            "the copy was materialized afresh from the mirror"
+        );
+        let materialized =
+            fs::read(baseline.dormant_root().join(DORMANT_PACKET_PATH)).expect("read the copy");
+        assert!(materialized == genuine, "the copy holds the true packet");
+        assert_eq!(hex_digest(&materialized), DORMANT_AUTHORITY.packet_blake3);
+    }
+
+    /// Host: drift at HEAD outside the frozen surface (verdict §7) leaves both
+    /// dormant reports byte-identical, and the same drift does change every
+    /// verdict that is not pinned.
+    #[test]
+    fn drift_at_head_does_not_change_the_dormant_verdict() {
+        let real = dormant_real();
+        let mirror = dormant_mirror(&real, "drift");
+        let repo = &mirror.repo;
+        dormant_mirror_checkout_child(&mirror, &real.pin);
+        let packet = crate::haq::read_packet(repo).expect("P's packet in the mirror");
+        // Before the drift every unpinned check accepts the child of P, so
+        // each refusal below is the drift's.
+        crate::haq::verify_inventory_repo(repo, repo).expect("the unpinned inventory at D0");
+        crate::haq::verify_crash_boundary_scope(repo, &packet).expect("the durable census at D0");
+        let (inventory, canaries) = dormant_gate_reports(&real, repo);
+        let committed = fs::read(
+            real.baseline
+                .dormant_root()
+                .join("conformance/haqp/evidence/canaries.json"),
+        )
+        .expect("P's canaries.json in the copy");
+        assert!(
+            canaries == committed,
+            "the replay at D0 is P's canaries.json"
+        );
+
+        let drifted = dormant_drift_head(&mirror);
+        assert_eq!(
+            dormant_fixture_git(repo, &["rev-parse", &format!("{drifted}^^")]),
+            real.pin.commit,
+            "D is a grandchild of P through D0"
+        );
+        let (drifted_inventory, drifted_canaries) = dormant_gate_reports(&real, repo);
+        assert!(
+            drifted_inventory == inventory,
+            "the dormant inventory report moved with HEAD"
+        );
+        assert!(
+            drifted_canaries == canaries,
+            "the dormant canaries replay moved with HEAD"
+        );
+
+        let refusal = dormant_drift_refusal(
+            "the unpinned inventory at D",
+            crate::haq::verify_inventory_repo(repo, repo),
+        );
+        assert!(refusal.contains("D19.1"), "{refusal}");
+        for (label, outcome, expected) in [
+            (
+                "anchored coordinate",
+                crate::haq::verify_mutant_source_coordinates(repo, &packet),
+                "does not name family anchor",
+            ),
+            (
+                "oracle independence",
+                crate::haq::verify_oracle_independence(repo),
+                "incremental_paragraph_oracle",
+            ),
+            (
+                "requirement sources",
+                crate::haq::verify_requirement_sources(repo, &packet),
+                "D19.1",
+            ),
+            (
+                "durable census",
+                crate::haq::verify_crash_boundary_scope(repo, &packet),
+                "crates/liminal-daemon/src/runner.rs",
+            ),
+        ] {
+            let refusal = dormant_drift_refusal(label, outcome);
+            assert!(refusal.contains(expected), "{label}: {refusal}");
+        }
+    }
+
+    /// The bite half's refusal: a check the pin does not hold must see HEAD's
+    /// drift, or the drift proves nothing about the pin.
+    #[track_caller]
+    fn dormant_drift_refusal(label: &str, result: Result<()>) -> String {
+        match result {
+            Ok(()) => panic!(
+                "{label}: the unpinned check accepted HEAD's drift, so the drift shows nothing \
+                 about the pinned verdict"
+            ),
+            Err(error) => format!("{error:#}"),
+        }
+    }
+
+    /// Host (OBL-002): the held-out protection still reads HEAD. In the
+    /// drifted checkout a symlink alias into the placeholder makes the
+    /// dormant gates refuse, and so does removing the placeholder; the copy
+    /// of P never holds a corpus.
+    #[test]
+    fn the_held_out_check_still_reads_head() {
+        let real = dormant_real();
+        let mirror = dormant_mirror(&real, "held-out");
+        let repo = &mirror.repo;
+        dormant_mirror_checkout_child(&mirror, &real.pin);
+        dormant_drift_head(&mirror);
+        let open = || {
+            dormant_open_for_gate(repo, &real.pin, &DORMANT_AUTHORITY, &real.cache, &real.env)
+                .expect("the gate opens at D")
+        };
+        dormant_inventory_report(repo, &open()).expect("D as committed passes");
+        let alias = repo.join("notes/corpus-alias");
+        fs::create_dir_all(alias.parent().expect("parent")).expect("mkdir");
+        std::os::unix::fs::symlink(repo.join("conformance/corpora/heldout"), &alias)
+            .expect("symlink into the placeholder");
+        let refusal = dormant_refusal(dormant_inventory_report(repo, &open()));
+        assert!(
+            refusal.contains("the locked acceptance corpus is reachable under 1 alias(es)"),
+            "{refusal}"
+        );
+        let refusal = dormant_refusal(dormant_canaries(repo, &open()));
+        assert!(refusal.contains("alias(es)"), "{refusal}");
+        fs::remove_file(&alias).expect("remove the alias");
+        dormant_inventory_report(repo, &open()).expect("without the alias D passes again");
+        fs::remove_dir_all(repo.join("conformance/corpora/heldout"))
+            .expect("remove the placeholder");
+        let refusal = dormant_refusal(dormant_inventory_report(repo, &open()));
+        assert!(refusal.contains("is missing"), "{refusal}");
+        let copy = real.baseline.dormant_root();
+        assert!(!dormant_exists(copy.join(DORMANT_EXCLUDED)).expect("inspect the copy"));
+        let indexed = dormant_index_paths(copy).expect("the copy's index");
+        assert!(
+            indexed
+                .iter()
+                .all(|path| !path.starts_with("conformance/corpora/")
+                    && !is_locked_acceptance_path(path)),
+            "the copy of P holds no corpus"
         );
     }
 }

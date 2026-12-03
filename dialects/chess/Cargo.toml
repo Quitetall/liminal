@@ -1,0 +1,24 @@
+[package]
+name = "liminal-chess"
+description = "The chess dialects: PGN games and FEN/EPD positions, with every move checked against the rules."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+cozy-chess = "=0.3.4" # MIT. Legal move generation; named only in src/rules.rs
+liminal-dialect.workspace = true
+liminal-effect.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+liminal-dialect.workspace = true
+liminal-hir.workspace = true
+liminal-id.workspace = true
+
+[lints]
+workspace = true

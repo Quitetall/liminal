@@ -148,19 +148,20 @@ latest change:
 |---|---|---|
 | 1 | ADR-0023 and SAS `0.2.0-proposed.1` with impact analysis; Brian accepts both, the SAS by digest | Done: proposed at `2df914bf`, accepted 2026-10-20 |
 | 2 | Fix F-96's three S3 findings (A04, A09, A10), each with a regression test | Done at `4218d76b`. The dormant pin is `68b629c8`, whose instrument inputs are byte-identical to `4218d76b`'s and which the M17.7 merge receipt shows green |
-| 3 | Dormancy: `inventory`, `canaries` and the two live-tree census tests verify the pinned baseline (commit, tree, packet digest), with wrong-pin, tampered-baseline and HEAD-drift controls; held-out checks keep reading HEAD; new workspace-wide censuses classify; the production APIs that `haq.rs` calls are frozen in behaviour, and new behaviour goes alongside them (AM-17.3) | Open; S1 waits for it. Brian's decisions, 2026-10-20: pin `68b629c8` ("68b629c8 (Recommended)"); the tests that read the pinned baseline run in the Linux host job ("Linux host job (Recommended)"); `CrashPoint::all()` stays the frozen eight and later crash points go in a separate registry ("Separate registry (Recommended)"); `scripts/haqp_*` freeze with packet v2, the new censuses report and never refuse, and the pin is tagged `haqp/dormant-baseline` ("Freeze scripts/haqp_* (Recommended), Census reports only (Recommended), Tag haqp/dormant-baseline") |
+| 3 | Dormancy: `inventory`, `canaries` and the two live-tree census tests verify the pinned baseline (commit, tree, packet digest), with wrong-pin, tampered-baseline and HEAD-drift controls; held-out checks keep reading HEAD; new workspace-wide censuses classify; the production APIs that `haq.rs` calls are frozen in behaviour, and new behaviour goes alongside them (AM-17.3) | Open; S1 waits for it. Commits 1–5 of the dormancy verdict's nine-step sequence have landed (`cb318c70`, `f8297609`, `3134f11b`, `00a5aba2`, `abdf9fd9`), each with a green `just ci` receipt; the record is `docs/execution/stages/S0-dormancy.md`. Brian's decisions, 2026-10-20: pin `68b629c8` ("68b629c8 (Recommended)"); the tests that read the pinned baseline run in the Linux host job ("Linux host job (Recommended)"); `CrashPoint::all()` stays the frozen eight and later crash points go in a separate registry ("Separate registry (Recommended)"); `scripts/haqp_*` freeze with packet v2, the new censuses report and never refuse, and the pin is tagged `haqp/dormant-baseline` ("Freeze scripts/haqp_* (Recommended), Census reports only (Recommended), Tag haqp/dormant-baseline") |
 | 4 | ADR housekeeping: ADR-0021's status line only; index rows from ADR-0021 on | Done: rows for ADR-0021 to ADR-0023 at `2df914bf`; ADR-0021's status line, the 0021 and 0023 status updates and the 0024 row at `68b629c8` |
 | 5 | M17 closeout, except M17.5 and M17.9, which move to Q: AM-17.21; ADR-0024; `phase0_go_no_go_adr_recorded` implemented and flipped; M17.8 meter; M17.7 `just ci` receipt; an ADR closing the Phase 0 ledger (planned as ADR-0025) | Done: four items at `68b629c8`, the M17.7 receipt at `a2b75386`, and [ADR-0025](../adr/0025-close-the-phase-0-amendment-ledger.md), accepted 2026-10-20 with Brian's ruling on every Table B row ("Accept all ten as recommended"), which closes the ledger |
 | 6 | Superseding Warrants via `war`; warrant index and crosswalk updated | Done 2026-10-20: LIM-WAR-0001–0012 revised and LIM-WAR-0013–0016 created, all committed as unauthorized drafts on Brian's ruling ("Commit as drafts"); `docs/migration/warrant-index.json` lists all sixteen. The crosswalk stays the 0.1.0 record (see Warrants) |
 | 7 | This index; an overlay in `docs/execution/phases.md`; status banners on M18–M24 outside their wording-bound clauses; a dormant banner on `docs/execution/phase1-suite-review.md`; a new `docs/execution/phase1-amendments.md` | Partly done: this index, the overlay and `phase1-amendments.md` have landed, with `docs/execution/build-amendments.md` accepted for stage-plan amendments. The M18–M24 and `phase1-suite-review.md` banners come after step 3 |
 | 8 | README banner: "PRE-ALPHA — BUILD-FIRST (ADR-0023); nothing qualified, ratified or released" | Done |
+| 9 | Held-out walk fixes (AM-S0.3): every code path the 2026-10-24 audit found walking `conformance/corpora/heldout/` without sanction is fixed, one commit each with a red test first (A1–A4, B1–B4, the D3 haq walker prune); the readers ADR names the closed list of sanctioned readers and a guard pins it; the review trace archives leave HEAD with a guard; an alias-scan guard refuses a non-canonical held-out directory; the pass-entry list grows | Done in code by 2026-11-12: every audited site fixed, ADR-0028 accepted and its guard green, the review trace archives gone from HEAD, and the alias scan refusing non-canonical copies. AM-S0.1, AM-S0.2 and AM-S0.4 are ruled. Record: [S0-heldout.md](../execution/stages/S0-heldout.md). Not yet run: `just ci` on the series. |
 
 The local HAQP lane waiter (the `liminal-haqp-wait` user unit) was retired on
 2026-10-20. It was machine-local, so no commit records it.
 
 **S0 exit:** `just ci` is green on the dormant tooling; the GO gate passes;
 `just gates` shows Phase 0 closed except for the named deferral
-`Phase 0 M17: 1 deferred`; Brian has accepted the ADR closing the Phase 0
+`Phase 0 M17: 1 deferred`; step 9's held-out walk fixes have landed (AM-S0.3); Brian has accepted the ADR closing the Phase 0
 amendment ledger (done: ADR-0025) and settled its follow-ups; the superseding
 Warrants are recorded (done 2026-10-20); and Brian acknowledges the exit.
 
@@ -274,6 +275,7 @@ the use period's exit criteria hold and Brian calls it.
 |---|---|---|---|
 | Dormancy retarget (S0 step 3) | S1 entry | S0 performer; Brian at S0 exit | Inventory, canaries and both census tests verify the pinned baseline; wrong-pin and tampered-baseline controls refuse; HEAD drift leaves the verdict unchanged; the held-out aliasing and manifest checks still read HEAD (RQ-020); new workspace-wide durable-transition, concurrency and runtime-dependency censuses classify what the build adds; the production APIs that `haq.rs` calls stay frozen in behaviour; `just ci` green |
 | ADR-0025's last follow-up | S0 exit | S0 performer | Status banners on M18–M24 outside their bound clauses, after step 3 |
+| Held-out walk fixes (S0 step 9, AM-S0.3) | S0 exit | S0 performer; Brian on each assertion edit | Every unsanctioned site of the 2026-10-24 audit fixed with a recorded red run; the readers ADR accepted and its guard green; no review trace archive at HEAD; `just ci` green |
 | OpenWarrant registration of the accepted SAS revisions | Tool ingestion; authoritative phase status | Brian, T1 | A human-authored authority register and signed acceptance responses, ingested as each receipt describes; generated views verified |
 | Program-specific OpenWarrant phases | Authoritative status of all fourteen LIM phases (RQ-004) | OpenWarrant compatibility Warrant performer and independent reviewer | Signed references for all fourteen phases; OW compatibility; duplicate, malformed, undeclared and wrong-program refusals; missing, ambiguous or drifted authority returns unavailable. Adoption status: `docs/migration/VERIFICATION.md`. Known tool defect: `war` 1.0.0-alpha.4's generated `CORPUS_STATUS` omits the draft-inspection caveat and the `LIM-PHASE--1` objective, and lists completed LIM-WAR-0001 stages as next actionable |
 | Integration interfaces absent | S6 adapter (RQ-013, GAP-007) | Integration T1 design owner; Brian accepts | Reviewed protocol, canonical IR and document semantics before implementation; profile before pins; observable list before parity |
@@ -339,3 +341,83 @@ Append-only. Add each entry at the bottom; never edit an earlier one.
   proposed.
 - Brian accepted ADR-0026 (`same-file`) and ADR-0027 (`vstd`) ("accepted").
   Brian pushed `main` through `e39b6b12`.
+
+### 2026-10-23
+
+- Brian pushed `main` through `84f7a40e` and the tag `haqp/dormant-baseline`.
+- Brian decided the S1 entry packet in four grouped answers ("Accept all
+  (Recommended)", "Accept all (Recommended)", "Approve all (Recommended)",
+  "Fix in S0 after an audit (Recommended)"). He ruled against the decision memo
+  with SHA-256 `5233675cbc3f21ed51a8e8bea93226860caff4a87b45b9fc66c9453f0c69f5b3`.
+  Every row takes its recommended option except row 42. The packet lands at
+  S1's entry, and each amendment lands in its own commit. Row 42 found that two
+  active tests walk the held-out corpus, and Brian moved its fix into S0, after
+  an audit.
+
+### 2026-10-24
+
+- A read-only audit found every code path that can list, read, copy or check
+  out `conformance/corpora/heldout/`: 57 distinct sites. Four are unsanctioned
+  access in active tests (A1–A4), and 25 are in tooling, scripts, recipes and
+  CI (B1–B25). Eight are sanctioned readers (C1–C8). Five already have planned
+  fixes, and 15 need none. The report is kept in
+  `/mnt/4tb/artifacts/liminal/keep/heldout-walk-audit-2026-10-24/`. It quotes
+  no held-out file name.
+- Brian ruled on the audit's four questions:
+  - A1–A4, B1–B4 and the haq walker prune (D3) all land in S0, one commit each,
+    each with a red test first ("All of it in S0 (Recommended)").
+  - A new ADR names the closed list of held-out readers, and a guard pins it
+    ("New ADR + guard (Recommended)").
+  - `liminal-5.3-spark/` moves out of the checkout, on the same disk ("Move it
+    out, same disk (Recommended)"). It was renamed to
+    `~/Projects/liminal/archive/liminal-5.3-spark` that day. The move was one
+    rename on one filesystem, so nothing inside it was opened or copied.
+  - The review trace archives are removed at HEAD with a guard, the pass-entry
+    list grows, and copies are built from pruned trees ("Accept all
+    (Recommended)").
+- Disclosed to Brian with those questions:
+  - During the audit, a verifier printed held-out file paths, with no
+    contents, from the committed review trace archives.
+  - A finder piped `git ls-files -- conformance/corpora` into counts.
+  - On 2026-07-17 and 2026-07-19, two subagents listed `conformance/corpora`
+    recursively, and one ran `wc -l` on `heldout/POLICY.md`.
+- Dormancy commit 5 (`abdf9fd9`) landed. Its first `just ci` run failed only
+  on timeouts under other projects' load, and the rerun on a quiet machine
+  passed.
+
+### 2026-10-29
+
+- Recorded today: Brian approved AM-S0.1 ("Approve (Recommended)") and AM-S0.2
+  ("Approve (Recommended)"), the two token-sweep edits. He accepted the
+  held-out readers ADR as drafted ("Accept as drafted (Recommended)"). It takes
+  ADR-0028, so the S1 packet's salsa and pulldown-cmark admissions take the
+  next free numbers at S1's entry, as its memo provides.
+
+### 2026-10-30
+
+- Step 9's tooling fixes landed: B1–B4, D3, B20 (five review trace archives
+  removed at HEAD), the C4 non-canonical guard and the ADR-0028 reader guard.
+  So did C1's and C2's content-free errors, each followed by fixes from
+  adversarial review.
+- Brian ruled, each time choosing the recommended option:
+  - C1's and C2's messages are fixed in the library (T2);
+  - B3's boundary file is kept and noted for pass entry;
+  - the guard pins Fixture and Text mentions too;
+  - C4's sanction covers its callers;
+  - war is held until its corpus walk is fixed (OpenWarrant #365);
+  - a replay splice off a character boundary becomes an error for every
+    corpus;
+  - Claude Code's rust-analyzer is disabled for liminal.
+- Four scratch directories left by C1 replays that panicked on 2026-10-22 and
+  2026-10-24 held held-out trace setup files. They were deleted unread, and the
+  C1 follow-up stops a locked replay's scratch from being retained.
+
+### 2026-11-12
+
+- Brian ruled "A" on AM-S0.4: the test that pinned redacted errors for a replay
+  on an ancestor of the locked corpus now expects that replay to refuse. The
+  C1 second follow-up and a content-free C4 alias refusal landed.
+- OpenWarrant 1.0.0-alpha.6 carries the war fix, and alpha.7 made no corpus
+  access, so war is in use again. The step 9 record is
+  [S0-heldout.md](../execution/stages/S0-heldout.md). This is a checkpoint:
+  `just ci` has not run on the series, at Brian's direction.

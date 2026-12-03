@@ -1,0 +1,5 @@
+# Not a package. Cargo's own walk of the liminal-conformance package does not
+# descend into a directory holding a Cargo.toml, so this file keeps the
+# package's file listing, which `cargo doc` stats for its fingerprint, out of
+# the corpora and out of the locked heldout/ corpus (00-protocol §5.14;
+# AM-S0.3 B3). conformance/Cargo.toml's `include` selects that walk.

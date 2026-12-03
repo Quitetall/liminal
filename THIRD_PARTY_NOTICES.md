@@ -3,16 +3,68 @@
 Liminal's own source code and documentation are licensed under the Apache
 License 2.0 ([`LICENSE`](LICENSE), ADR-0001).
 
-**The exception is eight corpus files.** They contain text taken from other
-projects and remain under those projects' licenses. This repository does not
-relicense them under Apache-2.0.
+**There are two exceptions**, both listed below, and one separately licensed
+crate. They contain material taken
+from other projects and remain under those projects' licenses. This repository
+does not relicense them under Apache-2.0.
+
+1. Three files in the CommonMark dialect: the specification's examples, and
+   two tables generated from published data.
+2. Eight corpus files used by the conformance suite.
+
+## The CommonMark dialect (`dialects/commonmark`)
+
+### `tests/data/spec-0.31.2.json`
+
+- **Work:** the examples of the *CommonMark Spec*, version 0.31.2
+  (2024-01-28), by John MacFarlane.
+- **Source:** <https://spec.commonmark.org/0.31.2/spec.json>
+- **License:** [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/)
+  (CC BY-SA 4.0), as stated in the specification's front matter.
+- **Changes:** none. The file is the upstream file, byte for byte.
+
+**This file is itself licensed under CC BY-SA 4.0.** It is test data read by
+`tests/spec.rs` and is not compiled into the crate. The rest of the repository
+is unaffected.
+
+### `src/entities.rs`
+
+- **Work:** the list of HTML named character references, from the HTML
+  Living Standard. Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
+- **Source:** <https://html.spec.whatwg.org/entities.json>
+- **License:** the standard is under CC BY 4.0; portions incorporated into
+  source code are under the BSD 3-Clause License. This file is source code,
+  so the BSD 3-Clause License applies. See
+  [`LICENSES/whatwg-html-LICENSE.txt`](LICENSES/whatwg-html-LICENSE.txt).
+- **Changes:** the names ending in a semicolon and their replacement text were
+  converted to a sorted Rust array by a script. No entry was edited.
+
+### `src/punct.rs`
+
+- **Work:** Unicode character categories, from the Unicode Character Database
+  (Unicode 16.0.0). Copyright © 1991-2026 Unicode, Inc.
+- **Source:** the Unicode Character Database, read through Python's
+  `unicodedata` module.
+- **License:** Unicode License v3. See
+  [`LICENSES/Unicode-3.0.txt`](LICENSES/Unicode-3.0.txt).
+- **Changes:** the non-ASCII code points in categories P and S were collected
+  into ranges by a script.
+
+These three were checked against upstream on 2026-12-03.
+
+## The BLUT cookbook (`integrations/blut-cookbook`)
+
+This crate links BLUT, which is AGPL-3.0, so the crate is AGPL-3.0-only. It is
+its own Cargo workspace; no Apache-2.0 crate in this repository depends on it.
+
+## The conformance corpus
 
 ```
 conformance/corpora/heldout/v1/import-*.external-file.trace.ndjson.zst
 ```
 
-None of these files is compiled into any Liminal crate. No crate in this
-workspace is published (`publish = false`).
+None of the eight corpus files is compiled into any Liminal crate. No crate in
+this workspace is published (`publish = false`).
 
 ## What was changed
 
