@@ -1,5 +1,7 @@
 //! Non-ASCII code points in Unicode general categories P and S (Unicode 16.0.0),
 //! generated from Python's `unicodedata`. Do not edit by hand.
+//! Copyright © 1991-2026 Unicode, Inc. Unicode License v3;
+//! see `LICENSES/Unicode-3.0.txt` and `THIRD_PARTY_NOTICES.md`.
 
 /// Inclusive ranges, sorted.
 pub(crate) static PUNCT_RANGES: [(u32, u32); 345] = [

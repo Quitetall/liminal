@@ -1,5 +1,7 @@
 //! HTML5 named character references, generated from the WHATWG `entities.json`.
 //! Sorted by name for binary search. Do not edit by hand.
+//! Copyright © WHATWG (Apple, Google, Mozilla, Microsoft). BSD 3-Clause License;
+//! see `LICENSES/whatwg-html-LICENSE.txt` and `THIRD_PARTY_NOTICES.md`.
 
 /// `(name, replacement)` for every reference that ends in a semicolon.
 pub(crate) static ENTITIES: [(&str, &str); 2125] = [

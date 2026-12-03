@@ -150,11 +150,14 @@ and has not been run on the compiler work.
 
 ## License
 
-Apache-2.0; see [`LICENSE`](LICENSE). Some test files keep their own licenses:
+Apache-2.0; see [`LICENSE`](LICENSE). A few files keep their own licenses,
+listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
-- `dialects/commonmark/tests/data/spec-0.31.2.json` is the CommonMark
-  specification's example file, by John MacFarlane, CC BY-SA 4.0.
-- Eight corpus files under `conformance/corpora/heldout/v1/` contain third-party
-  text; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- `dialects/commonmark/tests/data/spec-0.31.2.json`: the CommonMark
+  specification's examples, by John MacFarlane, CC BY-SA 4.0.
+- `dialects/commonmark/src/entities.rs`: the WHATWG list of HTML entities,
+  BSD 3-Clause.
+- `dialects/commonmark/src/punct.rs`: Unicode character data, Unicode License v3.
+- Eight corpus files under `conformance/corpora/heldout/v1/`.
 
 Unless you say otherwise, anything you contribute is licensed as Apache-2.0.

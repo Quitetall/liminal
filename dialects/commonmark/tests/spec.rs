@@ -3,7 +3,7 @@
 //!
 //! `tests/data/spec-0.31.2.json` is the specification's own example file
 //! (<https://spec.commonmark.org/0.31.2/spec.json>), by John MacFarlane,
-//! licensed CC BY-SA 4.0.
+//! licensed CC BY-SA 4.0. See `THIRD_PARTY_NOTICES.md`.
 
 use serde::Deserialize;
 
