@@ -12,6 +12,7 @@
 //! (`tests/spec.rs`).
 
 mod blocks;
+mod emit;
 mod entities;
 mod html;
 mod inlines;
@@ -21,6 +22,7 @@ mod scan;
 
 use std::ops::Range;
 
+pub use emit::{CommonMarkEmitter, EMITTER};
 pub use html::{to_html, to_html_with};
 pub use lower::{lower, lower_with};
 
@@ -137,9 +139,14 @@ impl Kind {
 
 /// Parse CommonMark source into a document tree. Never fails: every input is
 /// a valid CommonMark document.
+///
+/// Block quotes and list items nested more than
+/// [`liminal_dialect::limits::MAX_NESTING`] deep are not opened, and the
+/// rest of such a line is read as paragraph text. Emphasis, links and images
+/// nested deeper than that are read as their source text.
 #[must_use]
 pub fn parse(source: &str) -> Node {
-    blocks::parse(source)
+    blocks::parse(source).0
 }
 
 /// Write an indented outline of a tree: one line per node with its kind, its
@@ -205,25 +212,43 @@ impl liminal_dialect::Dialect for CommonMark {
     }
 
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
-        Box::new(Document(parse(source)))
+        let (root, deep) = blocks::parse(source);
+        Box::new(Document { root, deep })
     }
 
     fn schemas(&self) -> &'static [&'static liminal_dialect::schema::Schema] {
         &SCHEMAS
     }
+
+    fn emitter(&self) -> Option<&'static dyn liminal_dialect::emit::Emitter> {
+        Some(&EMITTER)
+    }
 }
 
 /// A parsed CommonMark document, as the dialect contract sees it.
-struct Document(Node);
+struct Document {
+    root: Node,
+    /// Source offset of the first opener read as text because it was nested
+    /// too deeply.
+    deep: Option<usize>,
+}
 
 impl liminal_dialect::Parsed for Document {
     fn outline(&self) -> String {
-        outline(&self.0)
+        outline(&self.root)
     }
 
     fn diagnostics(&self) -> Vec<liminal_dialect::Diagnostic> {
-        // Every text is valid CommonMark.
-        Vec::new()
+        // Every text is valid CommonMark. The one thing worth saying is that
+        // some openers were nested too deeply to be read as such. The
+        // opener is an ASCII character, so the range is one byte.
+        self.deep
+            .map(|at| liminal_dialect::Diagnostic {
+                range: at..at + 1,
+                message: liminal_dialect::limits::NESTING_MESSAGE.to_owned(),
+            })
+            .into_iter()
+            .collect()
     }
 
     fn lower(
@@ -232,7 +257,7 @@ impl liminal_dialect::Parsed for Document {
         source_len: u64,
         embed: &liminal_dialect::EmbedLower<'_>,
     ) -> Result<liminal_dialect::HirDocument, liminal_dialect::HirError> {
-        lower_with(&self.0, basis, source_len, embed)
+        lower_with(&self.root, basis, source_len, embed)
     }
 
     fn html(
@@ -240,7 +265,7 @@ impl liminal_dialect::Parsed for Document {
         embed: &liminal_dialect::Embed<'_>,
         _results: &liminal_dialect::Results,
     ) -> String {
-        to_html_with(&self.0, embed)
+        to_html_with(&self.root, embed)
     }
 
     fn requests(
@@ -262,7 +287,7 @@ impl liminal_dialect::Parsed for Document {
             }
         }
         let mut out = Vec::new();
-        walk(&self.0, embed, &mut out);
+        walk(&self.root, embed, &mut out);
         out
     }
 }

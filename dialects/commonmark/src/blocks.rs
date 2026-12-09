@@ -9,6 +9,7 @@ use crate::scan::{
     scan_link_title, scan_open_tag, skip_spnl, unescape,
 };
 use crate::{Kind, Node};
+use liminal_dialect::limits::MAX_NESTING;
 
 const CODE_INDENT: usize = 4;
 
@@ -100,10 +101,14 @@ struct Parser<'a> {
     blank: bool,
     partially_consumed_tab: bool,
     refmap: RefMap,
+    /// Source offset of the first opener read as text because it was nested
+    /// deeper than [`MAX_NESTING`].
+    deep: Option<usize>,
 }
 
-/// Parse a whole document.
-pub(crate) fn parse(source: &str) -> Node {
+/// Parse a whole document. Also returns the source offset of the first
+/// opener that was read as text because it was nested too deeply, if any.
+pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
     let mut parser = Parser {
         blocks: Vec::new(),
         tip: 0,
@@ -123,6 +128,7 @@ pub(crate) fn parse(source: &str) -> Node {
         blank: false,
         partially_consumed_tab: false,
         refmap: HashMap::new(),
+        deep: None,
     };
     parser.new_block(BKind::Document, 0, 0);
     let bytes = source.as_bytes();
@@ -144,7 +150,9 @@ pub(crate) fn parse(source: &str) -> Node {
         parser.finalize(parser.tip, parser.prev_line_end);
     }
     parser.finalize(0, source.len());
-    parser.build(0)
+    let mut deep = parser.deep;
+    let root = parser.build(0, &mut deep);
+    (root, deep)
 }
 
 impl<'a> Parser<'a> {
@@ -547,15 +555,41 @@ impl<'a> Parser<'a> {
         Some(data)
     }
 
+    /// How many block quotes and list items enclose `block`, itself
+    /// included.
+    fn nesting(&self, mut block: usize) -> usize {
+        let mut depth = 0;
+        while block != 0 {
+            if matches!(self.blocks[block].kind, BKind::BlockQuote | BKind::Item) {
+                depth += 1;
+            }
+            block = self.blocks[block].parent;
+        }
+        depth
+    }
+
+    /// Record that the opener at the next non-space position was read as
+    /// text because it was nested too deeply.
+    fn too_deep(&mut self) {
+        if self.deep.is_none() {
+            self.deep = Some(self.line_start + self.next_nonspace);
+        }
+    }
+
     #[allow(clippy::too_many_lines)] // found by clippy 1.97; left as it is in this change
     fn try_starts(&mut self, container: usize) -> Start {
         let line = self.line;
         let bytes = line.as_bytes();
         let first = self.peek(self.next_nonspace);
         let container_kind = self.blocks[container].kind;
+        // Block quotes and list items open only below the nesting limit;
+        // deeper openers are read as text.
+        let may_nest = self.nesting(container) < MAX_NESTING;
 
         // Block quote.
-        if !self.indented && first == Some(b'>') {
+        if !self.indented && first == Some(b'>') && !may_nest {
+            self.too_deep();
+        } else if !self.indented && first == Some(b'>') {
             self.advance_next_nonspace();
             self.advance_offset(1, false);
             if self.peek(self.offset).is_some_and(is_space_or_tab) {
@@ -675,6 +709,13 @@ impl<'a> Parser<'a> {
 
         // List item.
         if (!self.indented || container_kind == BKind::List)
+            && !may_nest
+            && starts_list_marker(&bytes[self.next_nonspace..])
+            && self.indent < 4
+        {
+            self.too_deep();
+        } else if (!self.indented || container_kind == BKind::List)
+            && may_nest
             && let Some(data) = self.parse_list_marker(container)
         {
             self.close_unmatched_blocks();
@@ -806,9 +847,14 @@ impl<'a> Parser<'a> {
     }
 
     /// Convert a finished block and its children into the public tree.
-    fn build(&self, index: usize) -> Node {
+    /// `deep` records where inline openers were first read as text.
+    fn build(&self, index: usize, deep: &mut Option<usize>) -> Node {
         let block = &self.blocks[index];
-        let mut children: Vec<Node> = block.children.iter().map(|&c| self.build(c)).collect();
+        let mut children: Vec<Node> = block
+            .children
+            .iter()
+            .map(|&c| self.build(c, deep))
+            .collect();
         let kind = match block.kind {
             BKind::Document => Kind::Document,
             BKind::BlockQuote => Kind::BlockQuote,
@@ -837,14 +883,17 @@ impl<'a> Parser<'a> {
             },
             BKind::HtmlBlock => Kind::HtmlBlock(clean(&block.content)),
             BKind::Paragraph | BKind::Heading => {
+                // ASCII whitespace is trimmed, as cmark does; other
+                // Unicode whitespace, such as U+00A0, is content.
                 let raw = &block.content[block.content_start..];
-                let lead = raw.len() - raw.trim_start().len();
-                let subject = raw.trim();
+                let subject = raw.trim_start_matches(INLINE_TRIM);
+                let lead = raw.len() - subject.len();
+                let subject = subject.trim_end_matches(INLINE_TRIM);
                 let map = SourceMap {
                     segs: &block.segs,
                     base: block.content_start + lead,
                 };
-                children = inlines::parse(subject, &map, &self.refmap);
+                children = inlines::parse(subject, &map, &self.refmap, deep);
                 if block.kind == BKind::Paragraph {
                     Kind::Paragraph
                 } else {
@@ -858,6 +907,27 @@ impl<'a> Parser<'a> {
             children,
         }
     }
+}
+
+/// What is trimmed from both ends of a paragraph's or heading's text.
+const INLINE_TRIM: [char; 6] = [' ', '\t', '\n', '\x0b', '\x0c', '\r'];
+
+/// Whether `rest` (a line from its first non-space byte) begins with a list
+/// marker followed by a space, a tab or the end of the line. Used only to
+/// report openers too deep to read as list items.
+fn starts_list_marker(rest: &[u8]) -> bool {
+    let marker_len = match rest.first() {
+        Some(b'*' | b'+' | b'-') => 1,
+        Some(c) if c.is_ascii_digit() => {
+            let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+            if digits > 9 || !matches!(rest.get(digits), Some(b'.' | b')')) {
+                return false;
+            }
+            digits + 1
+        }
+        _ => return false,
+    };
+    matches!(rest.get(marker_len), None | Some(b' ' | b'\t'))
 }
 
 /// Replace NUL with U+FFFD (spec §2.3).
