@@ -702,6 +702,8 @@ name = "liminal-data"
 version = "0.0.0"
 dependencies = [
  "liminal-dialect",
+ "liminal-id",
+ "proptest",
 ]
 
 [[package]]
