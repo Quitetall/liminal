@@ -497,6 +497,16 @@ fn derived_prefix(tag: &[u8], source: SourceId, form: &str, length: usize) -> Ve
 /// always were. A longer path is hashed as a digest chained from its
 /// ancestors, so ids cost the same at any depth. Such a graph nests deeper
 /// than [`view::MAX_DEPTH`], which a view refuses anyway.
+///
+/// Deviation from the build plan (§1.4, "Ids must stay byte-identical"):
+/// node and relation ids for items whose path is longer than `FULL_PATH`
+/// differ from those of the resolver at 6641d1f2, which hashed the full
+/// path at every depth. Hashing the full path costs O(depth) per id and
+/// O(depth²) for a chain, which the 1,000,000-item chain test cannot
+/// afford. Ids for paths up to `FULL_PATH` long are unchanged, and the
+/// goldens cover only those. Only `--to graph` output can show the
+/// changed ids: HTML, convert and build go through a view, which refuses
+/// such a graph with `TooDeep`.
 const FULL_PATH: usize = view::MAX_DEPTH;
 
 /// Where each item was reached in the walk from the roots: its path from a
