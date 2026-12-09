@@ -33,7 +33,7 @@ use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::workspace::{self, DebugSourceV2, MergeConflict};
 use liminal_cir::{DerivedGraph, SourceProvenance};
 use liminal_dialect::html::{Links, escape_html, page_path, render_document};
-use liminal_dialect::{Dialect, Registry, Results, pipeline};
+use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, NodeId, PathId, SourceId};
 
@@ -543,13 +543,6 @@ fn read_receipts(path: Option<&Utf8Path>) -> Result<Option<Vec<liminal_effect::R
     Ok(Some(receipts.receipts))
 }
 
-/// A page lowered and resolved, with its HTML when its dialect has no
-/// schema yet and so still renders from its syntax tree.
-struct Resolved {
-    graph: DerivedGraph,
-    tree_html: Option<String>,
-}
-
 /// Lower and resolve one page against `basis`.
 fn resolve_page(
     registry: &Registry,
@@ -559,7 +552,7 @@ fn resolve_page(
     receipts: Option<&[liminal_effect::Receipt]>,
     asked: &mut BTreeSet<String>,
     diagnostics: &mut Vec<String>,
-) -> Result<Resolved> {
+) -> Result<DerivedGraph> {
     let display = root.join(&source.name);
     let parsed = source.dialect.parse(&source.text);
     let requests = receipts.map(|_| {
@@ -607,17 +600,7 @@ fn resolve_page(
             .iter()
             .map(|diagnostic| format!("{display}: {}", diagnostic.message)),
     );
-    let tree_html = source.dialect.schemas().is_empty().then(|| {
-        let results = match answered {
-            Some((requests, receipts)) => Results::new(requests, receipts).0,
-            None => Results::none(),
-        };
-        parsed.html(&|name, text| registry.embed(name, text, &results), &results)
-    });
-    Ok(Resolved {
-        graph: resolved.graph,
-        tree_html,
-    })
+    Ok(resolved.graph)
 }
 
 /// A `liminal.links-to` relation to add, or a broken link to report.
@@ -744,10 +727,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         )
     }));
     let mut graphs = Vec::with_capacity(sources.len());
-    let mut tree_html = Vec::with_capacity(sources.len());
     let mut asked = BTreeSet::new();
     for source in &sources {
-        let resolved = resolve_page(
+        let graph = resolve_page(
             &registry,
             root,
             source,
@@ -756,8 +738,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             &mut asked,
             &mut diagnostics,
         )?;
-        graphs.push(resolved.graph);
-        tree_html.push(resolved.tree_html);
+        graphs.push(graph);
     }
     if let Some(receipts) = &receipts {
         let unasked = receipts
@@ -839,15 +820,12 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let mut outputs = Outputs::default();
     let mut written_pages = Vec::new();
     let mut has_index = false;
-    for (source, tree) in sources.iter().zip(&tree_html) {
+    for source in &sources {
         let info = &pages[&source.name];
         let Some(document) = view.document_at(&source.name) else {
             bail!("{}: no document in the merged graph", source.name);
         };
-        let body = match tree {
-            Some(html) => html.clone(),
-            None => render_document(&registry, document, Links::Site { page: &source.page }).html,
-        };
+        let body = render_document(&registry, document, Links::Site { page: &source.page }).html;
         let mut html = String::new();
         frame_start(&mut html, &source.page, &info.title);
         html.push_str(&body);

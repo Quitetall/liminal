@@ -70,7 +70,6 @@ fn convert_text(
 fn html(registry: &Registry, dialect: &'static dyn Dialect, source: &str) -> String {
     let page = pipeline::html(registry, dialect, "input", source)
         .unwrap_or_else(|error| panic!("{error} for {source:?}"));
-    assert!(!page.fallback_used);
     page.html
 }
 

@@ -47,7 +47,8 @@ enum Cmd {
     /// Emit one canonical Phase 1 stable debug-JSON document.
     Expand,
     /// Compile one file through its dialect: to HTML, or show its tree,
-    /// Human IR or graph, or rewrite it in canonical form.
+    /// Human IR or graph, or rewrite it in its own dialect through the
+    /// graph.
     Compile {
         /// The source file. Its extension picks the dialect.
         file: Utf8PathBuf,
@@ -123,7 +124,8 @@ enum Target {
     Hir,
     /// The resolved graph as debug JSON.
     Graph,
-    /// The file rewritten in its dialect's canonical form.
+    /// The file converted to its own dialect through the graph. Refused if
+    /// anything would be lost.
     Canonical,
 }
 

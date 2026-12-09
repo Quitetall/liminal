@@ -54,7 +54,6 @@ fn run(registry: &Registry, text: &str) -> String {
     );
     let document = view.documents().next().expect("one document");
     let rendered = render_document(registry, document, Links::Verbatim);
-    assert!(!rendered.fallback_used);
     out.push_str(&rendered.html);
     let (emitted, losses) = convert(registry, document, &Org).expect("Org emits");
     out.push_str(&emitted);

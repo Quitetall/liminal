@@ -19,7 +19,9 @@ pub enum CompileTarget {
     Hir,
     /// The resolved graph as stable debug JSON.
     Graph,
-    /// The document rewritten in its own dialect's canonical form.
+    /// The document converted to its own dialect through the graph, refused
+    /// when the dialect has no emitter or the conversion would lose
+    /// something.
     Canonical,
 }
 
@@ -128,31 +130,20 @@ pub(crate) fn fallback_diagnostic(
 /// the receipts read from the receipts file.
 type Answered = (Vec<liminal_effect::Request>, Vec<liminal_effect::Receipt>);
 
-/// HTML for one file. A dialect with a schema renders from the graph, with
-/// the receipts recorded in it. A dialect without one still renders from
-/// its syntax tree. Either way the receipt counts come from
-/// `Results::new`, as `diagnostics`.
-#[allow(clippy::too_many_arguments)]
+/// HTML for one file, rendered from its graph with the receipts recorded
+/// in it. The receipt counts come from `Results::new`, as `diagnostics`.
 fn html(
     registry: &Registry,
     workspace: &Utf8Path,
     path: &Utf8Path,
     chosen: &'static dyn Dialect,
-    parsed: &dyn liminal_dialect::Parsed,
     source: &str,
     answered: Option<&Answered>,
     diagnostics: &mut Vec<String>,
 ) -> Result<String> {
-    let results = match answered {
-        Some((requests, receipts)) => {
-            let (results, outcome) = liminal_effect::Results::new(requests, receipts);
-            report(path, outcome, diagnostics);
-            results
-        }
-        None => liminal_effect::Results::none(),
-    };
-    if chosen.schemas().is_empty() {
-        return Ok(parsed.html(&|name, text| registry.embed(name, text, &results), &results));
+    if let Some((requests, receipts)) = answered {
+        let (_, outcome) = liminal_effect::Results::new(requests, receipts);
+        report(path, outcome, diagnostics);
     }
     let name = pipeline::source_name(workspace, path);
     let rendered = pipeline::html_with(
@@ -164,6 +155,35 @@ fn html(
     )
     .with_context(|| format!("render {path}"))?;
     Ok(rendered.html)
+}
+
+/// The file converted to its own dialect, through the graph. It is refused
+/// when the dialect has no emitter, or when the emitter cannot carry
+/// everything in the graph.
+fn canonical(
+    registry: &Registry,
+    workspace: &Utf8Path,
+    path: &Utf8Path,
+    chosen: &'static dyn Dialect,
+    dialect: Option<&str>,
+) -> Result<Compiled> {
+    if chosen.emitter().is_none() {
+        bail!("{} has no canonical form: it has no emitter", chosen.id());
+    }
+    let converted =
+        crate::convert::convert_in(registry, workspace, path, chosen.id(), dialect, false)?;
+    if converted.refused {
+        bail!(
+            "{path}: no canonical form: {} cannot carry everything in it:\n{}",
+            chosen.id(),
+            converted.losses.join("\n")
+        );
+    }
+    Ok(Compiled {
+        dialect: chosen.id(),
+        output: converted.output,
+        diagnostics: converted.diagnostics,
+    })
 }
 
 /// Compile the file at `path` to `target`. The dialect is the one named by
@@ -256,7 +276,6 @@ pub fn compile_in(
                 workspace,
                 path,
                 chosen,
-                parsed.as_ref(),
                 source,
                 answered.as_ref(),
                 &mut diagnostics,
@@ -264,12 +283,7 @@ pub fn compile_in(
             return Ok(done(html.into_bytes(), diagnostics));
         }
         CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes(), diagnostics)),
-        CompileTarget::Canonical => {
-            let Some(text) = parsed.canonical() else {
-                bail!("{} has no canonical form yet", chosen.id());
-            };
-            return Ok(done(text.into_bytes(), diagnostics));
-        }
+        CompileTarget::Canonical => return canonical(&registry, workspace, path, chosen, dialect),
         CompileTarget::Hir | CompileTarget::Graph => {}
     }
     let name = pipeline::source_name(workspace, path);
@@ -306,4 +320,80 @@ pub fn compile_in(
             .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
     );
     Ok(done(json, diagnostics))
+}
+
+#[cfg(test)]
+mod tests {
+    use liminal_dialect::{
+        Diagnostic, EmbedLower, HirDocument, HirError, Parsed, SourceBasis, lower_tree,
+    };
+
+    use super::*;
+
+    /// A dialect with no emitter, whose documents are empty.
+    struct Mute;
+
+    struct Nothing;
+
+    impl liminal_dialect::SyntaxNode for Nothing {
+        fn span(&self) -> std::ops::Range<usize> {
+            0..0
+        }
+        fn children(&self) -> &[Self] {
+            &[]
+        }
+        fn form(&self) -> liminal_dialect::Form<'_> {
+            liminal_dialect::Form::Literal("")
+        }
+    }
+
+    impl Parsed for Nothing {
+        fn outline(&self) -> String {
+            String::new()
+        }
+        fn diagnostics(&self) -> Vec<Diagnostic> {
+            Vec::new()
+        }
+        fn lower(
+            &self,
+            basis: SourceBasis,
+            source_len: u64,
+            embed: &EmbedLower<'_>,
+        ) -> Result<HirDocument, HirError> {
+            lower_tree::<Nothing>(&[], basis, source_len, embed)
+        }
+    }
+
+    impl Dialect for Mute {
+        fn id(&self) -> &'static str {
+            "mute@1"
+        }
+        fn summary(&self) -> &'static str {
+            "no emitter"
+        }
+        fn extensions(&self) -> &'static [&'static str] {
+            &["mute"]
+        }
+        fn parse(&self, _source: &str) -> Box<dyn Parsed> {
+            Box::new(Nothing)
+        }
+    }
+
+    #[test]
+    fn a_dialect_without_an_emitter_has_no_canonical_form() {
+        let mut registry = Registry::new();
+        registry.register(&Mute);
+        let error = canonical(
+            &registry,
+            Utf8Path::new("."),
+            Utf8Path::new("a.mute"),
+            &Mute,
+            None,
+        )
+        .expect_err("refused");
+        assert_eq!(
+            error.to_string(),
+            "mute@1 has no canonical form: it has no emitter"
+        );
+    }
 }

@@ -49,7 +49,6 @@ fn every_spec_example_renders_to_the_spec_html_through_the_graph() {
     let mut details = Vec::new();
     for example in &examples {
         let rendered = graph_html(&registry, &example.markdown);
-        assert!(!rendered.fallback_used, "example {}", example.number);
         assert!(
             rendered.unrendered.is_empty(),
             "example {}: {:?}",
@@ -144,7 +143,6 @@ fn repository_examples_render_to_their_html_through_the_graph() {
                 .expect("example has an .html beside it");
             let rendered = graph_html(&registry, &source);
             assert_eq!(rendered.html, expected, "{}", path.display());
-            assert!(!rendered.fallback_used);
             seen += 1;
         }
     }

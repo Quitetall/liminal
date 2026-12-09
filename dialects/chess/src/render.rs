@@ -1,9 +1,11 @@
-//! Output: the outline, HTML with board diagrams, and canonical PGN.
+//! Output: the outline, canonical PGN, and the pieces of HTML the graph
+//! renderer (`graph_render.rs`) shares: board diagrams, the style sheet and
+//! evaluations.
 
 use std::fmt::Write as _;
 
+use liminal_dialect::Found;
 use liminal_dialect::limits::MAX_NESTING;
-use liminal_dialect::{Found, Results};
 use serde_json::Value;
 
 use crate::rules::Position;
@@ -217,15 +219,6 @@ fn line_text(fen: &str, pv: &[Value]) -> String {
     out
 }
 
-/// The engine's evaluation of the position `fen`, if `results` has one.
-fn evaluation(fen: &str, results: &Results, out: &mut String) {
-    let subject = format!("chess.position:{}", position_key(fen));
-    let Some(found) = results.about(&subject, "chess.evaluation") else {
-        return;
-    };
-    write_evaluation(fen, found, out);
-}
-
 /// The evaluation `found` of the position `fen`, as a paragraph under its
 /// board.
 pub(crate) fn write_evaluation(fen: &str, found: &Found, out: &mut String) {
@@ -260,140 +253,6 @@ pub(crate) fn write_evaluation(fen: &str, found: &Found, out: &mut String) {
         out.push_str(" (incomplete)");
     }
     out.push_str("</p>\n");
-}
-
-fn line_html(line: &Node, depth: usize, out: &mut String) {
-    let mut need_number = true;
-    let mut first = true;
-    for item in &line.children {
-        if !first {
-            out.push(' ');
-        }
-        first = false;
-        match &item.kind {
-            Kind::Move(data) => {
-                if data.white {
-                    let _ = write!(out, "{}. ", data.number);
-                } else if need_number {
-                    let _ = write!(out, "{}... ", data.number);
-                }
-                need_number = false;
-                out.push_str("<span class=\"chess-move\"");
-                if let Some(played) = &data.played {
-                    let _ = write!(
-                        out,
-                        " data-uci=\"{}\" data-fen=\"{}\"",
-                        played.uci, played.fen
-                    );
-                }
-                out.push('>');
-                escape(move_text(data), out);
-                out.push_str("</span>");
-            }
-            Kind::Nag(code) => match nag_glyph(*code) {
-                Some(glyph) => out.push_str(glyph),
-                None => {
-                    let _ = write!(out, "${code}");
-                }
-            },
-            Kind::Comment(text) => {
-                out.push_str("<span class=\"chess-comment\">");
-                escape(text, out);
-                out.push_str("</span>");
-                need_number = true;
-            }
-            Kind::Line { .. } => {
-                out.push_str("<span class=\"chess-variation\">(");
-                if depth < MAX_VARIATION_DEPTH {
-                    line_html(item, depth + 1, out);
-                }
-                out.push_str(")</span>");
-                need_number = true;
-            }
-            Kind::Unknown(text) => {
-                out.push_str("<span class=\"chess-unknown\">");
-                escape(text, out);
-                out.push_str("</span>");
-            }
-            _ => first = true,
-        }
-    }
-}
-
-/// HTML for a list of games or positions. Under each board goes the
-/// engine's evaluation of it, when `results` has one.
-pub(crate) fn html(nodes: &[Node], results: &Results) -> String {
-    let mut out = String::from(STYLE);
-    for node in nodes {
-        match &node.kind {
-            Kind::Game { start } => {
-                out.push_str("<section class=\"chess-game\">\n<table class=\"chess-tags\">\n");
-                let mut final_fen = start.clone();
-                for child in &node.children {
-                    if let Kind::Tag { name, value } = &child.kind {
-                        out.push_str("<tr><th>");
-                        escape(name, &mut out);
-                        out.push_str("</th><td>");
-                        escape(value, &mut out);
-                        out.push_str("</td></tr>\n");
-                    }
-                }
-                out.push_str("</table>\n<p class=\"chess-moves\">");
-                let mut wrote_line = false;
-                for child in &node.children {
-                    match &child.kind {
-                        Kind::Line { .. } => {
-                            line_html(child, 0, &mut out);
-                            wrote_line = true;
-                            let last_played =
-                                child.children.iter().rev().find_map(|n| match &n.kind {
-                                    Kind::Move(data) => {
-                                        Some(data.played.as_ref().map(|p| p.fen.clone()))
-                                    }
-                                    _ => None,
-                                });
-                            if let Some(fen) = last_played {
-                                final_fen = fen;
-                            }
-                        }
-                        Kind::Result(value) => {
-                            if wrote_line {
-                                out.push(' ');
-                            }
-                            escape(value, &mut out);
-                        }
-                        _ => {}
-                    }
-                }
-                out.push_str("</p>\n");
-                if let Some(fen) = final_fen {
-                    board(&fen, &mut out);
-                    evaluation(&fen, results, &mut out);
-                }
-                out.push_str("</section>\n");
-            }
-            Kind::Position {
-                fen,
-                legal,
-                operations,
-            } => {
-                out.push_str("<section class=\"chess-position\">\n");
-                if *legal {
-                    board(fen, &mut out);
-                    evaluation(fen, results, &mut out);
-                }
-                out.push_str("<p><code>");
-                escape(fen, &mut out);
-                if !operations.is_empty() {
-                    out.push(' ');
-                    escape(operations, &mut out);
-                }
-                out.push_str("</code></p>\n</section>\n");
-            }
-            _ => {}
-        }
-    }
-    out
 }
 
 /// Movetext tokens of a line for PGN export.

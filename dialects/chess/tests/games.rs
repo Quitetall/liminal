@@ -191,7 +191,6 @@ fn damaged_games_parse_and_lower() {
             document
                 .lower(basis, input.len() as u64, &liminal_dialect::no_embed)
                 .unwrap_or_else(|error| panic!("{error} for {input:?}"));
-            let _ = document.html(&|_, _| None, &liminal_dialect::Results::none());
             let _ = document.canonical();
             let _ = document.outline();
         }

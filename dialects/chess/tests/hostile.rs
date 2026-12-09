@@ -58,7 +58,6 @@ fn run(registry: &Registry, dialect: &'static dyn Dialect, text: &str) -> String
     );
     let document = view.documents().next().expect("one document");
     let rendered = render_document(registry, document, Links::Verbatim);
-    assert!(!rendered.fallback_used);
     out.push_str(&rendered.html);
     let (emitted, losses) = convert(registry, document, dialect).expect("chess emits");
     out.push_str(&emitted);

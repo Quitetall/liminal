@@ -222,15 +222,8 @@ fn the_examples_render_from_the_graph() {
         (&Json, "people.json", PEOPLE_JSON, PEOPLE_JSON_HTML),
     ] {
         let page = pipeline::html(&registry, dialect, name, text).expect("html");
-        assert!(!page.fallback_used);
         assert!(page.unrendered.is_empty(), "{:?}", page.unrendered);
         assert_eq!(page.html, golden, "{name}");
-        assert_eq!(
-            dialect
-                .parse(text)
-                .html(&|_, _| None, &liminal_dialect::Results::none()),
-            golden
-        );
     }
 }
 

@@ -61,7 +61,6 @@ fn law(registry: &Registry, source: &str) {
 
 fn html(registry: &Registry, source: &str) -> String {
     let page = pipeline::html(registry, &Text, "input.txt", source).expect("html");
-    assert!(!page.fallback_used);
     assert!(page.unrendered.is_empty(), "{:?}", page.unrendered);
     page.html
 }
@@ -103,14 +102,22 @@ fn paragraphs_render_as_p() {
     );
 }
 
+/// The HTML is one `<p>` per block of the normal form, escaped.
 #[test]
-fn graph_html_equals_tree_html() {
+fn the_html_is_one_paragraph_per_block() {
     let registry = registry();
     for source in [README, SITE_README, HELLO, "a\r\nb\rc\0\n\n\nd  \n"] {
-        let tree = Text
-            .parse(source)
-            .html(&|_, _| None, &liminal_dialect::Results::none());
-        assert_eq!(html(&registry, source), tree, "{source:?}");
+        let mut expected = String::new();
+        for block in normalize(source).split("\n\n") {
+            let block = block.trim_end_matches('\n');
+            if block.is_empty() {
+                continue;
+            }
+            expected.push_str("<p>");
+            liminal_prose::escape_html(block, &mut expected);
+            expected.push_str("</p>\n");
+        }
+        assert_eq!(html(&registry, source), expected, "{source:?}");
     }
 }
 

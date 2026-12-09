@@ -50,9 +50,6 @@ pub struct Rendered {
     pub html: String,
     /// Kinds no schema renders; their children were rendered in their place.
     pub unrendered: BTreeSet<String>,
-    /// Whether a region was rendered from its source text by the guest
-    /// dialect's syntax-tree renderer, because no graph renderer had it.
-    pub fallback_used: bool,
 }
 
 /// HTML being written for one document.
@@ -64,7 +61,6 @@ pub struct Page<'a> {
     once: BTreeSet<&'static str>,
     depth: usize,
     unrendered: BTreeSet<String>,
-    fallback_used: bool,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -176,7 +172,6 @@ impl<'a> Page<'a> {
             once: BTreeSet::new(),
             depth: 0,
             unrendered: BTreeSet::new(),
-            fallback_used: false,
         }
     }
 
@@ -227,50 +222,32 @@ impl<'a> Page<'a> {
     ///
     /// A host lowered with a guest carries `liminal.embedded`, and the
     /// guest's primary schema renders the host's children after its own
-    /// literal. While some dialects have no schema yet, a host whose guest
-    /// has none, or whose region was not lowered but whose `info` names an
-    /// embeddable dialect, is rendered from its text by the guest's
-    /// syntax-tree renderer, and the page records that it fell back.
+    /// literal. A host without the marker, or whose guest has no schema,
+    /// has no region here, and its backend renders it as it would any other
+    /// node of its kind (a code block shows its text).
     pub fn region(&mut self, host: NodeRef<'_>) -> bool {
-        let marked = host.str_attr(reserved::EMBEDDED);
-        let name = marked.or_else(|| {
-            host.str_attr("info")
-                .and_then(|info| info.split_ascii_whitespace().next())
-        });
-        let Some(name) = name else {
+        let Some(name) = host.str_attr(reserved::EMBEDDED) else {
             return false;
         };
-        let Some(guest) = self.registry.for_embed_name(name) else {
+        let Some(schema) = self
+            .registry
+            .for_embed_name(name)
+            .and_then(|guest| self.registry.primary_schema(guest))
+        else {
             return false;
         };
-        if marked.is_some()
-            && let Some(schema) = self.registry.primary_schema(guest)
-        {
-            let nodes: Vec<NodeRef<'_>> = self
-                .content_children(host)
-                .into_iter()
-                .skip(usize::from(host.own_literal().is_some()))
-                .collect();
-            if self.depth >= MAX_DEPTH {
-                return true;
-            }
-            self.depth += 1;
-            schema.html.region(&nodes, self);
-            self.depth -= 1;
+        let nodes: Vec<NodeRef<'_>> = self
+            .content_children(host)
+            .into_iter()
+            .skip(usize::from(host.own_literal().is_some()))
+            .collect();
+        if self.depth >= MAX_DEPTH {
             return true;
         }
-        let text = host.own_literal().unwrap_or("");
-        match self
-            .registry
-            .embed(name, text, &liminal_effect::Results::none())
-        {
-            Some(html) => {
-                self.out.push_str(&html);
-                self.fallback_used = true;
-                true
-            }
-            None => false,
-        }
+        self.depth += 1;
+        schema.html.region(&nodes, self);
+        self.depth -= 1;
+        true
     }
 
     /// The destination to write for a link node. With [`Links::Site`], a
@@ -320,7 +297,6 @@ impl<'a> Page<'a> {
         Rendered {
             html: self.out,
             unrendered: self.unrendered,
-            fallback_used: self.fallback_used,
         }
     }
 }

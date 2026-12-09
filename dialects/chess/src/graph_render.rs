@@ -1,7 +1,8 @@
 //! HTML for the `chess@1` kinds, read from the graph.
 //!
-//! This is the syntax-tree renderer in `render.rs` ported to the graph. It
-//! writes the same bytes. A game or record shows a board for its final
+//! It was ported from the syntax-tree renderer that `render.rs` had before
+//! HTML came from the graph only, and writes the same bytes
+//! (`tests/graph_html.rs` pins them). A game or record shows a board for its final
 //! position, and under it the first `chess.evaluation` that evaluates that
 //! position, if the graph has one.
 
@@ -52,7 +53,7 @@ impl HtmlBackend for ChessHtml {
     }
 
     /// The style sheet, then each game or record. Every region writes the
-    /// style sheet, as the syntax-tree renderer does for each block.
+    /// style sheet, as the syntax-tree renderer did for each block.
     fn region(&self, nodes: &[NodeRef<'_>], page: &mut Page<'_>) {
         page.out.push_str(STYLE);
         for node in nodes {

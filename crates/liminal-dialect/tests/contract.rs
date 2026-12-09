@@ -8,8 +8,8 @@ use liminal_dialect::html::{HtmlBackend, Page};
 use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, RelationDecl, Role, Schema, check};
 use liminal_dialect::view::{GraphView, NodeRef};
 use liminal_dialect::{
-    Diagnostic, Dialect, Embed, EmbedLower, Embedded, Form, HirDocument, HirError, HirValue, Link,
-    Parsed, Registry, Results, SourceBasis, SyntaxNode, lower_tree, pipeline,
+    Diagnostic, Dialect, EmbedLower, Embedded, Form, HirDocument, HirError, HirValue, Link, Parsed,
+    Registry, SourceBasis, SyntaxNode, lower_tree, pipeline,
 };
 use liminal_hir::reserved;
 
@@ -82,10 +82,6 @@ impl Parsed for ToyDocument {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.0, basis, source_len, embed)
-    }
-
-    fn html(&self, _embed: &Embed<'_>, _results: &Results) -> String {
-        "<p>tree</p>".to_owned()
     }
 }
 
@@ -403,10 +399,10 @@ fn documents_render_through_their_schema() {
     let rendered = pipeline::html(&registry, &Toy, "a.toy", text).unwrap();
     assert_eq!(
         rendered.html,
-        "<p>a&lt;b</p>\n<p><p>inner</p>\n</p>\n<p><p>tree</p></p>\n<p>c</p>\n"
+        "<p>a&lt;b</p>\n<p><p>inner</p>\n</p>\n<p>gone</p>\n<p>c</p>\n"
     );
-    // The `empty` guest has no schema, so its region came from its tree.
-    assert!(rendered.fallback_used);
+    // The `empty` guest has no schema, so its host has no region and shows
+    // its own text.
     assert!(rendered.unrendered.is_empty());
 }
 

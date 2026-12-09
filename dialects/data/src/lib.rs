@@ -48,8 +48,8 @@ use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, Role, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
-    Diagnostic, Dialect, Embed, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed,
-    Registry, Results, SourceBasis, SyntaxNode, lower_tree, pipeline,
+    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed, Registry,
+    SourceBasis, SyntaxNode, lower_tree, pipeline,
 };
 
 pub use emit::{CSV_EMITTER, CsvEmitter, JSON_EMITTER, JsonEmitter};
@@ -356,14 +356,6 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.nodes, basis, source_len, embed)
-    }
-
-    /// The graph HTML: the data dialects have no separate syntax-tree
-    /// renderer.
-    fn html(&self, _embed: &Embed<'_>, _results: &Results) -> String {
-        pipeline::html(&registry(), self.dialect(), "input", &self.source)
-            .map(|rendered| rendered.html)
-            .unwrap_or_default()
     }
 
     fn canonical(&self) -> Option<String> {

@@ -1,35 +1,28 @@
-//! HTML backend: render a document tree the way the CommonMark spec's
-//! examples expect.
+//! Render a syntax tree the way the CommonMark spec's examples expect.
+//!
+//! `lim` renders HTML from the graph, with `liminal_prose::PROSE_HTML`. This
+//! renderer stays for two uses: the emitter checks with it that what it
+//! writes reads back as the same inlines, and `tests/spec.rs` holds the
+//! parser to the specification's HTML with it, independently of the graph.
+//! It renders a code block's text as code whatever its info string names.
 
 use crate::scan::{escape_href, escape_html};
-use liminal_dialect::Embed;
 
 use crate::{Kind, Node};
 
-/// Render a parsed document as HTML.
+/// Render a parsed document as HTML, from its syntax tree.
 #[must_use]
 pub fn to_html(document: &Node) -> String {
-    to_html_with(document, &|_, _| None)
-}
-
-/// Render a parsed document as HTML. A fenced code block whose info string
-/// names another dialect is rendered by `embed` when it returns HTML.
-#[must_use]
-pub fn to_html_with(document: &Node, embed: &Embed<'_>) -> String {
-    let mut renderer = Renderer {
-        out: String::new(),
-        embed,
-    };
+    let mut renderer = Renderer { out: String::new() };
     renderer.node(document, false);
     renderer.out
 }
 
-struct Renderer<'a> {
+struct Renderer {
     out: String,
-    embed: &'a Embed<'a>,
 }
 
-impl Renderer<'_> {
+impl Renderer {
     /// Start a new line unless the output is already at one.
     fn cr(&mut self) {
         if !self.out.is_empty() && !self.out.ends_with('\n') {
@@ -106,15 +99,6 @@ impl Renderer<'_> {
             }
             Kind::CodeBlock { info, literal, .. } => {
                 self.cr();
-                let embedded = info
-                    .split_ascii_whitespace()
-                    .next()
-                    .and_then(|name| (self.embed)(name, literal));
-                if let Some(html) = embedded {
-                    self.out.push_str(&html);
-                    self.cr();
-                    return;
-                }
                 match info.split_ascii_whitespace().next() {
                     Some(word) => {
                         self.out.push_str("<pre><code class=\"");

@@ -22,8 +22,8 @@ use std::ops::Range;
 use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::Schema;
 use liminal_dialect::{
-    Diagnostic, Dialect, Embed, EmbedLower, Form, HirDocument, HirError, Parsed, Results,
-    SourceBasis, SyntaxNode, lower_tree,
+    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, Parsed, SourceBasis, SyntaxNode,
+    lower_tree,
 };
 use liminal_prose::PROSE;
 use liminal_prose::kinds::{PARAGRAPH, SOFT_BREAK};
@@ -270,24 +270,6 @@ impl Parsed for Document {
         lower_tree(&self.paragraphs, basis, source_len, embed)
     }
 
-    /// The same HTML the `prose@1` backend writes from the graph. Only the
-    /// syntax-tree path of the transition calls this; it goes when that
-    /// path does.
-    fn html(&self, _embed: &Embed<'_>, _results: &Results) -> String {
-        let mut out = String::new();
-        for paragraph in &self.paragraphs {
-            out.push_str("<p>");
-            for child in &paragraph.children {
-                match child.kind {
-                    Kind::Line => liminal_prose::escape_html(&child.text, &mut out),
-                    Kind::Break | Kind::Paragraph => out.push('\n'),
-                }
-            }
-            out.push_str("</p>\n");
-        }
-        out
-    }
-
     fn canonical(&self) -> Option<String> {
         Some(self.canonical.clone())
     }
@@ -347,12 +329,5 @@ mod tests {
             normalize("\n\na  \r\n\r\n\r\n  b\t\rc\0\n\n"),
             "a\n\n  b\nc\u{FFFD}\n"
         );
-    }
-
-    #[test]
-    fn tree_html_is_paragraphs() {
-        let parsed = Text.parse("a\n<b>\n\nc & d");
-        let html = parsed.html(&|_, _| None, &Results::none());
-        assert_eq!(html, "<p>a\n&lt;b&gt;</p>\n<p>c &amp; d</p>\n");
     }
 }

@@ -43,7 +43,6 @@ fn pipeline_output(text: &str) -> String {
     let view = GraphView::new(&resolved.graph).expect("has a view");
     let document = view.documents().next().expect("one document");
     let rendered = render_document(&registry, document, Links::Verbatim);
-    assert!(!rendered.fallback_used);
     out.push_str(&rendered.html);
     let (emitted, losses) = emit::convert(&registry, document, &CommonMark).expect("emits");
     out.push_str(&emitted);

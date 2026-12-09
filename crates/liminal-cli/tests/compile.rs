@@ -69,17 +69,23 @@ fn a_file_can_be_read_as_a_named_dialect() {
     assert!(error.is_err());
 }
 
+/// `--to canonical` converts a file to its own dialect through the graph,
+/// and is refused when that would lose something. A dialect with no emitter
+/// has no canonical form; every dialect `lim` registers has one, so that
+/// case is tested on the function itself, in `src/compile.rs`.
 #[test]
 fn canonical_output_is_refused_where_the_dialect_has_none() {
-    assert!(
-        compile_file(
-            &example("commonmark/hello.md"),
-            CompileTarget::Canonical,
-            None
-        )
-        .is_err()
-    );
+    let hello = text("commonmark/hello.md", CompileTarget::Canonical);
+    assert!(hello.starts_with("# "), "{hello}");
     assert!(text("chess/opera.pgn", CompileTarget::Canonical).contains("17. Rd8# 1-0"));
+
+    // A PGN escape line does not reach the graph's emitter: refused.
+    let escaped = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("escaped.pgn");
+    std::fs::write(&escaped, "% an escape line\n1. e4 e5 *\n").unwrap();
+    let error = compile_file(&escaped, CompileTarget::Canonical, None)
+        .expect_err("an escape line is lost")
+        .to_string();
+    assert!(error.contains("chess.escape"), "{error}");
 }
 
 /// A `pgn` block and a `fen` block in one Markdown file lower into the same
@@ -266,11 +272,11 @@ fn evaluations_show_under_their_boards() {
     );
 }
 
-/// Every example whose dialect has a schema renders from the graph, with
-/// no region falling back to the syntax tree and no kind left unrendered,
-/// and `lim compile --to html` writes exactly that HTML.
+/// Every example whose dialect has a schema renders from the graph with no
+/// kind left unrendered, and `lim compile --to html` writes exactly that
+/// HTML.
 #[test]
-fn examples_render_from_the_graph_without_falling_back() {
+fn examples_render_from_the_graph() {
     use liminal_dialect::pipeline;
     let registry = liminal_cli::dialects();
     let root = example("");
@@ -300,7 +306,6 @@ fn examples_render_from_the_graph_without_falling_back() {
         }
         let source = std::fs::read_to_string(&path).unwrap();
         let page = pipeline::html(&registry, dialect, &name, &source).unwrap();
-        assert!(!page.fallback_used, "{name} fell back to the syntax tree");
         assert!(page.unrendered.is_empty(), "{name}: {:?}", page.unrendered);
         assert_eq!(page.html, text(&name, CompileTarget::Html), "{name}");
         rendered.push(name);

@@ -58,7 +58,6 @@ fn run(registry: &Registry, dialect: &'static dyn Dialect, text: &str) -> String
     );
     let document = view.documents().next().expect("one document");
     let rendered = render_document(registry, document, Links::Verbatim);
-    assert!(!rendered.fallback_used);
     assert!(rendered.unrendered.is_empty(), "{:?}", rendered.unrendered);
     out.push_str(&rendered.html);
     for target in [&Json as &dyn Dialect, &Csv] {

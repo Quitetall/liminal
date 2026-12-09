@@ -31,11 +31,10 @@ fn registry() -> Registry {
 }
 
 /// `source` read by `dialect` and rendered from the graph, checking that
-/// nothing fell back to a syntax tree and every kind was rendered.
+/// every kind was rendered.
 fn html_as(registry: &Registry, dialect: &'static dyn Dialect, source: &str) -> String {
     let page = pipeline::html(registry, dialect, "input", source)
         .unwrap_or_else(|error| panic!("{error} for {source:?}"));
-    assert!(!page.fallback_used, "fell back for {source:?}");
     assert!(page.unrendered.is_empty(), "{:?}", page.unrendered);
     page.html
 }

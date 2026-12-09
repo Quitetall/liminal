@@ -3,17 +3,17 @@
 //! A dialect is one format Liminal can read: CommonMark, PGN, FEN. It
 //! implements [`Dialect`], whose [`Dialect::parse`] accepts any text and
 //! returns a [`Parsed`] document. From a parsed document Liminal can show the
-//! syntax tree, lower it to Human IR (and from there to the graph), and
-//! render it.
+//! syntax tree and lower it to Human IR, and from there to the graph.
 //!
 //! The contract was drawn from two real dialects, `commonmark` and `chess`,
 //! and holds only what both needed. A [`Registry`] finds the dialect for a
 //! file name or for the info string of a fenced block in another dialect.
 //!
 //! A dialect also declares the [`schema::Schema`]s of what it writes into
-//! the graph, whose HTML backends render the graph ([`html`]), and may
-//! have an [`emit::Emitter`] that writes a graph back as its text.
-//! [`pipeline`] is the one path from text to graph and HTML.
+//! the graph, whose HTML backends render the graph ([`html`]), and has an
+//! [`emit::Emitter`] that writes a graph back as its text. HTML is made
+//! from the graph only. [`pipeline`] is the one path from text to graph and
+//! HTML.
 
 pub mod emit;
 pub mod html;
@@ -40,11 +40,6 @@ pub struct Diagnostic {
     /// What is wrong, in one sentence.
     pub message: String,
 }
-
-/// Renders a region written in another dialect, such as a fenced `pgn` block
-/// in a CommonMark file. It is given the block's name and its text, and
-/// returns HTML, or `None` when no dialect claims the name.
-pub type Embed<'a> = dyn Fn(&str, &str) -> Option<String> + 'a;
 
 /// Lowers a region written in another dialect. It is given the region's
 /// name, its text and the host document's basis, and returns Human IR whose
@@ -83,8 +78,9 @@ pub trait Dialect: Sync {
     fn parse(&self, source: &str) -> Box<dyn Parsed>;
 
     /// The schemas of what the dialect writes into the graph. The first is
-    /// its primary schema, whose HTML backend renders its documents. Empty
-    /// while the dialect has no graph renderer.
+    /// its primary schema, whose HTML backend renders its documents. A
+    /// dialect with none has no HTML of its own: its nodes are rendered by
+    /// the schemas that declare their kinds, or as their children.
     fn schemas(&self) -> &'static [&'static Schema] {
         &[]
     }
@@ -118,11 +114,6 @@ pub trait Parsed {
         source_len: u64,
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError>;
-
-    /// Render as HTML. `embed` renders regions written in other dialects.
-    /// `results` holds the results of the document's effect requests that
-    /// are known so far, to show next to what they are about.
-    fn html(&self, embed: &Embed<'_>, results: &Results) -> String;
 
     /// Write the document back in its own dialect's canonical form, if the
     /// dialect has one.
@@ -276,24 +267,6 @@ impl Registry {
             .iter()
             .copied()
             .find(|d| d.embed_names().contains(&name.as_str()))
-    }
-
-    /// Render an embedded region with the dialect that claims `name`.
-    /// Regions nested deeper than [`MAX_EMBED_DEPTH`] are not rendered.
-    #[must_use]
-    pub fn embed(&self, name: &str, text: &str, results: &Results) -> Option<String> {
-        self.embed_at(name, text, results, 1)
-    }
-
-    fn embed_at(&self, name: &str, text: &str, results: &Results, depth: usize) -> Option<String> {
-        if depth > MAX_EMBED_DEPTH {
-            return None;
-        }
-        let dialect = self.for_embed_name(name)?;
-        Some(dialect.parse(text).html(
-            &|inner, body| self.embed_at(inner, body, results, depth + 1),
-            results,
-        ))
     }
 
     /// The effect requests of an embedded region. Regions nested deeper

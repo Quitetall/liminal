@@ -1,8 +1,10 @@
 //! `commonmark@0.31.2` — a native CommonMark dialect for Liminal.
 //!
 //! The pipeline is bytes → [`parse`] → a tree of [`Node`]s that each carry
-//! their exact source byte range → [`to_html`], or → [`lower`] into the Human
-//! IR that `liminal-cir` resolves into the graph.
+//! their exact source byte range → [`lower`] into the Human IR that
+//! `liminal-cir` resolves into the graph, which `liminal_prose::PROSE_HTML`
+//! renders. [`to_html`] renders the syntax tree directly; the emitter and
+//! the specification tests use it.
 //!
 //! The parser follows the reference algorithm of the CommonMark spec's
 //! appendix: a line-by-line block phase that builds containers and leaves,
@@ -28,7 +30,7 @@ mod scan;
 use std::ops::Range;
 
 pub use emit::{CommonMarkEmitter, EMITTER};
-pub use html::{to_html, to_html_with};
+pub use html::to_html;
 pub use lower::{lower, lower_with};
 
 /// One node of a parsed CommonMark document.
@@ -263,14 +265,6 @@ impl liminal_dialect::Parsed for Document {
         embed: &liminal_dialect::EmbedLower<'_>,
     ) -> Result<liminal_dialect::HirDocument, liminal_dialect::HirError> {
         lower_with(&self.root, basis, source_len, embed)
-    }
-
-    fn html(
-        &self,
-        embed: &liminal_dialect::Embed<'_>,
-        _results: &liminal_dialect::Results,
-    ) -> String {
-        to_html_with(&self.root, embed)
     }
 
     fn requests(

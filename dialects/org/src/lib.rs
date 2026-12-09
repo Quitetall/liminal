@@ -60,8 +60,8 @@ use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::{AttrDecl, AttrType, ExtensionDecl, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
-    Diagnostic, Dialect, Embed, EmbedLower, EmbedRequests, Embedded, Form, HirDocument, HirError,
-    HirValue, Parsed, Registry, Request, Results, SourceBasis, SyntaxNode, lower_tree, pipeline,
+    Diagnostic, Dialect, EmbedLower, EmbedRequests, Embedded, Form, HirDocument, HirError,
+    HirValue, Parsed, Registry, Request, SourceBasis, SyntaxNode, lower_tree, pipeline,
 };
 use liminal_prose::kinds;
 use liminal_prose::{PROSE, PROSE_HTML};
@@ -370,8 +370,7 @@ fn outline(roots: &[Node]) -> String {
     out
 }
 
-/// A registry of the Org dialect alone, for the syntax-tree path of the
-/// transition and for [`Parsed::canonical`].
+/// A registry of the Org dialect alone, for [`Parsed::canonical`].
 fn registry() -> Registry {
     let mut registry = Registry::new();
     registry.register(&Org);
@@ -401,15 +400,6 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.roots, basis, source_len, embed)
-    }
-
-    /// The graph HTML, rendered with Org alone registered, so regions in
-    /// other dialects are plain code blocks. Org has a graph renderer, so
-    /// only the syntax-tree path of the transition calls this.
-    fn html(&self, _embed: &Embed<'_>, _results: &Results) -> String {
-        pipeline::html(&registry(), &Org, "input.org", &self.source)
-            .map(|rendered| rendered.html)
-            .unwrap_or_default()
     }
 
     /// The document written back by [`OrgEmitter`].
