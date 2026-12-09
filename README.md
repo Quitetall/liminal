@@ -1,12 +1,14 @@
 # Liminal
 
 Liminal is a compiler for documents. It reads a file in some format, builds a
-graph of what the file says, and writes that out as HTML, as JSON, or back in
-the original format.
+graph of what the file says, and writes that graph out as HTML, as JSON, or as
+text in the same format or another one. A directory of files becomes one graph
+and a site of linked pages.
 
-Each format is a *dialect*. Three exist today: CommonMark Markdown, chess games
-(PGN) and chess positions (FEN/EPD). A dialect can sit inside another one: a
-`pgn` block in a Markdown file is read as a chess game, not as a code block.
+Each format is a *dialect*. Seven exist today: CommonMark Markdown, chess games
+(PGN), chess positions (FEN/EPD), plain text, a subset of Org mode, JSON and
+CSV. A dialect can sit inside another one: a `pgn` block in a Markdown or Org
+file is read as a chess game, not as a code block.
 
 **Status: pre-alpha.** It works on the examples below and on the test files
 listed under [How it is checked](#how-it-is-checked). Nothing is released, and
@@ -26,6 +28,9 @@ lim compile examples/chess/opera.pgn --to tree       # a game, move by move
 lim compile examples/chess/opera.pgn --to canonical  # the game, tidied
 lim compile examples/mixed/chess-note.md > note.html # Markdown with chess in it
 lim compile examples/mixed/chess-note.md --to graph  # the graph, as JSON
+lim convert examples/data/people.csv --to json       # CSV as JSON
+lim convert examples/org/notes.org --to commonmark --accept-loss
+lim build examples/site --out site                   # a directory as a site
 ```
 
 `lim compile FILE` picks the dialect from the file extension. `--dialect NAME`
@@ -37,11 +42,113 @@ overrides it. `--to` chooses the output:
 | `tree` | The syntax tree, one line per node, with source byte ranges |
 | `hir` | The intermediate form the graph is built from, as JSON |
 | `graph` | The graph: nodes, relations and where each came from, as JSON |
-| `canonical` | The file rewritten in its own format's standard form (PGN and FEN only) |
+| `canonical` | The file converted to its own dialect through the graph: its standard form. Refused if anything would be lost |
 
 Problems in a file are printed as `path:line:column: message`. A file is never
 rejected: an illegal chess move is reported and the rest of the game is still
-read.
+read. A file whose extension no dialect claims is read as plain text, with a
+diagnostic that says so.
+
+## The pipeline
+
+Every command goes through the same steps, in
+`crates/liminal-dialect/src/pipeline.rs`:
+
+1. **Parse.** The dialect turns the text into a syntax tree whose nodes carry
+   their source byte ranges. Parsing never fails; problems are diagnostics.
+2. **Lower.** Shared code turns the tree into Human IR, using what the dialect
+   says about each node (`form`, `links`, `embedded`). A region in another
+   dialect, such as a `pgn` block, is lowered by that dialect and grafted in.
+3. **Resolve.** The Human IR becomes the graph: nodes, `contains` relations
+   and the dialect's own relations, each with its source range. The document
+   node records its dialect (`liminal.dialect`) and path (`liminal.path`).
+4. **Write.** HTML is rendered from the graph by the HTML backend of the schema
+   that declares each node's kind. Text in a dialect is written from the graph
+   by that dialect's emitter. `--to tree`, `hir` and `graph` show the
+   intermediate steps.
+
+HTML comes from the graph only; no dialect renders its syntax tree. A code
+block whose region was not lowered by another dialect renders as code.
+
+## Converting between dialects
+
+```sh
+lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [-o PATH]
+```
+
+`lim convert` reads the file into the graph and writes the graph with the
+target dialect's emitter. Anything in the graph the target cannot carry is a
+*loss*, listed on standard error as
+`path:line:col: <kind>[.<attribute>] is not carried by <dialect>`, or
+`path:line:col: <kind>: <note>` when the emitter explains, followed by a count
+of each kind of loss. If anything is lost, the conversion is refused with exit
+status 2 and nothing is written, unless `--accept-loss` is given. The output
+goes to standard output, or to `-o PATH` through a temporary file that is then
+renamed.
+
+Loss is measured against the graph, so spellings that never reach the graph are
+not reported. From CommonMark these are: reference definitions (links are
+stored with their destination), ATX versus setext headings, the fence
+character, `*` versus `_`, entities and backslash escapes, autolinks versus
+inline links, and the form of a hard break. The emitters write one standard
+spelling for each.
+
+`lim compile --to canonical` is a conversion to the file's own dialect that is
+refused if anything would be lost.
+
+Some round trips are tested as laws (`crates/liminal-cli/tests/laws.rs` and
+each dialect's tests): CommonMark → graph → CommonMark renders the same HTML
+on all 652 specification examples; PGN and FEN are written back as their
+canonical text; CommonMark → Org → CommonMark keeps the HTML on the 458
+examples that lose nothing; CSV → JSON → CSV gives the canonical CSV; any
+plain text written as CommonMark renders the same.
+
+## Building a directory
+
+```sh
+lim build DIR --out SITE [--receipts FILE]
+```
+
+`lim build` reads every file under `DIR` into one graph and writes a site:
+
+- Files are visited in sorted path order. Dot-files and dot-directories,
+  directories named `target` and `SITE` itself are skipped, and symbolic
+  links are not followed. A UTF-8 file is a page; any other file is copied as
+  an asset.
+- Each page is written to `SITE/<path>.html` (the extension replaced). Links
+  between pages, such as `[notes](notes/opening.md)`, become
+  `liminal.links-to` relations and point at the target's `.html`. A link to a
+  missing local file is a diagnostic.
+- A node shared across files, such as a chess position reached by a game in
+  one file and a FEN record in another, is one node in the graph. Each page
+  lists the other pages it shares nodes with, and its backlinks.
+- `index.html` lists every page and every node shared by two or more files.
+  `graph.json` holds the merged graph.
+- `lim build` refuses to write into a directory that is not empty unless an
+  earlier build left its `.liminal-site` marker there.
+
+`examples/site` is a small example: a Markdown note, a PGN game and a FEN
+position that all reach the same mating position.
+
+## Determinism
+
+The same input gives the same bytes. A file's identity in the graph is its
+path relative to the workspace root (`--workspace`, default `.`), normalized
+without touching the file system, so `a.md`, `./a.md` and the absolute path
+give the same graph. Graph ids are derived from that name and the content; the
+transaction of a build is derived from the sorted names and content hashes of
+its files. No clock time and no hash-map ordering reaches any output.
+
+## Limits
+
+Every parser caps syntactic nesting at 128 levels
+(`liminal_dialect::limits::MAX_NESTING`): block quotes, list items, emphasis
+and brackets in CommonMark, variations in PGN, lists and quotes in Org, arrays
+and objects in JSON. Deeper openers are read as text, with one diagnostic:
+"nesting deeper than 128 levels is read as text". A region in another dialect
+may nest 4 deep, and the graph may be at most 768 `contains` levels deep.
+`lim` runs its commands on a thread with an 8 MiB stack; the hostile-input
+tests run on 1 MiB.
 
 ## Dialects
 
@@ -50,10 +157,43 @@ read.
 | `commonmark@0.31.2` | `.md`, `.markdown` | CommonMark as specified. Passes all 652 examples in the specification |
 | `chess.pgn@1` | `.pgn` | Games with tags, comments, annotations and variations. Every move is checked against the rules. An illegal or ambiguous move is reported, never guessed. Chess960 is supported; other variants are read but not checked |
 | `chess.fen@1` | `.fen`, `.epd` | One position per line |
+| `text@1` | `.txt`, `.text`, and any file no other dialect claims | Paragraphs separated by blank lines. Nothing else is interpreted |
+| `org@0.1` | `.org` | A subset of Org mode: headings with TODO keywords and tags, lists, quote, source and example blocks, markup, links. `dialects/org/src/lib.rs` lists exactly what it reads |
+| `json@rfc8259` | `.json` | JSON, read strictly, with duplicate keys kept in order |
+| `csv@rfc4180` | `.csv` | CSV with a header row. Renders as a table |
 
 In the graph, a chess position is one node however many times it is reached.
 Two games in a file that pass through the same position meet at that node, and
-so do a game and a FEN block in the same Markdown file.
+so do a game and a FEN block in the same Markdown file, and, under
+`lim build`, files that reach the same position.
+
+Each dialect writes kinds declared by a *schema*. CommonMark, plain text and
+Org share the `prose@1` schema (`crates/liminal-prose`), which is why they
+convert into each other; Org adds `org.todo` and `org.tags` on headings, and
+uses `strike` and `underline`, which CommonMark cannot write. The chess
+dialects share `chess@1`, and JSON and CSV share `data@1`.
+
+### Org escapes
+
+Org has no backslash escape. When the Org emitter writes text that Org would
+read as markup, it uses these Org entities, each checked against Emacs's
+`org-entities.el`, and the Org reader reads them back:
+
+| Entity | Character |
+|---|---|
+| `\star{}` | `*` |
+| `\slash{}` | `/` |
+| `\equal{}` | `=` |
+| `\tilde{}` | `~` |
+| `\plus{}` | `+` |
+| `\under{}` | `_` |
+| `\vbar{}` | `\|` |
+| `\colon{}` | `:` |
+
+Any other ASCII character that needs escaping, such as `[`, `]`, `#`, `-`, `\`,
+or a space at the start or end of a line, is written `\x{HH}` with two
+hexadecimal digits. This is an extension of Liminal's subset, not Org syntax:
+Org itself shows `\x{5B}` as written. See `dialects/org/README.md`.
 
 ## Running things
 
@@ -93,20 +233,30 @@ the position changes, the old result is ignored and reported as out of date.
 ## Adding a dialect
 
 A dialect is a Rust crate under `dialects/` that implements the traits in
-`crates/liminal-dialect`:
+`crates/liminal-dialect`. The checklist:
 
-1. **Parse.** Turn text into a tree of nodes, each with its byte range in the
-   source. Accept any input; report problems instead of failing.
-2. **Describe the nodes.** One function, `SyntaxNode::form`, says how each node
-   appears in the graph: its kind (`heading`, `chess.move`), its attributes and
-   its text. Shared code builds the graph from that.
-3. **Render.** Write HTML, and the canonical form if the format has one.
-4. **Register it** in `crates/liminal-cli/src/compile.rs`.
+1. **Parser.** Turn text into a tree of nodes, each with its byte range in the
+   source. Accept any input; report problems as diagnostics instead of
+   failing. Cap nesting at `MAX_NESTING` and read deeper openers as text.
+2. **`form`, `links`, `embedded`.** `SyntaxNode::form` says how each node
+   appears in the graph: its kind (`heading`, `chess.move`), its attributes
+   and its text. `links` points a node at a shared node, such as a chess
+   position. `embedded` marks a part written in another dialect. Shared code
+   builds the Human IR and the graph from these. Name dialect-only kinds and
+   attributes with a prefix and a dot (`chess.move`, `org.todo`); names
+   starting `liminal.` are reserved.
+3. **`schemas`.** Declare the kinds and attributes the dialect writes, in a
+   `Schema` with an HTML backend, or reuse an existing schema such as
+   `prose@1`. The first schema renders the dialect's documents.
+   `schema::check` tests a graph against it.
+4. **Emitter (optional, but every dialect `lim` ships has one).** An `Emitter`
+   with a `Coverage` that lists the kinds and attributes it writes. What it
+   does not cover is reported as loss.
+5. **Register it** in `crates/liminal-cli/src/compile.rs`.
 
-Optionally, a node can declare that part of it is written in another dialect
-(`embedded`), that it points at a shared node (`links`), or that the document
-calls for outside work (`requests`). `dialects/chess` uses all three and is the
-shortest complete example.
+A dialect can also say that a document calls for outside work (`requests`).
+`dialects/chess` uses `links`, `embedded` and `requests`;
+`dialects/plaintext` is the shortest complete dialect.
 
 ## How it is checked
 
@@ -119,15 +269,33 @@ shortest complete example.
   main-line move with python-chess: the notation, the UCI move and the position
   after it. On 167,005 Lichess games (11.1 million moves), including 19,625
   Chess960 games, there were no differences.
-- **Tests:** `cargo test -p liminal-commonmark -p liminal-chess -p liminal-dialect -p liminal-effect -p liminal-cli`.
+- **Hostile input:** each dialect's `tests/hostile.rs`, and
+  `crates/liminal-cli/tests/hostile.rs` for `lim` itself, run nesting 4,000
+  to 100,000 levels deep, megabyte lines, NUL and mixed line endings and every
+  truncation of the examples through every output, on a 1 MiB stack, twice,
+  and check that the two runs agree.
+- **Golden output:** `crates/liminal-cli/tests/golden` holds the HTML of every
+  example, written before HTML moved to the graph; `lim compile` still writes
+  those bytes.
+- **Tests:** `cargo test -p liminal-hir -p liminal-cir -p liminal-dialect
+  -p liminal-effect -p liminal-prose -p liminal-commonmark -p liminal-chess
+  -p liminal-plaintext -p liminal-org -p liminal-data -p liminal-cli`. Do not
+  run `cargo test --workspace`: it includes the conformance suite of the
+  larger design.
 
 ## What is not done
 
-- HTML is written from the syntax tree, not from the graph.
-- There is no conversion between formats yet (PGN to Markdown, say).
-- Shared nodes are shared within one file, not across files.
-- Very deeply nested input can overflow the stack.
-- Other formats: plain text, org files, CSV, JSON and the rest are not started.
+- Windows is not tested. Source names are normalized with `/` and the
+  hostile-input tests use a 1 MiB stack, the size of a Windows main thread,
+  but no Windows CI runs yet. If it shows CRLF differences in the examples
+  or test data, a `.gitattributes` with `eol=lf` for them is the fix.
+- The repository's CI gate (`just ci`) has not been run on the compiler work;
+  it covers the larger design's suites. The files pinned by its HAQ checks are
+  untouched, and no external crate was added, so `cargo deny` is unaffected.
+- Org is a subset (`org@0.1`). Tables, drawers, footnotes and timestamps are
+  read as text.
+- A shared node in a site keeps the provenance of the first file that reaches
+  it; the other files appear as its other `contains` parents.
 
 ## The rest of the repository
 
@@ -143,7 +311,8 @@ long-term plan. The compiler described above is the part being built now.
 | `crates/liminal-cli` | The `lim` command |
 | `integrations/blut-cookbook` | The BLUT cookbook that runs effect requests (AGPL-3.0, its own workspace) |
 | `crates/liminal-hir`, `liminal-cir` | The intermediate form and the graph builder |
-| `dialects/` | `commonmark`, `chess` |
+| `crates/liminal-prose` | The `prose@1` schema and its HTML backend, shared by CommonMark, text and Org |
+| `dialects/` | `commonmark`, `chess`, `plaintext`, `org`, `data` (JSON and CSV) |
 | `examples/` | Small files to try |
 | `crates/` (the others) | The graph store, ownership rules ("Jurisdiction") and related experiments |
 | `spec/` | The original design documents. `spec/v4/` is kept unedited |
