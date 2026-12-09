@@ -446,6 +446,27 @@ fn line_tokens(line: &Node, depth: usize, tokens: &mut Vec<String>) {
     }
 }
 
+/// Movetext tokens joined by spaces into lines of at most 80 columns,
+/// then a newline. A token that starts with `%` is never put at the start
+/// of a line, where it would read back as an escape line; its line may be
+/// longer.
+pub(crate) fn write_movetext(tokens: &[String], out: &mut String) {
+    let mut column = 0;
+    for token in tokens {
+        let width = token.chars().count();
+        if column > 0 && column + 1 + width > 80 && !token.starts_with('%') {
+            out.push('\n');
+            column = 0;
+        } else if column > 0 {
+            out.push(' ');
+            column += 1;
+        }
+        out.push_str(token);
+        column += width;
+    }
+    out.push('\n');
+}
+
 /// A FEN or EPD record as one line. A legal record with EPD operations is
 /// written as EPD, the four position fields and then the operations: its
 /// move counters were not in the source, and written as six fields the
@@ -520,20 +541,7 @@ pub(crate) fn canonical(nodes: &[Node]) -> String {
                     }
                 }
                 tokens.push(result.to_owned());
-                let mut column = 0;
-                for token in &tokens {
-                    let width = token.chars().count();
-                    if column > 0 && column + 1 + width > 80 {
-                        out.push('\n');
-                        column = 0;
-                    } else if column > 0 {
-                        out.push(' ');
-                        column += 1;
-                    }
-                    out.push_str(token);
-                    column += width;
-                }
-                out.push('\n');
+                write_movetext(&tokens, &mut out);
             }
             _ => {}
         }

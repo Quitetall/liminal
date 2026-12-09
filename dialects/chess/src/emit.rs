@@ -2,7 +2,7 @@
 //!
 //! The PGN emitter writes what `Parsed::canonical` writes for the same
 //! games: the Seven Tag Roster first, moves in canonical SAN, lines of at
-//! most 80 columns. The FEN emitter writes one record per line. Each reads
+//! most 80 columns (see `write_movetext`). The FEN emitter writes one record per line. Each reads
 //! only the graph, so a document converted from another dialect is written
 //! the same way.
 //!
@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 
-use crate::render::{MAX_VARIATION_DEPTH, record_line};
+use crate::render::{MAX_VARIATION_DEPTH, record_line, write_movetext};
 
 const GAME: &str = "chess.game";
 const TAG: &str = "chess.tag";
@@ -30,9 +30,6 @@ const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 
 
 /// The tags every game is written with, in this order.
 const ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
-
-/// The widest line of movetext.
-const COLUMNS: usize = 80;
 
 const ALL: &[&str] = &["*"];
 
@@ -185,20 +182,7 @@ fn game(node: NodeRef<'_>, out: &mut Emission<'_>) {
         }
     }
     tokens.push(result.to_owned());
-    let mut column = 0;
-    for token in &tokens {
-        let width = token.chars().count();
-        if column > 0 && column + 1 + width > COLUMNS {
-            out.text.push('\n');
-            column = 0;
-        } else if column > 0 {
-            out.text.push(' ');
-            column += 1;
-        }
-        out.text.push_str(token);
-        column += width;
-    }
-    out.text.push('\n');
+    write_movetext(&tokens, &mut out.text);
 }
 
 /// The movetext tokens of a line: move numbers where PGN needs them, moves
