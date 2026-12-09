@@ -616,7 +616,6 @@ dependencies = [
 name = "liminal-commonmark"
 version = "0.0.0"
 dependencies = [
- "camino",
  "liminal-dialect",
  "liminal-hir",
  "liminal-id",
