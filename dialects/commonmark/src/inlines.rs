@@ -435,13 +435,22 @@ impl Parser<'_> {
 
     fn process_emphasis(&mut self, stack_bottom: Option<usize>) {
         let mut openers_bottom = [stack_bottom; 14];
-        let mut closer = self.top;
-        while let Some(c) = closer {
-            if self.delims[c].prev == stack_bottom {
-                break;
+        // The first delimiter above the stack bottom. Above a given bottom it
+        // is the bottom's successor, which keeps text with many links and
+        // many unmatched delimiters linear; with no bottom it is the oldest.
+        let mut closer = match stack_bottom {
+            Some(bottom) => self.delims[bottom].next,
+            None => {
+                let mut closer = self.top;
+                while let Some(c) = closer {
+                    if self.delims[c].prev.is_none() {
+                        break;
+                    }
+                    closer = self.delims[c].prev;
+                }
+                closer
             }
-            closer = self.delims[c].prev;
-        }
+        };
         while let Some(c) = closer {
             if !self.delims[c].can_close {
                 closer = self.delims[c].next;
