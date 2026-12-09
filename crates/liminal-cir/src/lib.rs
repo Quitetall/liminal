@@ -4,10 +4,13 @@
 //! L1 document and one caller-supplied [`WorkspaceBasis`]; the resulting graph
 //! is explicitly marked [`NodeFlags::DERIVED`] and retains source provenance.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+pub mod view;
+pub mod workspace;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use liminal_graph::{Node, NodeFlags, PayloadRef, Relation, RelationFlags, Target};
-use liminal_hir::{HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue};
+use liminal_hir::{HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue, reserved};
 use liminal_id::{
     ContentHash, IdentityGrade, JurisdictionKey, KindId, NodeId, RelationId, RevisionId, SourceId,
 };
@@ -153,6 +156,16 @@ pub enum ResolveError {
     /// Payload JSON could not be encoded.
     #[error("canonical payload serialization failed: {0}")]
     Payload(String),
+    /// An item is its own ancestor.
+    #[error("HIR item {0:?} contains itself")]
+    Cycle(HirId),
+    /// Walking the items from the roots reached too many of them: the HIR
+    /// shares items so much that it would blow up.
+    #[error("HIR walk exceeded its budget after {visits} visits")]
+    TooLarge {
+        /// Items visited when the walk stopped.
+        visits: usize,
+    },
 }
 
 /// Fatal debug JSON error.
@@ -436,6 +449,22 @@ pub fn derived_relation_id(source: SourceId, tag: &str, form: &str, path: &[u32]
     RelationId::from_uuid(derived_uuid(tag.as_bytes(), source, form, path))
 }
 
+/// The id of a shared node (`liminal.shared`) whose `id` is `spelling`.
+/// It does not depend on the source, so every document that reaches the
+/// node gives it the same id.
+#[must_use]
+pub fn shared_node_id(spelling: &str) -> NodeId {
+    let mut bytes = Vec::from(&b"liminal:shared:v1\0"[..]);
+    bytes.extend_from_slice(spelling.as_bytes());
+    NodeId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes))
+}
+
+/// The id of the document node of a source.
+#[must_use]
+pub fn document_node_id(source: SourceId) -> NodeId {
+    derived_node_id(source, "node-construction", &[])
+}
+
 fn explicit_node_id(source: SourceId, spelling: &str) -> NodeId {
     let mut bytes = Vec::from(&b"liminal:phase1:explicit:v1\0"[..]);
     bytes.extend_from_slice(source.as_uuid().as_bytes());
@@ -445,6 +474,14 @@ fn explicit_node_id(source: SourceId, spelling: &str) -> NodeId {
 }
 
 fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid {
+    let mut bytes = derived_prefix(tag, source, form, path.len());
+    for child in path {
+        bytes.extend_from_slice(&child.to_be_bytes());
+    }
+    Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+}
+
+fn derived_prefix(tag: &[u8], source: SourceId, form: &str, length: usize) -> Vec<u8> {
     let mut bytes = Vec::from(&b"liminal:phase1:derived:v1\0"[..]);
     bytes.extend_from_slice(tag);
     bytes.push(0);
@@ -452,11 +489,184 @@ fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid 
     bytes.push(0);
     bytes.extend_from_slice(form.as_bytes());
     bytes.push(0);
-    bytes.extend_from_slice(&u32::try_from(path.len()).unwrap_or(u32::MAX).to_be_bytes());
-    for child in path {
-        bytes.extend_from_slice(&child.to_be_bytes());
+    bytes.extend_from_slice(&u32::try_from(length).unwrap_or(u32::MAX).to_be_bytes());
+    bytes
+}
+
+/// Paths up to this long are hashed in full into derived ids, as they
+/// always were. A longer path is hashed as a digest chained from its
+/// ancestors, so ids cost the same at any depth. Such a graph nests deeper
+/// than [`view::MAX_DEPTH`], which a view refuses anyway.
+const FULL_PATH: usize = view::MAX_DEPTH;
+
+/// Where each item was reached in the walk from the roots: its path from a
+/// root, stored as `(parent slot, index under the parent, path length)`.
+struct Paths {
+    slots: Vec<(u32, u32, u32)>,
+    at: HashMap<HirId, u32>,
+    digests: Vec<Option<[u8; 32]>>,
+}
+
+/// An item's path, in the form its id is derived from.
+enum PathKey {
+    Full(Vec<u32>),
+    Deep { length: usize, digest: [u8; 32] },
+}
+
+const NO_SLOT: u32 = u32::MAX;
+
+impl Paths {
+    fn full(&self, mut slot: u32) -> Vec<u32> {
+        let mut path = Vec::with_capacity(self.slots[slot as usize].2 as usize);
+        while slot != NO_SLOT {
+            let (parent, index, _) = self.slots[slot as usize];
+            path.push(index);
+            slot = parent;
+        }
+        path.reverse();
+        path
     }
-    Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+
+    fn digest(&mut self, slot: u32) -> [u8; 32] {
+        let mut chain = Vec::new();
+        let mut cursor = slot;
+        let mut base = loop {
+            if let Some(digest) = self.digests[cursor as usize] {
+                break digest;
+            }
+            let (parent, _, length) = self.slots[cursor as usize];
+            if length as usize == FULL_PATH + 1 {
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(b"liminal:path:v1\0");
+                for index in self.full(cursor) {
+                    hasher.update(&index.to_be_bytes());
+                }
+                let digest = *hasher.finalize().as_bytes();
+                self.digests[cursor as usize] = Some(digest);
+                break digest;
+            }
+            chain.push(cursor);
+            cursor = parent;
+        };
+        while let Some(next) = chain.pop() {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(&base);
+            hasher.update(&self.slots[next as usize].1.to_be_bytes());
+            base = *hasher.finalize().as_bytes();
+            self.digests[next as usize] = Some(base);
+        }
+        base
+    }
+
+    fn key(&mut self, item: HirId) -> PathKey {
+        let Some(&slot) = self.at.get(&item) else {
+            return PathKey::Full(Vec::new());
+        };
+        let length = self.slots[slot as usize].2 as usize;
+        if length <= FULL_PATH {
+            PathKey::Full(self.full(slot))
+        } else {
+            PathKey::Deep {
+                length,
+                digest: self.digest(slot),
+            }
+        }
+    }
+}
+
+fn key_uuid(tag: &[u8], source: SourceId, form: &str, key: &PathKey) -> Uuid {
+    match key {
+        PathKey::Full(path) => derived_uuid(tag, source, form, path),
+        PathKey::Deep { length, digest } => {
+            let mut bytes = derived_prefix(tag, source, form, *length);
+            bytes.extend_from_slice(digest);
+            Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+        }
+    }
+}
+
+/// One item being walked: its children and the next one to visit.
+struct Frame<'h> {
+    id: HirId,
+    slot: u32,
+    children: &'h [HirId],
+    next: usize,
+}
+
+/// The state of [`walk`].
+struct Walk<'h> {
+    hir: &'h HirDocument,
+    paths: Paths,
+    on_path: HashSet<HirId>,
+    visits: usize,
+    budget: usize,
+}
+
+impl<'h> Walk<'h> {
+    /// Reach `id` at `slot`: record its path and put it on the current path.
+    fn enter(&mut self, id: HirId, slot: (u32, u32, u32)) -> Result<Frame<'h>, ResolveError> {
+        self.visits += 1;
+        if self.visits > self.budget {
+            return Err(ResolveError::TooLarge {
+                visits: self.visits,
+            });
+        }
+        let index = u32::try_from(self.paths.slots.len()).unwrap_or(NO_SLOT - 1);
+        self.paths.slots.push(slot);
+        self.paths.at.insert(id, index);
+        self.on_path.insert(id);
+        let hir = self.hir;
+        Ok(Frame {
+            id,
+            slot: index,
+            children: item_by_id(hir, id).map_or(&[][..], |item| item.children.as_slice()),
+            next: 0,
+        })
+    }
+}
+
+/// Walk the items from the roots in preorder without recursion, as the
+/// recursive walk did: an item reached again takes its latest path and
+/// parent. An item that is its own ancestor is an error, and so is a walk
+/// longer than `16 * items + 16` visits.
+fn walk(hir: &HirDocument) -> Result<(Paths, HashMap<HirId, HirId>), ResolveError> {
+    let mut state = Walk {
+        hir,
+        paths: Paths {
+            slots: Vec::new(),
+            at: HashMap::new(),
+            digests: Vec::new(),
+        },
+        on_path: HashSet::new(),
+        visits: 0,
+        budget: hir.items.len().saturating_mul(16).saturating_add(16),
+    };
+    let mut parents = HashMap::<HirId, HirId>::new();
+    let mut stack: Vec<Frame<'_>> = Vec::new();
+    for (index, root) in hir.roots.iter().copied().enumerate() {
+        let index = u32::try_from(index).unwrap_or(u32::MAX);
+        stack.push(state.enter(root, (NO_SLOT, index, 1))?);
+        while let Some(frame) = stack.last_mut() {
+            if let Some(&child) = frame.children.get(frame.next) {
+                let position = u32::try_from(frame.next).unwrap_or(u32::MAX);
+                frame.next += 1;
+                let (parent, slot) = (frame.id, frame.slot);
+                parents.insert(child, parent);
+                if state.on_path.contains(&child) {
+                    return Err(ResolveError::Cycle(child));
+                }
+                let length = state.paths.slots[slot as usize].2.saturating_add(1);
+                let next = state.enter(child, (slot, position, length))?;
+                stack.push(next);
+            } else {
+                state.on_path.remove(&frame.id);
+                stack.pop();
+            }
+        }
+    }
+    let mut paths = state.paths;
+    paths.digests = vec![None; paths.slots.len()];
+    Ok((paths, parents))
 }
 
 /// The item with this id. Items are dense and sorted by id, so the id is
@@ -475,9 +685,28 @@ pub fn source_basis(document: &HirDocument) -> SourceBasis {
     document.source_map.basis.clone()
 }
 
+/// Options for [`resolve_with`].
+#[derive(Debug, Clone, Default)]
+pub struct ResolveOptions {
+    /// Attributes of the document node, such as `liminal.dialect` and
+    /// `liminal.path`. Empty by default.
+    pub document_attributes: BTreeMap<String, HirValue>,
+}
+
 /// Resolve one HIR document into a deterministic, Basis-bound derived graph.
-#[allow(clippy::too_many_lines, clippy::items_after_statements)]
 pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGraph, ResolveError> {
+    resolve_with(hir, basis, &ResolveOptions::default())
+}
+
+/// As [`resolve`], with options. An item whose effective attributes have
+/// `liminal.shared` set to `true` and a unique string `id` gets
+/// [`shared_node_id`], the same in every document.
+#[allow(clippy::too_many_lines)]
+pub fn resolve_with(
+    hir: &HirDocument,
+    basis: &WorkspaceBasis,
+    options: &ResolveOptions,
+) -> Result<ResolvedGraph, ResolveError> {
     let source = hir.source_map.basis.clone();
     let source_selected = basis.components.values().any(|component| match component {
         BasisComponent::FileContent { hash, .. }
@@ -492,34 +721,21 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
             source.source,
         )));
     }
-    let document_id = derived_node_id(source.source, "node-construction", &[]);
-    let mut paths = HashMap::<HirId, Vec<u32>>::new();
-    let mut parents = HashMap::<HirId, HirId>::new();
-    fn walk(
-        hir: &HirDocument,
-        id: HirId,
-        path: &mut Vec<u32>,
-        paths: &mut HashMap<HirId, Vec<u32>>,
-        parents: &mut HashMap<HirId, HirId>,
-    ) {
-        paths.insert(id, path.clone());
-        if let Some(item) = item_by_id(hir, id) {
-            for (index, child) in item.children.iter().copied().enumerate() {
-                parents.insert(child, id);
-                path.push(u32::try_from(index).unwrap_or(u32::MAX));
-                walk(hir, child, path, paths, parents);
-                path.pop();
+    let document_id = document_node_id(source.source);
+    let (mut paths, parents) = walk(hir)?;
+    // The index of each child under each parent, and of each root: first
+    // occurrence, as `position()` gave.
+    let mut child_position = HashMap::<(HirId, HirId), usize>::new();
+    for item in &hir.items {
+        if item_by_id(hir, item.id).is_some_and(|found| std::ptr::eq(found, item)) {
+            for (index, child) in item.children.iter().enumerate() {
+                child_position.entry((item.id, *child)).or_insert(index);
             }
         }
     }
-    for (index, root) in hir.roots.iter().copied().enumerate() {
-        walk(
-            hir,
-            root,
-            &mut vec![u32::try_from(index).unwrap_or(u32::MAX)],
-            &mut paths,
-            &mut parents,
-        );
+    let mut root_position = HashMap::<HirId, usize>::new();
+    for (index, root) in hir.roots.iter().enumerate() {
+        root_position.entry(*root).or_insert(index);
     }
     let mut symbols = BTreeMap::<String, HirId>::new();
     let mut duplicates = BTreeSet::new();
@@ -597,7 +813,7 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
     let document_kind = HirItemKind::NodeConstruction {
         name: "document".to_owned(),
     };
-    let document_payload = payload_for(&document_kind, &BTreeMap::new())?;
+    let document_payload = payload_for(&document_kind, &options.document_attributes)?;
     let mut nodes = vec![Node {
         id: document_id,
         kind: ensure_kind("document")?,
@@ -628,7 +844,6 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
         let Some(name) = node_kind_name(&item.kind) else {
             continue;
         };
-        let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
         let attributes = effective_attributes
             .get(&item.id)
             .cloned()
@@ -637,10 +852,17 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
             Some(HirValue::String(id)) if !duplicates.contains(id) => Some(id.as_str()),
             _ => None,
         };
-        let id = explicit.map_or_else(
-            || derived_node_id(source.source, form_name(&item.kind), path),
-            |name| explicit_node_id(source.source, name),
-        );
+        let shared = matches!(attributes.get(reserved::SHARED), Some(HirValue::Bool(true)));
+        let id = match explicit {
+            Some(name) if shared => shared_node_id(name),
+            Some(name) => explicit_node_id(source.source, name),
+            None => NodeId::from_uuid(key_uuid(
+                b"node",
+                source.source,
+                form_name(&item.kind),
+                &paths.key(item.id),
+            )),
+        };
         let (flags, grade) = if explicit.is_some() {
             (
                 NodeFlags::DERIVED.union(NodeFlags::HAS_DURABLE_ID),
@@ -685,12 +907,17 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
             });
             if should_contain {
                 let index = parent_item
-                    .and_then(|candidate| candidate.children.iter().position(|id| *id == item.id))
-                    .or_else(|| hir.roots.iter().position(|id| *id == item.id))
+                    .and_then(|candidate| child_position.get(&(candidate.id, item.id)).copied())
+                    .or_else(|| root_position.get(&item.id).copied())
                     .unwrap_or(0);
-                let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
+                let path = paths.key(item.id);
                 let relation = Relation {
-                    id: derived_relation_id(source.source, "relation:contains", "contains", path),
+                    id: RelationId::from_uuid(key_uuid(
+                        b"relation:contains",
+                        source.source,
+                        "contains",
+                        &path,
+                    )),
                     source: parent,
                     target: Target::Node(child),
                     kind: ensure_kind("contains")?,
@@ -723,14 +950,14 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
                 diagnostics.push(unresolved(item.id, target));
                 continue;
             };
-            let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
+            let path = paths.key(item.id);
             let relation = Relation {
-                id: derived_relation_id(
+                id: RelationId::from_uuid(key_uuid(
+                    b"relation:explicit",
                     source.source,
-                    "relation:explicit",
                     form_name(&item.kind),
-                    path,
-                ),
+                    &path,
+                )),
                 source: from,
                 target: Target::Node(target),
                 kind: ensure_kind(kind)?,
@@ -760,9 +987,14 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
                 continue;
             };
             let owner = nearest_owner(item.id, &parents, &node_for).unwrap_or(document_id);
-            let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
+            let path = paths.key(item.id);
             let relation = Relation {
-                id: derived_relation_id(source.source, "relation:reference", "reference", path),
+                id: RelationId::from_uuid(key_uuid(
+                    b"relation:reference",
+                    source.source,
+                    "reference",
+                    &path,
+                )),
                 source: owner,
                 target: Target::Node(target),
                 kind: ensure_kind("reference")?,
@@ -884,7 +1116,9 @@ fn payload_for(
     .map_err(|error| ResolveError::Payload(error.to_string()))
 }
 
-fn kind_id(name: &str) -> KindId {
+/// The 31-bit kind id of a kind or relation name.
+#[must_use]
+pub fn kind_id(name: &str) -> KindId {
     let mut bytes = Vec::from(&b"liminal:phase1:kind:v1\0"[..]);
     bytes.extend_from_slice(name.as_bytes());
     let hash = blake3::hash(&bytes);
@@ -1394,7 +1628,7 @@ mod mutation_kills {
             attributes: BTreeMap::new(),
             children: vec![HirId(1), HirId(2), HirId(3)],
         };
-        let second_root = liminal_hir::HirItem {
+        let second_root = HirItem {
             id: HirId(4),
             range,
             kind: HirItemKind::NodeConstruction {
@@ -1540,7 +1774,7 @@ mod mutation_kills {
         );
 
         // Now duplicate that spelling on a second item.
-        hir.items.push(liminal_hir::HirItem {
+        hir.items.push(HirItem {
             id: HirId(9),
             range: SourceRange { start: 0, end: 7 },
             kind: HirItemKind::NodeConstruction {

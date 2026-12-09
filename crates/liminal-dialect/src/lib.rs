@@ -343,6 +343,7 @@ impl Registry {
 }
 
 /// How one syntax node appears in Human IR: this is a dialect's schema.
+#[derive(Debug)]
 pub enum Form<'a> {
     /// Plain text: a literal item.
     Literal(&'a str),
@@ -361,6 +362,7 @@ pub enum Form<'a> {
 /// A relation from a syntax node to a shared node: one that exists once per
 /// document however many nodes point at it, such as a chess position reached
 /// by several games.
+#[derive(Debug)]
 pub struct Link {
     /// The relation's kind, such as `chess.position-after`.
     pub relation: &'static str,
@@ -373,6 +375,7 @@ pub struct Link {
 }
 
 /// A region of a node that is written in another dialect.
+#[derive(Debug)]
 pub struct Embedded<'a> {
     /// The name the region is embedded under, such as `pgn`.
     pub name: &'a str,

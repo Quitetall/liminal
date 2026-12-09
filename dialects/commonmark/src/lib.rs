@@ -185,7 +185,11 @@ pub fn outline(node: &Node) -> String {
 }
 
 /// The `commonmark@0.31.2` dialect.
+#[derive(Debug)]
 pub struct CommonMark;
+
+/// CommonMark writes `prose@1`.
+static SCHEMAS: [&liminal_dialect::schema::Schema; 1] = [&liminal_prose::PROSE];
 
 impl liminal_dialect::Dialect for CommonMark {
     fn id(&self) -> &'static str {
@@ -205,7 +209,7 @@ impl liminal_dialect::Dialect for CommonMark {
     }
 
     fn schemas(&self) -> &'static [&'static liminal_dialect::schema::Schema] {
-        &[&liminal_prose::PROSE]
+        &SCHEMAS
     }
 }
 
