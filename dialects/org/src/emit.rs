@@ -732,7 +732,7 @@ impl<'v> Writer<'_, '_> {
     }
 
     /// The events of inline graph nodes, as they should read back.
-    fn events(&self, nodes: &[NodeRef<'_>], link: bool, heading: bool, out: &mut Vec<Event>) {
+    fn events(&self, nodes: &[NodeRef<'_>], out: &mut Vec<Event>) {
         for &node in nodes {
             if let Some(text) = node.literal() {
                 push_text(out, text);
@@ -740,7 +740,6 @@ impl<'v> Writer<'_, '_> {
             }
             let children = || self.out.content_children(node);
             match node.kind() {
-                SOFT_BREAK | HARD_BREAK if heading => push_text(out, " "),
                 SOFT_BREAK => out.push(Event::Soft),
                 HARD_BREAK => out.push(Event::Hard),
                 CODE => out.push(Event::Code(node.own_literal().unwrap_or("").to_owned())),
@@ -752,22 +751,18 @@ impl<'v> Writer<'_, '_> {
                         _ => Kind::Underline,
                     };
                     out.push(Event::Open(kind.name()));
-                    self.events(&children(), link, heading, out);
+                    self.events(&children(), out);
                     out.push(Event::Close);
                 }
                 LINK => {
                     let destination = node.str_attr("destination").unwrap_or("");
-                    if link || destination.is_empty() {
-                        self.events(&children(), link, heading, out);
-                    } else {
-                        out.push(Event::Link(destination.to_owned()));
-                        self.events(&children(), true, heading, out);
-                        out.push(Event::Close);
-                    }
+                    out.push(Event::Link(destination.to_owned()));
+                    self.events(&children(), out);
+                    out.push(Event::Close);
                 }
                 IMAGE => push_text(out, &alt_text(node)),
                 HTML_INLINE => push_text(out, node.own_literal().unwrap_or("")),
-                _ => self.events(&children(), link, heading, out),
+                _ => self.events(&children(), out),
             }
         }
     }
@@ -779,11 +774,10 @@ impl<'v> Writer<'_, '_> {
         owner: NodeRef<'v>,
         nodes: &[NodeRef<'v>],
         subject: &Subject,
-        heading: bool,
         notes: Vec<(NodeRef<'v>, &'static str)>,
     ) {
         let mut expected = Vec::new();
-        self.events(nodes, false, heading, &mut expected);
+        self.events(nodes, &mut expected);
         let (read, deep) = inline::parse(subject);
         let mut actual = Vec::new();
         read_events(&read, &mut actual);
@@ -819,7 +813,7 @@ impl<'v> Writer<'_, '_> {
             return lines;
         }
         let subject = Subject::new(lines.iter().map(|line| (0, line.as_str())));
-        self.check(owner, nodes, &subject, false, notes);
+        self.check(owner, nodes, &subject, notes);
         lines
     }
 
@@ -903,7 +897,7 @@ impl<'v> Writer<'_, '_> {
         }
         let title = &line[stars + parts.title.start..stars + parts.title.end];
         let subject = Subject::new([(0, title)]);
-        self.check(node, &children, &subject, true, notes);
+        self.check(node, &children, &subject, notes);
         vec![line]
     }
 }

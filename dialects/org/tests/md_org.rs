@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 /// The number of specification examples that convert to Org with no loss,
 /// as measured when the law was written. It may never decrease.
-const LOSSLESS_MIN: usize = 0;
+const LOSSLESS_MIN: usize = 458;
 
 const CORPUS: &[(&str, &str)] = &[
     ("notes.org", include_str!("../../../examples/org/notes.org")),

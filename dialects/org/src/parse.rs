@@ -134,8 +134,9 @@ pub(crate) fn begin(text: &str) -> Option<(Block, &str)> {
     let rest = &text[8..];
     Block::ALL.into_iter().find_map(|block| {
         let name = block.name();
-        let after = rest.get(name.len()..)?;
-        (rest[..name.len()].eq_ignore_ascii_case(name)
+        let head = rest.get(..name.len())?;
+        let after = &rest[name.len()..];
+        (head.eq_ignore_ascii_case(name)
             && matches!(after.as_bytes().first(), None | Some(b' ' | b'\t')))
         .then_some((block, after))
     })
@@ -144,7 +145,9 @@ pub(crate) fn begin(text: &str) -> Option<(Block, &str)> {
 fn is_end(text: &str, block: Block) -> bool {
     let text = text.trim_matches([' ', '\t']);
     text.len() == 6 + block.name().len()
-        && text[..6].eq_ignore_ascii_case("#+END_")
+        && text
+            .get(..6)
+            .is_some_and(|head| head.eq_ignore_ascii_case("#+END_"))
         && text[6..].eq_ignore_ascii_case(block.name())
 }
 
