@@ -240,8 +240,11 @@ fn a_broken_local_link_is_a_diagnostic() {
     assert_eq!(
         built.diagnostics,
         [
-            format!("{root}/a.md:3:16: broken local link to gone.md#x"),
-            format!("{root}/a.md:3:35: broken local link to ../../up.md"),
+            format!("{}:3:16: broken local link to gone.md#x", root.join("a.md")),
+            format!(
+                "{}:3:35: broken local link to ../../up.md",
+                root.join("a.md")
+            ),
         ]
     );
     let a = read(&out, "a.html");
@@ -333,7 +336,8 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
     assert_eq!(
         built.diagnostics,
         [format!(
-            "{root}/notes.xyz: no dialect claims this file; read as text@1"
+            "{}: no dialect claims this file; read as text@1",
+            root.join("notes.xyz")
         )]
     );
     assert_eq!(
