@@ -271,7 +271,11 @@ mod tests {
         );
         assert_eq!(
             rows("a\nx\"y\n\"p\"q\n\"open"),
-            [pairs(&[("a", "x\"y")]), pairs(&[("a", "pq")]), pairs(&[("a", "open")])]
+            [
+                pairs(&[("a", "x\"y")]),
+                pairs(&[("a", "pq")]),
+                pairs(&[("a", "open")])
+            ]
         );
     }
 

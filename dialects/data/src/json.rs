@@ -209,7 +209,10 @@ impl Parser<'_> {
             self.deep = true;
             self.report(start..start + 1, NESTING_MESSAGE);
         }
-        Node::leaf(Kind::String(self.s[start..self.pos].to_owned()), start..self.pos)
+        Node::leaf(
+            Kind::String(self.s[start..self.pos].to_owned()),
+            start..self.pos,
+        )
     }
 
     fn word(&mut self) -> Option<Node> {
@@ -278,7 +281,10 @@ impl Parser<'_> {
             text.push_str(&self.s[run..self.pos]);
             match self.peek() {
                 None | Some(b'\n' | b'\r') => {
-                    self.report(start..start + 1, "string is not closed before the line ends");
+                    self.report(
+                        start..start + 1,
+                        "string is not closed before the line ends",
+                    );
                     return text;
                 }
                 Some(b'"') => {
@@ -359,10 +365,7 @@ impl Parser<'_> {
         if let Some(c) = char::from_u32(unit) {
             text.push(c);
         } else {
-            self.report(
-                at..self.pos,
-                "a lone surrogate escape is read as U+FFFD",
-            );
+            self.report(at..self.pos, "a lone surrogate escape is read as U+FFFD");
             text.push('\u{fffd}');
         }
     }
@@ -384,7 +387,10 @@ impl Parser<'_> {
                     break;
                 }
                 Some(b',') => {
-                    self.report(self.pos..self.pos + 1, "a value is missing before this comma");
+                    self.report(
+                        self.pos..self.pos + 1,
+                        "a value is missing before this comma",
+                    );
                     self.pos += 1;
                     continue;
                 }
@@ -539,8 +545,9 @@ mod tests {
 
     #[test]
     fn a_valid_document_has_no_diagnostics() {
-        let (nodes, diagnostics) =
-            parse(" {\"a\": [1, -2.5e3, true, false, null, \"x\\n\\u00e9\\ud83d\\ude00\"], \"a\": {}} ");
+        let (nodes, diagnostics) = parse(
+            " {\"a\": [1, -2.5e3, true, false, null, \"x\\n\\u00e9\\ud83d\\ude00\"], \"a\": {}} ",
+        );
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(nodes.len(), 1);
         let object = &nodes[0];
@@ -557,21 +564,45 @@ mod tests {
 
     #[test]
     fn errors_are_reported_and_recovered_from() {
-        assert_eq!(messages(""), ["a JSON text holds one value; this one has none"]);
+        assert_eq!(
+            messages(""),
+            ["a JSON text holds one value; this one has none"]
+        );
         assert_eq!(messages("[1,]"), ["trailing comma is ignored"]);
-        assert_eq!(messages("[1 2]"), ["a comma is missing between array values"]);
-        assert_eq!(messages("{\"a\" 1}"), ["a colon is missing after the member name"]);
-        assert_eq!(messages("[1} "), ["array is not closed", "text after the top-level value is ignored"]);
-        assert_eq!(messages("\"abc"), ["string is not closed before the line ends"]);
+        assert_eq!(
+            messages("[1 2]"),
+            ["a comma is missing between array values"]
+        );
+        assert_eq!(
+            messages("{\"a\" 1}"),
+            ["a colon is missing after the member name"]
+        );
+        assert_eq!(
+            messages("[1} "),
+            [
+                "array is not closed",
+                "text after the top-level value is ignored"
+            ]
+        );
+        assert_eq!(
+            messages("\"abc"),
+            ["string is not closed before the line ends"]
+        );
         assert_eq!(messages("[nope]").len(), 1);
         assert_eq!(messages("[@@ 1]"), ["unexpected text is skipped"]);
         assert_eq!(messages("01"), ["this is not a number as JSON writes them"]);
-        assert_eq!(messages("\"\\ud800\""), ["a lone surrogate escape is read as U+FFFD"]);
+        assert_eq!(
+            messages("\"\\ud800\""),
+            ["a lone surrogate escape is read as U+FFFD"]
+        );
         assert_eq!(
             messages("{1: 2, \"a\": 3}"),
             ["a member name must be a string; this member is skipped"]
         );
-        assert_eq!(messages("1 2"), ["text after the top-level value is ignored"]);
+        assert_eq!(
+            messages("1 2"),
+            ["text after the top-level value is ignored"]
+        );
     }
 
     #[test]

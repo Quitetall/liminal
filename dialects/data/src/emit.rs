@@ -180,17 +180,14 @@ fn member_value(
     indent: Option<usize>,
 ) {
     let values = out.content_children(member);
-    match values.first() {
-        Some(value) => {
-            if values.len() > 1 {
-                out.lose(member, "only the first value of a member is written");
-            }
-            json(out, buf, *value, indent);
+    if let Some(value) = values.first() {
+        if values.len() > 1 {
+            out.lose(member, "only the first value of a member is written");
         }
-        None => {
-            out.lose(member, "a member with no value is written as null");
-            buf.push_str("null");
-        }
+        json(out, buf, *value, indent);
+    } else {
+        out.lose(member, "a member with no value is written as null");
+        buf.push_str("null");
     }
 }
 
@@ -244,9 +241,7 @@ fn cell(out: &mut Emission<'_>, value: Option<NodeRef<'_>>, member: NodeRef<'_>)
             json(out, &mut buf, value, None);
             buf
         }
-        _ => value
-            .literal()
-            .map_or_else(|| value.text(), str::to_owned),
+        _ => value.literal().map_or_else(|| value.text(), str::to_owned),
     }
 }
 
@@ -318,7 +313,10 @@ impl Emitter for CsvEmitter {
             [] => return,
             [root] if root.is(ARRAY) => (*root, out.content_children(*root)),
             [first, ..] => {
-                out.lose(*first, "values that are not in one array are written as rows");
+                out.lose(
+                    *first,
+                    "values that are not in one array are written as rows",
+                );
                 (*first, roots.clone())
             }
         };
@@ -345,8 +343,7 @@ impl Emitter for CsvEmitter {
             placed.push(used);
         }
         let uniform = rows.windows(2).all(|pair| {
-            pair[0].len() == pair[1].len()
-                && pair[0].iter().zip(&pair[1]).all(|(a, b)| a.0 == b.0)
+            pair[0].len() == pair[1].len() && pair[0].iter().zip(&pair[1]).all(|(a, b)| a.0 == b.0)
         });
         if !uniform {
             out.lose(

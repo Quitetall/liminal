@@ -51,7 +51,11 @@ fn diagnostics(dialect: &'static dyn Dialect, text: &str) -> Vec<String> {
 fn csv_round_trip(text: &str) {
     let canonical = lossless(&Csv, text, &Csv);
     let json = lossless(&Csv, text, &Json);
-    assert_eq!(lossless(&Json, &json, &Csv), canonical, "{text:?} via {json}");
+    assert_eq!(
+        lossless(&Json, &json, &Csv),
+        canonical,
+        "{text:?} via {json}"
+    );
     assert_eq!(lossless(&Csv, &canonical, &Csv), canonical, "idempotent");
 }
 
@@ -105,7 +109,8 @@ fn json_to_csv_to_json_is_the_canonical_json() {
 
 #[test]
 fn json_is_written_canonically() {
-    let text = r#" {"name":"x","list":[1,-2.5e3,true,false,null,{}],"empty":[],"s":"q\"\\\u0001é"} "#;
+    let text =
+        r#" {"name":"x","list":[1,-2.5e3,true,false,null,{}],"empty":[],"s":"q\"\\\u0001é"} "#;
     assert_eq!(
         lossless(&Json, text, &Json),
         "{\n  \"name\": \"x\",\n  \"list\": [\n    1,\n    -2.5e3,\n    true,\n    false,\n    null,\n    {}\n  ],\n  \"empty\": [],\n  \"s\": \"q\\\"\\\\\\u0001é\"\n}\n"
@@ -220,17 +225,32 @@ fn the_examples_render_from_the_graph() {
         assert!(!page.fallback_used);
         assert!(page.unrendered.is_empty(), "{:?}", page.unrendered);
         assert_eq!(page.html, golden, "{name}");
-        assert_eq!(dialect.parse(text).html(&|_, _| None, &liminal_dialect::Results::none()), golden);
+        assert_eq!(
+            dialect
+                .parse(text)
+                .html(&|_, _| None, &liminal_dialect::Results::none()),
+            golden
+        );
     }
 }
 
 #[test]
 fn scalars_and_lists_render() {
     let registry = registry();
-    let html = |text: &str| pipeline::html(&registry, &Json, "x.json", text).unwrap().html;
+    let html = |text: &str| {
+        pipeline::html(&registry, &Json, "x.json", text)
+            .unwrap()
+            .html
+    };
     assert_eq!(html("\"a<b\""), "<p>a&lt;b</p>\n");
-    assert_eq!(html("[1, [true]]"), "<ol>\n<li>1</li>\n<li><ol>\n<li>true</li>\n</ol>\n</li>\n</ol>\n");
-    assert_eq!(html("{\"k\": null}"), "<dl>\n<dt>k</dt>\n<dd>null</dd>\n</dl>\n");
+    assert_eq!(
+        html("[1, [true]]"),
+        "<ol>\n<li>1</li>\n<li><ol>\n<li>true</li>\n</ol>\n</li>\n</ol>\n"
+    );
+    assert_eq!(
+        html("{\"k\": null}"),
+        "<dl>\n<dt>k</dt>\n<dd>null</dd>\n</dl>\n"
+    );
     assert_eq!(html(""), "");
 }
 
@@ -241,8 +261,14 @@ fn kind_ids_do_not_collide() {
 
 #[test]
 fn canonical_is_the_emitter_output() {
-    assert_eq!(Csv.parse(PEOPLE_CSV).canonical().as_deref(), Some(PEOPLE_CSV));
-    assert_eq!(Json.parse(PEOPLE_JSON).canonical().as_deref(), Some(PEOPLE_JSON));
+    assert_eq!(
+        Csv.parse(PEOPLE_CSV).canonical().as_deref(),
+        Some(PEOPLE_CSV)
+    );
+    assert_eq!(
+        Json.parse(PEOPLE_JSON).canonical().as_deref(),
+        Some(PEOPLE_JSON)
+    );
 }
 
 /// A field: plain text, or text that needs quoting.

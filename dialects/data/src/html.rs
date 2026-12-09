@@ -112,13 +112,11 @@ impl HtmlBackend for DataHtml {
                 member_value(page, node);
                 page.out.push_str("</dd>\n");
             }
-            BOOL => page
-                .out
-                .push_str(if node.bool_attr("value") == Some(true) {
-                    "true"
-                } else {
-                    "false"
-                }),
+            BOOL => page.out.push_str(if node.bool_attr("value") == Some(true) {
+                "true"
+            } else {
+                "false"
+            }),
             NULL => page.out.push_str("null"),
             _ => page.children(node),
         }
