@@ -5,7 +5,11 @@
 //! Any other block (a heading, a list item, a quote, a code block) is
 //! written as its text in a paragraph of its own; any other inline node is
 //! written as its text. Those kinds are reported as lost by the coverage
-//! check, so the emitter reports only what that check cannot see.
+//! check, so the emitter reports only what that check cannot see: a hard
+//! break, and paragraph content that does not read back as written. A
+//! `text@1` graph has no line ending, NUL or line-final space or tab in a
+//! literal, no empty line and no break at the end of a paragraph, so those
+//! are reported when another graph has them.
 
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
@@ -53,17 +57,100 @@ enum Step<'v> {
     End,
 }
 
-/// Paragraphs as they are written, joined by blank lines.
-#[derive(Default)]
-struct Writer {
-    text: String,
-    paragraph: String,
+/// What was last written to the paragraph being written.
+#[derive(Clone, Copy)]
+enum Last<'v> {
+    /// Nothing: the paragraph is empty.
+    Start,
+    /// A non-empty literal; `lost` if a loss was already reported for it.
+    Literal { node: NodeRef<'v>, lost: bool },
+    /// The text of a node the coverage check reports as lost.
+    Other,
+    /// A line break.
+    Break(NodeRef<'v>),
 }
 
-impl Writer {
+/// Paragraphs as they are written, joined by blank lines.
+struct Writer<'v> {
+    text: String,
+    paragraph: String,
+    last: Last<'v>,
+}
+
+impl<'v> Writer<'v> {
+    fn new() -> Self {
+        Self {
+            text: String::new(),
+            paragraph: String::new(),
+            last: Last::Start,
+        }
+    }
+
+    /// Write a literal, reporting what in it does not read back as
+    /// written.
+    fn literal(&mut self, node: NodeRef<'v>, text: &str, out: &mut Emission<'_>) {
+        if text.is_empty() {
+            return;
+        }
+        let mut lost = false;
+        if text.contains(['\n', '\r']) {
+            out.lose(
+                node,
+                "a line ending inside a literal is written as a line break",
+            );
+            lost = true;
+        }
+        if text.contains('\0') {
+            out.lose(node, "NUL is written as U+FFFD");
+            lost = true;
+        }
+        self.paragraph.push_str(text);
+        self.last = Last::Literal { node, lost };
+    }
+
+    /// Write the text of a node the coverage check reports as lost.
+    fn other(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.paragraph.push_str(text);
+            self.last = Last::Other;
+        }
+    }
+
+    /// Report spaces or tabs that end the current line, which reading the
+    /// text back drops.
+    fn end_line(&self, out: &mut Emission<'_>) {
+        if let Last::Literal { node, lost: false } = self.last
+            && self.paragraph.ends_with([' ', '\t'])
+        {
+            out.lose(node, "spaces and tabs at the end of a line are dropped");
+        }
+    }
+
+    /// Write a line break.
+    fn line_break(&mut self, node: NodeRef<'v>, out: &mut Emission<'_>) {
+        self.end_line(out);
+        if node.kind() == HARD_BREAK {
+            out.lose(node, "a hard line break is written as a plain line break");
+        } else if matches!(self.last, Last::Start | Last::Break(_)) {
+            out.lose(
+                node,
+                "a line break with no text before it on its line is dropped or splits the paragraph",
+            );
+        }
+        self.paragraph.push('\n');
+        self.last = Last::Break(node);
+    }
+
     /// End the paragraph being written. Blank lines and blank paragraphs
     /// are left for [`normalize`] to fold.
-    fn end(&mut self) {
+    fn end(&mut self, out: &mut Emission<'_>) {
+        self.end_line(out);
+        if let Last::Break(node) = self.last
+            && node.kind() != HARD_BREAK
+        {
+            out.lose(node, "a line break at the end of a paragraph is dropped");
+        }
+        self.last = Last::Start;
         if self.paragraph.is_empty() {
             return;
         }
@@ -81,7 +168,7 @@ impl Emitter for TextEmitter {
     }
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
-        let mut writer = Writer::default();
+        let mut writer = Writer::new();
         let mut stack: Vec<Step<'_>> = out
             .content_children(document)
             .into_iter()
@@ -91,45 +178,39 @@ impl Emitter for TextEmitter {
         while let Some(step) = stack.pop() {
             let node = match step {
                 Step::End => {
-                    writer.end();
+                    writer.end(out);
                     continue;
                 }
                 Step::Node(node) => node,
             };
             if let Some(text) = node.literal() {
-                writer.paragraph.push_str(text);
+                writer.literal(node, text, out);
                 continue;
             }
             if let Some((_, text)) = out.region_text(node) {
-                writer.end();
-                writer.paragraph.push_str(text);
-                writer.end();
+                writer.end(out);
+                writer.other(text);
+                writer.end(out);
                 continue;
             }
             match node.kind() {
-                SOFT_BREAK => writer.paragraph.push('\n'),
-                HARD_BREAK => {
-                    out.lose(node, "a hard line break is written as a plain line break");
-                    writer.paragraph.push('\n');
-                }
-                CODE | HTML_INLINE => {
-                    writer.paragraph.push_str(node.own_literal().unwrap_or(""));
-                }
+                SOFT_BREAK | HARD_BREAK => writer.line_break(node, out),
+                CODE | HTML_INLINE => writer.other(node.own_literal().unwrap_or("")),
                 CODE_BLOCK | HTML_BLOCK => {
-                    writer.end();
-                    writer.paragraph.push_str(node.own_literal().unwrap_or(""));
-                    writer.end();
+                    writer.end(out);
+                    writer.other(node.own_literal().unwrap_or(""));
+                    writer.end(out);
                 }
-                THEMATIC_BREAK => writer.end(),
+                THEMATIC_BREAK => writer.end(out),
                 PARAGRAPH | HEADING | LIST | ITEM | BLOCK_QUOTE => {
-                    writer.end();
+                    writer.end(out);
                     stack.push(Step::End);
                     stack.extend(out.content_children(node).into_iter().rev().map(Step::Node));
                 }
                 _ => stack.extend(out.content_children(node).into_iter().rev().map(Step::Node)),
             }
         }
-        writer.end();
+        writer.end(out);
         out.text.push_str(&normalize(&writer.text));
     }
 }

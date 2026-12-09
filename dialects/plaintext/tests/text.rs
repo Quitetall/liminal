@@ -215,6 +215,58 @@ fn a_text_graph_is_paragraphs_of_lines_and_breaks() {
     assert_eq!(first, ["literal", "soft-break", "literal"]);
 }
 
+/// The notes `losses` reports, without the kind losses.
+fn notes(losses: &[String]) -> Vec<&str> {
+    losses
+        .iter()
+        .filter(|loss| loss.contains(": "))
+        .map(String::as_str)
+        .collect()
+}
+
+#[test]
+fn literal_text_that_does_not_read_back_is_reported() {
+    let registry = registry();
+    // A blank line inside a literal reads back as a paragraph break.
+    let (text, losses) = emit(&registry, &CommonMark, "e&#10;&#10;f", &Text);
+    assert_eq!(text, "e\n\nf\n");
+    assert_eq!(
+        notes(&losses),
+        ["literal: a line ending inside a literal is written as a line break"]
+    );
+    // A lone CR inside a literal reads back as a line break.
+    let (text, losses) = emit(&registry, &CommonMark, "c&#13;d", &Text);
+    assert_eq!(text, "c\nd\n");
+    assert_eq!(
+        notes(&losses),
+        ["literal: a line ending inside a literal is written as a line break"]
+    );
+    // A space that ends a line, before a soft break or at the end of the
+    // paragraph, is dropped.
+    for source in ["a&#32;&#32;\nb", "a\nb&#32;", "a&#9;"] {
+        let (_, losses) = emit(&registry, &CommonMark, source, &Text);
+        assert_eq!(
+            notes(&losses),
+            ["literal: spaces and tabs at the end of a line are dropped"],
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn literals_that_read_back_report_nothing() {
+    let registry = registry();
+    for source in ["a &amp; b\nc", "a&#32;b", "&#32; a\nb", "a\\\nb"] {
+        let (_, losses) = emit(&registry, &CommonMark, source, &Text);
+        assert!(
+            losses
+                .iter()
+                .all(|loss| !loss.starts_with("literal") && !loss.starts_with("soft-break")),
+            "{source:?}: {losses:?}"
+        );
+    }
+}
+
 fn texty() -> impl Strategy<Value = String> {
     proptest::collection::vec(
         prop_oneof![
