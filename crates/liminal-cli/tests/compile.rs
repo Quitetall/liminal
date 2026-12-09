@@ -290,7 +290,9 @@ fn examples_render_from_the_graph_without_falling_back() {
     let mut rendered = Vec::new();
     for path in files {
         let name = path.strip_prefix(&root).unwrap().as_str().to_owned();
-        let Some((dialect, _)) = registry.for_file_name_or_fallback(&name) else {
+        // A file no dialect claims, such as hello.md's expected HTML, is
+        // not an example of any dialect.
+        let Some((dialect, false)) = registry.for_file_name_or_fallback(&name) else {
             continue;
         };
         if dialect.schemas().is_empty() {
