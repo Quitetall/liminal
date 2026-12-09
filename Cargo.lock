@@ -818,7 +818,11 @@ dependencies = [
 name = "liminal-plaintext"
 version = "0.0.0"
 dependencies = [
+ "liminal-commonmark",
  "liminal-dialect",
+ "liminal-id",
+ "liminal-prose",
+ "proptest",
 ]
 
 [[package]]

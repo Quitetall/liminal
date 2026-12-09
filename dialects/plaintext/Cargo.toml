@@ -11,6 +11,12 @@ publish.workspace = true
 
 [dependencies]
 liminal-dialect.workspace = true
+liminal-prose.workspace = true
+
+[dev-dependencies]
+liminal-commonmark.workspace = true
+liminal-id.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true
