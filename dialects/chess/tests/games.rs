@@ -243,3 +243,39 @@ fn games_that_reach_the_same_position_share_its_node() {
         2
     );
 }
+
+/// Variations nest at most 128 deep. A deeper one is read, up to its
+/// closing parenthesis, as unknown text, and the file gets one diagnostic.
+#[test]
+fn variations_deeper_than_the_cap_are_read_as_text() {
+    fn depth(node: &Node) -> usize {
+        node.children.iter().map(depth).max().map_or(0, |d| d + 1)
+    }
+    let deep = format!("1. e4 {} e5 *", "(1. d4 ".repeat(200) + &")".repeat(200));
+    let document = parse_pgn(&deep);
+    let messages: Vec<&str> = document
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(messages, ["nesting deeper than 128 levels is read as text"]);
+    // Game, main line, 128 variations, then the unknown text.
+    assert_eq!(depth(&document.nodes[0]), 130);
+    let mut line = main_line(&document.nodes[0]);
+    while let Some(inner) = line
+        .children
+        .iter()
+        .find(|child| matches!(child.kind, Kind::Line { .. }))
+    {
+        line = inner;
+    }
+    let unknown = line.children.last().expect("the deepest line has text");
+    let Kind::Unknown(text) = &unknown.kind else {
+        panic!("expected unknown text, got {unknown:?}");
+    };
+    assert_eq!(text, &("(1. d4 ".repeat(72) + &")".repeat(72)));
+    // The main line goes on after the deep variation closes.
+    let played = moves(main_line(&document.nodes[0]));
+    assert_eq!(played.len(), 2);
+    assert!(played.iter().all(|m| m.played.is_some()));
+}

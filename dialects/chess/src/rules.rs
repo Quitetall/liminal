@@ -253,6 +253,15 @@ impl Position {
         self.board.fullmove_number()
     }
 
+    /// Every legal move, in UCI notation, in the rules engine's order.
+    #[must_use]
+    pub fn legal_uci(&self) -> Vec<String> {
+        self.legal_moves()
+            .into_iter()
+            .map(|(piece, mv)| self.uci(piece, mv))
+            .collect()
+    }
+
     fn legal_moves(&self) -> Vec<(Piece, Move)> {
         let mut moves = Vec::new();
         self.board.generate_moves(|piece_moves| {

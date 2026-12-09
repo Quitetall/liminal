@@ -567,6 +567,7 @@ dependencies = [
  "liminal-effect",
  "liminal-hir",
  "liminal-id",
+ "proptest",
  "serde_json",
 ]
 

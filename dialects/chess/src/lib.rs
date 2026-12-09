@@ -8,6 +8,7 @@
 //!
 //! The rules engine is behind [`rules::Position`], the only place it is named.
 
+mod emit;
 mod fen;
 mod graph_render;
 mod pgn;
@@ -21,9 +22,11 @@ use liminal_dialect::{
     Request, SourceBasis, SyntaxNode, lower_tree,
 };
 
+pub use emit::{FEN_EMITTER, FenEmitter, PGN_EMITTER, PgnEmitter};
 pub use graph_render::{CHESS_HTML, ChessHtml};
 pub use rules::Played;
 
+use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, RelationDecl, Role, Schema};
 
 const fn attr(name: &'static str, ty: AttrType, required: bool) -> AttrDecl {
@@ -456,6 +459,10 @@ impl Dialect for Pgn {
     fn schemas(&self) -> &'static [&'static Schema] {
         &SCHEMAS
     }
+
+    fn emitter(&self) -> Option<&'static dyn Emitter> {
+        Some(&PGN_EMITTER)
+    }
 }
 
 /// The `chess.fen@1` dialect.
@@ -485,5 +492,9 @@ impl Dialect for Fen {
 
     fn schemas(&self) -> &'static [&'static Schema] {
         &SCHEMAS
+    }
+
+    fn emitter(&self) -> Option<&'static dyn Emitter> {
+        Some(&FEN_EMITTER)
     }
 }

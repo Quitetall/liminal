@@ -20,6 +20,7 @@ liminal-commonmark.workspace = true
 liminal-dialect.workspace = true
 liminal-hir.workspace = true
 liminal-id.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

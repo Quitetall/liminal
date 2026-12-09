@@ -12,7 +12,7 @@ use liminal_dialect::view::{NodeRef, RelationRef};
 use liminal_dialect::{Found, HirValue};
 use serde_json::{Map, Value};
 
-use crate::render::{STYLE, board, escape, nag_glyph, write_evaluation};
+use crate::render::{MAX_VARIATION_DEPTH, STYLE, board, escape, nag_glyph, write_evaluation};
 
 const GAME: &str = "chess.game";
 const TAG: &str = "chess.tag";
@@ -145,7 +145,7 @@ fn game(node: NodeRef<'_>, out: &mut String) {
     for child in node.children() {
         match child.kind() {
             LINE => {
-                line(child, out);
+                line(child, 0, out);
                 wrote_line = true;
                 // A last move that was not played clears the board.
                 if let Some(last_move) = child.children().rev().find(|item| item.is(MOVE)) {
@@ -170,7 +170,7 @@ fn game(node: NodeRef<'_>, out: &mut String) {
     out.push_str("</section>\n");
 }
 
-fn line(line_node: NodeRef<'_>, out: &mut String) {
+fn line(line_node: NodeRef<'_>, depth: usize, out: &mut String) {
     let mut need_number = true;
     let mut first = true;
     for item in line_node.children() {
@@ -216,7 +216,9 @@ fn line(line_node: NodeRef<'_>, out: &mut String) {
             }
             LINE => {
                 out.push_str("<span class=\"chess-variation\">(");
-                line(item, out);
+                if depth < MAX_VARIATION_DEPTH {
+                    line(item, depth + 1, out);
+                }
                 out.push_str(")</span>");
                 need_number = true;
             }

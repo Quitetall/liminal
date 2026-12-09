@@ -9,6 +9,7 @@
 use std::ops::Range;
 
 use liminal_dialect::Diagnostic;
+use liminal_dialect::limits::{MAX_NESTING, NESTING_MESSAGE};
 
 use crate::rules::Position;
 use crate::{Kind, MoveData, Node};
@@ -45,6 +46,8 @@ struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
     diagnostics: Vec<Diagnostic>,
+    /// Whether a variation nested too deep has been reported.
+    reported_nesting: bool,
 }
 
 /// Parse a PGN file into its games.
@@ -54,6 +57,7 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
         bytes: source.as_bytes(),
         at: if source.starts_with('\u{feff}') { 3 } else { 0 },
         diagnostics: Vec::new(),
+        reported_nesting: false,
     };
     let mut games = Vec::new();
     loop {
@@ -285,6 +289,10 @@ impl Parser<'_> {
                     let node = self.rest_of_line(Kind::Escape);
                     stack[frame_index].items.push(node);
                 }
+                b'(' if stack.len() > MAX_NESTING => {
+                    let node = self.too_deep();
+                    stack[frame_index].items.push(node);
+                }
                 b'(' => {
                     self.at += 1;
                     let frame = &stack[frame_index];
@@ -396,26 +404,72 @@ impl Parser<'_> {
         }
     }
 
+    /// A variation at `(` that would nest deeper than [`MAX_NESTING`]: the
+    /// text up to its matching `)` (or the next game's first tag, or the end
+    /// of the file) is one unknown node. Parentheses inside comments are not
+    /// counted. The first one in a file is reported.
+    fn too_deep(&mut self) -> Node {
+        let start = self.at;
+        let mut depth = 0usize;
+        while let Some(&byte) = self.bytes.get(self.at) {
+            match byte {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.at += 1;
+                        break;
+                    }
+                }
+                b'{' => {
+                    let close = self.bytes[self.at..].iter().position(|&b| b == b'}');
+                    self.at = close.map_or(self.bytes.len(), |n| self.at + n);
+                    continue;
+                }
+                b'[' if self.at_line_start() => break,
+                _ => {}
+            }
+            self.at += 1;
+        }
+        if !self.reported_nesting {
+            self.reported_nesting = true;
+            self.report(start..start + 1, NESTING_MESSAGE.to_owned());
+        }
+        Self::leaf(
+            Kind::Unknown(self.source[start..self.at].to_owned()),
+            start..self.at,
+        )
+    }
+
     /// A movetext word: a move number, a move, or both glued together.
     fn word(&mut self, frame: &mut Frame, start: usize) {
         let end = self.at;
         let word = &self.source[start..end];
-        let digits = word.bytes().take_while(u8::is_ascii_digit).count();
-        let dots = word[digits..].bytes().take_while(|&b| b == b'.').count();
+        let san_end = start + word.trim_end_matches(['!', '?']).len();
+        // Move numbers before the move, as in `12.`, `12...`, `1.2.` and a
+        // bare `12`, and stray dots, as in `1 ... e5`.
         let mut move_start = start;
-        if digits > 0 && (dots > 0 || digits == word.len()) {
-            move_start += digits + dots;
-        } else if digits == 0 && dots == word.len() {
-            // Stray dots, as in `1 ... e5`.
-            move_start = end;
+        while move_start < san_end {
+            let rest = &self.source[move_start..san_end];
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let dots = rest[digits..].bytes().take_while(|&b| b == b'.').count();
+            if digits > 0 && (dots > 0 || digits == rest.len()) {
+                move_start += digits + dots;
+            } else if digits == 0 && dots > 0 && dots == rest.len() {
+                move_start = san_end;
+            } else {
+                break;
+            }
         }
-        if move_start >= end {
+        let written = &self.source[move_start..san_end];
+        let suffix = &self.source[san_end..end];
+        if written.is_empty() {
+            // A suffix on its own, as in `Nc6 ?!`, annotates the move before.
+            if !suffix.is_empty() {
+                frame.items.push(Self::suffix(suffix, san_end..end));
+            }
             return;
         }
-        let text = &self.source[move_start..end];
-        let san_len = text.trim_end_matches(['!', '?']).len();
-        let (written, suffix) = text.split_at(san_len);
-        let san_end = move_start + san_len;
 
         let mut played = None;
         if let Some(position) = &mut frame.position {
@@ -452,11 +506,17 @@ impl Parser<'_> {
         }
         frame.white = !frame.white;
         if !suffix.is_empty() {
-            let kind = match nag_of_suffix(suffix) {
-                Some(code) => Kind::Nag(code),
-                None => Kind::Unknown(suffix.to_owned()),
-            };
-            frame.items.push(Self::leaf(kind, san_end..end));
+            frame.items.push(Self::suffix(suffix, san_end..end));
         }
+    }
+
+    /// An annotation suffix such as `!?`: a NAG, or unknown text when no
+    /// NAG is written that way.
+    fn suffix(suffix: &str, span: Range<usize>) -> Node {
+        let kind = match nag_of_suffix(suffix) {
+            Some(code) => Kind::Nag(code),
+            None => Kind::Unknown(suffix.to_owned()),
+        };
+        Self::leaf(kind, span)
     }
 }
