@@ -624,3 +624,216 @@ impl<'v> RelationRef<'v> {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::collections::BTreeMap;
+
+    use liminal_graph::{NodeFlags, PayloadRef, Relation, RelationFlags, Target};
+    use liminal_hir::{
+        HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue, SourceBasis,
+        SourceRange, reserved,
+    };
+    use liminal_id::{ContentHash, JurisdictionKey, PathId, RevisionId, SourceId, TransactionId};
+    use liminal_revision::{BasisComponent, BasisPerspective, WorkspaceBasis};
+
+    use super::{GraphView, ViewError};
+    use crate::{DerivedGraph, ResolveOptions, kind_id, resolve_with};
+
+    fn item(id: u32, kind: HirItemKind, attributes: &[(&str, HirValue)], children: &[u32]) -> HirItem {
+        HirItem {
+            id: HirId(id),
+            range: SourceRange {
+                start: u64::from(id),
+                end: u64::from(id) + 1,
+            },
+            kind,
+            attributes: attributes
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), value.clone()))
+                .collect(),
+            children: children.iter().copied().map(HirId).collect(),
+        }
+    }
+
+    fn node(name: &str) -> HirItemKind {
+        HirItemKind::NodeConstruction {
+            name: name.to_owned(),
+        }
+    }
+
+    fn literal(value: &str) -> HirItemKind {
+        HirItemKind::Literal {
+            value: value.to_owned(),
+        }
+    }
+
+    /// A small document: a paragraph with text and emphasis, a code block
+    /// with its own text, two evaluations of one shared position, and a
+    /// relation from the code block to the position.
+    pub(crate) fn sample(path: &str) -> DerivedGraph {
+        let shared = [
+            ("id", HirValue::String("pos:k".into())),
+            (reserved::SHARED, HirValue::Bool(true)),
+        ];
+        let relation = |source: u32, kind: &str, target: u32| HirItemKind::RelationConstruction {
+            source: HirReference::Resolved(HirId(source)),
+            kind: kind.to_owned(),
+            target: HirReference::Resolved(HirId(target)),
+        };
+        let items = vec![
+            item(0, node("paragraph"), &[], &[1, 2]),
+            item(1, literal("a "), &[], &[]),
+            item(2, node("emph"), &[], &[3]),
+            item(3, literal("b"), &[], &[]),
+            item(
+                4,
+                node("code-block"),
+                &[("info", HirValue::String("x".into()))],
+                &[5, 6],
+            ),
+            item(5, literal("code"), &[], &[]),
+            item(6, relation(4, "starts-from", 7), &[], &[]),
+            item(7, node("pos"), &shared, &[]),
+            item(8, node("eval"), &[("n", HirValue::Integer(1))], &[9]),
+            item(9, relation(8, "evaluates", 7), &[], &[]),
+            item(10, node("eval"), &[("n", HirValue::Integer(2))], &[11]),
+            item(11, relation(10, "evaluates", 7), &[], &[]),
+        ];
+        let source = SourceId::from_name(path);
+        let hash = ContentHash::of(path.as_bytes());
+        let basis = SourceBasis {
+            source,
+            content_hash: hash,
+        };
+        let hir = HirDocument {
+            basis: basis.clone(),
+            roots: [0, 4, 7, 8, 10].into_iter().map(HirId).collect(),
+            items,
+            source_map: liminal_hir::SourceMap {
+                basis,
+                annotations: Vec::new(),
+            },
+        };
+        let holder = PathId(path.into());
+        let workspace = WorkspaceBasis {
+            transaction: TransactionId::from_uuid(uuid::Uuid::nil()),
+            perspective: BasisPerspective::DurableOnly,
+            components: BTreeMap::from([(
+                JurisdictionKey::Path(holder.clone()),
+                BasisComponent::FileContent { path: holder, hash },
+            )]),
+        };
+        let options = ResolveOptions {
+            document_attributes: BTreeMap::from([(
+                reserved::PATH.to_owned(),
+                HirValue::String(path.to_owned()),
+            )]),
+        };
+        resolve_with(&hir, &workspace, &options).unwrap().graph
+    }
+
+    #[test]
+    fn a_view_reads_kinds_children_and_text() {
+        let graph = sample("a.md");
+        let view = GraphView::new(&graph).unwrap();
+        let document = view.document_at("a.md").unwrap();
+        let kinds: Vec<&str> = document.children().map(|c| c.kind()).collect();
+        assert_eq!(kinds, ["paragraph", "code-block", "pos", "eval", "eval"]);
+        let paragraph = document.children().next().unwrap();
+        assert_eq!(paragraph.text(), "a b");
+        assert_eq!(paragraph.own_literal(), Some("a "));
+        let emph = paragraph.children().nth(1).unwrap();
+        assert_eq!(emph.parent(), Some(paragraph));
+        assert_eq!(emph.document(), Some(document));
+        assert_eq!(emph.contains_index(paragraph), Some(1));
+        let code = document.children().nth(1).unwrap();
+        assert_eq!(code.own_literal(), Some("code"));
+        assert_eq!(code.str_attr("info"), Some("x"));
+        assert_eq!(code.children().rev().count(), 1);
+    }
+
+    #[test]
+    fn relations_are_found_both_ways_in_attach_order() {
+        let graph = sample("a.md");
+        let view = GraphView::new(&graph).unwrap();
+        let document = view.documents().next().unwrap();
+        let code = document.children().nth(1).unwrap();
+        let position = code.out("starts-from").next().unwrap().target();
+        assert!(position.is_shared());
+        assert_eq!(position.kind(), "pos");
+        let evaluations: Vec<i64> = position
+            .incoming("evaluates")
+            .map(|relation| relation.source().int_attr("n").unwrap())
+            .collect();
+        assert_eq!(evaluations, [1, 2]);
+        assert_eq!(position.incoming("nothing").count(), 0);
+        assert_eq!(code.outgoing().count(), 1);
+        assert!(position.provenance().is_some());
+    }
+
+    #[test]
+    fn documents_are_sorted_by_path() {
+        let mut graph = sample("b.md");
+        let other = sample("a.md");
+        graph.nodes.extend(other.nodes);
+        graph.relations.extend(other.relations);
+        graph.provenance.extend(other.provenance);
+        graph.nodes.sort_by_key(|n| n.id);
+        graph.relations.sort_by_key(|r| r.id);
+        let view = GraphView::new(&graph).unwrap();
+        let paths: Vec<&str> = view
+            .documents()
+            .map(|d| d.str_attr(reserved::PATH).unwrap())
+            .collect();
+        assert_eq!(paths, ["a.md", "b.md"]);
+    }
+
+    fn contains(graph: &DerivedGraph, from: usize, to: usize, index: &str, id: u8) -> Relation {
+        Relation {
+            id: liminal_id::RelationId::from_uuid(uuid::Uuid::from_bytes([id; 16])),
+            source: graph.nodes[from].id,
+            target: Target::Node(graph.nodes[to].id),
+            kind: kind_id(reserved::CONTAINS),
+            payload: PayloadRef::Text(index.to_owned()),
+            revision: RevisionId(0),
+            flags: RelationFlags::default(),
+            requires: None,
+        }
+    }
+
+    #[test]
+    fn bad_graphs_are_refused() {
+        let base = sample("a.md");
+        let mut cyclic = base.clone();
+        let relation = contains(&cyclic, 1, 0, "0", 1);
+        let second = contains(&cyclic, 0, 1, "0", 2);
+        cyclic.relations = vec![relation, second];
+        assert!(matches!(GraphView::new(&cyclic), Err(ViewError::Cycle(_))));
+
+        let mut bad_index = base.clone();
+        let relation = contains(&bad_index, 0, 1, "first", 3);
+        bad_index.relations = vec![relation];
+        assert!(matches!(
+            GraphView::new(&bad_index),
+            Err(ViewError::ContainsIndex(_))
+        ));
+
+        let mut dangling = base.clone();
+        let mut relation = contains(&dangling, 0, 1, "0", 4);
+        relation.target = Target::Node(liminal_id::NodeId::from_uuid(uuid::Uuid::nil()));
+        dangling.relations = vec![relation];
+        assert!(matches!(
+            GraphView::new(&dangling),
+            Err(ViewError::Dangling(_))
+        ));
+
+        let mut payload = base;
+        payload.nodes[0].payload = PayloadRef::None;
+        assert!(payload.nodes[0].flags.contains(NodeFlags::DERIVED));
+        assert!(matches!(
+            GraphView::new(&payload),
+            Err(ViewError::Payload(..))
+        ));
+    }
+}

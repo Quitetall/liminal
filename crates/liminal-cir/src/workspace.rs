@@ -300,3 +300,121 @@ pub fn serialize_debug_v2(value: &DebugGraphV2) -> Result<Vec<u8>, String> {
     bytes.push(b'\n');
     Ok(bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    use liminal_hir::reserved;
+    use liminal_id::{ContentHash, IdentityGrade, PathId};
+    use liminal_source::SourceRange;
+
+    use super::*;
+    use crate::view::GraphView;
+    use crate::view::tests::sample;
+
+    fn basis(paths: &[&str]) -> WorkspaceBasis {
+        WorkspaceBasis {
+            transaction: liminal_id::TransactionId::from_uuid(Uuid::nil()),
+            perspective: liminal_revision::BasisPerspective::DurableOnly,
+            components: paths
+                .iter()
+                .map(|path| {
+                    let holder = PathId((*path).into());
+                    (
+                        JurisdictionKey::Path(holder.clone()),
+                        BasisComponent::FileContent {
+                            path: holder,
+                            hash: ContentHash::of(path.as_bytes()),
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    fn sources(paths: &[&str]) -> Vec<DebugSourceV2> {
+        paths
+            .iter()
+            .map(|path| DebugSourceV2 {
+                holder: JurisdictionKey::Path(PathId((*path).into())),
+                source: SourceBasis {
+                    source: SourceId::from_name(path),
+                    content_hash: ContentHash::of(path.as_bytes()),
+                },
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_shared_node_has_a_parent_in_each_document() {
+        let merged = merge(basis(&["a.md", "b.md"]), vec![sample("a.md"), sample("b.md")]);
+        assert_eq!(merged.conflicts, []);
+        let view = GraphView::new(&merged.graph).unwrap();
+        assert_eq!(view.documents().len(), 2);
+        let position = view.node(crate::shared_node_id("pos:k")).unwrap();
+        let parents: Vec<&str> = position
+            .parents()
+            .map(|parent| parent.str_attr(reserved::PATH).unwrap())
+            .collect();
+        assert_eq!(parents, ["a.md", "b.md"]);
+        assert_eq!(position.incoming("evaluates").count(), 4);
+    }
+
+    #[test]
+    fn a_differing_payload_is_a_conflict_and_the_first_wins() {
+        let a = sample("a.md");
+        let mut b = sample("b.md");
+        let id = crate::shared_node_id("pos:k");
+        let node = b.nodes.iter_mut().find(|n| n.id == id).unwrap();
+        node.payload = PayloadRef::Text(
+            r#"{"schema_version":1,"kind":{"node-construction":{"name":"pos"}},"attributes":{}}"#
+                .to_owned(),
+        );
+        let kept = a.nodes.iter().find(|n| n.id == id).unwrap().payload.clone();
+        let merged = merge(basis(&["a.md", "b.md"]), vec![a, b]);
+        assert_eq!(
+            merged.conflicts,
+            [MergeConflict::SharedPayloadDiffers {
+                node: id,
+                kept_source: SourceId::from_name("a.md"),
+            }]
+        );
+        let node = merged.graph.nodes.iter().find(|n| n.id == id).unwrap();
+        assert_eq!(node.payload, kept);
+    }
+
+    #[test]
+    fn added_links_are_read_by_the_view_and_written_in_v2() {
+        let paths = ["a.md", "b.md"];
+        let mut graph = merge(basis(&paths), vec![sample("a.md"), sample("b.md")]).graph;
+        let from = crate::document_node_id(SourceId::from_name("a.md"));
+        let to = crate::document_node_id(SourceId::from_name("b.md"));
+        let provenance = SourceProvenance {
+            source: SourceId::from_name("a.md"),
+            content_hash: ContentHash::of(b"a.md"),
+            range: SourceRange { start: 0, end: 1 },
+            identity_grade: IdentityGrade::Anchored,
+        };
+        add_relation(&mut graph, reserved::LINKS_TO, from, to, provenance.clone());
+        add_relation(&mut graph, "custom", from, to, provenance.clone());
+        add_relation(&mut graph, reserved::LINKS_TO, from, to, provenance);
+        assert!(graph.relations.windows(2).all(|w| w[0].id < w[1].id));
+        let view = GraphView::new(&graph).unwrap();
+        let a = view.node(from).unwrap();
+        assert_eq!(a.out(reserved::LINKS_TO).count(), 1);
+        assert_eq!(a.out("custom").next().unwrap().target().id(), to);
+
+        let debug = to_debug_v2(&graph, sources(&paths));
+        assert_eq!(validate_debug_graph_v2(&debug), Ok(()));
+        let bytes = serialize_debug_v2(&debug).unwrap();
+        assert_eq!(bytes, serialize_debug_v2(&debug).unwrap());
+        let back: DebugGraphV2 = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(back, debug);
+
+        let mut missing = debug.clone();
+        missing.sources.pop();
+        assert!(validate_debug_graph_v2(&missing).is_err());
+        let mut dangling = debug;
+        dangling.nodes.pop();
+        assert!(validate_debug_graph_v2(&dangling).is_err());
+    }
+}
