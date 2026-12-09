@@ -1010,7 +1010,7 @@ const HTML_BLOCK_TAGS: &[&str] = &[
 
 /// Whether `line` (starting at `<`) opens an HTML block of the given type
 /// (spec §4.6, start conditions 1 to 7).
-fn html_block_opens(line: &str, html_type: u8) -> bool {
+pub(crate) fn html_block_opens(line: &str, html_type: u8) -> bool {
     let b = line.as_bytes();
     match html_type {
         1 => ["script", "pre", "textarea", "style"].iter().any(|tag| {
@@ -1045,7 +1045,7 @@ fn html_block_opens(line: &str, html_type: u8) -> bool {
 }
 
 /// Whether `line` holds the end condition of an HTML block of type 1 to 5.
-fn html_block_closes(line: &str, html_type: u8) -> bool {
+pub(crate) fn html_block_closes(line: &str, html_type: u8) -> bool {
     match html_type {
         1 => {
             let lower = line.to_ascii_lowercase();

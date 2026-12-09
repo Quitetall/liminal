@@ -17,8 +17,9 @@ use liminal_prose::kinds::{
     LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
+use crate::blocks::{html_block_closes, html_block_opens};
 use crate::inlines::{self, RefMap, SourceMap};
-use crate::scan::{is_punct, is_unicode_ws, normalize_uri};
+use crate::scan::{escape_href, escape_html, is_punct, is_unicode_ws, normalize_uri};
 use crate::{Kind, Node};
 
 /// The text kind of the pipeline.
@@ -233,6 +234,8 @@ struct Context {
     single_line: bool,
     /// How many emphasis or link constructs enclose the run.
     depth: usize,
+    /// The run is inside a link's text, where links cannot be written.
+    in_link: bool,
     style: Style,
 }
 
@@ -434,44 +437,107 @@ impl Writer<'_, '_> {
     /// Write a sequence of blocks as lines. Blocks are separated by a blank
     /// line unless `tight` (the blocks of an item in a tight list). Runs of
     /// inline nodes among them are written as paragraphs.
+    ///
+    /// A block whose first line is indented (raw HTML can be) must not be
+    /// read as a continuation of a list just before it, so that list's items
+    /// are indented further than the block.
     fn blocks(&mut self, nodes: &[NodeRef<'_>], tight: bool) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut previous_list = None;
+        // Each block, or run of inline nodes, as a range of `nodes`.
+        let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
         let mut at = 0;
         while at < nodes.len() {
-            let node = nodes[at];
-            let lines = if is_inline(node) {
-                let run = nodes[at..].iter().take_while(|n| is_inline(**n)).count();
-                let lines = self.paragraph(node, &nodes[at..at + run]);
-                at += run;
-                previous_list = None;
-                lines
+            let run = if is_inline(nodes[at]) {
+                nodes[at..].iter().take_while(|n| is_inline(**n)).count()
             } else {
-                at += 1;
-                let (lines, list) = self.block(node, previous_list, tight);
+                1
+            };
+            groups.push(at..at + run);
+            at += run;
+        }
+        let is_list = |group: &std::ops::Range<usize>| {
+            group.len() == 1 && !is_inline(nodes[group.start]) && nodes[group.start].is(LIST)
+        };
+        let mut written: Vec<Option<Vec<String>>> = vec![None; groups.len()];
+        let mut out: Vec<String> = Vec::new();
+        let mut previous_list = None;
+        let mut previous_open = false;
+        for index in 0..groups.len() {
+            let group = groups[index].clone();
+            let lines = if is_list(&group) {
+                let indent = match groups.get(index + 1) {
+                    Some(next) if !is_list(next) => {
+                        let next_lines = self.group(nodes, next.clone(), tight);
+                        let indent = next_lines.first().map_or(0, |line| {
+                            line.chars()
+                                .take_while(|c| matches!(c, ' ' | '\t'))
+                                .map(|c| if c == '\t' { 4 } else { 1 })
+                                .sum()
+                        });
+                        written[index + 1] = Some(next_lines);
+                        indent
+                    }
+                    _ => 0,
+                };
+                let (lines, list) = self.list(nodes[group.start], previous_list, indent + 1);
                 previous_list = list;
                 lines
+            } else {
+                previous_list = None;
+                match written[index].take() {
+                    Some(lines) => lines,
+                    None => self.group(nodes, group.clone(), tight),
+                }
             };
             if lines.is_empty() {
                 continue;
             }
-            if !out.is_empty() && !tight {
+            if !out.is_empty() && !tight && !previous_open {
                 out.push(String::new());
             }
             out.extend(lines);
+            previous_open = group.len() == 1 && self.ends_open(nodes[group.start]);
         }
         out
     }
 
-    /// Write one block. `previous_list` is the kind and marker of the list
-    /// written just before it, if any; a list written now returns its own.
-    fn block(
+    /// Whether `node` ends inside an HTML block that only its container's
+    /// end closes (kinds 1 to 5 without their end condition), in a list
+    /// item, where it would take in the blank line written after it.
+    fn ends_open(&self, node: NodeRef<'_>) -> bool {
+        if node.is(LIST) || node.is(ITEM) {
+            return self
+                .emission
+                .content_children(node)
+                .last()
+                .is_some_and(|last| self.ends_open(*last));
+        }
+        if !node.is(HTML_BLOCK) {
+            return false;
+        }
+        let html = node.own_literal().unwrap_or("");
+        let first = html.split('\n').next().unwrap_or("");
+        let first = first.trim_start_matches(' ');
+        if !first.starts_with('<') {
+            return false;
+        }
+        (1..=5)
+            .find(|&kind| html_block_opens(first, kind))
+            .is_some_and(|kind| !html.split('\n').any(|line| html_block_closes(line, kind)))
+    }
+
+    /// Write one block, or one run of inline nodes as a paragraph, other
+    /// than a list.
+    fn group(
         &mut self,
-        node: NodeRef<'_>,
-        previous_list: Option<(bool, char)>,
+        nodes: &[NodeRef<'_>],
+        group: std::ops::Range<usize>,
         tight: bool,
-    ) -> (Vec<String>, Option<(bool, char)>) {
-        let lines = match node.kind() {
+    ) -> Vec<String> {
+        let node = nodes[group.start];
+        if is_inline(node) {
+            return self.paragraph(node, &nodes[group]);
+        }
+        match node.kind() {
             PARAGRAPH => {
                 let children = self.emission.content_children(node);
                 self.paragraph(node, &children)
@@ -498,13 +564,12 @@ impl Writer<'_, '_> {
                         .collect()
                 }
             }
-            LIST => return self.list(node, previous_list),
+            LIST => self.list(node, None, 0).0,
             _ => {
                 let children = self.emission.content_children(node);
                 self.blocks(&children, tight)
             }
-        };
-        (lines, None)
+        }
     }
 
     /// Write inline nodes as a paragraph.
@@ -516,19 +581,31 @@ impl Writer<'_, '_> {
         Self::continuation_lines(&text)
     }
 
-    /// Split inline text into lines, indenting continuation lines that
-    /// could otherwise start a block.
+    /// Split a paragraph's inline text into lines, indenting continuation
+    /// lines that could otherwise start a block.
+    ///
+    /// A first line that starts with raw HTML that would open an HTML block
+    /// is put after an unused link reference definition, `[//]: #`, so that
+    /// it is a paragraph continuation instead. Every link is written inline
+    /// and every bracket in text is escaped, so the definition is never
+    /// used.
     fn continuation_lines(text: &str) -> Vec<String> {
-        text.split('\n')
-            .enumerate()
-            .map(|(index, line)| {
-                if index > 0 && needs_indent(line) {
-                    format!("    {line}")
-                } else {
-                    line.to_owned()
-                }
-            })
-            .collect()
+        let mut lines = Vec::new();
+        if text.starts_with('<') {
+            let first = text.split('\n').next().unwrap_or("");
+            if (1..=7).any(|kind| html_block_opens(first, kind)) {
+                lines.push("[//]: #".to_owned());
+            }
+        }
+        let after_definition = !lines.is_empty();
+        lines.extend(text.split('\n').enumerate().map(|(index, line)| {
+            if (index > 0 || after_definition) && needs_indent(line) {
+                format!("    {line}")
+            } else {
+                line.to_owned()
+            }
+        }));
+        lines
     }
 
     fn heading(&mut self, node: NodeRef<'_>) -> Vec<String> {
@@ -615,10 +692,14 @@ impl Writer<'_, '_> {
         html.split('\n').map(str::to_owned).collect()
     }
 
+    /// Write a list. `previous` is the kind and marker of a list written
+    /// just before it, which this one must not continue. Item content is
+    /// indented at least `width` columns where the marker allows.
     fn list(
         &mut self,
         node: NodeRef<'_>,
         previous: Option<(bool, char)>,
+        width: usize,
     ) -> (Vec<String>, Option<(bool, char)>) {
         let ordered = node.bool_attr("ordered") == Some(true);
         let tight = node.bool_attr("tight") != Some(false);
@@ -656,7 +737,7 @@ impl Writer<'_, '_> {
                     previous != Some((false, c))
                         && bodies.iter().all(|body| match body.first() {
                             Some(first) if !starts_with_space(body) => {
-                                !is_thematic(&format!("{c} {first}"))
+                                !is_thematic(&format!("{c}{first}"))
                             }
                             _ => true,
                         })
@@ -685,24 +766,28 @@ impl Writer<'_, '_> {
             } else {
                 marker.to_string()
             };
-            if index > 0 && !tight {
+            if index > 0 && !tight && !self.ends_open(items[index - 1]) {
                 out.push(String::new());
             }
-            let indent = " ".repeat(label.len() + 1);
             let mut lines = body.into_iter();
-            let rest_from_first = match lines.as_slice().first() {
+            // One to four spaces after the marker; an item whose first line
+            // is indented starts on the next line, one column past it.
+            let spaces = width.saturating_sub(label.len()).clamp(1, 4);
+            let mut indent = " ".repeat(label.len() + spaces);
+            match lines.as_slice().first() {
                 None => {
                     out.push(label);
                     continue;
                 }
                 Some(first) if first.starts_with([' ', '\t']) || first.is_empty() => {
                     out.push(label.clone());
-                    false
+                    indent = " ".repeat(label.len() + 1);
                 }
-                Some(_) => true,
-            };
-            if rest_from_first && let Some(first) = lines.next() {
-                out.push(format!("{label} {first}"));
+                Some(_) => {
+                    if let Some(first) = lines.next() {
+                        out.push(format!("{label}{}{first}", " ".repeat(spaces)));
+                    }
+                }
             }
             for line in lines {
                 if line.is_empty() {
@@ -731,6 +816,7 @@ impl Writer<'_, '_> {
                 block: true,
                 single_line,
                 depth: 0,
+                in_link: false,
                 style,
             };
             let mut text = String::new();
@@ -807,10 +893,29 @@ impl Writer<'_, '_> {
                 let line_start = Self::starts_line(nodes, index, context);
                 let line_end = Self::ends_line(nodes, index, context);
                 escape_text(text, line_start, line_end, out);
+                // Before a line break, the reader trims the spaces of the
+                // last text, character references included; one more space
+                // is written for it to trim.
+                if line_end
+                    && text.ends_with(' ')
+                    && !context.single_line
+                    && nodes.get(index + 1).is_some_and(|next| next.is(SOFT_BREAK))
+                {
+                    out.push_str("&#32;");
+                }
                 continue;
             }
             match node.kind() {
-                SOFT_BREAK => out.push(if context.single_line { ' ' } else { '\n' }),
+                SOFT_BREAK if context.single_line => out.push(' '),
+                SOFT_BREAK => {
+                    // A line holding nothing else would be blank and end
+                    // the paragraph; a space reference keeps it, and the
+                    // reader trims it before the break.
+                    if Self::starts_line(nodes, index, context) {
+                        out.push_str("&#32;");
+                    }
+                    out.push('\n');
+                }
                 HARD_BREAK => {
                     if context.single_line {
                         out.push(' ');
@@ -827,6 +932,29 @@ impl Writer<'_, '_> {
                     let after = Self::next_edge(nodes, index, context);
                     self.emphasis(node, before, after, context, out);
                 }
+                LINK if context.in_link => {
+                    // A link in a link's text (an autolink can be) would
+                    // end the outer one, so it is written as raw tags.
+                    let destination = node.str_attr("destination").unwrap_or("");
+                    out.push_str("<a href=\"");
+                    escape_href(destination, out);
+                    let title = node.str_attr("title").unwrap_or("");
+                    if !title.is_empty() {
+                        out.push_str("\" title=\"");
+                        escape_html(title, out);
+                    }
+                    out.push_str("\">");
+                    let children = self.emission.content_children(node);
+                    let inner = Context {
+                        before: Edge::Char('>'),
+                        after: Edge::Char('<'),
+                        block: false,
+                        depth: context.depth + 1,
+                        ..context
+                    };
+                    self.inlines(&children, inner, out);
+                    out.push_str("</a>");
+                }
                 LINK => {
                     out.push('[');
                     let children = self.emission.content_children(node);
@@ -835,6 +963,7 @@ impl Writer<'_, '_> {
                         after: Edge::Char(']'),
                         block: false,
                         depth: context.depth + 1,
+                        in_link: true,
                         ..context
                     };
                     self.inlines(&children, inner, out);
