@@ -74,7 +74,7 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
         span: 0..source.len(),
         children: rows,
     };
-    (vec![array], diagnostics.list)
+    (vec![array], diagnostics.finish())
 }
 
 /// The length of the line break at `at`, if there is one.

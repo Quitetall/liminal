@@ -126,7 +126,8 @@ const MAX_DIAGNOSTICS: usize = 100;
 #[derive(Debug, Default)]
 struct Diagnostics {
     list: Vec<Diagnostic>,
-    full: bool,
+    /// Where the first problem past the limit was found.
+    more: Option<Range<usize>>,
 }
 
 impl Diagnostics {
@@ -136,13 +137,23 @@ impl Diagnostics {
                 range,
                 message: message.into(),
             });
-        } else if !self.full {
-            self.full = true;
-            self.list.push(Diagnostic {
+        } else if self.more.is_none() {
+            self.more = Some(range);
+        }
+    }
+
+    /// The diagnostics in source order, then one saying more were found
+    /// if there were.
+    fn finish(self) -> Vec<Diagnostic> {
+        let mut list = self.list;
+        list.sort_by_key(|d| (d.range.start, d.range.end));
+        if let Some(range) = self.more {
+            list.push(Diagnostic {
                 range,
                 message: "more problems follow; they are not reported".to_owned(),
             });
         }
+        list
     }
 }
 

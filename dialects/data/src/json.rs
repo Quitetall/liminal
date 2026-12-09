@@ -43,7 +43,7 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
                 .push(range, "text after the top-level value is ignored");
         }
     }
-    (nodes, parser.diagnostics.list)
+    (nodes, parser.diagnostics.finish())
 }
 
 struct Parser<'a> {
@@ -626,5 +626,16 @@ mod tests {
     fn diagnostics_are_capped() {
         let (_, diagnostics) = parse(&format!("[{}", ",".repeat(1000)));
         assert_eq!(diagnostics.len(), crate::MAX_DIAGNOSTICS + 1);
+        assert_eq!(
+            diagnostics.last().map(|d| d.message.as_str()),
+            Some("more problems follow; they are not reported")
+        );
+    }
+
+    #[test]
+    fn diagnostics_are_in_source_order() {
+        let (_, diagnostics) = parse(&"[".repeat(5));
+        let starts: Vec<usize> = diagnostics.iter().map(|d| d.range.start).collect();
+        assert_eq!(starts, [0, 1, 2, 3, 4]);
     }
 }
