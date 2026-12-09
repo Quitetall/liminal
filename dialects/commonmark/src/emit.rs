@@ -178,15 +178,16 @@ fn flanking(before: Edge, after: Edge) -> (bool, bool) {
 }
 
 /// A delimiter character for emphasis around `inner`, between `before` and
-/// `after`, from `preferred` in order, such that the opener can open and the
-/// closer can close. Runs never touch another run of the same character. The
-/// first pass also wants an opener that cannot close and a closer that cannot
-/// open.
-fn delimiter(before: Edge, inner: &str, after: Edge, preferred: [char; 2]) -> Option<char> {
+/// `after`, `*` before `_`, such that the opener can open and the closer can
+/// close. Runs never touch another run of the same character. The first pass
+/// also wants an opener that cannot close and a closer that cannot open; only
+/// that pass is tried when `strict`.
+fn delimiter(before: Edge, inner: &str, after: Edge, strict: bool) -> Option<char> {
     let first = Edge::Char(inner.chars().next()?);
     let last = Edge::Char(inner.chars().next_back()?);
-    for strict in [true, false] {
-        for c in preferred {
+    let passes: &[bool] = if strict { &[true] } else { &[true, false] };
+    for &strict in passes {
+        for c in ['*', '_'] {
             let same = Edge::Char(c);
             if [before, first, last, after].contains(&same) {
                 continue;
@@ -211,12 +212,16 @@ fn delimiter(before: Edge, inner: &str, after: Edge, preferred: [char; 2]) -> Op
 }
 
 /// How emphasis is written in one attempt at a paragraph or heading.
+///
+/// Each attempt writes a graph read back from an earlier attempt's text the
+/// same way, so emitting twice gives the same text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Style {
     /// `*` where it reads back, else `_`, else raw tags.
     Stars,
-    /// As `Stars`, but nested emphasis alternates `*` and `_` by depth.
-    Alternating,
+    /// As `Stars`, but only delimiters that can do one thing (open or
+    /// close); emphasis that would need others is written as raw tags.
+    Strict,
     /// Raw `<em>` and `<strong>` tags throughout.
     Raw,
 }
@@ -461,6 +466,7 @@ impl Writer<'_, '_> {
         let mut out: Vec<String> = Vec::new();
         let mut previous_list = None;
         let mut previous_open = false;
+        let mut previous_paragraph = false;
         for index in 0..groups.len() {
             let group = groups[index].clone();
             let lines = if is_list(&group) {
@@ -478,7 +484,9 @@ impl Writer<'_, '_> {
                     }
                     _ => 0,
                 };
-                let (lines, list) = self.list(nodes[group.start], previous_list, indent + 1);
+                let interrupts = tight && previous_paragraph;
+                let (lines, list) =
+                    self.list(nodes[group.start], previous_list, indent + 1, interrupts);
                 previous_list = list;
                 lines
             } else {
@@ -496,6 +504,7 @@ impl Writer<'_, '_> {
             }
             out.extend(lines);
             previous_open = group.len() == 1 && self.ends_open(nodes[group.start]);
+            previous_paragraph = is_inline(nodes[group.start]) || nodes[group.start].is(PARAGRAPH);
         }
         out
     }
@@ -564,7 +573,7 @@ impl Writer<'_, '_> {
                         .collect()
                 }
             }
-            LIST => self.list(node, None, 0).0,
+            LIST => self.list(node, None, 0, false).0,
             _ => {
                 let children = self.emission.content_children(node);
                 self.blocks(&children, tight)
@@ -648,21 +657,11 @@ impl Writer<'_, '_> {
         let fence = fence_char
             .to_string()
             .repeat((longest_run(code, fence_char) + 1).max(3));
+        // Spaces at either end of the info string, which the reader would
+        // trim, are written as character references, like text at a line's
+        // ends.
         let mut opening = fence.clone();
-        for c in info.chars() {
-            match c {
-                '\n' | '\r' => push_reference(c, &mut opening),
-                c if c.is_ascii_punctuation() => {
-                    opening.push('\\');
-                    opening.push(c);
-                }
-                c => opening.push(c),
-            }
-        }
-        if info.trim() != info {
-            self.emission
-                .lose(node, "spaces around a code block's info string are dropped");
-        }
+        escape_text(info, true, true, &mut opening);
         let mut lines = vec![opening];
         if code.contains('\r') {
             self.emission
@@ -689,17 +688,28 @@ impl Writer<'_, '_> {
                 .lose(node, "an empty HTML block cannot be written");
             return Vec::new();
         }
+        if html.trim_start_matches(' ').starts_with('\t') {
+            // A tab's width depends on its column, which the containers
+            // written before it need not keep.
+            self.emission.lose(
+                node,
+                "an HTML block whose first line starts with a tab may read back as code",
+            );
+        }
         html.split('\n').map(str::to_owned).collect()
     }
 
     /// Write a list. `previous` is the kind and marker of a list written
     /// just before it, which this one must not continue. Item content is
-    /// indented at least `width` columns where the marker allows.
+    /// indented at least `width` columns where the marker allows. When the
+    /// list `interrupts` a paragraph, an empty first item holds an unused
+    /// reference definition, because an empty item cannot interrupt one.
     fn list(
         &mut self,
         node: NodeRef<'_>,
         previous: Option<(bool, char)>,
         width: usize,
+        interrupts: bool,
     ) -> (Vec<String>, Option<(bool, char)>) {
         let ordered = node.bool_attr("ordered") == Some(true);
         let tight = node.bool_attr("tight") != Some(false);
@@ -775,6 +785,10 @@ impl Writer<'_, '_> {
             let spaces = width.saturating_sub(label.len()).clamp(1, 4);
             let mut indent = " ".repeat(label.len() + spaces);
             match lines.as_slice().first() {
+                None if index == 0 && interrupts => {
+                    out.push(format!("{label} [//]: #"));
+                    continue;
+                }
                 None => {
                     out.push(label);
                     continue;
@@ -809,7 +823,7 @@ impl Writer<'_, '_> {
         single_line: bool,
     ) -> String {
         let mut last = String::new();
-        for style in [Style::Stars, Style::Alternating, Style::Raw] {
+        for style in [Style::Stars, Style::Strict, Style::Raw] {
             let context = Context {
                 before: LINE,
                 after: LINE,
@@ -1019,14 +1033,12 @@ impl Writer<'_, '_> {
         };
         let mut inner = String::new();
         self.inlines(&children, inner_context, &mut inner);
-        let preferred = match context.style {
-            Style::Alternating if context.depth % 2 == 1 => Some(['_', '*']),
-            Style::Stars | Style::Alternating => Some(['*', '_']),
+        let chosen = match context.style {
+            _ if run == 0 => None,
+            Style::Stars => delimiter(before, &inner, after, false),
+            Style::Strict => delimiter(before, &inner, after, true),
             Style::Raw => None,
         };
-        let chosen = preferred
-            .filter(|_| run > 0)
-            .and_then(|preferred| delimiter(before, &inner, after, preferred));
         if let Some(c) = chosen {
             let delimiters = c.to_string().repeat(run);
             out.push_str(&delimiters);

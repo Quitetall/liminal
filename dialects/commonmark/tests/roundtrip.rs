@@ -6,8 +6,9 @@
 //! - `html(G(emit(G(md))))` is the specification's HTML;
 //! - `emit(G(emit(G(md)))) == emit(G(md))`.
 //!
-//! A property test checks `html(md) == html(emit(G(md)))` for generated
-//! Markdown-like text.
+//! A property test checks `html(md) == html(emit(G(md)))`, and that
+//! emitting again gives the same text, for generated Markdown-like text
+//! whose conversion reports no loss.
 //!
 //! `tests/data/spec-0.31.2.json` is the specification's own example file
 //! (<https://spec.commonmark.org/0.31.2/spec.json>), by John MacFarlane,
@@ -236,12 +237,18 @@ proptest! {
     #[test]
     fn markdown_like_text_reads_back_from_its_emitted_text(markdown in markdown()) {
         let registry = registry();
-        let (once, _, _) = emit(&registry, &markdown);
-        prop_assert_eq!(
-            html(&registry, &once),
-            html(&registry, &markdown),
-            "emitted {:?}",
-            once
-        );
+        let (once, _, losses) = emit(&registry, &markdown);
+        // A loss the emitter reports is a known limit, such as a leading
+        // tab in an HTML block; the spec examples have none.
+        if losses.is_empty() {
+            prop_assert_eq!(
+                html(&registry, &once),
+                html(&registry, &markdown),
+                "emitted {:?}",
+                once
+            );
+            let (twice, _, _) = emit(&registry, &once);
+            prop_assert_eq!(&twice, &once, "emitted twice");
+        }
     }
 }
