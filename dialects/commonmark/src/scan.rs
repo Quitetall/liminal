@@ -238,7 +238,9 @@ pub(crate) fn scan_link_title(s: &str, pos: usize) -> Option<(String, usize)> {
     while i < b.len() {
         let c = b[i];
         if c == close {
-            return Some((unescape(&s[pos + 1..i]), i + 1));
+            // NUL becomes U+FFFD, as everywhere else (spec §2.3).
+            let title = unescape(&s[pos + 1..i]).replace('\0', "\u{fffd}");
+            return Some((title, i + 1));
         }
         if c == b'(' && close == b')' {
             return None;

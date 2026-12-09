@@ -583,7 +583,10 @@ impl Writer<'_, '_> {
     fn paragraph(&mut self, owner: NodeRef<'_>, nodes: &[NodeRef<'_>]) -> Vec<String> {
         let text = self.inline_text(owner, nodes, false);
         if text.is_empty() {
-            return Vec::new();
+            // A paragraph with no text: a line holding only a form feed is
+            // not blank, so it opens a paragraph, and the reader trims the
+            // form feed away.
+            return vec!["\u{c}".to_owned()];
         }
         Self::continuation_lines(&text)
     }

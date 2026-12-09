@@ -340,7 +340,7 @@ impl<'a> Parser<'a> {
                 let b = &mut self.blocks[block];
                 if b.fenced {
                     let newline = b.content.find('\n').unwrap_or(b.content.len());
-                    b.info = unescape(b.content[..newline].trim_matches(INLINE_TRIM));
+                    b.info = clean(&unescape(b.content[..newline].trim_matches(INLINE_TRIM)));
                     b.content_start = (newline + 1).min(b.content.len());
                 } else {
                     // Drop trailing blank lines, but keep the last line's

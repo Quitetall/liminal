@@ -276,3 +276,24 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// The same for any Unicode text, control characters included.
+    #[test]
+    fn any_text_reads_back_from_its_emitted_text(markdown in "(?s).{0,300}") {
+        let registry = registry();
+        let (once, _, losses) = emit(&registry, &markdown);
+        if losses.is_empty() {
+            prop_assert_eq!(
+                html(&registry, &once),
+                html(&registry, &markdown),
+                "emitted {:?}",
+                once
+            );
+            let (twice, _, _) = emit(&registry, &once);
+            prop_assert_eq!(&twice, &once, "emitted twice");
+        }
+    }
+}
