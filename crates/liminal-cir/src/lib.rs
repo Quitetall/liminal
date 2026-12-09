@@ -2472,12 +2472,50 @@ mod resolve_bounds {
         assert_eq!(indices, (0..width).collect::<Vec<_>>());
     }
 
+    /// Reserved attributes other than `liminal.shared: true` change payloads
+    /// but no ids. `resolve` of the plain DAG is pinned to the golden ids by
+    /// `id_goldens::dag_ids_match_the_recursive_resolver`.
     #[test]
-    fn hir_without_reserved_attributes_keeps_its_ids() {
-        let (hir, basis) = dag();
-        let plain = resolve(&hir, &basis).unwrap();
-        let with = resolve_with(&hir, &basis, &ResolveOptions::default()).unwrap();
-        assert_eq!(plain, with);
+    fn reserved_attributes_other_than_shared_keep_the_ids() {
+        let ids = |graph: &DerivedGraph| {
+            let nodes: Vec<_> = graph.nodes.iter().map(|n| n.id).collect();
+            let relations: Vec<_> = graph
+                .relations
+                .iter()
+                .map(|r| (r.id, r.source, r.target.clone()))
+                .collect();
+            (nodes, relations)
+        };
+        let (plain_hir, basis) = dag();
+        let plain = resolve(&plain_hir, &basis).unwrap().graph;
+
+        let mut hir = plain_hir.clone();
+        for item in &mut hir.items {
+            if matches!(item.id, HirId(1 | 2)) {
+                item.attributes
+                    .insert(reserved::SHARED.to_owned(), HirValue::Bool(false));
+            }
+        }
+        let options = ResolveOptions {
+            document_attributes: BTreeMap::from([
+                (
+                    reserved::DIALECT.to_owned(),
+                    HirValue::String("commonmark@1".into()),
+                ),
+                (reserved::PATH.to_owned(), HirValue::String("dag.md".into())),
+            ]),
+        };
+        let marked = resolve_with(&hir, &basis, &options).unwrap().graph;
+        assert_ne!(plain, marked, "the attributes should reach the payloads");
+        assert_eq!(ids(&plain), ids(&marked));
+
+        // `liminal.shared: true` on the item with an `id` does change its id.
+        hir.items[1]
+            .attributes
+            .insert(reserved::SHARED.to_owned(), HirValue::Bool(true));
+        let shared = resolve_with(&hir, &basis, &options).unwrap().graph;
+        assert!(shared.nodes.iter().any(|n| n.id == shared_node_id("named")));
+        assert_ne!(ids(&plain), ids(&shared));
     }
 
     #[test]
