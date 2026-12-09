@@ -16,7 +16,7 @@ use liminal_dialect::emit::{self, Loss, LossWhat};
 use liminal_dialect::{Registry, pipeline};
 use liminal_id::ContentHash;
 
-use crate::compile::{choose_dialect, describe, dialects, fallback_diagnostic, position};
+use crate::compile::{Positions, choose_dialect, describe, dialects, fallback_diagnostic};
 
 /// The result of converting one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,11 +97,12 @@ pub fn convert_in(
     let mut diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
         .into_iter()
         .collect();
+    let mut positions = Positions::new(source);
     diagnostics.extend(
         lowered
             .diagnostics
             .iter()
-            .map(|diagnostic| describe(path, source, diagnostic)),
+            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
     );
     let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(&bytes))]);
     let resolved = pipeline::resolve(chosen, &name, &lowered.hir, &basis)
@@ -122,7 +123,7 @@ pub fn convert_in(
     let summary = summarize(path, &losses);
     let losses = losses
         .iter()
-        .map(|loss| describe_loss(path, source, to, loss))
+        .map(|loss| describe_loss(path, &mut positions, to, loss))
         .collect::<Vec<_>>();
     Ok(Converted {
         from: chosen.id(),
@@ -146,11 +147,11 @@ fn label(loss: &Loss) -> String {
     }
 }
 
-fn describe_loss(path: &Utf8Path, source: &str, to: &str, loss: &Loss) -> String {
+fn describe_loss(path: &Utf8Path, positions: &mut Positions<'_>, to: &str, loss: &Loss) -> String {
     let at = match loss.range {
         Some(range) => {
             let start = usize::try_from(range.start).unwrap_or(usize::MAX);
-            let (line, column) = position(source, start);
+            let (line, column) = positions.of(start);
             format!("{path}:{line}:{column}")
         }
         None => path.to_string(),

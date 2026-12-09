@@ -51,26 +51,54 @@ pub fn dialects() -> Registry {
     registry
 }
 
-/// The line and column, both from 1, of byte offset `at` in `source`. The
-/// column counts characters.
-#[allow(clippy::naive_bytecount)]
-pub(crate) fn position(source: &str, at: usize) -> (usize, usize) {
-    let at = at.min(source.len());
-    let before = &source.as_bytes()[..at];
-    let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
-    let line_start = before
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(0, |n| n + 1);
-    let column = String::from_utf8_lossy(&before[line_start..])
-        .chars()
-        .count()
-        + 1;
-    (line, column)
+/// Lines and columns of byte offsets in one source. A lookup goes on from
+/// the previous one when the offset is not before it, so a run of lookups
+/// in source order, such as sorted diagnostics or losses, reads the source
+/// once instead of once per lookup.
+pub(crate) struct Positions<'s> {
+    source: &'s str,
+    at: usize,
+    line: usize,
+    column: usize,
 }
 
-pub(crate) fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
-    let (line, column) = position(source, diagnostic.range.start);
+impl<'s> Positions<'s> {
+    pub(crate) fn new(source: &'s str) -> Self {
+        Self {
+            source,
+            at: 0,
+            line: 1,
+            column: 1,
+        }
+    }
+
+    /// The line and column, both from 1, of byte offset `at`. The column
+    /// counts characters.
+    pub(crate) fn of(&mut self, at: usize) -> (usize, usize) {
+        let at = at.min(self.source.len());
+        if at < self.at {
+            *self = Self::new(self.source);
+        }
+        for &byte in &self.source.as_bytes()[self.at..at] {
+            if byte == b'\n' {
+                self.line += 1;
+                self.column = 1;
+            } else if byte & 0xC0 != 0x80 {
+                // Each byte that starts a character.
+                self.column += 1;
+            }
+        }
+        self.at = at;
+        (self.line, self.column)
+    }
+}
+
+pub(crate) fn describe(
+    path: &Utf8Path,
+    positions: &mut Positions<'_>,
+    diagnostic: &Diagnostic,
+) -> String {
+    let (line, column) = positions.of(diagnostic.range.start);
     format!("{path}:{line}:{column}: {}", diagnostic.message)
 }
 
@@ -240,11 +268,12 @@ pub fn compile_in(
     let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
         .into_iter()
         .collect();
+    let mut positions = Positions::new(source);
     diagnostics.extend(
         parsed
             .diagnostics()
             .iter()
-            .map(|diagnostic| describe(path, source, diagnostic)),
+            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
     );
     // The receipts that answer the work this file asks for now.
     let answered = match receipts {
@@ -377,6 +406,20 @@ mod tests {
         fn parse(&self, _source: &str) -> Box<dyn Parsed> {
             Box::new(Nothing)
         }
+    }
+
+    #[test]
+    fn positions_count_lines_and_characters_in_any_order() {
+        let source = "ab\n\u{e9}x\n\nend";
+        let mut positions = Positions::new(source);
+        assert_eq!(positions.of(0), (1, 1));
+        assert_eq!(positions.of(2), (1, 3));
+        assert_eq!(positions.of(3), (2, 1));
+        assert_eq!(positions.of(5), (2, 2));
+        assert_eq!(positions.of(4), (2, 2), "inside a character");
+        assert_eq!(positions.of(1), (1, 2), "backwards");
+        assert_eq!(positions.of(8), (4, 1));
+        assert_eq!(positions.of(99), (4, 4), "past the end");
     }
 
     #[test]
