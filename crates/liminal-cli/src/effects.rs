@@ -46,7 +46,7 @@ struct Engine {
     name: String,
 }
 
-const ENGINE_TIMEOUT: Duration = Duration::from_secs(60);
+const ENGINE_TIMEOUT: Duration = Duration::from_mins(1);
 
 impl Engine {
     fn start(program: &str) -> Result<Self> {
@@ -121,7 +121,12 @@ impl Engine {
             if words.first() != Some(&"info") {
                 continue;
             }
-            let after = |key: &str| words.iter().position(|w| *w == key).map(|i| &words[i + 1..]);
+            let after = |key: &str| {
+                words
+                    .iter()
+                    .position(|w| *w == key)
+                    .map(|i| &words[i + 1..])
+            };
             let Some([unit @ ("cp" | "mate"), value, ..]) = after("score") else {
                 continue;
             };

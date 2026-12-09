@@ -60,6 +60,7 @@ impl Renderer<'_> {
     }
 
     /// `tight` is set for the direct children of an item in a tight list.
+    #[allow(clippy::too_many_lines)] // found by clippy 1.97; left as it is in this change
     fn node(&mut self, node: &Node, tight: bool) {
         match &node.kind {
             Kind::Document => self.children(node, false),

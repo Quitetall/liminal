@@ -83,6 +83,7 @@ struct Delim {
     can_close: bool,
 }
 
+#[allow(clippy::struct_field_names)] // found by clippy 1.97; left as it is in this change
 struct Bracket {
     node: usize,
     prev_delim: Option<usize>,
@@ -350,7 +351,11 @@ impl Parser<'_> {
                     && contents.ends_with(' ')
                     && contents.bytes().any(|c| c != b' ')
                 {
-                    contents = contents[1..contents.len() - 1].to_owned();
+                    #[allow(clippy::assigning_clones)]
+                    // found by clippy 1.97; left as it is in this change
+                    {
+                        contents = contents[1..contents.len() - 1].to_owned();
+                    }
                 }
                 self.pos = i + run;
                 self.push(IKind::Code, contents, start, i + run);
@@ -445,8 +450,8 @@ impl Parser<'_> {
                 }
                 let od = &self.delims[o];
                 let odd_match = (closer_can_open || od.can_close)
-                    && closer_orig % 3 != 0
-                    && (od.orig + closer_orig) % 3 == 0;
+                    && !closer_orig.is_multiple_of(3)
+                    && (od.orig + closer_orig).is_multiple_of(3);
                 if od.cc == cc && od.can_open && !odd_match {
                     found = Some(o);
                     break;
@@ -759,9 +764,7 @@ fn scan_uri_autolink(b: &[u8], pos: usize) -> Option<usize> {
 
 fn scan_email_autolink(b: &[u8], pos: usize) -> Option<usize> {
     let mut i = pos + 1;
-    while i < b.len()
-        && (b[i].is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&b[i]))
-    {
+    while i < b.len() && (b[i].is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&b[i])) {
         i += 1;
     }
     if i == pos + 1 || b.get(i) != Some(&b'@') {

@@ -235,11 +235,18 @@ impl liminal_dialect::Parsed for Document {
         lower_with(&self.0, basis, source_len, embed)
     }
 
-    fn html(&self, embed: &liminal_dialect::Embed<'_>, _results: &liminal_dialect::Results) -> String {
+    fn html(
+        &self,
+        embed: &liminal_dialect::Embed<'_>,
+        _results: &liminal_dialect::Results,
+    ) -> String {
         to_html_with(&self.0, embed)
     }
 
-    fn requests(&self, embed: &liminal_dialect::EmbedRequests<'_>) -> Vec<liminal_dialect::Request> {
+    fn requests(
+        &self,
+        embed: &liminal_dialect::EmbedRequests<'_>,
+    ) -> Vec<liminal_dialect::Request> {
         fn walk(
             node: &Node,
             embed: &liminal_dialect::EmbedRequests<'_>,

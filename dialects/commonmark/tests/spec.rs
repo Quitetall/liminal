@@ -8,6 +8,7 @@
 use serde::Deserialize;
 
 #[derive(Deserialize)]
+#[allow(clippy::struct_field_names)] // found by clippy 1.97; left as it is in this change
 struct Example {
     markdown: String,
     html: String,

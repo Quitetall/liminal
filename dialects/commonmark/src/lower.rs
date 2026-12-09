@@ -5,8 +5,8 @@
 //! code and raw HTML carry theirs as a literal child.
 
 use liminal_dialect::{
-    EmbedLower, Embedded, Form, HirDocument, HirError, HirValue, SourceBasis, SyntaxNode, lower_tree,
-    no_embed,
+    EmbedLower, Embedded, Form, HirDocument, HirError, HirValue, SourceBasis, SyntaxNode,
+    lower_tree, no_embed,
 };
 
 use liminal_prose::kinds;
@@ -45,7 +45,11 @@ fn prose_kind(kind: &Kind) -> &'static str {
 ///
 /// Fails if a node's range lies outside the source, which would mean the
 /// tree was not parsed from that source.
-pub fn lower(document: &Node, basis: SourceBasis, source_len: u64) -> Result<HirDocument, HirError> {
+pub fn lower(
+    document: &Node,
+    basis: SourceBasis,
+    source_len: u64,
+) -> Result<HirDocument, HirError> {
     lower_with(document, basis, source_len, &no_embed)
 }
 

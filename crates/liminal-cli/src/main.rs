@@ -62,6 +62,37 @@ enum Cmd {
         #[arg(long)]
         receipts: Option<Utf8PathBuf>,
     },
+    /// Rewrite one file in another dialect, through the graph. Anything the
+    /// other dialect cannot carry is listed, and the conversion is refused
+    /// (exit 2) unless that loss is accepted.
+    Convert {
+        /// The source file. Its extension picks its dialect.
+        file: Utf8PathBuf,
+        /// The dialect to write (see `lim dialects`).
+        #[arg(long)]
+        to: String,
+        /// Read the file as this dialect instead.
+        #[arg(long)]
+        dialect: Option<String>,
+        /// Write the output even if something is lost.
+        #[arg(long)]
+        accept_loss: bool,
+        /// Write the output to this file instead of standard output.
+        #[arg(short = 'o', long = "output")]
+        output: Option<Utf8PathBuf>,
+    },
+    /// Build every file of a directory into one graph and write it as a
+    /// site of linked HTML pages.
+    Build {
+        /// The directory to read.
+        dir: Utf8PathBuf,
+        /// The directory to write the site to.
+        #[arg(long)]
+        out: Utf8PathBuf,
+        /// Record the results in this receipts file (from an effect runner).
+        #[arg(long)]
+        receipts: Option<Utf8PathBuf>,
+    },
     /// List the dialects `lim compile` can read.
     Dialects,
     /// Work a document calls for that Liminal does not do itself, such as
@@ -146,8 +177,27 @@ enum JurisdictionCmd {
     },
 }
 
+/// Commands run on a thread with this much stack, the same on every
+/// platform.
+const STACK: usize = 8 << 20;
+
 fn main() -> ExitCode {
     let args = Lim::parse();
+    match std::thread::Builder::new()
+        .name("lim".to_owned())
+        .stack_size(STACK)
+        .spawn(move || run(args))
+    {
+        Ok(handle) => handle.join().unwrap_or(ExitCode::from(101)),
+        Err(error) => {
+            eprintln!("cannot start: {error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn run(args: Lim) -> ExitCode {
     match args.cmd {
         Cmd::Check => {
             if liminal_cli::has_markdown_files(&args.workspace) {
@@ -200,8 +250,13 @@ fn main() -> ExitCode {
                 Target::Graph => liminal_cli::CompileTarget::Graph,
                 Target::Canonical => liminal_cli::CompileTarget::Canonical,
             };
-            match liminal_cli::compile_file_with(&file, target, dialect.as_deref(), receipts.as_deref())
-            {
+            match liminal_cli::compile_in(
+                &args.workspace,
+                &file,
+                target,
+                dialect.as_deref(),
+                receipts.as_deref(),
+            ) {
                 Ok(compiled) => {
                     use std::io::Write as _;
                     for diagnostic in &compiled.diagnostics {
@@ -212,6 +267,38 @@ fn main() -> ExitCode {
                     } else {
                         ExitCode::from(1)
                     }
+                }
+                Err(error) => {
+                    eprintln!("{error:#}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Cmd::Convert {
+            file,
+            to,
+            dialect,
+            accept_loss,
+            output,
+        } => convert(
+            &file,
+            &to,
+            dialect.as_deref(),
+            accept_loss,
+            output.as_deref(),
+        ),
+        Cmd::Build { dir, out, receipts } => {
+            let options = liminal_cli::BuildOptions {
+                root: dir,
+                out,
+                receipts,
+            };
+            match liminal_cli::build_site(&options) {
+                Ok(built) => {
+                    for diagnostic in &built.diagnostics {
+                        eprintln!("{diagnostic}");
+                    }
+                    ExitCode::SUCCESS
                 }
                 Err(error) => {
                     eprintln!("{error:#}");
@@ -244,6 +331,47 @@ fn main() -> ExitCode {
             cmd: RepairCmd::Undo { repair_id },
         } => cmd::repair_undo::run(&args.workspace, &repair_id),
         Cmd::Overlays { all } => cmd::overlays::run(&args.workspace, all),
+    }
+}
+
+/// `lim convert`: losses and diagnostics to standard error, the text to
+/// standard output or to `output` (written to a temporary file, then
+/// renamed). Exit 2 when the conversion is refused for loss.
+fn convert(
+    file: &camino::Utf8Path,
+    to: &str,
+    dialect: Option<&str>,
+    accept_loss: bool,
+    output: Option<&camino::Utf8Path>,
+) -> ExitCode {
+    use std::io::Write as _;
+    let converted = match liminal_cli::convert_file(file, to, dialect, accept_loss) {
+        Ok(converted) => converted,
+        Err(error) => {
+            eprintln!("{error:#}");
+            return ExitCode::from(1);
+        }
+    };
+    for line in converted.diagnostics.iter().chain(&converted.losses) {
+        eprintln!("{line}");
+    }
+    if converted.refused {
+        return ExitCode::from(2);
+    }
+    let written = match output {
+        None => std::io::stdout().write_all(&converted.output),
+        Some(path) => {
+            let temporary = Utf8PathBuf::from(format!("{path}.lim-tmp"));
+            std::fs::write(&temporary, &converted.output)
+                .and_then(|()| std::fs::rename(&temporary, path))
+        }
+    };
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::from(1)
+        }
     }
 }
 

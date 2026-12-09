@@ -18,14 +18,22 @@ fn text(name: &str, target: CompileTarget) -> String {
 
 #[test]
 fn the_extension_picks_the_dialect() {
-    let dialect = |name| compile_file(&example(name), CompileTarget::Tree, None).unwrap().dialect;
+    let dialect = |name| {
+        compile_file(&example(name), CompileTarget::Tree, None)
+            .unwrap()
+            .dialect
+    };
     assert_eq!(dialect("commonmark/hello.md"), "commonmark@0.31.2");
     assert_eq!(dialect("chess/opera.pgn"), "chess.pgn@1");
 }
 
 #[test]
 fn every_example_reaches_the_graph() {
-    for name in ["commonmark/hello.md", "mixed/chess-note.md", "chess/opera.pgn"] {
+    for name in [
+        "commonmark/hello.md",
+        "mixed/chess-note.md",
+        "chess/opera.pgn",
+    ] {
         for target in [CompileTarget::Html, CompileTarget::Tree, CompileTarget::Hir] {
             assert!(!text(name, target).is_empty(), "{name}");
         }
@@ -46,16 +54,31 @@ fn a_pgn_block_in_markdown_is_rendered_by_the_chess_dialect() {
 
 #[test]
 fn a_file_can_be_read_as_a_named_dialect() {
-    let compiled = compile_file(&example("chess/opera.pgn"), CompileTarget::Html, Some("commonmark"))
-        .expect("PGN text is also valid CommonMark");
+    let compiled = compile_file(
+        &example("chess/opera.pgn"),
+        CompileTarget::Html,
+        Some("commonmark"),
+    )
+    .expect("PGN text is also valid CommonMark");
     assert_eq!(compiled.dialect, "commonmark@0.31.2");
-    let error = compile_file(&example("chess/opera.pgn"), CompileTarget::Html, Some("nope"));
+    let error = compile_file(
+        &example("chess/opera.pgn"),
+        CompileTarget::Html,
+        Some("nope"),
+    );
     assert!(error.is_err());
 }
 
 #[test]
 fn canonical_output_is_refused_where_the_dialect_has_none() {
-    assert!(compile_file(&example("commonmark/hello.md"), CompileTarget::Canonical, None).is_err());
+    assert!(
+        compile_file(
+            &example("commonmark/hello.md"),
+            CompileTarget::Canonical,
+            None
+        )
+        .is_err()
+    );
     assert!(text("chess/opera.pgn", CompileTarget::Canonical).contains("17. Rd8# 1-0"));
 }
 
@@ -78,8 +101,9 @@ fn embedded_chess_reaches_the_graph_and_shares_positions() {
     assert_eq!(named("chess.record").len(), 1);
     let last_move = *named("chess.move").last().unwrap();
     let range = &last_move["range"];
-    let (start, end) = (range["start"].as_u64().unwrap(), range["end"].as_u64().unwrap());
-    assert_eq!(&source[start as usize..end as usize], "Qxf7#");
+    let index = |name: &str| usize::try_from(range[name].as_u64().unwrap()).unwrap();
+    let (start, end) = (index("start"), index("end"));
+    assert_eq!(&source[start..end], "Qxf7#");
 
     let mate = "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq -";
     let shared: Vec<_> = named("chess.position")
@@ -89,8 +113,14 @@ fn embedded_chess_reaches_the_graph_and_shares_positions() {
     assert_eq!(shared.len(), 1);
     let relations: Vec<&str> = items
         .iter()
-        .filter(|item| item["kind"]["relation-construction"]["target"]["resolved"] == shared[0]["id"])
-        .map(|item| item["kind"]["relation-construction"]["kind"].as_str().unwrap())
+        .filter(|item| {
+            item["kind"]["relation-construction"]["target"]["resolved"] == shared[0]["id"]
+        })
+        .map(|item| {
+            item["kind"]["relation-construction"]["kind"]
+                .as_str()
+                .unwrap()
+        })
         .collect();
     assert_eq!(relations, ["chess.position-after", "chess.describes"]);
 
@@ -103,7 +133,10 @@ fn embedded_chess_reaches_the_graph_and_shares_positions() {
         .filter(|item| item["kind"]["relation-construction"].is_object())
         .count();
     let nodes = graph["nodes"].as_array().unwrap().len();
-    assert_eq!(graph["relations"].as_array().unwrap().len(), nodes - 1 + explicit);
+    assert_eq!(
+        graph["relations"].as_array().unwrap().len(),
+        nodes - 1 + explicit
+    );
 }
 
 /// The effect round trip: the document's requests, done by the direct
@@ -124,7 +157,10 @@ fn positions_are_evaluated_once_and_recorded_in_the_graph() {
         return;
     };
     let again = run_directly(&positions.requests, "stockfish").unwrap();
-    assert_eq!(receipts, again, "a fixed-depth, one-thread search repeats exactly");
+    assert_eq!(
+        receipts, again,
+        "a fixed-depth, one-thread search repeats exactly"
+    );
     // White mates on the back rank in the third position.
     assert_eq!(receipts.receipts[2].output["score"]["mate"], 1);
     assert_eq!(receipts.receipts[2].output["best"], "d1d8");
@@ -198,7 +234,11 @@ fn evaluations_show_under_their_boards() {
     );
     // Each sits under its own board, after the first position's, which has
     // no receipt.
-    let second_board = html.match_indices("<table class=\"chess-board\">").nth(1).unwrap().0;
+    let second_board = html
+        .match_indices("<table class=\"chess-board\">")
+        .nth(1)
+        .unwrap()
+        .0;
     assert!(html.find(shown[0]).unwrap() > second_board);
     assert_eq!(
         compiled.diagnostics,

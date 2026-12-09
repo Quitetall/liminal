@@ -127,7 +127,9 @@ pub(crate) fn content_children<'v>(registry: &Registry, node: NodeRef<'v>) -> Ve
 /// `.html`.
 #[must_use]
 pub fn page_path(source: &str) -> String {
-    let (dir, file) = source.rsplit_once('/').map_or(("", source), |(d, f)| (d, f));
+    let (dir, file) = source
+        .rsplit_once('/')
+        .map_or(("", source), |(d, f)| (d, f));
     let stem = match file.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
         _ => file,
@@ -197,12 +199,11 @@ impl<'a> Page<'a> {
             return;
         }
         self.depth += 1;
-        match self.registry.schema_for_kind(node.kind()) {
-            Some(schema) => schema.html.node(node, self),
-            None => {
-                self.unrendered.insert(node.kind().to_owned());
-                self.children(node);
-            }
+        if let Some(schema) = self.registry.schema_for_kind(node.kind()) {
+            schema.html.node(node, self);
+        } else {
+            self.unrendered.insert(node.kind().to_owned());
+            self.children(node);
         }
         self.depth -= 1;
     }
@@ -284,7 +285,7 @@ impl<'a> Page<'a> {
         let target = link
             .out(reserved::LINKS_TO)
             .next()
-            .map(|relation| relation.target())
+            .map(liminal_cir::view::RelationRef::target)
             .and_then(|target| target.str_attr(reserved::PATH));
         let Some(target) = target else {
             return Cow::Borrowed(destination);

@@ -119,7 +119,10 @@ pub fn add_relation(
     provenance: SourceProvenance,
 ) {
     let id = workspace_relation_id(kind, source, target);
-    let Err(at) = graph.relations.binary_search_by_key(&id, |relation| relation.id) else {
+    let Err(at) = graph
+        .relations
+        .binary_search_by_key(&id, |relation| relation.id)
+    else {
         return;
     };
     let payload = DerivedPayloadV1 {

@@ -116,8 +116,9 @@ impl<'a> Emission<'a> {
     }
 
     /// Report that something of `node` could not be written.
-    pub fn lose(&mut self, node: NodeRef<'_>, note: impl Into<String>) {
-        self.losses.push(Loss::of(node, LossWhat::Note(note.into())));
+    pub fn lose(&mut self, node: NodeRef<'_>, message: impl Into<String>) {
+        self.losses
+            .push(Loss::of(node, LossWhat::Note(message.into())));
     }
 
     /// The children of `node` that are content: not shared nodes, and not
@@ -226,7 +227,11 @@ pub fn convert(
     let (text, reported) = emission.into_parts();
     losses.extend(reported);
     losses.sort_by(|a, b| {
-        (a.range.map(|r| r.start), a.node, &a.what).cmp(&(b.range.map(|r| r.start), b.node, &b.what))
+        (a.range.map(|r| r.start), a.node, &a.what).cmp(&(
+            b.range.map(|r| r.start),
+            b.node,
+            &b.what,
+        ))
     });
     losses.dedup();
     Ok((text, losses))

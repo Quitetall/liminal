@@ -38,9 +38,15 @@ fn the_opera_game_ends_in_mate_on_the_known_position() {
     let last = played[32].played.as_ref().expect("the last move is legal");
     assert_eq!(last.san, "Rd8#");
     assert_eq!(last.uci, "d1d8");
-    assert_eq!(last.fen, "1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17");
+    assert_eq!(
+        last.fen,
+        "1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17"
+    );
     let castle = played[22].played.as_ref().expect("castling is legal");
-    assert_eq!((castle.san.as_str(), castle.uci.as_str()), ("O-O-O", "e1c1"));
+    assert_eq!(
+        (castle.san.as_str(), castle.uci.as_str()),
+        ("O-O-O", "e1c1")
+    );
 }
 
 #[test]
@@ -53,7 +59,10 @@ fn a_variation_starts_from_the_position_before_the_move_it_replaces() {
         .find(|n| matches!(n.kind, Kind::Line { variation: true }))
         .expect("the game has a variation");
     let first = moves(variation)[0];
-    assert_eq!((first.number, first.white, first.written.as_str()), (4, false, "dxe5"));
+    assert_eq!(
+        (first.number, first.white, first.written.as_str()),
+        (4, false, "dxe5")
+    );
     assert!(first.played.is_some());
 }
 
@@ -101,7 +110,12 @@ fn loose_spellings_are_read_and_written_back_canonically() {
         .iter()
         .filter_map(|m| m.played.as_ref().map(|p| p.san.as_str()))
         .collect();
-    assert_eq!(sans, ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"]);
+    assert_eq!(
+        sans,
+        [
+            "e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"
+        ]
+    );
     // `e2e4` is not legal on move 6: the pawn is already on e4.
     assert_eq!(document.diagnostics.len(), 1);
     assert!(played[10].played.is_none());
@@ -134,7 +148,10 @@ fn equal_positions_have_equal_fen() {
     let Kind::Position { fen, .. } = &document.nodes[0].kind else {
         panic!("expected a position");
     };
-    assert_eq!(fen, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+    assert_eq!(
+        fen,
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    );
 }
 
 /// Cut the example at every character and add junk: the parser must accept
@@ -142,7 +159,10 @@ fn equal_positions_have_equal_fen() {
 #[test]
 fn damaged_games_parse_and_lower() {
     fn check(node: &Node, len: usize) {
-        assert!(node.span.start <= node.span.end && node.span.end <= len, "{node:?}");
+        assert!(
+            node.span.start <= node.span.end && node.span.end <= len,
+            "{node:?}"
+        );
         for child in &node.children {
             assert!(child.span.start >= node.span.start && child.span.end <= node.span.end);
             check(child, len);
@@ -153,7 +173,11 @@ fn damaged_games_parse_and_lower() {
         inputs.push(OPERA[..at].to_owned());
         inputs.push(OPERA[at..].to_owned());
         inputs.push(format!("{}(\u{e9}{{[%{}", &OPERA[..at], &OPERA[at..]));
-        inputs.push(format!("{})) }} $ $99999999 ½-½ {}", &OPERA[at..], &OPERA[..at]));
+        inputs.push(format!(
+            "{})) }} $ $99999999 ½-½ {}",
+            &OPERA[at..],
+            &OPERA[..at]
+        ));
     }
     for input in &inputs {
         for document in [parse_pgn(input), parse_fen(input)] {
@@ -209,7 +233,13 @@ fn games_that_reach_the_same_position_share_its_node() {
             .count()
     };
     // Three games start from the starting position.
-    assert_eq!(pointing_at("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"), 3);
+    assert_eq!(
+        pointing_at("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"),
+        3
+    );
     // Games one and three end on the same position.
-    assert_eq!(pointing_at("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"), 2);
+    assert_eq!(
+        pointing_at("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"),
+        2
+    );
 }

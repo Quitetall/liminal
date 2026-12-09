@@ -896,9 +896,7 @@ pub fn resolve_with(
                 .get(&item.id)
                 .and_then(|parent| node_for.get(parent).copied())
                 .unwrap_or(document_id);
-            let parent_item = parents
-                .get(&item.id)
-                .and_then(|id| item_by_id(hir, *id));
+            let parent_item = parents.get(&item.id).and_then(|id| item_by_id(hir, *id));
             let should_contain = parent_item.is_none_or(|candidate| {
                 matches!(
                     candidate.kind,
@@ -1607,7 +1605,7 @@ mod mutation_kills {
             )]),
         };
         let range = SourceRange { start: 0, end: 1 };
-        let literal = |id: u32, value: &str| liminal_hir::HirItem {
+        let literal = |id: u32, value: &str| HirItem {
             id: HirId(id),
             range,
             kind: HirItemKind::Literal {
@@ -1619,7 +1617,7 @@ mod mutation_kills {
         // Two ROOTS, the first of which owns three ordered children. This
         // exercises the parent-item lookup, the child-index path, and the
         // root-index fallback in one document.
-        let parent = liminal_hir::HirItem {
+        let parent = HirItem {
             id: HirId(0),
             range,
             kind: HirItemKind::NodeConstruction {
@@ -2176,7 +2174,12 @@ mod id_goldens {
     use liminal_id::{PathId, TransactionId};
     use liminal_revision::BasisPerspective;
 
-    fn item(id: u32, kind: HirItemKind, attributes: &[(&str, HirValue)], children: &[u32]) -> HirItem {
+    fn item(
+        id: u32,
+        kind: HirItemKind,
+        attributes: &[(&str, HirValue)],
+        children: &[u32],
+    ) -> HirItem {
         HirItem {
             id: HirId(id),
             range: SourceRange {
@@ -2210,8 +2213,18 @@ mod id_goldens {
         };
         let items = vec![
             item(0, node("a"), &[], &[1, 2, 6]),
-            item(1, node("x"), &[("id", HirValue::String("named".into()))], &[3]),
-            item(2, node("y"), &[("level", HirValue::Integer(2))], &[3, 4, 4, 5]),
+            item(
+                1,
+                node("x"),
+                &[("id", HirValue::String("named".into()))],
+                &[3],
+            ),
+            item(
+                2,
+                node("y"),
+                &[("level", HirValue::Integer(2))],
+                &[3, 4, 4, 5],
+            ),
             item(3, node("z"), &[], &[7]),
             item(4, node("w"), &[], &[]),
             item(
@@ -2232,7 +2245,14 @@ mod id_goldens {
                 &[],
                 &[],
             ),
-            item(7, HirItemKind::Literal { value: "text".into() }, &[], &[]),
+            item(
+                7,
+                HirItemKind::Literal {
+                    value: "text".into(),
+                },
+                &[],
+                &[],
+            ),
             item(8, node("unreached"), &[], &[]),
         ];
         let document = HirDocument {

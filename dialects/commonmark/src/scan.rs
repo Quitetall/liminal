@@ -136,7 +136,10 @@ pub(crate) use liminal_prose::{escape_href, escape_html};
 pub(crate) fn normalize_label(raw: &str) -> String {
     let inner = &raw[1..raw.len() - 1];
     let mut collapsed = String::with_capacity(inner.len());
-    for word in inner.split([' ', '\t', '\r', '\n']).filter(|w| !w.is_empty()) {
+    for word in inner
+        .split([' ', '\t', '\r', '\n'])
+        .filter(|w| !w.is_empty())
+    {
         if !collapsed.is_empty() {
             collapsed.push(' ');
         }
@@ -284,6 +287,7 @@ fn scan_tag_name(b: &[u8], pos: usize) -> Option<usize> {
 }
 
 /// An open tag at `pos` (which holds `<`). Returns the position after `>`.
+#[allow(clippy::many_single_char_names, clippy::single_match_else)] // found by clippy 1.97; left as it is in this change
 pub(crate) fn scan_open_tag(b: &[u8], pos: usize) -> Option<usize> {
     let mut i = scan_tag_name(b, pos + 1)?;
     loop {
@@ -296,7 +300,8 @@ pub(crate) fn scan_open_tag(b: &[u8], pos: usize) -> Option<usize> {
             break;
         }
         let mut j = after_ws + 1;
-        while j < b.len() && (b[j].is_ascii_alphanumeric() || matches!(b[j], b':' | b'.' | b'_' | b'-'))
+        while j < b.len()
+            && (b[j].is_ascii_alphanumeric() || matches!(b[j], b':' | b'.' | b'_' | b'-'))
         {
             j += 1;
         }

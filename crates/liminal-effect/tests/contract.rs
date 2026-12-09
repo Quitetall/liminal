@@ -107,10 +107,15 @@ fn a_result_becomes_a_node_related_to_its_subject() {
         }
     );
     let node = &hir.items[1];
-    assert!(matches!(&node.kind, HirItemKind::NodeConstruction { name } if name == "chess.evaluation"));
+    assert!(
+        matches!(&node.kind, HirItemKind::NodeConstruction { name } if name == "chess.evaluation")
+    );
     assert_eq!(node.attributes["score.cp"], HirValue::Integer(31));
     assert_eq!(node.attributes["best"], HirValue::String("e2e4".to_owned()));
-    assert_eq!(node.attributes["runner"], HirValue::String("test".to_owned()));
+    assert_eq!(
+        node.attributes["runner"],
+        HirValue::String("test".to_owned())
+    );
     assert!(matches!(
         &hir.items[2].kind,
         HirItemKind::RelationConstruction { kind, target: liminal_hir::HirReference::Resolved(HirId(0)), .. }

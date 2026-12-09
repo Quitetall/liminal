@@ -52,7 +52,9 @@ impl MoveError {
 }
 
 enum San {
-    Castle { short: bool },
+    Castle {
+        short: bool,
+    },
     Null,
     Normal {
         piece: Piece,
@@ -188,7 +190,11 @@ fn shredder_castling(placement: &str, castling: &str) -> Option<String> {
                     (0..king_file).find(|&f| rank[f] == rook)?
                 };
                 let letter = char::from(b'a' + u8::try_from(file).ok()?);
-                out.push(if white { letter.to_ascii_uppercase() } else { letter });
+                out.push(if white {
+                    letter.to_ascii_uppercase()
+                } else {
+                    letter
+                });
             }
             'A'..='H' => out.push(c),
             _ => return None,
@@ -306,7 +312,8 @@ impl Position {
             });
         } else if piece == Piece::Pawn {
             if mv.from.file() != mv.to.file() {
-                san.push_str(&format!("{}x", mv.from.file()));
+                san.push_str(&mv.from.file().to_string());
+                san.push('x');
             }
             san.push_str(&mv.to.to_string());
             if let Some(promotion) = mv.promotion {

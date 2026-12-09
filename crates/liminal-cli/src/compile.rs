@@ -1,14 +1,12 @@
 //! `lim compile`: one file through its dialect (bytes → tree → Human IR →
 //! graph) to a chosen output.
 
-use std::collections::BTreeMap;
 use std::fs;
 
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
-use liminal_dialect::{Diagnostic, Dialect, Registry};
-use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId, TransactionId};
-use liminal_revision::{BasisComponent, BasisPerspective, WorkspaceBasis};
+use liminal_dialect::{Diagnostic, Dialect, Registry, pipeline};
+use liminal_id::{ContentHash, JurisdictionKey, PathId};
 
 /// What `lim compile` writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,15 +41,27 @@ pub fn dialects() -> Registry {
     registry.register(&liminal_commonmark::CommonMark);
     registry.register(&liminal_chess::Pgn);
     registry.register(&liminal_chess::Fen);
+    registry.register(&liminal_plaintext::Text);
+    registry.register(&liminal_org::Org);
+    registry.register(&liminal_data::Json);
+    registry.register(&liminal_data::Csv);
+    registry.set_fallback(&liminal_plaintext::Text);
     registry
 }
 
+#[allow(clippy::naive_bytecount)]
 fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
     let at = diagnostic.range.start.min(source.len());
     let before = &source.as_bytes()[..at];
     let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
-    let line_start = before.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
-    let column = String::from_utf8_lossy(&before[line_start..]).chars().count() + 1;
+    let line_start = before
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |n| n + 1);
+    let column = String::from_utf8_lossy(&before[line_start..])
+        .chars()
+        .count()
+        + 1;
     format!("{path}:{line}:{column}: {}", diagnostic.message)
 }
 
@@ -60,7 +70,10 @@ fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut 
     for (count, what) in [
         (outcome.missing, "requests with no receipt yet"),
         (outcome.failed, "receipts that report a failure"),
-        (outcome.stale, "receipts for work this file no longer asks for"),
+        (
+            outcome.stale,
+            "receipts for work this file no longer asks for",
+        ),
     ] {
         if count > 0 {
             diagnostics.push(format!("{path}: {what}: {count}"));
@@ -69,7 +82,7 @@ fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut 
 }
 
 /// The dialect named by `dialect`, or else the one that claims the file's
-/// extension.
+/// extension, or else the fallback dialect.
 pub(crate) fn choose_dialect(
     registry: &Registry,
     path: &Utf8Path,
@@ -79,10 +92,29 @@ pub(crate) fn choose_dialect(
         Some(id) => registry
             .by_id(id)
             .with_context(|| format!("no dialect is called {id:?}; see `lim dialects`")),
-        None => registry.for_file_name(path.as_str()).with_context(|| {
-            format!("no dialect claims {path}; name one with --dialect (see `lim dialects`)")
-        }),
+        None => registry
+            .for_file_name_or_fallback(path.as_str())
+            .map(|(dialect, _)| dialect)
+            .with_context(|| {
+                format!("no dialect claims {path}; name one with --dialect (see `lim dialects`)")
+            }),
     }
+}
+
+/// The diagnostic for a file read by the fallback dialect, if it was.
+fn fallback_diagnostic(
+    registry: &Registry,
+    path: &Utf8Path,
+    dialect: Option<&str>,
+    chosen: &dyn Dialect,
+) -> Option<String> {
+    let fell_back = dialect.is_none() && registry.for_file_name(path.as_str()).is_none();
+    fell_back.then(|| {
+        format!(
+            "{path}: no dialect claims this file; read as {}",
+            chosen.id()
+        )
+    })
 }
 
 /// Compile the file at `path` to `target`. The dialect is the one named by
@@ -113,18 +145,38 @@ pub fn compile_file_with(
     dialect: Option<&str>,
     receipts: Option<&Utf8Path>,
 ) -> Result<Compiled> {
+    compile_in(Utf8Path::new("."), path, target, dialect, receipts)
+}
+
+/// As [`compile_file_with`], in the workspace rooted at `workspace`: the
+/// source's identity in the Human IR and the graph is its name relative to
+/// that root (see [`liminal_dialect::pipeline::source_name`]).
+///
+/// # Errors
+///
+/// As [`compile_file_with`].
+pub fn compile_in(
+    workspace: &Utf8Path,
+    path: &Utf8Path,
+    target: CompileTarget,
+    dialect: Option<&str>,
+    receipts: Option<&Utf8Path>,
+) -> Result<Compiled> {
     let registry = dialects();
     let chosen = choose_dialect(&registry, path, dialect)?;
     let bytes = fs::read(path).with_context(|| format!("read {path}"))?;
     let source =
         std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
     let parsed = chosen.parse(source);
-    let diagnostics: Vec<String> = parsed
-        .diagnostics()
-        .iter()
-        .map(|diagnostic| describe(path, source, diagnostic))
+    let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
+        .into_iter()
         .collect();
-    let mut diagnostics = diagnostics;
+    diagnostics.extend(
+        parsed
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| describe(path, source, diagnostic)),
+    );
     // The receipts that answer the work this file asks for now.
     let answered = match receipts {
         None => None,
@@ -170,40 +222,31 @@ pub fn compile_file_with(
         }
         CompileTarget::Hir | CompileTarget::Graph => {}
     }
-    let name = path.as_str().trim_start_matches("./").to_owned();
-    let path_id = PathId(name.clone().into());
-    let holder = JurisdictionKey::Path(path_id.clone());
-    let source_basis = liminal_source::SourceBasis {
-        source: SourceId::from_name(&name),
-        content_hash: ContentHash::of(&bytes),
-    };
-    let hir = parsed
-        .lower(source_basis.clone(), bytes.len() as u64, &|name, text, basis| {
-            registry.lower_embedded(name, text, basis)
-        })
-        .with_context(|| format!("lower {path}"))?;
-    let mut hir = hir;
-    if let Some((requests, receipts)) = &answered {
-        let outcome = liminal_effect::attach(&mut hir, requests, receipts);
+    let name = pipeline::source_name(workspace, path);
+    let holder = JurisdictionKey::Path(PathId(name.clone().into()));
+    let lowered = pipeline::lower(
+        &registry,
+        chosen,
+        &name,
+        source,
+        answered
+            .as_ref()
+            .map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
+    )
+    .with_context(|| format!("lower {path}"))?;
+    if let Some(outcome) = lowered.effects {
         report(path, outcome, &mut diagnostics);
     }
+    let hir = lowered.hir;
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;
         json.push(b'\n');
         return Ok(done(json, diagnostics));
     }
-    let basis = WorkspaceBasis {
-        transaction: TransactionId::new(),
-        perspective: BasisPerspective::DurableOnly,
-        components: BTreeMap::from([(
-            holder.clone(),
-            BasisComponent::FileContent {
-                path: path_id,
-                hash: source_basis.content_hash,
-            },
-        )]),
-    };
-    let resolved = liminal_cir::resolve(&hir, &basis).with_context(|| format!("resolve {path}"))?;
+    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(&bytes))]);
+    let resolved = pipeline::resolve(chosen, &name, &hir, &basis)
+        .with_context(|| format!("resolve {path}"))?;
+    let source_basis = pipeline::source_basis(&name, &bytes);
     let graph = liminal_cir::to_debug_v1(&resolved.graph, holder, source_basis);
     let json = liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
     diagnostics.extend(

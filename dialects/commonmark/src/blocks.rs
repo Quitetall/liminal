@@ -37,6 +37,7 @@ struct ListData {
 }
 
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)] // found by clippy 1.97; left as it is in this change
 struct Block {
     kind: BKind,
     parent: usize,
@@ -79,6 +80,7 @@ enum Start {
     Leaf,
 }
 
+#[allow(clippy::struct_excessive_bools)] // found by clippy 1.97; left as it is in this change
 struct Parser<'a> {
     blocks: Vec<Block>,
     tip: usize,
@@ -205,7 +207,9 @@ impl<'a> Parser<'a> {
     fn advance_offset(&mut self, mut count: usize, columns: bool) {
         let bytes = self.line.as_bytes();
         while count > 0 {
-            let Some(&c) = bytes.get(self.offset) else { break };
+            let Some(&c) = bytes.get(self.offset) else {
+                break;
+            };
             if c == b'\t' {
                 let to_tab = 4 - (self.column % 4);
                 if columns {
@@ -543,6 +547,7 @@ impl<'a> Parser<'a> {
         Some(data)
     }
 
+    #[allow(clippy::too_many_lines)] // found by clippy 1.97; left as it is in this change
     fn try_starts(&mut self, container: usize) -> Start {
         let line = self.line;
         let bytes = line.as_bytes();
@@ -588,7 +593,7 @@ impl<'a> Parser<'a> {
                 };
                 let block = &mut self.blocks[heading];
                 block.level = u8::try_from(hashes).unwrap_or(6);
-                block.content = content.to_owned();
+                content.clone_into(&mut block.content);
                 block.segs.push((0, self.line_start + content_at));
                 self.advance_to_line_end();
                 return Start::Leaf;
@@ -618,9 +623,8 @@ impl<'a> Parser<'a> {
         // HTML block.
         if !self.indented && first == Some(b'<') {
             let rest = &line[self.next_nonspace..];
-            let maybe_lazy = !self.all_closed
-                && !self.blank
-                && self.blocks[self.tip].kind == BKind::Paragraph;
+            let maybe_lazy =
+                !self.all_closed && !self.blank && self.blocks[self.tip].kind == BKind::Paragraph;
             for html_type in 1..=7u8 {
                 if html_block_opens(rest, html_type)
                     && (html_type < 7 || (container_kind != BKind::Paragraph && !maybe_lazy))
@@ -659,6 +663,7 @@ impl<'a> Parser<'a> {
         if !self.indented && matches!(first, Some(b'*' | b'_' | b'-')) {
             let marker = first.unwrap_or(b'*');
             let rest = &bytes[self.next_nonspace..];
+            #[allow(clippy::naive_bytecount)] // found by clippy 1.97; left as it is in this change
             let count = rest.iter().filter(|&&c| c == marker).count();
             if count >= 3 && rest.iter().all(|&c| c == marker || is_space_or_tab(c)) {
                 self.close_unmatched_blocks();
@@ -728,8 +733,10 @@ impl<'a> Parser<'a> {
         self.all_closed = container == self.oldtip;
         self.last_matched = container;
 
-        let mut matched_leaf =
-            matches!(self.blocks[container].kind, BKind::CodeBlock | BKind::HtmlBlock);
+        let mut matched_leaf = matches!(
+            self.blocks[container].kind,
+            BKind::CodeBlock | BKind::HtmlBlock
+        );
         while !matched_leaf {
             self.find_next_nonspace();
             match self.try_starts(container) {
@@ -867,12 +874,68 @@ fn starts_with_ignore_case(text: &[u8], prefix: &[u8]) -> bool {
 }
 
 const HTML_BLOCK_TAGS: &[&str] = &[
-    "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center",
-    "col", "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset",
-    "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5",
-    "h6", "head", "header", "hr", "html", "iframe", "legend", "li", "link", "main", "menu",
-    "menuitem", "nav", "noframes", "ol", "optgroup", "option", "p", "param", "search", "section",
-    "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr", "track", "ul",
+    "address",
+    "article",
+    "aside",
+    "base",
+    "basefont",
+    "blockquote",
+    "body",
+    "caption",
+    "center",
+    "col",
+    "colgroup",
+    "dd",
+    "details",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "frame",
+    "frameset",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hr",
+    "html",
+    "iframe",
+    "legend",
+    "li",
+    "link",
+    "main",
+    "menu",
+    "menuitem",
+    "nav",
+    "noframes",
+    "ol",
+    "optgroup",
+    "option",
+    "p",
+    "param",
+    "search",
+    "section",
+    "summary",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "title",
+    "tr",
+    "track",
+    "ul",
 ];
 
 /// Whether `line` (starting at `<`) opens an HTML block of the given type

@@ -596,6 +596,7 @@ dependencies = [
  "liminal-cir",
  "liminal-commonmark",
  "liminal-daemon",
+ "liminal-data",
  "liminal-dialect",
  "liminal-effect",
  "liminal-format",
@@ -603,6 +604,8 @@ dependencies = [
  "liminal-hir",
  "liminal-id",
  "liminal-jurisdiction",
+ "liminal-org",
+ "liminal-plaintext",
  "liminal-revision",
  "liminal-source",
  "serde_json",
@@ -613,9 +616,11 @@ dependencies = [
 name = "liminal-commonmark"
 version = "0.0.0"
 dependencies = [
+ "camino",
  "liminal-dialect",
  "liminal-hir",
  "liminal-id",
+ "liminal-prose",
  "serde",
  "serde_json",
 ]
@@ -692,11 +697,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "liminal-data"
+version = "0.0.0"
+dependencies = [
+ "liminal-dialect",
+]
+
+[[package]]
 name = "liminal-dialect"
 version = "0.0.0"
 dependencies = [
+ "camino",
+ "liminal-cir",
  "liminal-effect",
  "liminal-hir",
+ "liminal-id",
+ "liminal-revision",
+ "thiserror",
+ "uuid",
 ]
 
 [[package]]
@@ -789,8 +807,30 @@ name = "liminal-lua"
 version = "0.0.0"
 
 [[package]]
+name = "liminal-org"
+version = "0.0.0"
+dependencies = [
+ "liminal-dialect",
+]
+
+[[package]]
+name = "liminal-plaintext"
+version = "0.0.0"
+dependencies = [
+ "liminal-dialect",
+]
+
+[[package]]
 name = "liminal-plugin-api"
 version = "0.0.0"
+
+[[package]]
+name = "liminal-prose"
+version = "0.0.0"
+dependencies = [
+ "liminal-dialect",
+ "liminal-hir",
+]
 
 [[package]]
 name = "liminal-protocol"

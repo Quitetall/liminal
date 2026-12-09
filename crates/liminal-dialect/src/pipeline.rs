@@ -55,7 +55,9 @@ fn normalize(path: &str) -> (String, Vec<String>) {
 fn is_absolute(path: &str) -> bool {
     let path = path.replace('\\', "/");
     path.starts_with('/')
-        || (path.len() >= 2 && path.as_bytes()[1] == b':' && path.as_bytes()[0].is_ascii_alphabetic())
+        || (path.len() >= 2
+            && path.as_bytes()[1] == b':'
+            && path.as_bytes()[0].is_ascii_alphabetic())
 }
 
 fn absolute(path: &Utf8Path, cwd: Option<&Utf8Path>) -> String {
@@ -95,7 +97,9 @@ pub fn source_basis(name: &str, bytes: &[u8]) -> SourceBasis {
 /// The workspace basis of a set of files, given by name and content hash.
 /// Its transaction id is UUIDv5 over the sorted names and hashes, so the
 /// same files always give the same basis.
-pub fn workspace_basis<'a>(files: impl IntoIterator<Item = (&'a str, ContentHash)>) -> WorkspaceBasis {
+pub fn workspace_basis<'a>(
+    files: impl IntoIterator<Item = (&'a str, ContentHash)>,
+) -> WorkspaceBasis {
     let mut files: Vec<(&str, ContentHash)> = files.into_iter().collect();
     files.sort_by(|a, b| (a.0, a.1.0).cmp(&(b.0, b.1.0)));
     files.dedup();
@@ -172,8 +176,8 @@ pub fn lower(
     let mut hir = parsed.lower(basis, text.len() as u64, &|inner, body, basis| {
         registry.lower_embedded(inner, body, basis)
     })?;
-    let effects = receipts
-        .map(|(requests, receipts)| liminal_effect::attach(&mut hir, requests, receipts));
+    let effects =
+        receipts.map(|(requests, receipts)| liminal_effect::attach(&mut hir, requests, receipts));
     Ok(Lowered {
         parsed,
         hir,
@@ -247,7 +251,9 @@ mod tests {
         assert_eq!(name("/w", "/w/../w/a.md"), "a.md");
         assert_eq!(name("C:\\w", "C:\\w\\notes\\a.md"), "notes/a.md");
         let cwd = std::env::current_dir().unwrap();
-        let absolute = Utf8PathBuf::from_path_buf(cwd).unwrap().join("examples/a.md");
+        let absolute = Utf8PathBuf::from_path_buf(cwd)
+            .unwrap()
+            .join("examples/a.md");
         assert_eq!(name(".", absolute.as_str()), "examples/a.md");
     }
 

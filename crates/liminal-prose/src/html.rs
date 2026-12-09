@@ -5,8 +5,8 @@ use liminal_dialect::html::{HtmlBackend, Page, escape_href, escape_html};
 use liminal_dialect::view::NodeRef;
 
 use crate::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE,
-    ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM,
+    LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 /// Renders `prose@1` kinds as HTML.
@@ -78,6 +78,7 @@ fn tight(paragraph: NodeRef<'_>) -> bool {
 }
 
 impl HtmlBackend for ProseHtml {
+    #[allow(clippy::too_many_lines)]
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
         match node.kind() {
             BLOCK_QUOTE => container(node, page, "<blockquote>", "</blockquote>"),

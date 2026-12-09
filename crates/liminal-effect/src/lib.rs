@@ -83,7 +83,7 @@ impl Request {
         // have equal bytes.
         let canonical = serde_json::json!({ "kind": kind, "input": input }).to_string();
         let hash = ContentHash::of(canonical.as_bytes());
-        let id = hash.0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let id = hash.to_hex();
         Self {
             id,
             kind: kind.to_owned(),
@@ -280,12 +280,15 @@ impl Results {
         let (found, mut outcome) = usable(requests, receipts);
         let mut by_subject: HashMap<String, Vec<Found>> = HashMap::new();
         for (request, receipt) in found {
-            by_subject.entry(request.subject.clone()).or_default().push(Found {
-                kind: request.result_kind.clone(),
-                output: receipt.output.clone(),
-                runner: receipt.runner.clone(),
-                gap: receipt.status == Status::Gap,
-            });
+            by_subject
+                .entry(request.subject.clone())
+                .or_default()
+                .push(Found {
+                    kind: request.result_kind.clone(),
+                    output: receipt.output.clone(),
+                    runner: receipt.runner.clone(),
+                    gap: receipt.status == Status::Gap,
+                });
             outcome.recorded += 1;
         }
         (Self { by_subject }, outcome)
@@ -294,7 +297,10 @@ impl Results {
     /// The first result of `kind` about `subject`.
     #[must_use]
     pub fn about(&self, subject: &str, kind: &str) -> Option<&Found> {
-        self.by_subject.get(subject)?.iter().find(|found| found.kind == kind)
+        self.by_subject
+            .get(subject)?
+            .iter()
+            .find(|found| found.kind == kind)
     }
 
     /// Whether there are no results.
@@ -328,7 +334,10 @@ pub fn attach(document: &mut HirDocument, requests: &[Request], receipts: &[Rece
         let mut attributes = BTreeMap::new();
         flatten("", &receipt.output, &mut attributes);
         attributes.insert("request".to_owned(), HirValue::String(request.id.clone()));
-        attributes.insert("runner".to_owned(), HirValue::String(receipt.runner.clone()));
+        attributes.insert(
+            "runner".to_owned(),
+            HirValue::String(receipt.runner.clone()),
+        );
         if receipt.status == Status::Gap {
             attributes.insert("gap".to_owned(), HirValue::Bool(true));
         }

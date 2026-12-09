@@ -183,6 +183,7 @@ impl Parser<'_> {
 
     /// One game: its tags, then its movetext up to a result, the next game's
     /// first tag, or the end of the file.
+    #[allow(clippy::too_many_lines, clippy::single_match_else)] // found by clippy 1.97; left as it is in this change
     fn game(&mut self) -> Node {
         let start = self.at;
         let mut children = Vec::new();
@@ -207,9 +208,9 @@ impl Parser<'_> {
         };
         let mut position = Some(Position::start());
         let variant = tag("Variant").map(|(name, span)| (name.to_ascii_lowercase(), span));
-        let chess960 = variant
-            .as_ref()
-            .is_some_and(|(name, _)| matches!(name.as_str(), "chess960" | "chess 960" | "fischerandom"));
+        let chess960 = variant.as_ref().is_some_and(|(name, _)| {
+            matches!(name.as_str(), "chess960" | "chess 960" | "fischerandom")
+        });
         if let Some((variant, span)) = variant
             && !chess960
             && !matches!(variant.as_str(), "standard" | "chess" | "from position")
@@ -217,7 +218,9 @@ impl Parser<'_> {
             position = None;
             self.report(
                 span,
-                format!("the variant {variant:?} is not supported, so this game's moves are not checked"),
+                format!(
+                    "the variant {variant:?} is not supported, so this game's moves are not checked"
+                ),
             );
         }
         if let Some((fen, span)) = tag("FEN")
@@ -262,7 +265,10 @@ impl Parser<'_> {
                     let text = self.source[self.at + 1..text_end].trim().to_owned();
                     self.at = (text_end + 1).min(self.bytes.len());
                     if close.is_none() {
-                        self.report(token_start..self.at, "this comment is never closed".to_owned());
+                        self.report(
+                            token_start..self.at,
+                            "this comment is never closed".to_owned(),
+                        );
                     }
                     stack[frame_index]
                         .items
@@ -300,9 +306,10 @@ impl Parser<'_> {
                     self.at += 1;
                     if stack.len() == 1 {
                         self.report(token_start..self.at, "this `)` closes nothing".to_owned());
-                        stack[0]
-                            .items
-                            .push(Self::leaf(Kind::Unknown(")".to_owned()), token_start..self.at));
+                        stack[0].items.push(Self::leaf(
+                            Kind::Unknown(")".to_owned()),
+                            token_start..self.at,
+                        ));
                     } else if let Some(frame) = stack.pop() {
                         let line = Node {
                             kind: Kind::Line { variation: true },
@@ -328,9 +335,10 @@ impl Parser<'_> {
                 b'}' => {
                     self.at += 1;
                     self.report(token_start..self.at, "this `}` closes nothing".to_owned());
-                    stack[frame_index]
-                        .items
-                        .push(Self::leaf(Kind::Unknown("}".to_owned()), token_start..self.at));
+                    stack[frame_index].items.push(Self::leaf(
+                        Kind::Unknown("}".to_owned()),
+                        token_start..self.at,
+                    ));
                 }
                 _ => {
                     while self.at < self.bytes.len() && !is_word_end(self.bytes[self.at]) {
@@ -355,7 +363,10 @@ impl Parser<'_> {
         // Close variations left open at the end of the game.
         while stack.len() > 1 {
             if let Some(frame) = stack.pop() {
-                self.report(frame.start..frame.start + 1, "this variation is never closed".to_owned());
+                self.report(
+                    frame.start..frame.start + 1,
+                    "this variation is never closed".to_owned(),
+                );
                 let line = Node {
                     kind: Kind::Line { variation: true },
                     span: frame.start..end,

@@ -163,8 +163,8 @@ impl std::fmt::Debug for Registry {
                 "schemas",
                 &self.schemas.iter().map(|s| s.id).collect::<Vec<_>>(),
             )
-            .field("fallback", &self.fallback.map(|d| d.id()))
-            .finish()
+            .field("fallback", &self.fallback.map(Dialect::id))
+            .finish_non_exhaustive()
     }
 }
 
@@ -318,7 +318,12 @@ impl Registry {
     /// result's ranges are offsets into `text`. Regions nested deeper than
     /// [`MAX_EMBED_DEPTH`] are not lowered.
     #[must_use]
-    pub fn lower_embedded(&self, name: &str, text: &str, basis: &SourceBasis) -> Option<HirDocument> {
+    pub fn lower_embedded(
+        &self,
+        name: &str,
+        text: &str,
+        basis: &SourceBasis,
+    ) -> Option<HirDocument> {
         self.lower_embedded_at(name, text, basis, 1)
     }
 
@@ -573,6 +578,7 @@ mod lowering {
         /// one. Its items get new ids and host source ranges; a shared node
         /// the host already has is reused. Returns the guest's roots that
         /// belong under the host node.
+        #[allow(clippy::too_many_lines, clippy::items_after_statements)]
         fn graft(
             &mut self,
             guest: HirDocument,
@@ -665,7 +671,10 @@ mod lowering {
                     HirItemKind::MacroInvocation { name, arguments } => {
                         HirItemKind::MacroInvocation {
                             name,
-                            arguments: arguments.into_iter().map(|v| remap_value(v, &remap)).collect(),
+                            arguments: arguments
+                                .into_iter()
+                                .map(|v| remap_value(v, &remap))
+                                .collect(),
                         }
                     }
                     other => other,
@@ -756,6 +765,7 @@ mod lowering {
 /// # Errors
 ///
 /// Fails if a node's range lies outside the source.
+#[allow(clippy::needless_pass_by_value)] // public signature kept
 pub fn lower_tree<N: SyntaxNode>(
     roots: &[N],
     basis: SourceBasis,

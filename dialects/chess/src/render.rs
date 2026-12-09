@@ -32,7 +32,11 @@ pub(crate) fn outline(node: &Node, depth: usize, out: &mut String) {
             let dots = if data.white { "." } else { "..." };
             let _ = write!(out, " {}{dots} {}", data.number, data.written);
             match &data.played {
-                Some(played) => write!(out, " san={} uci={} fen={:?}", played.san, played.uci, played.fen),
+                Some(played) => write!(
+                    out,
+                    " san={} uci={} fen={:?}",
+                    played.san, played.uci, played.fen
+                ),
                 None => write!(out, " NOT PLAYED"),
             }
         }
@@ -88,7 +92,11 @@ fn board(fen: &str, out: &mut String) {
         out.push_str("<tr>");
         let mut file = 0;
         let mut cell = |piece: &str, out: &mut String| {
-            let shade = if (row + file) % 2 == 0 { "light" } else { "dark" };
+            let shade = if (row + file) % 2 == 0 {
+                "light"
+            } else {
+                "dark"
+            };
             let _ = write!(out, "<td class=\"{shade}\">{piece}</td>");
             file += 1;
         };
@@ -139,12 +147,19 @@ const LINE_PLIES: usize = 10;
 /// A score from White's point of view: `+0.32`, `-1.50`, `White mates in 2`.
 /// `output` is a `chess.evaluation` result: its `score` is `{"cp": n}` or
 /// `{"mate": n}` for the side `pov` names (`side-to-move` or `white`).
+#[allow(clippy::comparison_chain)] // found by clippy 1.97; left as it is in this change
 fn score_text(output: &Value, white_to_move: bool) -> Option<String> {
     let flip = output["pov"] == "side-to-move" && !white_to_move;
     let sign = if flip { -1 } else { 1 };
     if let Some(cp) = output["score"]["cp"].as_i64() {
         let cp = cp * sign;
-        let sign = if cp < 0 { "-" } else if cp > 0 { "+" } else { "" };
+        let sign = if cp < 0 {
+            "-"
+        } else if cp > 0 {
+            "+"
+        } else {
+            ""
+        };
         let cp = cp.unsigned_abs();
         return Some(format!("{sign}{}.{:02}", cp / 100, cp % 100));
     }
@@ -165,7 +180,12 @@ fn line_text(fen: &str, pv: &[Value]) -> String {
         return String::new();
     };
     let mut out = String::new();
-    for (index, uci) in pv.iter().filter_map(Value::as_str).take(LINE_PLIES).enumerate() {
+    for (index, uci) in pv
+        .iter()
+        .filter_map(Value::as_str)
+        .take(LINE_PLIES)
+        .enumerate()
+    {
         let white = position.white_to_move();
         let number = position.move_number();
         let Ok(played) = position.play_uci(uci) else {
@@ -241,7 +261,11 @@ fn line_html(line: &Node, out: &mut String) {
                 need_number = false;
                 out.push_str("<span class=\"chess-move\"");
                 if let Some(played) = &data.played {
-                    let _ = write!(out, " data-uci=\"{}\" data-fen=\"{}\"", played.uci, played.fen);
+                    let _ = write!(
+                        out,
+                        " data-uci=\"{}\" data-fen=\"{}\"",
+                        played.uci, played.fen
+                    );
                 }
                 out.push('>');
                 escape(move_text(data), out);
@@ -300,10 +324,13 @@ pub(crate) fn html(nodes: &[Node], results: &Results) -> String {
                         Kind::Line { .. } => {
                             line_html(child, &mut out);
                             wrote_line = true;
-                            let last_played = child.children.iter().rev().find_map(|n| match &n.kind {
-                                Kind::Move(data) => Some(data.played.as_ref().map(|p| p.fen.clone())),
-                                _ => None,
-                            });
+                            let last_played =
+                                child.children.iter().rev().find_map(|n| match &n.kind {
+                                    Kind::Move(data) => {
+                                        Some(data.played.as_ref().map(|p| p.fen.clone()))
+                                    }
+                                    _ => None,
+                                });
                             if let Some(fen) = last_played {
                                 final_fen = fen;
                             }

@@ -1,10 +1,14 @@
 //! Shared Phase 1 source pipeline used by `lim` and conformance tests.
 
+mod build;
 mod compile;
+mod convert;
 mod effects;
 mod format;
 
-pub use compile::{CompileTarget, Compiled, compile_file, compile_file_with, dialects};
+pub use build::{BuildOptions, Built, build_site};
+pub use compile::{CompileTarget, Compiled, compile_file, compile_file_with, compile_in, dialects};
+pub use convert::{Converted, convert_file};
 pub use effects::{requests_for, run_directly};
 
 pub use format::{

@@ -310,6 +310,7 @@ pub fn evaluation_request(position: &str) -> Request {
 }
 
 /// The `chess.pgn@1` dialect.
+#[derive(Debug)]
 pub struct Pgn;
 
 impl Dialect for Pgn {
@@ -335,6 +336,7 @@ impl Dialect for Pgn {
 }
 
 /// The `chess.fen@1` dialect.
+#[derive(Debug)]
 pub struct Fen;
 
 impl Dialect for Fen {

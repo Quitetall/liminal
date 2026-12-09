@@ -147,6 +147,7 @@ impl<'g> GraphView<'g> {
     /// Index `graph`. Fails if a payload cannot be decoded, a relation
     /// dangles, or the `contains` relations form a cycle or nest deeper than
     /// [`MAX_DEPTH`]. The checks are iterative, so any graph can be checked.
+    #[allow(clippy::too_many_lines)]
     pub fn new(graph: &'g DerivedGraph) -> Result<Self, ViewError> {
         let count = graph.nodes.len();
         let mut index = HashMap::with_capacity(count);
@@ -333,7 +334,9 @@ impl<'g> GraphView<'g> {
 
     /// The node with this id.
     pub fn node(&self, id: NodeId) -> Option<NodeRef<'_>> {
-        self.index.get(&id).map(|&index| NodeRef { view: self, index })
+        self.index
+            .get(&id)
+            .map(|&index| NodeRef { view: self, index })
     }
 
     /// Every node, in the graph's order (by id).
@@ -500,13 +503,10 @@ impl<'v> NodeRef<'v> {
     /// Every parent, sorted by the parent's `liminal.path` and then by id.
     pub fn parents(self) -> impl Iterator<Item = NodeRef<'v>> + 'v {
         let view = self.view;
-        view.parents
-            .of(self.index)
-            .iter()
-            .map(move |edge| NodeRef {
-                view,
-                index: edge.node,
-            })
+        view.parents.of(self.index).iter().map(move |edge| NodeRef {
+            view,
+            index: edge.node,
+        })
     }
 
     /// The document the node is in, following first parents.
