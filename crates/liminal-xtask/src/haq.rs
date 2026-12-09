@@ -5808,9 +5808,18 @@ pub fn run_mutants_repo(root: &Utf8Path, ids: &[String], run_ignored: bool) -> R
     Ok(())
 }
 
-/// Leaf names of every `#[ignore]`d test in the tree.
-fn ignored_test_names(root: &Utf8Path) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
+/// The locked corpus, relative to the root a test-tree walk is handed. The
+/// walk never lists, stats or reads anything in it (00-protocol §5.14;
+/// ADR-0023 item 10; AM-S0.3 D3), and the corpus holds no tests.
+const TEST_TREE_LOCKED_CORPUS: &str = "conformance/corpora/heldout";
+
+/// Calls `visit` with the path and text of every regular `.rs` file under
+/// `root/conformance` and `root/crates`, outside any `target` directory: the
+/// test tree the three name scans below judge. `root/conformance/corpora/heldout`
+/// is skipped by path before anything in it is stat'ed, and no symlink is
+/// followed, so no link leads the walk into it either.
+fn visit_test_tree_sources(root: &Utf8Path, mut visit: impl FnMut(&Utf8Path, &str)) {
+    let locked = root.join(TEST_TREE_LOCKED_CORPUS);
     let mut stack = vec![root.join("conformance"), root.join("crates")];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -5820,17 +5829,32 @@ fn ignored_test_names(root: &Utf8Path) -> BTreeSet<String> {
             let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
                 continue;
             };
-            if path.is_dir() {
+            if path == locked {
+                continue;
+            }
+            // `file_type` follows no symlink: a link is neither a directory
+            // to walk nor a regular file to read.
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
                 if path.file_name() != Some("target") {
                     stack.push(path);
                 }
-            } else if path.extension() == Some("rs")
+            } else if kind.is_file()
+                && path.extension() == Some("rs")
                 && let Ok(text) = fs::read_to_string(&path)
             {
-                collect_ignored(&text, &mut names);
+                visit(&path, &text);
             }
         }
     }
+}
+
+/// Leaf names of every `#[ignore]`d test in the tree.
+fn ignored_test_names(root: &Utf8Path) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    visit_test_tree_sources(root, |_, text| collect_ignored(text, &mut names));
     names
 }
 
@@ -5866,31 +5890,14 @@ fn collect_ignored(text: &str, names: &mut BTreeSet<String>) {
 /// exactly one runnable test in the tree.
 fn verify_killing_test_leaves_are_unambiguous(root: &Utf8Path, packet: &Packet) -> Result<()> {
     let mut leaves: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut stack = vec![root.join("conformance"), root.join("crates")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if path.file_name() != Some("target") {
-                    stack.push(path);
-                }
-            } else if path.extension() == Some("rs")
-                && let Ok(text) = fs::read_to_string(&path)
-            {
-                let mut local = BTreeMap::new();
-                collect_runnable_test_functions(&text, &mut local);
-                let where_ = path.strip_prefix(root).unwrap_or(&path).to_string();
-                for name in local.keys() {
-                    leaves.entry(name.clone()).or_default().push(where_.clone());
-                }
-            }
+    visit_test_tree_sources(root, |path, text| {
+        let mut local = BTreeMap::new();
+        collect_runnable_test_functions(text, &mut local);
+        let where_ = path.strip_prefix(root).unwrap_or(path).to_string();
+        for name in local.keys() {
+            leaves.entry(name.clone()).or_default().push(where_.clone());
         }
-    }
+    });
     let declared = packet
         .tests
         .iter()
@@ -5920,44 +5927,27 @@ fn verify_killing_test_leaves_are_unambiguous(root: &Utf8Path, packet: &Packet) 
 
 fn verify_test_names_exist(root: &Utf8Path, packet: &Packet) -> Result<()> {
     let mut runnable = BTreeMap::new();
-    let mut stack = vec![root.join("conformance"), root.join("crates")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(path) = Utf8PathBuf::from_path_buf(entry.path()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if path.file_name() != Some("target") {
-                    stack.push(path);
-                }
-            } else if path.extension() == Some("rs")
-                && let Ok(text) = fs::read_to_string(&path)
-            {
-                let mut local = BTreeMap::new();
-                collect_runnable_test_functions(&text, &mut local);
-                let prefix = path
-                    .strip_prefix(root.join("conformance/tests"))
-                    .ok()
-                    .and_then(|relative| {
-                        let mut parts = relative
-                            .components()
-                            .map(|component| component.as_str().to_owned())
-                            .collect::<Vec<_>>();
-                        let stem = parts.pop()?.strip_suffix(".rs")?.to_owned();
-                        parts.push(stem);
-                        Some(parts.join("::"))
-                    });
-                for (leaf, count) in local {
-                    if let Some(prefix) = &prefix {
-                        runnable.insert(format!("{prefix}::{leaf}"), count);
-                    }
-                }
+    visit_test_tree_sources(root, |path, text| {
+        let mut local = BTreeMap::new();
+        collect_runnable_test_functions(text, &mut local);
+        let prefix = path
+            .strip_prefix(root.join("conformance/tests"))
+            .ok()
+            .and_then(|relative| {
+                let mut parts = relative
+                    .components()
+                    .map(|component| component.as_str().to_owned())
+                    .collect::<Vec<_>>();
+                let stem = parts.pop()?.strip_suffix(".rs")?.to_owned();
+                parts.push(stem);
+                Some(parts.join("::"))
+            });
+        for (leaf, count) in local {
+            if let Some(prefix) = &prefix {
+                runnable.insert(format!("{prefix}::{leaf}"), count);
             }
         }
-    }
+    });
 
     let mut missing = Vec::new();
     for test in &packet.tests {
@@ -10711,6 +10701,26 @@ fn verify_mutant_source_coordinates(root: &Utf8Path, packet: &Packet) -> Result<
 /// impossible. If the locked corpus has exactly one name, then matching that
 /// name is sufficient, and the existing filter becomes sound rather than
 /// lucky.
+///
+/// AM-S0.3 C4 guard: a directory named `heldout` in any ASCII case outside the
+/// canonical corpus, or a symlink of that name that does not resolve into it,
+/// is refused by its path. The directory is never entered; the symlink is
+/// resolved only to tell it from an alias, and what it names is never listed
+/// or walked. A heldout-named symlink, like a directory, is refused only when
+/// it lies outside the canonical corpus (`!path.starts_with(locked)`), so the
+/// misplaced refusal never names a path inside the canonical corpus. One that
+/// lies inside the canonical corpus and leads out of it is not refused.
+/// Known gaps, not closed here:
+///
+/// - A copy under any directory named `target` or `.git` is not seen: the
+///   walk skips those names at every depth, not only at the root.
+/// - A renamed copy (`heldout.bak`, `held-out`, a bare `v1/`) is not
+///   detected. The guard is name-based, and its inodes are its own.
+/// - A directory whose path is not UTF-8 is neither walked nor refused.
+/// - A symlink of any other name that does not resolve into the canonical
+///   corpus, including one that points at a directory above an out-of-tree
+///   copy, is neither walked nor refused: the guard sees only the link's own
+///   name.
 fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
     use std::os::unix::fs::MetadataExt as _;
     let locked = root.join("conformance/corpora/heldout");
@@ -10731,6 +10741,7 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
     let canonical = fs::canonicalize(&locked)
         .with_context(|| format!("{locked}: locked corpus must resolve"))?;
     let mut aliases = Vec::new();
+    let mut misplaced = Vec::new();
     let mut stack = vec![root.to_owned()];
     while let Some(dir) = stack.pop() {
         // A directory this cannot read is a directory it cannot clear of
@@ -10767,7 +10778,7 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
                     .as_ref()
                     .is_some_and(|path| path.starts_with(&locked));
                 if !inside {
-                    aliases.push(entry.path().display().to_string());
+                    aliases.push(alias_label(root, &locked, &entry.path()));
                     continue;
                 }
             }
@@ -10776,26 +10787,102 @@ fn verify_locked_corpus_has_no_aliases(root: &Utf8Path) -> Result<()> {
             let Some(path) = converted else {
                 continue;
             };
+            // AM-S0.3 C4 guard (ADR-0023 item 10, ADR-0028 C4; Brian,
+            // 2026-10-24, audit question 9): a copy of the corpus is no alias,
+            // since its inodes differ, so a full copy elsewhere in the
+            // checkout passed and this walk listed every entry in it. An entry
+            // named `heldout` in any case, outside the canonical one, is
+            // refused by its path: a directory is never entered, so nothing in
+            // it is listed or stat'ed, and a symlink is resolved, never listed
+            // or walked. The canonical corpus, and everything under it, is
+            // walked as before.
+            let misplaced_name = !path.starts_with(&locked)
+                && path
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("heldout"));
             if meta.file_type().is_symlink() {
                 // A link INTO the locked tree gives its bytes a second name.
-                if let Ok(resolved) = fs::canonicalize(entry.path())
-                    && (resolved == canonical || resolved.starts_with(&canonical))
-                    && path != locked
-                {
-                    aliases.push(path.to_string());
+                let into_corpus = fs::canonicalize(entry.path()).is_ok_and(|resolved| {
+                    resolved == canonical || resolved.starts_with(&canonical)
+                });
+                if into_corpus {
+                    if path != locked {
+                        aliases.push(alias_label(root, &locked, path.as_std_path()));
+                    }
+                } else if misplaced_name {
+                    // One that leads anywhere else, perhaps to a copy outside
+                    // the checkout, gives that place the corpus's name. It is
+                    // resolved only for the test above and never listed.
+                    misplaced.push(path.strip_prefix(root).unwrap_or(&path).to_string());
                 }
             } else if meta.is_dir() {
-                stack.push(path);
+                if misplaced_name {
+                    misplaced.push(path.strip_prefix(root).unwrap_or(&path).to_string());
+                } else {
+                    stack.push(path);
+                }
             }
         }
     }
-    anyhow::ensure!(
-        aliases.is_empty(),
-        "the locked acceptance corpus is reachable under {} alias(es), so a traced \
-         path can read it without naming it: {aliases:?}",
-        aliases.len()
-    );
+    let mut refusals = Vec::new();
+    if !aliases.is_empty() {
+        // Each alias is named by alias_label, which never prints a name
+        // below a directory; the count is of aliases, not of names.
+        let count = aliases.len();
+        aliases.sort();
+        aliases.dedup();
+        refusals.push(format!(
+            "the locked acceptance corpus is reachable under {count} alias(es), so a traced \
+             path can read it without naming it: {aliases:?}"
+        ));
+    }
+    if !misplaced.is_empty() {
+        // Each path ends at its `heldout` component, so the refusal names
+        // nothing inside a directory it never entered.
+        misplaced.sort();
+        refusals.push(format!(
+            "{} held-out director{} outside the canonical conformance/corpora/heldout: \
+             {misplaced:?}. ADR-0023 item 10 and ADR-0028 C4 admit one held-out corpus, \
+             at that path; a copy elsewhere has inodes of its own, so no link check sees \
+             it, but the walks that skip the corpus by its path would enter it. Move it \
+             out of the checkout",
+            misplaced.len(),
+            if misplaced.len() == 1 { "y" } else { "ies" }
+        ));
+    }
+    anyhow::ensure!(refusals.is_empty(), "{}", refusals.join("; "));
     Ok(())
+}
+
+/// How the alias refusal names an alias at `path`, content-free (ADR-0028:
+/// "no held-out file names beyond the version directory"). The name is
+/// repository-relative. Under the canonical corpus `locked` it stops at the
+/// version directory. Elsewhere it stops at the first component named
+/// `heldout` in any ASCII case, or failing that at the alias's parent
+/// directory (`.` at the root), since a hard link's own file name may copy a
+/// held-out one.
+fn alias_label(root: &Utf8Path, locked: &Utf8Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let canonical = locked.strip_prefix(root).unwrap_or(locked);
+    let mut components: Vec<String> = relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if relative.starts_with(canonical) {
+        components.truncate(canonical.components().count() + 1);
+    } else if let Some(at) = components
+        .iter()
+        .position(|component| component.eq_ignore_ascii_case("heldout"))
+    {
+        components.truncate(at + 1);
+    } else {
+        components.pop();
+    }
+    if components.is_empty() {
+        ".".to_owned()
+    } else {
+        components.join("/")
+    }
 }
 
 /// The calls that carry a durable transition. Shared by the operator contract
@@ -16013,9 +16100,12 @@ mod tests {
     /// protections, ADR-0023 §5's gate attribute, the running instrument's
     /// structure and oracle coordinates, HEAD's CI toolchain policy, and the
     /// sanitizer replay, whose `git worktree add` runs in HEAD's checkout.
-    /// `the_inventory_gate_accepts_the_committed_tree` judges the baseline and
-    /// reads HEAD only for the held-out alias scan.
-    const HEAD_READING_TESTS: [&str; 8] = [
+    /// `the_inventory_gate_accepts_the_committed_tree` runs the dormant
+    /// inventory gate with HEAD as the live checkout: it judges the baseline,
+    /// and reads HEAD for the pin record, the frozen surface and the held-out
+    /// alias scan. `the_running_instrument_keeps_its_oracles_independent`
+    /// reads the running instrument's own source.
+    const HEAD_READING_TESTS: [&str; 9] = [
         "the_locked_corpus_must_exist_to_be_shown_untouched",
         "the_locked_corpus_has_no_second_name",
         "the_expected_gate_attribute_exists_in_the_tree",
@@ -16024,6 +16114,8 @@ mod tests {
         "every_sanitizer_build_names_the_same_pinned_toolchain",
         "sanitizer_replay_reproduces_the_canonical_build_and_refuses_the_rest",
         "the_inventory_gate_accepts_the_committed_tree",
+        // The running instrument's oracle closures, which the pin cannot judge.
+        "the_running_instrument_keeps_its_oracles_independent",
     ];
 
     /// The tests whose tree inputs are frozen files, HEAD's commit id and the
@@ -18378,7 +18470,7 @@ mod tests {
 
     #[test]
     fn the_inventory_gate_accepts_the_committed_tree() {
-        verify_inventory_repo(&baseline_root(), &head_root())
+        dormant::verify_dormant_inventory(&head_root())
             .expect("the committed packet must satisfy its own inventory gate");
     }
 
@@ -20172,6 +20264,256 @@ mod tests {
         }
         verify_locked_corpus_has_no_aliases(&root)
             .expect("links inside .git and target are not corpus aliases");
+    }
+
+    /// AM-S0.3 C4 guard (ADR-0023 item 10, ADR-0028 C4; Brian, 2026-10-24,
+    /// audit question 9): a copy of the held-out corpus is not an alias, since
+    /// its inodes differ, so a full copy elsewhere in the checkout passed the
+    /// scan and the walk listed every entry in it. A directory named `heldout`
+    /// in any case, outside the canonical place, is refused by its path alone
+    /// and never entered. So is a symlink of that name that does not resolve
+    /// into the canonical corpus, and it is resolved, never listed or walked.
+    ///
+    /// Scratch fixtures only; the real corpus is never touched. The refused
+    /// directories, a directory inside the copy, and the directory the symlink
+    /// names are sealed (mode 0o000), so a walk that lists any of them fails
+    /// with the scan's own read error instead of the refusal.
+    #[test]
+    fn the_alias_scan_refuses_a_held_out_directory_outside_the_canonical_place() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let scratch = liminal_scratch::ScratchDir::new("haq-heldout-copy").expect("scratch");
+        let root = scratch.path().to_owned();
+        let write = |relative: &str| {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            fs::write(&path, "fixture, not the real corpus\n").expect("write");
+        };
+        write("conformance/corpora/heldout/v1/a.txt");
+        write("vendor/old/conformance/corpora/heldout/v1/copy.txt");
+        write("other/HeldOut/x.txt");
+        let sealed = root.join("vendor/old/conformance/corpora/heldout/v1/sealed");
+        fs::create_dir(&sealed).expect("mkdir sealed");
+        // Innermost first, and unsealed in the reverse order: a sealed parent
+        // bars any change below it. The refused directories are sealed
+        // themselves, so any listing of one trips the scan's read error, not
+        // only a walk that reaches `sealed`.
+        let seals = [
+            sealed.clone(),
+            root.join("vendor/old/conformance/corpora/heldout"),
+            root.join("other/HeldOut"),
+        ];
+        let mut blind = false;
+        for path in &seals {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o000)).expect("seal");
+            blind |= fs::read_dir(path).is_ok();
+        }
+        let verdict =
+            verify_locked_corpus_has_no_aliases(&root).map_err(|error| format!("{error:#}"));
+        for path in seals.iter().rev() {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("unseal");
+        }
+
+        assert!(
+            !blind,
+            "the sealed directory is readable here, so a walk into it cannot fail"
+        );
+        let message =
+            verdict.expect_err("a held-out directory outside the canonical place must be refused");
+        for named in ["vendor/old/conformance/corpora/heldout", "other/HeldOut"] {
+            assert!(
+                message.contains(named),
+                "the refusal must name {named}: {message}"
+            );
+        }
+        for below in ["copy.txt", "sealed", "x.txt", "/v1"] {
+            assert!(
+                !message.contains(below),
+                "the refusal must name nothing below a held-out directory, yet it holds \
+                 {below:?}: {message}"
+            );
+        }
+
+        // A symlink named `heldout` that leads out of the canonical corpus is
+        // refused like a copy. The directory it names lies outside the walked
+        // tree and is sealed, so a walk through the link trips the read error.
+        let linked = liminal_scratch::ScratchDir::new("haq-heldout-symlink").expect("scratch");
+        let tree = linked.path().join("tree");
+        let outside = linked.path().join("outside");
+        let corpus = tree.join("conformance/corpora/heldout/v1");
+        fs::create_dir_all(&corpus).expect("mkdir");
+        fs::write(corpus.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        fs::create_dir_all(tree.join("other")).expect("mkdir other");
+        fs::create_dir_all(&outside).expect("mkdir outside");
+        std::os::unix::fs::symlink(&outside, tree.join("other/heldout")).expect("symlink");
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o000)).expect("seal");
+        let blind = fs::read_dir(&outside).is_ok();
+        let verdict =
+            verify_locked_corpus_has_no_aliases(&tree).map_err(|error| format!("{error:#}"));
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).expect("unseal");
+
+        assert!(
+            !blind,
+            "the directory the symlink names is readable here, so following it cannot fail"
+        );
+        let message = verdict
+            .expect_err("a heldout-named symlink that leads out of the corpus must be refused");
+        assert!(
+            message.contains("1 held-out directory outside the canonical")
+                && message.contains(r#"["other/heldout"]"#),
+            "the refusal must name other/heldout as one misplaced directory: {message}"
+        );
+        assert!(
+            !message.contains("alias"),
+            "a symlink that leads out of the corpus is no alias: {message}"
+        );
+
+        let canonical = liminal_scratch::ScratchDir::new("haq-heldout-canonical").expect("scratch");
+        let only = canonical.path().join("conformance/corpora/heldout/v1");
+        fs::create_dir_all(&only).expect("mkdir");
+        fs::write(only.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        verify_locked_corpus_has_no_aliases(canonical.path())
+            .expect("the canonical corpus alone is not refused");
+    }
+
+    /// AM-S0.3 C4 guard follow-up: the misplaced refusal's form is pinned. It
+    /// names each directory by its repository-relative path, after its count,
+    /// and holds no copy of the scratch root's absolute path. When an alias is
+    /// found as well, the alias refusal comes first and the two are joined by
+    /// "; ". A symlink named `heldout` that resolves into the canonical corpus
+    /// stays an alias and is not counted as misplaced.
+    ///
+    /// Scratch fixtures only; the real corpus is never touched.
+    #[test]
+    fn a_misplaced_held_out_refusal_is_repository_relative_and_joins_with_aliases() {
+        let corpus = |root: &Utf8Path| {
+            let version = root.join("conformance/corpora/heldout/v1");
+            fs::create_dir_all(&version).expect("mkdir");
+            fs::write(version.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        };
+
+        // A copy and a symlink that leads out of the corpus: two misplaced
+        // directories, named relative to the walked tree.
+        let scratch = liminal_scratch::ScratchDir::new("haq-heldout-relative").expect("scratch");
+        let root = scratch.path().join("tree");
+        corpus(&root);
+        fs::create_dir_all(root.join("vendor/heldout/v1")).expect("mkdir copy");
+        fs::create_dir_all(root.join("other")).expect("mkdir other");
+        let outside = scratch.path().join("outside");
+        fs::create_dir_all(&outside).expect("mkdir outside");
+        std::os::unix::fs::symlink(&outside, root.join("other/heldout")).expect("symlink");
+        let message = verify_locked_corpus_has_no_aliases(&root)
+            .map_err(|error| format!("{error:#}"))
+            .expect_err("two misplaced held-out directories must be refused");
+        assert!(
+            !message.contains(scratch.path().as_str()),
+            "the refusal must name repository-relative paths only: {message}"
+        );
+        assert!(
+            message.starts_with(
+                r#"2 held-out directories outside the canonical conformance/corpora/heldout: ["other/heldout", "vendor/heldout"]. "#
+            ),
+            "the refusal must give the count, then the sorted relative paths: {message}"
+        );
+        assert!(
+            !message.contains("alias"),
+            "no alias was planted, so no alias may be reported: {message}"
+        );
+
+        // A symlink named `heldout` into the canonical corpus, and a copy.
+        let scratch = liminal_scratch::ScratchDir::new("haq-heldout-joined").expect("scratch");
+        let root = scratch.path().to_owned();
+        corpus(&root);
+        fs::create_dir_all(root.join("vendor/heldout/v1")).expect("mkdir copy");
+        fs::create_dir_all(root.join("mirror")).expect("mkdir mirror");
+        std::os::unix::fs::symlink(
+            root.join("conformance/corpora/heldout"),
+            root.join("mirror/heldout"),
+        )
+        .expect("symlink");
+        let message = verify_locked_corpus_has_no_aliases(&root)
+            .map_err(|error| format!("{error:#}"))
+            .expect_err("an alias and a misplaced copy must both be refused");
+        // The alias text names no "; ", so the first one is the join. Both
+        // texts are repository-relative.
+        let (alias, misplaced) = message
+            .split_once("; ")
+            .unwrap_or_else(|| panic!("the two refusals must be joined by \"; \": {message}"));
+        assert!(
+            alias.starts_with("the locked acceptance corpus is reachable under 1 alias(es)")
+                && alias.contains("mirror/heldout")
+                && !alias.contains("held-out director"),
+            "the alias refusal must come first and name the symlink alone: {message}"
+        );
+        assert!(
+            misplaced.starts_with(
+                r#"1 held-out directory outside the canonical conformance/corpora/heldout: ["vendor/heldout"]. "#
+            ),
+            "the misplaced refusal must follow, naming the copy alone: {message}"
+        );
+        assert!(
+            !misplaced.contains(scratch.path().as_str()),
+            "the misplaced refusal must name repository-relative paths only: {message}"
+        );
+    }
+
+    /// ADR-0028: "Every reader's output carries no corpus content … no
+    /// held-out file names beyond the version directory". A hard link to a
+    /// corpus file may copy a held-out file's name, so the alias refusal
+    /// names each alias repository-relative and by the directory that holds
+    /// it, deduplicated, and keeps the count of aliases. A path under a
+    /// `heldout` component stops there, and one under the canonical corpus
+    /// stops at its version directory.
+    #[test]
+    fn the_alias_refusal_names_no_alias_below_its_directory() {
+        let scratch = liminal_scratch::ScratchDir::new("haq-alias-names").expect("scratch");
+        let root = scratch.path().to_owned();
+        let corpus = root.join("conformance/corpora/heldout/v1");
+        fs::create_dir_all(&corpus).expect("mkdir corpus");
+        fs::write(corpus.join("a.txt"), "fixture, not the real corpus\n").expect("write");
+        let mirror = root.join("vendor/mirror/v1");
+        fs::create_dir_all(&mirror).expect("mkdir mirror");
+        for name in ["secretname.txt", "secretname-two.txt"] {
+            fs::hard_link(corpus.join("a.txt"), mirror.join(name)).expect("hard link");
+        }
+        fs::create_dir_all(root.join("other")).expect("mkdir other");
+        std::os::unix::fs::symlink(corpus.join("a.txt"), root.join("other/link")).expect("symlink");
+
+        let message = verify_locked_corpus_has_no_aliases(&root)
+            .map_err(|error| format!("{error:#}"))
+            .expect_err("a hard link and a symlink into the corpus must be refused");
+        assert!(
+            !message.contains("secretname") && !message.contains("link"),
+            "the refusal names an alias by its own name: {message}"
+        );
+        assert!(
+            !message.contains(scratch.path().as_str()),
+            "the refusal must name repository-relative paths only: {message}"
+        );
+        assert!(
+            message.contains(
+                r#"reachable under 3 alias(es), so a traced path can read it without naming it: ["other", "vendor/mirror/v1"]"#
+            ),
+            "the refusal must keep the count and name each holding directory once: {message}"
+        );
+
+        let locked = root.join("conformance/corpora/heldout");
+        for (path, label) in [
+            (
+                "conformance/corpora/heldout/v1/inner/secretname",
+                "conformance/corpora/heldout/v1",
+            ),
+            ("mirror/HeldOut/v1/secretname", "mirror/HeldOut"),
+            ("mirror/heldout", "mirror/heldout"),
+            ("vendor/mirror/v1/secretname.txt", "vendor/mirror/v1"),
+            ("secretname.bin", "."),
+        ] {
+            assert_eq!(
+                alias_label(&root, &locked, root.join(path).as_std_path()),
+                label,
+                "{path}"
+            );
+        }
     }
 
     /// §4's fuzz rows are only evidence if the retained log is the bytes the
@@ -22774,6 +23116,160 @@ charlie
         verify_killing_test_leaves_are_unambiguous(&root, &packet).expect("one leaf, one test");
     }
 
+    /// A packet declaring test `T<i>` for each name, each the killing test of
+    /// one killed mutant `M<i>`, built here rather than read from a root.
+    fn tree_walk_packet(names: &[&str]) -> Packet {
+        let tests = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                serde_json::json!({
+                    "id": format!("T{index}"),
+                    "name": name,
+                    "requirements": [],
+                    "evidence": [],
+                })
+            })
+            .collect::<Vec<_>>();
+        let mutants = (0..names.len())
+            .map(|index| {
+                serde_json::json!({
+                    "id": format!("M{index}"),
+                    "family": "fixture",
+                    "operator": "fixture",
+                    "source": "fixture",
+                    "defect": "fixture",
+                    "killing_tests": [format!("T{index}")],
+                    "disposition": "killed",
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::from_value(serde_json::json!({
+            "suite_version": "fixture",
+            "status": "fixture",
+            "ratification": "fixture",
+            "qualification_state": "fixture",
+            "qualification_stage": "1b",
+            "concurrent_code": "fixture",
+            "locked_acceptance_corpora_touched": false,
+            "requirements": [],
+            "tests": tests,
+            "mutants": mutants,
+            "canaries": [],
+            "generated": [],
+            "crash_boundaries": [],
+            "crash_boundary_scope": {
+                "in_scope": [],
+                "deferred": [],
+                "deferred_to": "fixture",
+                "rationale": "fixture",
+            },
+            "reviews": [],
+        }))
+        .expect("a fixture packet")
+    }
+
+    /// AM-S0.3 D3: the walk behind `ignored_test_names`,
+    /// `verify_killing_test_leaves_are_unambiguous` and
+    /// `verify_test_names_exist` never enters `conformance/corpora/heldout`
+    /// under the root it is handed (00-protocol §5.14; ADR-0023 item 10), and
+    /// follows no symlink, which could lead there. A scratch tree holds a live
+    /// test file; decoys in its own locked corpus; a file link, a directory
+    /// link and a link to the corpus; and, still walked, the dev corpus, a
+    /// sibling sharing the corpus's prefix and a nested copy of its path. The
+    /// corpus holds no tests, so only the decoys may leave the scans' view.
+    /// Portable: a scratch tree, no git, no root helper.
+    #[test]
+    fn the_test_tree_walks_skip_the_locked_corpus() {
+        let scratch = liminal_scratch::ScratchDir::new("haq-tree-walk").expect("scratch");
+        let root = scratch.path().to_owned();
+        for (path, text) in [
+            (
+                "conformance/tests/laws.rs",
+                "#[test]\nfn twinned() {}\n#[test]\n#[ignore]\nfn live_ignored() {}\n",
+            ),
+            (
+                "conformance/corpora/heldout/v1/decoy.rs",
+                "#[test]\nfn twinned() {}\n#[ignore]\nfn locked_decoy() {}\n",
+            ),
+            (
+                "conformance/corpora/heldout-notes/notes.rs",
+                "#[ignore]\nfn beside_the_corpus() {}\n",
+            ),
+            (
+                "conformance/corpora/dev/open.rs",
+                "#[ignore]\nfn in_the_dev_corpus() {}\n",
+            ),
+            (
+                "crates/vendor/conformance/corpora/heldout/nested.rs",
+                "#[ignore]\nfn in_a_nested_copy() {}\n",
+            ),
+            (
+                "outside/linked.rs",
+                "#[test]\nfn twinned() {}\n#[ignore]\nfn through_a_file_link() {}\n",
+            ),
+            (
+                "outside/dir/inner.rs",
+                "#[test]\nfn through_a_directory_link() {}\n",
+            ),
+        ] {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            fs::write(&path, text).expect("write fixture source");
+        }
+        for (target, link) in [
+            ("../../../outside/linked.rs", "crates/a/src/linked.rs"),
+            ("../../outside/dir", "conformance/tests/linked"),
+            ("../../conformance/corpora/heldout", "crates/a/corpus"),
+        ] {
+            let link = root.join(link);
+            fs::create_dir_all(link.parent().expect("parent")).expect("mkdir");
+            std::os::unix::fs::symlink(target, link).expect("symlink");
+        }
+
+        let mut visited = Vec::new();
+        visit_test_tree_sources(&root, |path, _| {
+            visited.push(
+                path.strip_prefix(&root)
+                    .expect("under the root")
+                    .to_string(),
+            );
+        });
+        visited.sort();
+        let leaves = verify_killing_test_leaves_are_unambiguous(
+            &root,
+            &tree_walk_packet(&["laws::twinned"]),
+        )
+        .map_or_else(|err| format!("{err:#}"), |()| "unique".to_owned());
+        let names = ["laws::twinned", "linked::inner::through_a_directory_link"]
+            .map(|name| verify_test_names_exist(&root, &tree_walk_packet(&[name])).is_ok());
+        assert_eq!(
+            (visited, ignored_test_names(&root), leaves, names),
+            (
+                [
+                    "conformance/corpora/dev/open.rs",
+                    "conformance/corpora/heldout-notes/notes.rs",
+                    "conformance/tests/laws.rs",
+                    "crates/vendor/conformance/corpora/heldout/nested.rs",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+                [
+                    "beside_the_corpus",
+                    "in_a_nested_copy",
+                    "in_the_dev_corpus",
+                    "live_ignored",
+                ]
+                .map(str::to_owned)
+                .into(),
+                "unique".to_owned(),
+                [true, false],
+            ),
+            "(files walked, ignored names, the killing leaf, which names exist): a walk \
+             entered the locked corpus or followed a link, or dropped a live file"
+        );
+    }
+
     /// Review of c455cdf: a brace group mangled the alias, and a string
     /// constant containing a digit looked like a threshold.
     #[test]
@@ -23271,6 +23767,57 @@ charlie
         fs::write(&file, "fn incremental_paragraph_oracle(input: &str) -> Vec<u8> {\n    paragraph::parse(input)\n}\n").expect("write");
         let err = verify_oracle_independence(&root).expect_err("coupled oracle");
         assert!(err.to_string().contains("paragraph::parse"), "{err}");
+    }
+
+    /// While HAQP is dormant the inventory judges the oracles at the pin, so
+    /// nothing else would see HEAD's instrument pull a production path into an
+    /// oracle's closure (verdict §7). The closure follows functions by name
+    /// across all of `liminal-xtask/src`, so a new module's generic name could
+    /// do it. HEAD's instrument source is checked as it stands; the query
+    /// crate is a fixture, so production drift there cannot decide this.
+    #[test]
+    fn the_running_instrument_keeps_its_oracles_independent() {
+        let source = head_root().join("crates/liminal-xtask/src");
+        let scratch = liminal_scratch::ScratchDir::new("haq-instrument-oracles").expect("scratch");
+        let root = scratch.path().to_owned();
+        let target = root.join("crates/liminal-xtask/src");
+        let mut pending = vec![source.clone()];
+        let mut copied = 0;
+        while let Some(dir) = pending.pop() {
+            for entry in fs::read_dir(&dir).expect("list the instrument source") {
+                let path = Utf8PathBuf::from_path_buf(entry.expect("entry").path())
+                    .expect("UTF-8 instrument path");
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension() == Some("rs") {
+                    let relative = path.strip_prefix(&source).expect("inside the source");
+                    let destination = target.join(relative);
+                    fs::create_dir_all(destination.parent().expect("parent")).expect("mkdir");
+                    fs::copy(&path, &destination).expect("copy an instrument source file");
+                    copied += 1;
+                }
+            }
+        }
+        for module in ["haq.rs", "haq/dormant.rs", "main.rs"] {
+            assert!(
+                target.join(module).is_file(),
+                "the copy must hold the running instrument's {module}"
+            );
+        }
+        assert!(
+            copied > 3,
+            "only {copied} instrument source files were copied"
+        );
+        let query = root.join("crates/liminal-query/src/lib.rs");
+        fs::create_dir_all(query.parent().expect("parent")).expect("mkdir");
+        fs::write(
+            &query,
+            "fn incremental_paragraph_oracle(input: &str) -> Vec<&str> {\n    \
+             input.split(\"\\n\\n\").collect()\n}\n",
+        )
+        .expect("write the fixture query oracle");
+        verify_oracle_independence(&root)
+            .expect("no oracle's closure in the running instrument reaches its production path");
     }
 
     /// Blind pass 1 at aa00d41 (A09): nothing outside this runner showed that

@@ -128,7 +128,19 @@ fn exact_source_coordinate(path: &camino::Utf8Path, signature: &str) -> String {
     format!("{path}:{}", matches[0].0 + 1)
 }
 
-fn scan_token_hits(dir: &camino::Utf8Path, needle: &str, hits: &mut Vec<String>) {
+/// The locked corpus, relative to the repository root, which the sweep may not
+/// open (00-protocol §5.14; ADR-0023 item 10). The walk skips this one exact
+/// directory before it stats anything in it and follows no symlink
+/// (AM-S0.2). A scope boundary, not an allowance: AM-12.4's two exact
+/// coordinates are unchanged.
+const LOCKED_CORPUS: &str = "conformance/corpora/heldout";
+
+fn scan_token_hits(
+    root: &camino::Utf8Path,
+    dir: &camino::Utf8Path,
+    needle: &str,
+    hits: &mut Vec<String>,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -136,11 +148,19 @@ fn scan_token_hits(dir: &camino::Utf8Path, needle: &str, hits: &mut Vec<String>)
         let Ok(path) = camino::Utf8PathBuf::from_path_buf(entry.path()) else {
             continue;
         };
-        if path.is_dir() {
+        if path == root.join(LOCKED_CORPUS) {
+            continue;
+        }
+        // `file_type` reports a symlink as a symlink, so neither branch
+        // follows one.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
             if path.file_name() != Some("target") {
-                scan_token_hits(&path, needle, hits);
+                scan_token_hits(root, &path, needle, hits);
             }
-        } else if path.extension() == Some("rs") {
+        } else if kind.is_file() && path.extension() == Some("rs") {
             let text = std::fs::read_to_string(&path).expect("read source for token sweep");
             for (line_index, line) in text.lines().enumerate() {
                 if line.to_lowercase().contains(needle) {
@@ -562,7 +582,7 @@ fn overlay_debt_visible_without_agenda() {
         .to_owned();
     let mut hits = Vec::new();
     for dir in ["crates", "conformance"] {
-        scan_token_hits(&repo_root.join(dir), &needle, &mut hits);
+        scan_token_hits(&repo_root, &repo_root.join(dir), &needle, &mut hits);
     }
     hits.sort();
     let m05 = repo_root.join("conformance/tests/milestones/m05.rs");
@@ -768,4 +788,45 @@ fn go_no_go_adr_recorded() {
             "results table must contain exactly one passing row for {test_name}"
         );
     }
+}
+
+/// AM-S0.2: the final gate's token sweep never enters the locked corpus. In a
+/// scratch tree the token sits in a source file under the tree's own
+/// `conformance/corpora/heldout` and in one under `conformance/corpora/dev`,
+/// and a symlink under `crates/` points at the locked directory. The sweep
+/// reports the dev file only.
+#[test]
+fn the_final_token_sweep_skips_the_locked_corpus() {
+    let needle = "ag".to_owned() + "enda";
+    let scratch = liminal_scratch::ScratchDir::new("m12-token-sweep").expect("scratch dir");
+    let root = scratch.path().to_owned();
+    let line = format!("// {needle}\n");
+    for file in [
+        "conformance/corpora/heldout/v1/locked.rs",
+        "conformance/corpora/dev/open.rs",
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, &line).expect("write fixture source");
+    }
+    std::fs::create_dir_all(root.join("crates")).expect("mkdir crates");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        root.join("conformance/corpora/heldout"),
+        root.join("crates/alias"),
+    )
+    .expect("symlink into the fixture's locked directory");
+    let mut hits = Vec::new();
+    for dir in ["crates", "conformance"] {
+        scan_token_hits(&root, &root.join(dir), &needle, &mut hits);
+    }
+    hits.sort();
+    assert_eq!(
+        hits,
+        vec![format!(
+            "{}:1",
+            root.join("conformance/corpora/dev/open.rs")
+        )],
+        "the final gate's sweep must report the dev source and never enter the locked directory"
+    );
 }

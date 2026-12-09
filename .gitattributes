@@ -1,0 +1,6 @@
+# Examples, goldens and test data are compared byte for byte, so they are
+# checked out with LF line endings on every platform, Windows included.
+# text=auto leaves binary files alone.
+examples/** text=auto eol=lf
+crates/** text=auto eol=lf
+dialects/** text=auto eol=lf

@@ -4,10 +4,13 @@
 //! L1 document and one caller-supplied [`WorkspaceBasis`]; the resulting graph
 //! is explicitly marked [`NodeFlags::DERIVED`] and retains source provenance.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+pub mod view;
+pub mod workspace;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use liminal_graph::{Node, NodeFlags, PayloadRef, Relation, RelationFlags, Target};
-use liminal_hir::{HirDocument, HirId, HirItemKind, HirReference, HirValue};
+use liminal_hir::{HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue, reserved};
 use liminal_id::{
     ContentHash, IdentityGrade, JurisdictionKey, KindId, NodeId, RelationId, RevisionId, SourceId,
 };
@@ -153,6 +156,16 @@ pub enum ResolveError {
     /// Payload JSON could not be encoded.
     #[error("canonical payload serialization failed: {0}")]
     Payload(String),
+    /// An item is its own ancestor.
+    #[error("HIR item {0:?} contains itself")]
+    Cycle(HirId),
+    /// Walking the items from the roots reached too many of them: the HIR
+    /// shares items so much that it would blow up.
+    #[error("HIR walk exceeded its budget after {visits} visits")]
+    TooLarge {
+        /// Items visited when the walk stopped.
+        visits: usize,
+    },
 }
 
 /// Fatal debug JSON error.
@@ -436,6 +449,22 @@ pub fn derived_relation_id(source: SourceId, tag: &str, form: &str, path: &[u32]
     RelationId::from_uuid(derived_uuid(tag.as_bytes(), source, form, path))
 }
 
+/// The id of a shared node (`liminal.shared`) whose `id` is `spelling`.
+/// It does not depend on the source, so every document that reaches the
+/// node gives it the same id.
+#[must_use]
+pub fn shared_node_id(spelling: &str) -> NodeId {
+    let mut bytes = Vec::from(&b"liminal:shared:v1\0"[..]);
+    bytes.extend_from_slice(spelling.as_bytes());
+    NodeId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes))
+}
+
+/// The id of the document node of a source.
+#[must_use]
+pub fn document_node_id(source: SourceId) -> NodeId {
+    derived_node_id(source, "node-construction", &[])
+}
+
 fn explicit_node_id(source: SourceId, spelling: &str) -> NodeId {
     let mut bytes = Vec::from(&b"liminal:phase1:explicit:v1\0"[..]);
     bytes.extend_from_slice(source.as_uuid().as_bytes());
@@ -445,6 +474,14 @@ fn explicit_node_id(source: SourceId, spelling: &str) -> NodeId {
 }
 
 fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid {
+    let mut bytes = derived_prefix(tag, source, form, path.len());
+    for child in path {
+        bytes.extend_from_slice(&child.to_be_bytes());
+    }
+    Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+}
+
+fn derived_prefix(tag: &[u8], source: SourceId, form: &str, length: usize) -> Vec<u8> {
     let mut bytes = Vec::from(&b"liminal:phase1:derived:v1\0"[..]);
     bytes.extend_from_slice(tag);
     bytes.push(0);
@@ -452,11 +489,204 @@ fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid 
     bytes.push(0);
     bytes.extend_from_slice(form.as_bytes());
     bytes.push(0);
-    bytes.extend_from_slice(&u32::try_from(path.len()).unwrap_or(u32::MAX).to_be_bytes());
-    for child in path {
-        bytes.extend_from_slice(&child.to_be_bytes());
+    bytes.extend_from_slice(&u32::try_from(length).unwrap_or(u32::MAX).to_be_bytes());
+    bytes
+}
+
+/// Paths up to this long are hashed in full into derived ids, as they
+/// always were. A longer path is hashed as a digest chained from its
+/// ancestors, so ids cost the same at any depth. Such a graph nests deeper
+/// than [`view::MAX_DEPTH`], which a view refuses anyway.
+///
+/// Deviation from the build plan (§1.4, "Ids must stay byte-identical"):
+/// node and relation ids for items whose path is longer than `FULL_PATH`
+/// differ from those of the resolver at 6641d1f2, which hashed the full
+/// path at every depth. Hashing the full path costs O(depth) per id and
+/// O(depth²) for a chain, which the 1,000,000-item chain test cannot
+/// afford. Ids for paths up to `FULL_PATH` long are unchanged, and the
+/// goldens cover only those. Only `--to graph` output can show the
+/// changed ids: HTML, convert and build go through a view, which refuses
+/// such a graph with `TooDeep`.
+const FULL_PATH: usize = view::MAX_DEPTH;
+
+/// Where each item was reached in the walk from the roots: its path from a
+/// root, stored as `(parent slot, index under the parent, path length)`.
+struct Paths {
+    slots: Vec<(u32, u32, u32)>,
+    at: HashMap<HirId, u32>,
+    digests: Vec<Option<[u8; 32]>>,
+}
+
+/// An item's path, in the form its id is derived from.
+enum PathKey {
+    Full(Vec<u32>),
+    Deep { length: usize, digest: [u8; 32] },
+}
+
+const NO_SLOT: u32 = u32::MAX;
+
+impl Paths {
+    fn full(&self, mut slot: u32) -> Vec<u32> {
+        let mut path = Vec::with_capacity(self.slots[slot as usize].2 as usize);
+        while slot != NO_SLOT {
+            let (parent, index, _) = self.slots[slot as usize];
+            path.push(index);
+            slot = parent;
+        }
+        path.reverse();
+        path
     }
-    Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+
+    fn digest(&mut self, slot: u32) -> [u8; 32] {
+        let mut chain = Vec::new();
+        let mut cursor = slot;
+        let mut base = loop {
+            if let Some(digest) = self.digests[cursor as usize] {
+                break digest;
+            }
+            let (parent, _, length) = self.slots[cursor as usize];
+            if length as usize == FULL_PATH + 1 {
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(b"liminal:path:v1\0");
+                for index in self.full(cursor) {
+                    hasher.update(&index.to_be_bytes());
+                }
+                let digest = *hasher.finalize().as_bytes();
+                self.digests[cursor as usize] = Some(digest);
+                break digest;
+            }
+            chain.push(cursor);
+            cursor = parent;
+        };
+        while let Some(next) = chain.pop() {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(&base);
+            hasher.update(&self.slots[next as usize].1.to_be_bytes());
+            base = *hasher.finalize().as_bytes();
+            self.digests[next as usize] = Some(base);
+        }
+        base
+    }
+
+    fn key(&mut self, item: HirId) -> PathKey {
+        let Some(&slot) = self.at.get(&item) else {
+            return PathKey::Full(Vec::new());
+        };
+        let length = self.slots[slot as usize].2 as usize;
+        if length <= FULL_PATH {
+            PathKey::Full(self.full(slot))
+        } else {
+            PathKey::Deep {
+                length,
+                digest: self.digest(slot),
+            }
+        }
+    }
+}
+
+fn key_uuid(tag: &[u8], source: SourceId, form: &str, key: &PathKey) -> Uuid {
+    match key {
+        PathKey::Full(path) => derived_uuid(tag, source, form, path),
+        PathKey::Deep { length, digest } => {
+            let mut bytes = derived_prefix(tag, source, form, *length);
+            bytes.extend_from_slice(digest);
+            Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+        }
+    }
+}
+
+/// One item being walked: its children and the next one to visit.
+struct Frame<'h> {
+    id: HirId,
+    slot: u32,
+    children: &'h [HirId],
+    next: usize,
+}
+
+/// The state of [`walk`].
+struct Walk<'h> {
+    hir: &'h HirDocument,
+    paths: Paths,
+    on_path: HashSet<HirId>,
+    visits: usize,
+    budget: usize,
+}
+
+impl<'h> Walk<'h> {
+    /// Reach `id` at `slot`: record its path and put it on the current path.
+    fn enter(&mut self, id: HirId, slot: (u32, u32, u32)) -> Result<Frame<'h>, ResolveError> {
+        self.visits += 1;
+        if self.visits > self.budget {
+            return Err(ResolveError::TooLarge {
+                visits: self.visits,
+            });
+        }
+        let index = u32::try_from(self.paths.slots.len()).unwrap_or(NO_SLOT - 1);
+        self.paths.slots.push(slot);
+        self.paths.at.insert(id, index);
+        self.on_path.insert(id);
+        let hir = self.hir;
+        Ok(Frame {
+            id,
+            slot: index,
+            children: item_by_id(hir, id).map_or(&[][..], |item| item.children.as_slice()),
+            next: 0,
+        })
+    }
+}
+
+/// Walk the items from the roots in preorder without recursion, as the
+/// recursive walk did: an item reached again takes its latest path and
+/// parent. An item that is its own ancestor is an error, and so is a walk
+/// longer than `16 * items + 16` visits.
+fn walk(hir: &HirDocument) -> Result<(Paths, HashMap<HirId, HirId>), ResolveError> {
+    let mut state = Walk {
+        hir,
+        paths: Paths {
+            slots: Vec::new(),
+            at: HashMap::new(),
+            digests: Vec::new(),
+        },
+        on_path: HashSet::new(),
+        visits: 0,
+        budget: hir.items.len().saturating_mul(16).saturating_add(16),
+    };
+    let mut parents = HashMap::<HirId, HirId>::new();
+    let mut stack: Vec<Frame<'_>> = Vec::new();
+    for (index, root) in hir.roots.iter().copied().enumerate() {
+        let index = u32::try_from(index).unwrap_or(u32::MAX);
+        stack.push(state.enter(root, (NO_SLOT, index, 1))?);
+        while let Some(frame) = stack.last_mut() {
+            if let Some(&child) = frame.children.get(frame.next) {
+                let position = u32::try_from(frame.next).unwrap_or(u32::MAX);
+                frame.next += 1;
+                let (parent, slot) = (frame.id, frame.slot);
+                parents.insert(child, parent);
+                if state.on_path.contains(&child) {
+                    return Err(ResolveError::Cycle(child));
+                }
+                let length = state.paths.slots[slot as usize].2.saturating_add(1);
+                let next = state.enter(child, (slot, position, length))?;
+                stack.push(next);
+            } else {
+                state.on_path.remove(&frame.id);
+                stack.pop();
+            }
+        }
+    }
+    let mut paths = state.paths;
+    paths.digests = vec![None; paths.slots.len()];
+    Ok((paths, parents))
+}
+
+/// The item with this id. Items are dense and sorted by id, so the id is
+/// its index; a document that breaks that is still searched in full.
+fn item_by_id(hir: &HirDocument, id: HirId) -> Option<&HirItem> {
+    usize::try_from(id.0)
+        .ok()
+        .and_then(|index| hir.items.get(index))
+        .filter(|item| item.id == id)
+        .or_else(|| hir.items.iter().find(|item| item.id == id))
 }
 
 /// Return source identity from one HIR document.
@@ -465,9 +695,28 @@ pub fn source_basis(document: &HirDocument) -> SourceBasis {
     document.source_map.basis.clone()
 }
 
+/// Options for [`resolve_with`].
+#[derive(Debug, Clone, Default)]
+pub struct ResolveOptions {
+    /// Attributes of the document node, such as `liminal.dialect` and
+    /// `liminal.path`. Empty by default.
+    pub document_attributes: BTreeMap<String, HirValue>,
+}
+
 /// Resolve one HIR document into a deterministic, Basis-bound derived graph.
-#[allow(clippy::too_many_lines, clippy::items_after_statements)]
 pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGraph, ResolveError> {
+    resolve_with(hir, basis, &ResolveOptions::default())
+}
+
+/// As [`resolve`], with options. An item whose effective attributes have
+/// `liminal.shared` set to `true` and a unique string `id` gets
+/// [`shared_node_id`], the same in every document.
+#[allow(clippy::too_many_lines)]
+pub fn resolve_with(
+    hir: &HirDocument,
+    basis: &WorkspaceBasis,
+    options: &ResolveOptions,
+) -> Result<ResolvedGraph, ResolveError> {
     let source = hir.source_map.basis.clone();
     let source_selected = basis.components.values().any(|component| match component {
         BasisComponent::FileContent { hash, .. }
@@ -482,34 +731,21 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
             source.source,
         )));
     }
-    let document_id = derived_node_id(source.source, "node-construction", &[]);
-    let mut paths = HashMap::<HirId, Vec<u32>>::new();
-    let mut parents = HashMap::<HirId, HirId>::new();
-    fn walk(
-        hir: &HirDocument,
-        id: HirId,
-        path: &mut Vec<u32>,
-        paths: &mut HashMap<HirId, Vec<u32>>,
-        parents: &mut HashMap<HirId, HirId>,
-    ) {
-        paths.insert(id, path.clone());
-        if let Some(item) = hir.items.iter().find(|item| item.id == id) {
-            for (index, child) in item.children.iter().copied().enumerate() {
-                parents.insert(child, id);
-                path.push(u32::try_from(index).unwrap_or(u32::MAX));
-                walk(hir, child, path, paths, parents);
-                path.pop();
+    let document_id = document_node_id(source.source);
+    let (mut paths, parents) = walk(hir)?;
+    // The index of each child under each parent, and of each root: first
+    // occurrence, as `position()` gave.
+    let mut child_position = HashMap::<(HirId, HirId), usize>::new();
+    for item in &hir.items {
+        if item_by_id(hir, item.id).is_some_and(|found| std::ptr::eq(found, item)) {
+            for (index, child) in item.children.iter().enumerate() {
+                child_position.entry((item.id, *child)).or_insert(index);
             }
         }
     }
-    for (index, root) in hir.roots.iter().copied().enumerate() {
-        walk(
-            hir,
-            root,
-            &mut vec![u32::try_from(index).unwrap_or(u32::MAX)],
-            &mut paths,
-            &mut parents,
-        );
+    let mut root_position = HashMap::<HirId, usize>::new();
+    for (index, root) in hir.roots.iter().enumerate() {
+        root_position.entry(*root).or_insert(index);
     }
     let mut symbols = BTreeMap::<String, HirId>::new();
     let mut duplicates = BTreeSet::new();
@@ -587,7 +823,7 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
     let document_kind = HirItemKind::NodeConstruction {
         name: "document".to_owned(),
     };
-    let document_payload = payload_for(&document_kind, &BTreeMap::new())?;
+    let document_payload = payload_for(&document_kind, &options.document_attributes)?;
     let mut nodes = vec![Node {
         id: document_id,
         kind: ensure_kind("document")?,
@@ -618,7 +854,6 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
         let Some(name) = node_kind_name(&item.kind) else {
             continue;
         };
-        let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
         let attributes = effective_attributes
             .get(&item.id)
             .cloned()
@@ -627,10 +862,17 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
             Some(HirValue::String(id)) if !duplicates.contains(id) => Some(id.as_str()),
             _ => None,
         };
-        let id = explicit.map_or_else(
-            || derived_node_id(source.source, form_name(&item.kind), path),
-            |name| explicit_node_id(source.source, name),
-        );
+        let shared = matches!(attributes.get(reserved::SHARED), Some(HirValue::Bool(true)));
+        let id = match explicit {
+            Some(name) if shared => shared_node_id(name),
+            Some(name) => explicit_node_id(source.source, name),
+            None => NodeId::from_uuid(key_uuid(
+                b"node",
+                source.source,
+                form_name(&item.kind),
+                &paths.key(item.id),
+            )),
+        };
         let (flags, grade) = if explicit.is_some() {
             (
                 NodeFlags::DERIVED.union(NodeFlags::HAS_DURABLE_ID),
@@ -664,9 +906,7 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
                 .get(&item.id)
                 .and_then(|parent| node_for.get(parent).copied())
                 .unwrap_or(document_id);
-            let parent_item = parents
-                .get(&item.id)
-                .and_then(|id| hir.items.iter().find(|candidate| candidate.id == *id));
+            let parent_item = parents.get(&item.id).and_then(|id| item_by_id(hir, *id));
             let should_contain = parent_item.is_none_or(|candidate| {
                 matches!(
                     candidate.kind,
@@ -675,12 +915,17 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
             });
             if should_contain {
                 let index = parent_item
-                    .and_then(|candidate| candidate.children.iter().position(|id| *id == item.id))
-                    .or_else(|| hir.roots.iter().position(|id| *id == item.id))
+                    .and_then(|candidate| child_position.get(&(candidate.id, item.id)).copied())
+                    .or_else(|| root_position.get(&item.id).copied())
                     .unwrap_or(0);
-                let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
+                let path = paths.key(item.id);
                 let relation = Relation {
-                    id: derived_relation_id(source.source, "relation:contains", "contains", path),
+                    id: RelationId::from_uuid(key_uuid(
+                        b"relation:contains",
+                        source.source,
+                        "contains",
+                        &path,
+                    )),
                     source: parent,
                     target: Target::Node(child),
                     kind: ensure_kind("contains")?,
@@ -713,14 +958,14 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
                 diagnostics.push(unresolved(item.id, target));
                 continue;
             };
-            let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
+            let path = paths.key(item.id);
             let relation = Relation {
-                id: derived_relation_id(
+                id: RelationId::from_uuid(key_uuid(
+                    b"relation:explicit",
                     source.source,
-                    "relation:explicit",
                     form_name(&item.kind),
-                    path,
-                ),
+                    &path,
+                )),
                 source: from,
                 target: Target::Node(target),
                 kind: ensure_kind(kind)?,
@@ -750,9 +995,14 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
                 continue;
             };
             let owner = nearest_owner(item.id, &parents, &node_for).unwrap_or(document_id);
-            let path = paths.get(&item.id).map_or(&[][..], Vec::as_slice);
+            let path = paths.key(item.id);
             let relation = Relation {
-                id: derived_relation_id(source.source, "relation:reference", "reference", path),
+                id: RelationId::from_uuid(key_uuid(
+                    b"relation:reference",
+                    source.source,
+                    "reference",
+                    &path,
+                )),
                 source: owner,
                 target: Target::Node(target),
                 kind: ensure_kind("reference")?,
@@ -874,7 +1124,9 @@ fn payload_for(
     .map_err(|error| ResolveError::Payload(error.to_string()))
 }
 
-fn kind_id(name: &str) -> KindId {
+/// The 31-bit kind id of a kind or relation name.
+#[must_use]
+pub fn kind_id(name: &str) -> KindId {
     let mut bytes = Vec::from(&b"liminal:phase1:kind:v1\0"[..]);
     bytes.extend_from_slice(name.as_bytes());
     let hash = blake3::hash(&bytes);
@@ -1363,7 +1615,7 @@ mod mutation_kills {
             )]),
         };
         let range = SourceRange { start: 0, end: 1 };
-        let literal = |id: u32, value: &str| liminal_hir::HirItem {
+        let literal = |id: u32, value: &str| HirItem {
             id: HirId(id),
             range,
             kind: HirItemKind::Literal {
@@ -1375,7 +1627,7 @@ mod mutation_kills {
         // Two ROOTS, the first of which owns three ordered children. This
         // exercises the parent-item lookup, the child-index path, and the
         // root-index fallback in one document.
-        let parent = liminal_hir::HirItem {
+        let parent = HirItem {
             id: HirId(0),
             range,
             kind: HirItemKind::NodeConstruction {
@@ -1384,7 +1636,7 @@ mod mutation_kills {
             attributes: BTreeMap::new(),
             children: vec![HirId(1), HirId(2), HirId(3)],
         };
-        let second_root = liminal_hir::HirItem {
+        let second_root = HirItem {
             id: HirId(4),
             range,
             kind: HirItemKind::NodeConstruction {
@@ -1530,7 +1782,7 @@ mod mutation_kills {
         );
 
         // Now duplicate that spelling on a second item.
-        hir.items.push(liminal_hir::HirItem {
+        hir.items.push(HirItem {
             id: HirId(9),
             range: SourceRange { start: 0, end: 7 },
             kind: HirItemKind::NodeConstruction {
@@ -1920,5 +2172,419 @@ mod mutation_kills {
                 "a truncated relation array must be detected, not silently accepted as full"
             );
         }
+    }
+}
+
+/// Ids that must not change when the resolver changes. The goldens were
+/// computed with the recursive resolver at 6641d1f2.
+#[cfg(test)]
+mod id_goldens {
+    use super::*;
+    use liminal_hir::HirDocument;
+    use liminal_id::{PathId, TransactionId};
+    use liminal_revision::BasisPerspective;
+
+    pub(super) fn item(
+        id: u32,
+        kind: HirItemKind,
+        attributes: &[(&str, HirValue)],
+        children: &[u32],
+    ) -> HirItem {
+        HirItem {
+            id: HirId(id),
+            range: SourceRange {
+                start: u64::from(id),
+                end: u64::from(id) + 1,
+            },
+            kind,
+            attributes: attributes
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), value.clone()))
+                .collect(),
+            children: children.iter().copied().map(HirId).collect(),
+        }
+    }
+
+    pub(super) fn node(name: &str) -> HirItemKind {
+        HirItemKind::NodeConstruction {
+            name: name.to_owned(),
+        }
+    }
+
+    /// A HIR document whose items are reached more than once: `z` is a
+    /// child of `x` and of `y` and also a root, and `w` is listed twice
+    /// under `y`.
+    pub(super) fn dag() -> (HirDocument, WorkspaceBasis) {
+        let source = SourceId::from_name("dag.md");
+        let hash = ContentHash::of(b"dag");
+        let basis = SourceBasis {
+            source,
+            content_hash: hash,
+        };
+        let items = vec![
+            item(0, node("a"), &[], &[1, 2, 6]),
+            item(
+                1,
+                node("x"),
+                &[("id", HirValue::String("named".into()))],
+                &[3],
+            ),
+            item(
+                2,
+                node("y"),
+                &[("level", HirValue::Integer(2))],
+                &[3, 4, 4, 5],
+            ),
+            item(3, node("z"), &[], &[7]),
+            item(4, node("w"), &[], &[]),
+            item(
+                5,
+                HirItemKind::RelationConstruction {
+                    source: HirReference::Resolved(HirId(2)),
+                    kind: "points-at".into(),
+                    target: HirReference::Unresolved("named".into()),
+                },
+                &[],
+                &[],
+            ),
+            item(
+                6,
+                HirItemKind::Reference {
+                    target: HirReference::Resolved(HirId(4)),
+                },
+                &[],
+                &[],
+            ),
+            item(
+                7,
+                HirItemKind::Literal {
+                    value: "text".into(),
+                },
+                &[],
+                &[],
+            ),
+            item(8, node("unreached"), &[], &[]),
+        ];
+        let document = HirDocument {
+            basis: basis.clone(),
+            roots: vec![HirId(0), HirId(3)],
+            items,
+            source_map: liminal_hir::SourceMap {
+                basis,
+                annotations: Vec::new(),
+            },
+        };
+        let holder = JurisdictionKey::Path(PathId("dag.md".into()));
+        let workspace = WorkspaceBasis {
+            transaction: TransactionId::from_uuid(Uuid::nil()),
+            perspective: BasisPerspective::DurableOnly,
+            components: BTreeMap::from([(
+                holder,
+                BasisComponent::FileContent {
+                    path: PathId("dag.md".into()),
+                    hash,
+                },
+            )]),
+        };
+        (document, workspace)
+    }
+
+    pub(super) fn listing(graph: &DerivedGraph) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for node in &graph.nodes {
+            let _ = writeln!(out, "node {} {:?}", node.id, node.payload);
+        }
+        for relation in &graph.relations {
+            let _ = writeln!(
+                out,
+                "relation {} {} -> {:?} {:?}",
+                relation.id, relation.source, relation.target, relation.payload
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn dag_ids_match_the_recursive_resolver() {
+        let (hir, basis) = dag();
+        let resolved = resolve(&hir, &basis).expect("dag resolves");
+        let actual = listing(&resolved.graph);
+        assert_eq!(actual, DAG_GOLDEN, "\n{actual}");
+    }
+
+    const DAG_GOLDEN: &str = r#"node node:21d1d270-6762-5e2a-a387-ea1a3324c462 Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"a\"}},\"attributes\":{}}")
+node node:3d155ece-d041-5b31-8929-7c980992d60a Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"w\"}},\"attributes\":{}}")
+node node:5db171ab-b509-550c-a517-6a2b689f268b Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"x\"}},\"attributes\":{\"id\":{\"string\":\"named\"}}}")
+node node:666e02a0-9384-5e0a-8074-11544af695ea Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"document\"}},\"attributes\":{}}")
+node node:666e02a0-9384-5e0a-8074-11544af695ea Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"unreached\"}},\"attributes\":{}}")
+node node:6f12576c-5eef-589a-97e9-3a04713bd4dc Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"z\"}},\"attributes\":{}}")
+node node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"y\"}},\"attributes\":{\"level\":{\"integer\":2}}}")
+node node:ab6d4ac4-a885-5efc-bce9-bc13e7010781 Text("{\"schema_version\":1,\"kind\":{\"literal\":{\"value\":\"text\"}},\"attributes\":{}}")
+relation relation:15b0b9c0-7533-5240-8a97-a51e77854b3b node:21d1d270-6762-5e2a-a387-ea1a3324c462 -> Node(NodeId(a2362cc0-0a36-5cb6-a836-7ec27e542d85)) Text("1")
+relation relation:30e669d1-6dc5-5846-8db0-af6d5e5ae036 node:666e02a0-9384-5e0a-8074-11544af695ea -> Node(NodeId(21d1d270-6762-5e2a-a387-ea1a3324c462)) Text("0")
+relation relation:4eb0b938-4193-5241-a620-92089c52eb1f node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 -> Node(NodeId(5db171ab-b509-550c-a517-6a2b689f268b)) Text("{\"schema_version\":1,\"kind\":{\"relation-construction\":{\"source\":{\"resolved\":2},\"kind\":\"points-at\",\"target\":{\"unresolved\":\"named\"}}},\"attributes\":{}}")
+relation relation:5f8af843-241e-5bcc-925d-eb1ad23bb237 node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 -> Node(NodeId(3d155ece-d041-5b31-8929-7c980992d60a)) Text("1")
+relation relation:626c1a6e-066f-5876-90f0-fb284858a9f3 node:21d1d270-6762-5e2a-a387-ea1a3324c462 -> Node(NodeId(5db171ab-b509-550c-a517-6a2b689f268b)) Text("0")
+relation relation:65e2f34a-c1c2-545e-ba6b-2258b746589e node:666e02a0-9384-5e0a-8074-11544af695ea -> Node(NodeId(666e02a0-9384-5e0a-8074-11544af695ea)) Text("0")
+relation relation:8e010afd-3c83-5dfb-8a6f-cbfabeca0823 node:6f12576c-5eef-589a-97e9-3a04713bd4dc -> Node(NodeId(ab6d4ac4-a885-5efc-bce9-bc13e7010781)) Text("0")
+relation relation:cbe1efe5-13c0-577a-9688-a5ca08989d9b node:21d1d270-6762-5e2a-a387-ea1a3324c462 -> Node(NodeId(3d155ece-d041-5b31-8929-7c980992d60a)) Text("{\"schema_version\":1,\"kind\":{\"reference\":{\"target\":{\"resolved\":4}}},\"attributes\":{}}")
+relation relation:f5599f39-93d1-548b-9aaf-896df569e793 node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 -> Node(NodeId(6f12576c-5eef-589a-97e9-3a04713bd4dc)) Text("0")
+"#;
+}
+
+/// The resolver's bounds, the shared-id rule and document attributes.
+#[cfg(test)]
+mod resolve_bounds {
+    use super::id_goldens::{dag, item, node};
+    use super::*;
+    use liminal_id::{PathId, TransactionId};
+    use liminal_revision::BasisPerspective;
+
+    fn document(name: &str, items: Vec<HirItem>, roots: &[u32]) -> (HirDocument, WorkspaceBasis) {
+        let source = SourceId::from_name(name);
+        let hash = ContentHash::of(name.as_bytes());
+        let basis = SourceBasis {
+            source,
+            content_hash: hash,
+        };
+        let path = PathId(name.into());
+        let workspace = WorkspaceBasis {
+            transaction: TransactionId::from_uuid(Uuid::nil()),
+            perspective: BasisPerspective::DurableOnly,
+            components: BTreeMap::from([(
+                JurisdictionKey::Path(path.clone()),
+                BasisComponent::FileContent { path, hash },
+            )]),
+        };
+        let hir = HirDocument {
+            basis: basis.clone(),
+            roots: roots.iter().copied().map(HirId).collect(),
+            items,
+            source_map: liminal_hir::SourceMap {
+                basis,
+                annotations: Vec::new(),
+            },
+        };
+        (hir, workspace)
+    }
+
+    /// Run `test` on a thread with a 1 MiB stack, as on Windows.
+    fn small_stack(test: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(test)
+            .expect("thread starts")
+            .join()
+            .expect("test passes on a 1 MiB stack");
+    }
+
+    fn chain(length: u32) -> (HirDocument, WorkspaceBasis) {
+        let items = (0..length)
+            .map(|id| {
+                let children: &[u32] = if id + 1 < length { &[id + 1] } else { &[] };
+                item(id, node("n"), &[], children)
+            })
+            .collect();
+        document("chain.md", items, &[0])
+    }
+
+    #[test]
+    fn a_million_long_chain_resolves_and_the_view_refuses_it() {
+        small_stack(|| {
+            let (hir, basis) = chain(1_000_000);
+            let resolved = resolve(&hir, &basis).expect("a long chain resolves");
+            assert_eq!(resolved.graph.nodes.len(), 1_000_001);
+            let ids: BTreeSet<NodeId> = resolved.graph.nodes.iter().map(|n| n.id).collect();
+            assert_eq!(ids.len(), 1_000_001, "every node has its own id");
+            assert!(matches!(
+                view::GraphView::new(&resolved.graph),
+                Err(view::ViewError::TooDeep)
+            ));
+        });
+    }
+
+    #[test]
+    fn paths_up_to_the_view_depth_keep_their_full_path_ids() {
+        let (hir, basis) = chain(u32::try_from(FULL_PATH).unwrap() + 2);
+        let resolved = resolve(&hir, &basis).unwrap();
+        let source = hir.basis.source;
+        for depth in [1, 2, FULL_PATH] {
+            let path = vec![0; depth];
+            let id = derived_node_id(source, "node-construction", &path);
+            assert!(resolved.graph.nodes.iter().any(|n| n.id == id), "{depth}");
+        }
+        let deeper = derived_node_id(source, "node-construction", &vec![0; FULL_PATH + 1]);
+        assert!(!resolved.graph.nodes.iter().any(|n| n.id == deeper));
+    }
+
+    #[test]
+    fn a_cycle_is_an_error() {
+        let (hir, basis) = document(
+            "cycle.md",
+            vec![
+                item(0, node("a"), &[], &[1]),
+                item(1, node("b"), &[], &[2]),
+                item(2, node("c"), &[], &[0]),
+            ],
+            &[0],
+        );
+        assert_eq!(resolve(&hir, &basis), Err(ResolveError::Cycle(HirId(0))));
+    }
+
+    #[test]
+    fn an_exponential_dag_exceeds_the_budget() {
+        let items = (0..64)
+            .map(|id| {
+                let children: &[u32] = if id < 63 { &[id + 1, id + 1] } else { &[] };
+                item(id, node("n"), &[], children)
+            })
+            .collect();
+        let (hir, basis) = document("wide.md", items, &[0]);
+        assert!(matches!(
+            resolve(&hir, &basis),
+            Err(ResolveError::TooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn a_wide_parent_resolves_quickly() {
+        let width = 100_000_u32;
+        let mut items = vec![item(0, node("list"), &[], &(1..=width).collect::<Vec<_>>())];
+        items.extend((1..=width).map(|id| item(id, node("item"), &[], &[])));
+        let (hir, basis) = document("wide.md", items, &[0]);
+        // About a second in an unloaded debug build; the old quadratic
+        // contains index took minutes. The bound leaves room for a busy
+        // machine running other tests at the same time.
+        let started = std::time::Instant::now();
+        let resolved = resolve(&hir, &basis).unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        let view = view::GraphView::new(&resolved.graph).unwrap();
+        let list = view.documents().next().unwrap().children().next().unwrap();
+        let indices: Vec<u32> = list
+            .children()
+            .map(|child| child.contains_index(list).unwrap())
+            .collect();
+        assert_eq!(indices, (0..width).collect::<Vec<_>>());
+    }
+
+    /// Reserved attributes other than `liminal.shared: true` change payloads
+    /// but no ids. `resolve` of the plain DAG is pinned to the golden ids by
+    /// `id_goldens::dag_ids_match_the_recursive_resolver`.
+    #[test]
+    fn reserved_attributes_other_than_shared_keep_the_ids() {
+        let ids = |graph: &DerivedGraph| {
+            let nodes: Vec<_> = graph.nodes.iter().map(|n| n.id).collect();
+            let relations: Vec<_> = graph
+                .relations
+                .iter()
+                .map(|r| (r.id, r.source, r.target.clone()))
+                .collect();
+            (nodes, relations)
+        };
+        let (plain_hir, basis) = dag();
+        let plain = resolve(&plain_hir, &basis).unwrap().graph;
+
+        let mut hir = plain_hir.clone();
+        for item in &mut hir.items {
+            if matches!(item.id, HirId(1 | 2)) {
+                item.attributes
+                    .insert(reserved::SHARED.to_owned(), HirValue::Bool(false));
+            }
+        }
+        let options = ResolveOptions {
+            document_attributes: BTreeMap::from([
+                (
+                    reserved::DIALECT.to_owned(),
+                    HirValue::String("commonmark@1".into()),
+                ),
+                (reserved::PATH.to_owned(), HirValue::String("dag.md".into())),
+            ]),
+        };
+        let marked = resolve_with(&hir, &basis, &options).unwrap().graph;
+        assert_ne!(plain, marked, "the attributes should reach the payloads");
+        assert_eq!(ids(&plain), ids(&marked));
+
+        // `liminal.shared: true` on the item with an `id` does change its id.
+        hir.items[1]
+            .attributes
+            .insert(reserved::SHARED.to_owned(), HirValue::Bool(true));
+        let shared = resolve_with(&hir, &basis, &options).unwrap().graph;
+        assert!(shared.nodes.iter().any(|n| n.id == shared_node_id("named")));
+        assert_ne!(ids(&plain), ids(&shared));
+    }
+
+    #[test]
+    fn shared_nodes_get_the_same_id_in_every_document() {
+        let shared = |name: &str| {
+            let attributes = [
+                ("id", HirValue::String("chess.position:k".into())),
+                (reserved::SHARED, HirValue::Bool(true)),
+            ];
+            let items = vec![
+                item(0, node("game"), &[], &[]),
+                item(1, node("chess.position"), &attributes, &[]),
+                item(
+                    2,
+                    node("named"),
+                    &[("id", HirValue::String("x".into()))],
+                    &[],
+                ),
+            ];
+            let (hir, basis) = document(name, items, &[0, 1, 2]);
+            resolve(&hir, &basis).unwrap().graph
+        };
+        let (a, b) = (shared("a.md"), shared("b.md"));
+        let id = shared_node_id("chess.position:k");
+        for graph in [&a, &b] {
+            let node = graph.nodes.iter().find(|n| n.id == id).expect("shared id");
+            assert!(node.flags.contains(NodeFlags::HAS_DURABLE_ID));
+            assert_eq!(
+                graph.provenance[&ProvenanceSubject::Node(id)].identity_grade,
+                IdentityGrade::Explicit
+            );
+        }
+        // An `id` without `liminal.shared` stays scoped to its source.
+        let named = |graph: &DerivedGraph, source: &str| {
+            let id = explicit_node_id(SourceId::from_name(source), "x");
+            graph.nodes.iter().any(|n| n.id == id)
+        };
+        assert!(named(&a, "a.md") && named(&b, "b.md"));
+    }
+
+    #[test]
+    fn document_attributes_go_on_the_document_node() {
+        let (hir, basis) = dag();
+        let options = ResolveOptions {
+            document_attributes: BTreeMap::from([(
+                reserved::PATH.to_owned(),
+                HirValue::String("dag.md".into()),
+            )]),
+        };
+        let graph = resolve_with(&hir, &basis, &options).unwrap().graph;
+        let view = view::GraphView::new(&graph);
+        // The DAG's unreached item shares the document's id, so the view
+        // sees a contains cycle; read the payload directly instead.
+        assert!(view.is_err());
+        let document = graph
+            .nodes
+            .iter()
+            .find(|n| match &n.payload {
+                PayloadRef::Text(text) => text.contains("\"document\""),
+                _ => false,
+            })
+            .unwrap();
+        assert_eq!(document.id, document_node_id(hir.basis.source));
+        let PayloadRef::Text(text) = &document.payload else {
+            unreachable!()
+        };
+        assert!(
+            text.contains("\"liminal.path\":{\"string\":\"dag.md\"}"),
+            "{text}"
+        );
     }
 }

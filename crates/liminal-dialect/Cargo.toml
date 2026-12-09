@@ -1,0 +1,23 @@
+[package]
+name = "liminal-dialect"
+description = "The dialect contract: what a format implements so Liminal can parse it, lower it to Human IR, resolve it to a graph, render the graph and write it back."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+camino.workspace = true
+liminal-cir.workspace = true
+liminal-effect.workspace = true
+liminal-hir.workspace = true
+liminal-id.workspace = true
+liminal-revision.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

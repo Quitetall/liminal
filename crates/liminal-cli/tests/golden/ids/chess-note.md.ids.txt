@@ -1,0 +1,70 @@
+node 05cdc81f-fd26-54be-84d5-8cd1d9269f7b chess.record
+node 17389993-8477-5700-bd66-6f88a2b5002f chess.position shared
+node 1e5f2660-368a-58da-bd8a-c062ff780686 chess.position shared
+node 20bd9c22-6898-5a54-b3cf-8226f78485d4 chess.nag
+node 288ba13b-dc98-5cde-af53-bead619c0d29 chess.game
+node 2c8e6f67-8793-563a-9c68-27c034814708 chess.move
+node 2e274548-0d0e-5a08-bcaf-120a7e5ce88a chess.position shared
+node 38ec02b1-bcef-5eef-afe1-f856f61b9348 chess.line
+node 3c00e2eb-20e2-5f87-a72a-7f702adc1966 code-block
+node 471d8e59-89f6-5392-a5c1-790f81b18110 chess.position shared
+node 4ab75e70-b4d1-5c1e-b6ed-c2c86feda82d chess.position shared
+node 537159d2-976b-5ab7-888e-e6e2cf4ce1d2 literal
+node 5a1d3e63-086d-515b-94e6-f2bb69186527 chess.move
+node 618f832d-daec-546a-ac63-1997f555997e literal
+node 67bd6947-8427-58e6-8106-0901f2b9852c literal
+node 7c15c433-ed8f-5b2b-80c2-440a9e3d2b1d chess.move
+node 8c2c4b75-1f69-555d-81cd-59b9edce74e2 chess.move
+node 8f02add8-8242-5cc3-9a3a-595d2f777e71 chess.position shared
+node 9c69293d-a9ba-58f1-bdfc-05c9477a3495 paragraph
+node b194a7c0-a056-5e4c-861f-d89ddf2faaae chess.move
+node b408ffab-2c8b-5770-933a-997957d8fc34 chess.position shared
+node bcca3470-db9e-5172-b129-c4101429f049 chess.result
+node be352603-cedd-55d8-8121-f0f1655e0630 code-block
+node d2c08e8d-0a2f-53c2-aa4b-72fdfeabf36b document
+node d6f7e7a4-ed7b-5a35-b03c-2b6b41265b63 literal
+node da8a10cc-ee73-5509-9dd0-55baae4b8f96 literal
+node dd458343-7e6c-5f4a-a484-8656c9556ff7 chess.position shared
+node e0cefcbe-3818-5d3e-820d-f2d2b4c4cf6e paragraph
+node e843bc68-bafc-5cc7-888d-27f36ec6b35c heading
+node e91974ba-04e4-5396-91e5-3989acd7f6ac chess.move
+node fdffe562-8d75-5435-ab0f-e9e3468ac688 chess.move
+relation 00baa3a2-fb8f-51e7-90cb-347c0e476e68
+relation 10b6d51c-9ccf-520b-89c0-30e06dc3cbd6
+relation 152031b1-0cb2-5046-b1da-a58e1338b9f9
+relation 1b4fb01b-f0d9-5249-a5c1-b3ea64147bc3
+relation 1cef6a8f-e5e0-5076-a060-88ebec8072b7
+relation 26de48b6-5fc6-5e0d-bb98-64504a03cccd
+relation 2aa3741e-a464-52bc-896d-c9d8568fdd07
+relation 3518c13d-4385-5ae1-8243-5d1dcb7d68c6
+relation 39df3bd8-29ad-580c-9c2b-e2edf3eb5036
+relation 3fd973e0-5f11-59e7-aef7-c5b2c3357584
+relation 438d9c0b-7a54-54f4-b1b2-5679107f6f47
+relation 48cf8c23-44b3-5620-92c3-2a5126728dd0
+relation 4dabad0a-0664-5d07-8573-53610759f2e8
+relation 4e3e8110-0679-590d-ac13-cdcfb0e802aa
+relation 631e309d-a6a7-5d8d-884d-e9e39b5fbb46
+relation 70c2d47f-c4c3-5989-809d-269a9a662dba
+relation 81e804e1-f1c8-53d6-8a54-51c27875cc91
+relation 842cb662-0254-5596-aaf7-1e07400f8c34
+relation 988a431b-5c95-5518-87f1-7324decdc390
+relation 9b8e9334-2aea-5398-b702-cf0250b7440a
+relation 9e49de32-f02f-5f84-8428-57a6e90835c2
+relation a5b25738-9e76-512a-ade4-a9b980e88498
+relation a97a3f72-ff0a-51da-8de4-1350adc14154
+relation a985d7d4-bfe5-573e-ab77-5524f0746ae0
+relation ab640386-a5dc-5dda-9d56-766590043003
+relation ae69f22d-c5ef-53a5-90ce-6ca7b9a3e00b
+relation b4398b43-a2da-566a-a203-ce27f808a041
+relation b7ef10a9-f368-5a3e-9a5f-1c412964f007
+relation c0cf8089-264f-586d-9e96-754d65af0fe7
+relation c1872ed5-a434-5421-9759-e843e4d24934
+relation c2d9f455-a856-5740-ba59-de7491b307d5
+relation d1e8cdb5-b909-5f33-a82a-fc30f724cef3
+relation d22f99dd-1fd0-5fb8-9ff0-be5f7fb97a7d
+relation d31ba85b-7fad-5452-9d84-01cb52b62a04
+relation db270efe-b7ea-574c-95d7-03028a65530e
+relation e11aa8ff-d80f-5620-bfe9-229461602530
+relation fb132a2b-e45b-5ad4-a14e-19b225b0d464
+relation fbbac824-a0bc-542f-881d-7c8fba6dfc33
+relation fd0f4059-56c4-50cd-9c93-e4143a05ce3b

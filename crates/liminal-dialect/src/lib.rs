@@ -1,0 +1,754 @@
+//! The dialect contract.
+//!
+//! A dialect is one format Liminal can read: CommonMark, PGN, FEN. It
+//! implements [`Dialect`], whose [`Dialect::parse`] accepts any text and
+//! returns a [`Parsed`] document. From a parsed document Liminal can show the
+//! syntax tree and lower it to Human IR, and from there to the graph.
+//!
+//! The contract was drawn from two real dialects, `commonmark` and `chess`,
+//! and holds only what both needed. A [`Registry`] finds the dialect for a
+//! file name or for the info string of a fenced block in another dialect.
+//!
+//! A dialect also declares the [`schema::Schema`]s of what it writes into
+//! the graph, whose HTML backends render the graph ([`html`]), and has an
+//! [`emit::Emitter`] that writes a graph back as its text. HTML is made
+//! from the graph only. [`pipeline`] is the one path from text to graph and
+//! HTML.
+
+pub mod emit;
+pub mod html;
+pub mod limits;
+pub mod pipeline;
+pub mod schema;
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+pub use liminal_cir::view;
+pub use liminal_effect::{Found, Receipt, Request, Results};
+pub use liminal_hir::{HirDocument, HirError, HirValue, SourceBasis};
+
+use crate::emit::Emitter;
+use crate::limits::MAX_EMBED_DEPTH;
+use crate::schema::Schema;
+
+/// A problem found while parsing. Parsing never fails; it reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// Source byte range the problem is at.
+    pub range: Range<usize>,
+    /// What is wrong, in one sentence.
+    pub message: String,
+}
+
+/// Lowers a region written in another dialect. It is given the region's
+/// name, its text and the host document's basis, and returns Human IR whose
+/// ranges are offsets into that text, or `None` when no dialect claims the
+/// name.
+pub type EmbedLower<'a> = dyn Fn(&str, &str, &SourceBasis) -> Option<HirDocument> + 'a;
+
+/// Collects the effect requests of a region written in another dialect,
+/// given its name and its text.
+pub type EmbedRequests<'a> = dyn Fn(&str, &str) -> Vec<Request> + 'a;
+
+/// An embedder that knows no other dialect.
+#[must_use]
+pub fn no_embed(_name: &str, _text: &str, _basis: &SourceBasis) -> Option<HirDocument> {
+    None
+}
+
+/// One format Liminal can read.
+pub trait Dialect: Sync {
+    /// Stable id with the format's version, such as `commonmark@0.31.2`.
+    fn id(&self) -> &'static str;
+
+    /// One line saying what the format is.
+    fn summary(&self) -> &'static str;
+
+    /// File extensions the dialect claims, lower-case, without the dot.
+    fn extensions(&self) -> &'static [&'static str];
+
+    /// Names under which another dialect may embed this one.
+    fn embed_names(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Parse source text. Every input is accepted; problems become
+    /// [`Diagnostic`]s on the result.
+    fn parse(&self, source: &str) -> Box<dyn Parsed>;
+
+    /// The schemas of what the dialect writes into the graph. The first is
+    /// its primary schema, whose HTML backend renders its documents. A
+    /// dialect with none has no HTML of its own: its nodes are rendered by
+    /// the schemas that declare their kinds, or as their children.
+    fn schemas(&self) -> &'static [&'static Schema] {
+        &[]
+    }
+
+    /// The dialect's emitter, which writes a graph as its text, if it has
+    /// one.
+    fn emitter(&self) -> Option<&'static dyn Emitter> {
+        None
+    }
+}
+
+/// A parsed document of some dialect.
+pub trait Parsed {
+    /// An indented outline of the syntax tree: one line per node with its
+    /// kind, source byte range and data.
+    fn outline(&self) -> String;
+
+    /// Problems found while parsing, in source order.
+    fn diagnostics(&self) -> Vec<Diagnostic>;
+
+    /// Lower to Human IR tied to `basis`. `source_len` is the byte length of
+    /// the source the document was parsed from. `embed` lowers regions
+    /// written in other dialects.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a node's range lies outside the source.
+    fn lower(
+        &self,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError>;
+
+    /// Write the document back in its own dialect's canonical form, if the
+    /// dialect has one.
+    fn canonical(&self) -> Option<String> {
+        None
+    }
+
+    /// Work with an effect that the document calls for, such as evaluating
+    /// its chess positions. Liminal does not do the work: a runner outside
+    /// it does (see `liminal-effect`). `embed` asks the same of regions
+    /// written in other dialects.
+    fn requests(&self, embed: &EmbedRequests<'_>) -> Vec<Request> {
+        let _ = embed;
+        Vec::new()
+    }
+}
+
+/// The dialects a program knows.
+#[derive(Default)]
+pub struct Registry {
+    dialects: Vec<&'static dyn Dialect>,
+    /// Every schema of the registered dialects, once each, in registration
+    /// order.
+    schemas: Vec<&'static Schema>,
+    /// The schema that declares each kind.
+    by_kind: BTreeMap<&'static str, &'static Schema>,
+    fallback: Option<&'static dyn Dialect>,
+}
+
+impl std::fmt::Debug for Registry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Registry")
+            .field(
+                "dialects",
+                &self.dialects.iter().map(|d| d.id()).collect::<Vec<_>>(),
+            )
+            .field(
+                "schemas",
+                &self.schemas.iter().map(|s| s.id).collect::<Vec<_>>(),
+            )
+            .field("fallback", &self.fallback.map(Dialect::id))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Registry {
+    /// An empty registry.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a dialect. Earlier dialects win when two claim the same name.
+    ///
+    /// # Panics
+    ///
+    /// If one of the dialect's schemas declares a kind that a different
+    /// schema (by id) already declares. That is a programming error.
+    pub fn register(&mut self, dialect: &'static dyn Dialect) {
+        self.dialects.push(dialect);
+        for &schema in dialect.schemas() {
+            if self.schemas.iter().any(|known| known.id == schema.id) {
+                continue;
+            }
+            for decl in schema.kinds {
+                if let Some(existing) = self.by_kind.get(decl.name) {
+                    assert!(
+                        existing.id == schema.id,
+                        "kind {:?} is declared by both {} and {}",
+                        decl.name,
+                        existing.id,
+                        schema.id
+                    );
+                }
+                self.by_kind.insert(decl.name, schema);
+            }
+            self.schemas.push(schema);
+        }
+    }
+
+    /// Read files no dialect claims with `dialect`.
+    pub fn set_fallback(&mut self, dialect: &'static dyn Dialect) {
+        self.fallback = Some(dialect);
+    }
+
+    /// The dialect for files no dialect claims, if one is set.
+    #[must_use]
+    pub fn fallback(&self) -> Option<&'static dyn Dialect> {
+        self.fallback
+    }
+
+    /// The dialect that claims a file name's extension, or else the
+    /// fallback dialect. The flag says whether it fell back.
+    #[must_use]
+    pub fn for_file_name_or_fallback(&self, name: &str) -> Option<(&'static dyn Dialect, bool)> {
+        match self.for_file_name(name) {
+            Some(dialect) => Some((dialect, false)),
+            None => self.fallback.map(|dialect| (dialect, true)),
+        }
+    }
+
+    /// Every schema of the registered dialects, once each.
+    #[must_use]
+    pub fn schemas(&self) -> &[&'static Schema] {
+        &self.schemas
+    }
+
+    /// The schema that declares `kind`.
+    #[must_use]
+    pub fn schema_for_kind(&self, kind: &str) -> Option<&'static Schema> {
+        self.by_kind.get(kind).copied()
+    }
+
+    /// A dialect's primary schema: the first of its schemas.
+    #[must_use]
+    pub fn primary_schema(&self, dialect: &dyn Dialect) -> Option<&'static Schema> {
+        dialect.schemas().first().copied()
+    }
+
+    /// Every registered dialect, in registration order.
+    #[must_use]
+    pub fn all(&self) -> &[&'static dyn Dialect] {
+        &self.dialects
+    }
+
+    /// The dialect with this id. The version may be left out: `commonmark`
+    /// finds `commonmark@0.31.2`.
+    #[must_use]
+    pub fn by_id(&self, id: &str) -> Option<&'static dyn Dialect> {
+        self.dialects
+            .iter()
+            .copied()
+            .find(|d| d.id() == id || d.id().split('@').next() == Some(id))
+    }
+
+    /// The dialect that claims a file name's extension.
+    #[must_use]
+    pub fn for_file_name(&self, name: &str) -> Option<&'static dyn Dialect> {
+        let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+        self.dialects
+            .iter()
+            .copied()
+            .find(|d| d.extensions().contains(&extension.as_str()))
+    }
+
+    /// The dialect that may be embedded under `name`.
+    #[must_use]
+    pub fn for_embed_name(&self, name: &str) -> Option<&'static dyn Dialect> {
+        let name = name.to_ascii_lowercase();
+        self.dialects
+            .iter()
+            .copied()
+            .find(|d| d.embed_names().contains(&name.as_str()))
+    }
+
+    /// The effect requests of an embedded region. Regions nested deeper
+    /// than [`MAX_EMBED_DEPTH`] ask for nothing.
+    #[must_use]
+    pub fn requests_embedded(&self, name: &str, text: &str) -> Vec<Request> {
+        self.requests_embedded_at(name, text, 1)
+    }
+
+    fn requests_embedded_at(&self, name: &str, text: &str, depth: usize) -> Vec<Request> {
+        if depth > MAX_EMBED_DEPTH {
+            return Vec::new();
+        }
+        self.for_embed_name(name).map_or_else(Vec::new, |dialect| {
+            dialect
+                .parse(text)
+                .requests(&|inner, body| self.requests_embedded_at(inner, body, depth + 1))
+        })
+    }
+
+    /// Lower an embedded region with the dialect that claims `name`. The
+    /// result's ranges are offsets into `text`. Regions nested deeper than
+    /// [`MAX_EMBED_DEPTH`] are not lowered.
+    #[must_use]
+    pub fn lower_embedded(
+        &self,
+        name: &str,
+        text: &str,
+        basis: &SourceBasis,
+    ) -> Option<HirDocument> {
+        self.lower_embedded_at(name, text, basis, 1)
+    }
+
+    fn lower_embedded_at(
+        &self,
+        name: &str,
+        text: &str,
+        basis: &SourceBasis,
+        depth: usize,
+    ) -> Option<HirDocument> {
+        if depth > MAX_EMBED_DEPTH {
+            return None;
+        }
+        let dialect = self.for_embed_name(name)?;
+        dialect
+            .parse(text)
+            .lower(basis.clone(), text.len() as u64, &|inner, body, basis| {
+                self.lower_embedded_at(inner, body, basis, depth + 1)
+            })
+            .ok()
+    }
+}
+
+/// How one syntax node appears in Human IR: this is a dialect's schema.
+#[derive(Debug)]
+pub enum Form<'a> {
+    /// Plain text: a literal item.
+    Literal(&'a str),
+    /// A node construction named `name`, with its data as attributes. If
+    /// `literal` is given it becomes the node's first child, a literal item.
+    Node {
+        /// The schema kind, such as `heading` or `chess.move`.
+        name: &'static str,
+        /// The node's own data.
+        attributes: Vec<(&'static str, HirValue)>,
+        /// Verbatim text the node carries, such as a code block's code.
+        literal: Option<&'a str>,
+    },
+}
+
+/// A relation from a syntax node to a shared node: one that exists once per
+/// document however many nodes point at it, such as a chess position reached
+/// by several games.
+#[derive(Debug)]
+pub struct Link {
+    /// The relation's kind, such as `chess.position-after`.
+    pub relation: &'static str,
+    /// The shared node's kind, such as `chess.position`.
+    pub name: &'static str,
+    /// What makes the shared node the same node: equal keys, one node.
+    pub key: String,
+    /// The shared node's data.
+    pub attributes: Vec<(&'static str, HirValue)>,
+}
+
+/// A region of a node that is written in another dialect.
+#[derive(Debug)]
+pub struct Embedded<'a> {
+    /// The name the region is embedded under, such as `pgn`.
+    pub name: &'a str,
+    /// The region's text.
+    pub text: &'a str,
+    /// `(offset in text, offset in source)` at the start of each line of the
+    /// text, in order. It maps the guest's ranges back to the host's source.
+    pub lines: &'a [(usize, usize)],
+}
+
+/// A node of a dialect's syntax tree, as lowering sees it.
+pub trait SyntaxNode: Sized {
+    /// Byte range in the source.
+    fn span(&self) -> Range<usize>;
+    /// Ordered children.
+    fn children(&self) -> &[Self];
+    /// How the node appears in Human IR.
+    fn form(&self) -> Form<'_>;
+    /// Relations from this node to shared nodes.
+    fn links(&self) -> Vec<Link> {
+        Vec::new()
+    }
+    /// The part of this node written in another dialect, if any.
+    fn embedded(&self) -> Option<Embedded<'_>> {
+        None
+    }
+}
+
+mod lowering {
+    use std::collections::{BTreeMap, HashMap, HashSet};
+
+    use liminal_hir::{
+        Annotation, AnnotationKind, HirDocument, HirError, HirId, HirItem, HirItemKind,
+        HirReference, HirValue, SourceBasis, SourceMap, SourceRange, validate_source_map,
+    };
+
+    use liminal_hir::reserved;
+
+    use super::{EmbedLower, Embedded, Form, SyntaxNode};
+    use crate::limits::MAX_NESTING;
+
+    /// The deepest node [`Lowering::node`] descends into. Parsers cap their
+    /// nesting, so this is only a guard.
+    const MAX_LOWERING_DEPTH: usize = 4 * MAX_NESTING;
+
+    pub(super) struct Lowering<'a> {
+        pub(super) items: Vec<HirItem>,
+        pub(super) annotations: Vec<Annotation>,
+        pub(super) roots: Vec<HirId>,
+        /// Shared nodes by their `id` attribute.
+        shared: HashMap<String, HirId>,
+        basis: &'a SourceBasis,
+        embed: &'a EmbedLower<'a>,
+        /// How many nodes [`Lowering::node`] is inside.
+        depth: usize,
+    }
+
+    fn next_id(items: &[HirItem]) -> HirId {
+        HirId(u32::try_from(items.len()).unwrap_or(u32::MAX))
+    }
+
+    impl<'a> Lowering<'a> {
+        pub(super) fn new(basis: &'a SourceBasis, embed: &'a EmbedLower<'a>) -> Self {
+            Self {
+                items: Vec::new(),
+                annotations: Vec::new(),
+                roots: Vec::new(),
+                shared: HashMap::new(),
+                basis,
+                embed,
+                depth: 0,
+            }
+        }
+
+        fn push(&mut self, range: SourceRange, kind: HirItemKind) -> HirId {
+            let id = next_id(&self.items);
+            self.annotations.push(Annotation {
+                kind: if matches!(kind, HirItemKind::Literal { .. }) {
+                    AnnotationKind::Token
+                } else {
+                    AnnotationKind::Form
+                },
+                range,
+                hir: Some(id),
+            });
+            self.items.push(HirItem {
+                id,
+                range,
+                kind,
+                attributes: BTreeMap::new(),
+                children: Vec::new(),
+            });
+            id
+        }
+
+        /// The shared node with this id, made on first use as a root.
+        fn shared_node(
+            &mut self,
+            range: SourceRange,
+            name: &str,
+            key: &str,
+            attributes: Vec<(&'static str, HirValue)>,
+        ) -> HirId {
+            let shared_id = format!("{name}:{key}");
+            if let Some(&id) = self.shared.get(&shared_id) {
+                return id;
+            }
+            let id = self.push(
+                range,
+                HirItemKind::NodeConstruction {
+                    name: name.to_owned(),
+                },
+            );
+            let item = &mut self.items[id.0 as usize];
+            item.attributes = attributes
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect();
+            item.attributes
+                .insert("id".to_owned(), HirValue::String(shared_id.clone()));
+            item.attributes
+                .insert(reserved::SHARED.to_owned(), HirValue::Bool(true));
+            self.shared.insert(shared_id, id);
+            self.roots.push(id);
+            id
+        }
+
+        pub(super) fn node<N: SyntaxNode>(&mut self, node: &N) -> HirId {
+            let span = node.span();
+            let range = SourceRange {
+                start: span.start as u64,
+                end: span.end as u64,
+            };
+            let literal_item = |value: &str| HirItemKind::Literal {
+                value: value.to_owned(),
+            };
+            let (name, attributes, literal) = match node.form() {
+                Form::Literal(value) => return self.push(range, literal_item(value)),
+                Form::Node {
+                    name,
+                    attributes,
+                    literal,
+                } => (name, attributes, literal),
+            };
+            let id = self.push(
+                range,
+                HirItemKind::NodeConstruction {
+                    name: name.to_owned(),
+                },
+            );
+            let mut children = Vec::new();
+            if let Some(value) = literal {
+                children.push(self.push(range, literal_item(value)));
+            }
+            self.depth += 1;
+            if self.depth <= MAX_LOWERING_DEPTH {
+                for child in node.children() {
+                    children.push(self.node(child));
+                }
+            }
+            self.depth -= 1;
+            let mut embedded_as = None;
+            if let Some(embedded) = node.embedded()
+                && let Some(guest) = (self.embed)(embedded.name, embedded.text, self.basis)
+            {
+                embedded_as = Some(embedded.name.to_owned());
+                children.extend(self.graft(guest, &embedded, range));
+            }
+            for link in node.links() {
+                let target = self.shared_node(range, link.name, &link.key, link.attributes);
+                children.push(self.push(
+                    range,
+                    HirItemKind::RelationConstruction {
+                        source: HirReference::Resolved(id),
+                        kind: link.relation.to_owned(),
+                        target: HirReference::Resolved(target),
+                    },
+                ));
+            }
+            let item = &mut self.items[id.0 as usize];
+            item.children = children;
+            item.attributes = attributes
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect();
+            // After the assignment above, which replaces the attributes.
+            if let Some(name) = embedded_as {
+                item.attributes
+                    .insert(reserved::EMBEDDED.to_owned(), HirValue::String(name));
+            }
+            id
+        }
+
+        /// Take a guest document, lowered from an embedded region, into this
+        /// one. Its items get new ids and host source ranges; a shared node
+        /// the host already has is reused. Returns the guest's roots that
+        /// belong under the host node.
+        #[allow(clippy::too_many_lines, clippy::items_after_statements)]
+        fn graft(
+            &mut self,
+            guest: HirDocument,
+            embedded: &Embedded<'_>,
+            host: SourceRange,
+        ) -> Vec<HirId> {
+            let at = |position: u64| -> u64 {
+                let position = usize::try_from(position).unwrap_or(usize::MAX);
+                let after = embedded.lines.partition_point(|line| line.0 <= position);
+                let mapped = match after.checked_sub(1).and_then(|i| embedded.lines.get(i)) {
+                    Some(&(text_at, source_at)) => source_at + (position - text_at),
+                    None => position,
+                };
+                (mapped as u64).clamp(host.start, host.end)
+            };
+            let map_range = |range: SourceRange| -> SourceRange {
+                let start = at(range.start);
+                let end = if range.end > range.start {
+                    (at(range.end - 1) + 1).clamp(start, host.end)
+                } else {
+                    start
+                };
+                SourceRange { start, end }
+            };
+
+            // First pass: decide each guest item's id in the host.
+            let guest_root_set: HashSet<HirId> = guest.roots.iter().copied().collect();
+            let mut ids = Vec::with_capacity(guest.items.len());
+            let mut reused = vec![false; guest.items.len()];
+            let mut next = self.items.len();
+            for (index, item) in guest.items.iter().enumerate() {
+                let existing = match item.attributes.get("id") {
+                    Some(HirValue::String(id)) if guest_root_set.contains(&item.id) => {
+                        self.shared.get(id).copied()
+                    }
+                    _ => None,
+                };
+                if let Some(id) = existing {
+                    ids.push(id);
+                    reused[index] = true;
+                } else {
+                    ids.push(HirId(u32::try_from(next).unwrap_or(u32::MAX)));
+                    next += 1;
+                }
+            }
+            let remap = |id: HirId| ids.get(id.0 as usize).copied().unwrap_or(id);
+            let reference = |reference: HirReference| match reference {
+                HirReference::Resolved(id) => HirReference::Resolved(remap(id)),
+                other @ HirReference::Unresolved(_) => other,
+            };
+            fn remap_value(value: HirValue, remap: &dyn Fn(HirId) -> HirId) -> HirValue {
+                match value {
+                    HirValue::Reference(HirReference::Resolved(id)) => {
+                        HirValue::Reference(HirReference::Resolved(remap(id)))
+                    }
+                    HirValue::List(values) => {
+                        HirValue::List(values.into_iter().map(|v| remap_value(v, remap)).collect())
+                    }
+                    other => other,
+                }
+            }
+
+            let guest_roots = guest.roots.clone();
+            for (index, item) in guest.items.into_iter().enumerate() {
+                if reused[index] {
+                    continue;
+                }
+                let kind = match item.kind {
+                    HirItemKind::RelationConstruction {
+                        source,
+                        kind,
+                        target,
+                    } => HirItemKind::RelationConstruction {
+                        source: reference(source),
+                        kind,
+                        target: reference(target),
+                    },
+                    HirItemKind::AttributeAssignment {
+                        owner,
+                        name,
+                        value: assigned,
+                    } => HirItemKind::AttributeAssignment {
+                        owner: owner.map(remap),
+                        name,
+                        value: remap_value(assigned, &remap),
+                    },
+                    HirItemKind::Reference { target } => HirItemKind::Reference {
+                        target: reference(target),
+                    },
+                    HirItemKind::MacroInvocation { name, arguments } => {
+                        HirItemKind::MacroInvocation {
+                            name,
+                            arguments: arguments
+                                .into_iter()
+                                .map(|v| remap_value(v, &remap))
+                                .collect(),
+                        }
+                    }
+                    other => other,
+                };
+                let id = ids[index];
+                if let Some(HirValue::String(shared_id)) = item.attributes.get("id")
+                    && guest_root_set.contains(&item.id)
+                {
+                    self.shared.insert(shared_id.clone(), id);
+                }
+                self.items.push(HirItem {
+                    id,
+                    range: map_range(item.range),
+                    kind,
+                    attributes: item
+                        .attributes
+                        .into_iter()
+                        .map(|(key, v)| (key, remap_value(v, &remap)))
+                        .collect(),
+                    children: item.children.into_iter().map(remap).collect(),
+                });
+            }
+            for annotation in guest.source_map.annotations {
+                let kept = annotation
+                    .hir
+                    .is_none_or(|id| !reused.get(id.0 as usize).copied().unwrap_or(false));
+                if kept {
+                    self.annotations.push(Annotation {
+                        kind: annotation.kind,
+                        range: map_range(annotation.range),
+                        hir: annotation.hir.map(remap),
+                    });
+                }
+            }
+
+            // A guest's shared nodes stay roots; the rest go under the host.
+            let mut under_host = Vec::new();
+            for root in guest_roots {
+                let index = root.0 as usize;
+                let id = remap(root);
+                let is_shared = self
+                    .items
+                    .get(id.0 as usize)
+                    .and_then(|item| item.attributes.get("id"))
+                    .is_some_and(|value| {
+                        matches!(value, HirValue::String(s) if self.shared.get(s) == Some(&id))
+                    });
+                if is_shared {
+                    if !reused.get(index).copied().unwrap_or(false) {
+                        self.roots.push(id);
+                    }
+                } else {
+                    under_host.push(id);
+                }
+            }
+            under_host
+        }
+
+        pub(super) fn finish(self, source_len: u64) -> Result<HirDocument, HirError> {
+            let Lowering {
+                items,
+                mut annotations,
+                roots,
+                basis,
+                ..
+            } = self;
+            annotations.sort_by_key(|a| (a.range.start, a.range.end, a.kind, a.hir));
+            let source_map = SourceMap {
+                basis: basis.clone(),
+                annotations,
+            };
+            validate_source_map(&source_map, source_len)?;
+            Ok(HirDocument {
+                basis: basis.clone(),
+                roots,
+                items,
+                source_map,
+            })
+        }
+    }
+}
+
+/// Lower a syntax tree to Human IR. Each node becomes one item (two when it
+/// carries literal text), in document order, with its exact source range.
+/// A node's [`Link`]s become relations to shared nodes, and its
+/// [`Embedded`] region is lowered by `embed` and placed under it.
+///
+/// # Errors
+///
+/// Fails if a node's range lies outside the source.
+#[allow(clippy::needless_pass_by_value)] // public signature kept
+pub fn lower_tree<N: SyntaxNode>(
+    roots: &[N],
+    basis: SourceBasis,
+    source_len: u64,
+    embed: &EmbedLower<'_>,
+) -> Result<HirDocument, HirError> {
+    let mut lowering = lowering::Lowering::new(&basis, embed);
+    for root in roots {
+        let id = lowering.node(root);
+        lowering.roots.push(id);
+    }
+    lowering.finish(source_len)
+}

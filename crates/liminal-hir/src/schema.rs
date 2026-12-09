@@ -788,7 +788,10 @@ fn not_a_form(
     )
 }
 
-fn is_ident(name: &str) -> bool {
+/// Whether `name` may name a kind or an attribute: an ASCII letter or `_`,
+/// then ASCII letters, digits, `_`, `.`, `:` or `-`.
+#[must_use]
+pub fn is_ident(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;

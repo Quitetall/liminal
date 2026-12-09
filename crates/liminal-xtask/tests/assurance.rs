@@ -1622,3 +1622,1001 @@ fn profile_survives_atomic_replacement_of_running_tool() {
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(output_dir).unwrap();
 }
+
+/// AM-S0.3 B1: the `tracked-sizes` guard (also the pre-push hook and the CI
+/// test job) never lists or stats the locked corpus, and still checks every
+/// other tracked file. In a scratch repository every tracked file is over a
+/// 4-byte ceiling: one under the repository's own
+/// `conformance/corpora/heldout`, and others beside it, in a sibling that only
+/// shares its prefix, and in a nested copy of its path. The guard must flag
+/// all of them except the corpus file.
+#[test]
+fn tracked_size_guard_skips_only_the_locked_corpus() {
+    let scratch = liminal_scratch::ScratchDir::new("tracked-sizes").expect("scratch");
+    let root = scratch.as_std_path();
+    let outside = [
+        "conformance/corpora/dev/big.md",
+        "conformance/corpora/heldout-notes/big.md",
+        "src/big.rs",
+        "vendor/conformance/corpora/heldout/big.md",
+    ];
+    for path in outside
+        .iter()
+        .chain(&["conformance/corpora/heldout/v1/big.md"])
+    {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "oversized\n").unwrap();
+    }
+    fixture_git(root, &["init", "--quiet"]);
+    fixture_git(root, &["add", "."]);
+
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/check_tracked_file_sizes.sh");
+    let mut command = Command::new("bash");
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(root)
+        .env("TRACKED_FILE_CEILING_BYTES", "4")
+        .arg(script)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut flagged: Vec<&str> = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("ERROR: tracked file "))
+        .filter_map(|rest| rest.split(" is ").next())
+        .collect();
+    flagged.sort_unstable();
+    assert!(!output.status.success(), "oversized files passed: {stderr}");
+    assert_eq!(
+        flagged, outside,
+        "the guard must flag every oversized tracked file except the locked corpus's"
+    );
+}
+
+/// A scratch git repository under `root` shaped like the conformance package
+/// for `cargo doc`: conformance/Cargo.toml's real `include`, the real boundary
+/// at conformance/corpora/Cargo.toml if the checkout has one, and a
+/// placeholder in the repository's own conformance/corpora/heldout.
+fn cargo_doc_walk_fixture(root: &std::path::Path) {
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let manifest: toml::Table = std::fs::read_to_string(checkout.join("conformance/Cargo.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let boundary = std::fs::read_to_string(checkout.join("conformance/corpora/Cargo.toml")).ok();
+    let mut package = toml::Table::new();
+    for (key, value) in [
+        ("name", "conformance-fixture"),
+        ("version", "0.0.0"),
+        ("edition", "2024"),
+    ] {
+        package.insert(key.into(), value.into());
+    }
+    if let Some(include) = manifest["package"].get("include") {
+        package.insert("include".into(), include.clone());
+    }
+    let package = toml::to_string(&toml::Table::from_iter([(
+        "package".to_owned(),
+        toml::Value::Table(package),
+    )]))
+    .unwrap();
+    let mut files = vec![
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"conformance\"]\n".to_owned(),
+        ),
+        ("conformance/Cargo.toml", package),
+        ("conformance/src/lib.rs", "//! Fixture.\n".to_owned()),
+        ("conformance/README.md", "fixture\n".to_owned()),
+        (
+            "conformance/corpora/heldout/v1/placeholder.md",
+            "fixture\n".to_owned(),
+        ),
+    ];
+    if let Some(boundary) = boundary {
+        assert!(
+            boundary.parse::<toml::Table>().unwrap().is_empty(),
+            "the boundary must be neither a package nor a workspace"
+        );
+        files.push(("conformance/corpora/Cargo.toml", boundary));
+    }
+    for (path, text) in files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    fixture_git(root, &["init", "--quiet"]);
+    fixture_git(root, &["add", "."]);
+}
+
+/// `cargo doc` of the fixture package into `target`: whether it built,
+/// whether rustdoc ran, and cargo's stderr.
+fn fixture_cargo_doc(root: &std::path::Path, target: &std::path::Path) -> (bool, bool, String) {
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    for (key, _) in std::env::vars_os() {
+        let key_text = key.to_string_lossy();
+        if key_text.starts_with("GIT_")
+            || key_text.contains("RUSTFLAGS")
+            || key_text.contains("RUSTDOCFLAGS")
+        {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(root)
+        .args(["doc", "--offline", "--no-deps", "-p", "conformance-fixture"])
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_BUILD_DIR", target)
+        .env("CARGO_TERM_COLOR", "never")
+        .env("RUSTC_WRAPPER", "")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (
+        output.status.success(),
+        stderr.contains("Documenting conformance-fixture"),
+        stderr,
+    )
+}
+
+/// AM-S0.3 B3: the merge gate's `cargo doc` lists liminal-conformance's files
+/// for the package's fingerprint, and that listing never opens
+/// conformance/corpora/heldout (00-protocol §5.14; ADR-0023 item 10). Without
+/// `include`, cargo lists a package in a git work tree with git's dirwalk,
+/// which opens every directory under the package, sub-packages' included, and
+/// only then drops their files. With `include`, cargo walks the tree itself
+/// and does not descend into a directory holding a Cargo.toml.
+///
+/// The fixture repository takes the real `include` and boundary. Its corpus
+/// also holds a directory no one may read: a dirwalk that opens the corpus
+/// fails the doc build, and a walk that lists the placeholder re-runs rustdoc
+/// once the placeholder is newer. A newer README must still re-run it, so the
+/// listing still covers the rest of the package.
+#[test]
+#[cfg(unix)]
+fn cargo_doc_never_lists_the_locked_corpus() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let scratch = liminal_scratch::ScratchDir::new("cargo-doc-walk").expect("scratch");
+    let root = scratch.as_std_path().join("repo");
+    let target = scratch.as_std_path().join("target");
+    cargo_doc_walk_fixture(&root);
+    let sealed = root.join("conformance/corpora/heldout/sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let newer = |path: &str, hours: u64| {
+        let time = std::time::SystemTime::now() + std::time::Duration::from_secs(hours * 3600);
+        std::fs::File::options()
+            .write(true)
+            .open(root.join(path))
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    };
+    let blind = std::fs::read_dir(&sealed).is_ok();
+    let first = fixture_cargo_doc(&root, &target);
+    newer("conformance/corpora/heldout/v1/placeholder.md", 1);
+    let corpus = fixture_cargo_doc(&root, &target);
+    newer("conformance/README.md", 2);
+    let readme = fixture_cargo_doc(&root, &target);
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(
+        !blind,
+        "the sealed directory is readable here, so a walk into it cannot fail"
+    );
+    assert_eq!(
+        [
+            (first.0, first.1),
+            (corpus.0, corpus.1),
+            (readme.0, readme.1)
+        ],
+        [(true, true), (true, false), (true, true)],
+        "(doc built, rustdoc ran) for the first doc build, after a newer corpus \
+         placeholder, and after a newer README: the listing entered the locked corpus, \
+         or stopped covering the package\n--- first:\n{}\n--- corpus:\n{}\n--- readme:\n{}",
+        first.2,
+        corpus.2,
+        readme.2
+    );
+}
+
+/// The only place a trace archive may be tracked: the frozen fuzz access
+/// evidence. The trailing slash keeps a sibling such as `access-notes/` out.
+const TRACE_ARCHIVE_HOME: &str = "conformance/haqp/evidence/access/";
+
+/// The most bytes one read hands the archive scan.
+const TRACE_SCAN_READ: usize = 1 << 22;
+
+/// The compression suffixes a trace archive's name may carry, one at most. The
+/// scan decodes the zstd ones and refuses the rest.
+const TRACE_COMPRESSION_SUFFIXES: [&str; 6] = [".zst", ".zstd", ".gz", ".xz", ".bz2", ".lz4"];
+
+/// The index mode of a symbolic link, as `git ls-files -s` prints it.
+const SYMLINK_MODE: &str = "120000";
+
+/// The allowed archives the guard need not scan again, by path and the blob id
+/// the index held when they were scanned. The guard skips an archive pinned
+/// here at the blob the index holds now and scans every other allowed archive
+/// in full, from the blob the index holds, so a pin and a scan vouch for the
+/// same bytes; `every_pinned_access_archive_is_in_the_index_at_its_blob` fails
+/// when a pin no longer matches the index. To re-pin, drop the pin, let the
+/// guard scan the archive in full, and pin its blob again only if it passes.
+const SCANNED_CLEAN_ACCESS_ARCHIVES: &[(&str, &str)] = &[
+    // scanned clean under the token rule on 2026-10-30, in this commit's red/green runs
+    (
+        "conformance/haqp/evidence/access/canonical_round_trip.trace.zst",
+        "29c0bfd713657e89380e4b2704345bb5b61ce0fc",
+    ),
+    (
+        "conformance/haqp/evidence/access/cst_parse.trace.zst",
+        "cb4afc6b3c9150df9bc256d642213a4edbc02b87",
+    ),
+    (
+        "conformance/haqp/evidence/access/format_idempotent.trace.zst",
+        "b93735948efd15aad6d273bd0731eb8375b37e4d",
+    ),
+    (
+        "conformance/haqp/evidence/access/graph_interchange_codec.trace.zst",
+        "9f3a0e581c75096ae4dea05eb968a6197e4be494",
+    ),
+    (
+        "conformance/haqp/evidence/access/html_render.trace.zst",
+        "dc5569a96d5b0bc1dc9a06700b8ab7ea42a469ee",
+    ),
+    (
+        "conformance/haqp/evidence/access/ilrp_recovery.trace.zst",
+        "d5021c77125982bd0539824ec5de6ce1eebcb91e",
+    ),
+    (
+        "conformance/haqp/evidence/access/incremental_full_equivalence.trace.zst",
+        "4754d591c9b93fbae2247b55be8d12b48c9004cf",
+    ),
+];
+
+/// How the trace-archive guard sees one tracked path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TraceArchive {
+    /// Not a trace archive.
+    No,
+    /// A trace archive under [`TRACE_ARCHIVE_HOME`].
+    Allowed,
+    /// A trace archive anywhere else.
+    Misplaced,
+}
+
+/// A trace archive is a file whose name, in any ASCII case, once at most one
+/// compression suffix and then at most one all-digit `.<pid>` suffix (as
+/// `strace -ff` writes) are stripped, ends in `.trace` or `.strace`, or starts
+/// with `strace` and has the extension `.log`, `.txt` or `.out`. So
+/// `strace.log.12345.zst` is one. A labeled `.trace.ndjson` fixture is not.
+fn classify_trace_archive(path: &str) -> TraceArchive {
+    let name = path
+        .rsplit_once('/')
+        .map_or(path, |(_, name)| name)
+        .to_ascii_lowercase();
+    let unpacked = TRACE_COMPRESSION_SUFFIXES
+        .iter()
+        .find_map(|&suffix| name.strip_suffix(suffix))
+        .unwrap_or(&name);
+    let traced = unpacked
+        .rsplit_once('.')
+        .filter(|(_, pid)| !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(unpacked, |(stem, _)| stem);
+    let strace_log = traced.starts_with("strace")
+        && traced
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| matches!(extension, "log" | "txt" | "out"));
+    let archive = [".trace", ".strace"]
+        .iter()
+        .any(|&suffix| traced.ends_with(suffix));
+    if !(archive || strace_log) {
+        TraceArchive::No
+    } else if path.starts_with(TRACE_ARCHIVE_HOME) {
+        TraceArchive::Allowed
+    } else {
+        TraceArchive::Misplaced
+    }
+}
+
+/// How the guard sees one index entry: as [`classify_trace_archive`] sees its
+/// path, except that an allowed archive whose index mode is [`SYMLINK_MODE`]
+/// is refused as misplaced. A symbolic link's blob is only its target, and the
+/// bytes it stands for lie wherever that points, so the guard never opens it.
+fn classify_trace_archive_entry(path: &str, mode: &str) -> TraceArchive {
+    match classify_trace_archive(path) {
+        TraceArchive::Allowed if mode == SYMLINK_MODE => TraceArchive::Misplaced,
+        verdict => verdict,
+    }
+}
+
+/// Whether the scan zstd-decodes an archive named `path`: yes when the name
+/// ends in `.zst` or `.zstd`, in any ASCII case, and no when it carries no
+/// compression suffix. The scan has no decoder for the other suffixes, so an
+/// archive under one fails the guard, before anything is opened, instead of
+/// passing on compressed bytes.
+fn trace_archive_is_zstd(path: &std::path::Path) -> bool {
+    let name = path.to_string_lossy().to_ascii_lowercase();
+    let compression = TRACE_COMPRESSION_SUFFIXES
+        .into_iter()
+        .find(|suffix| name.ends_with(suffix));
+    if let Some(suffix) = compression.filter(|suffix| !matches!(*suffix, ".zst" | ".zstd")) {
+        panic!(
+            "{}: the scan cannot decode a {suffix} archive, so it cannot show that the \
+             archive does not name the locked corpus",
+            path.display()
+        );
+    }
+    compression.is_some()
+}
+
+/// The bytes the scan reads from the archive named `path`, given its stored
+/// bytes: zstd-decoded when `zstd_coded`, as they are otherwise.
+fn trace_archive_decoder(
+    path: &std::path::Path,
+    zstd_coded: bool,
+    stored: impl std::io::Read + 'static,
+) -> Box<dyn std::io::Read> {
+    if zstd_coded {
+        Box::new(
+            zstd::stream::read::Decoder::new(stored)
+                .unwrap_or_else(|error| panic!("{}: not zstd: {error}", path.display())),
+        )
+    } else {
+        Box::new(stored)
+    }
+}
+
+/// Opens one archive file for the scan, decoded as [`trace_archive_is_zstd`]
+/// decides. The guard reads index blobs instead
+/// ([`locked_corpus_mentions_in_blob`]); the scan's own tests read scratch
+/// files through this.
+fn trace_archive_reader(path: &std::path::Path) -> Box<dyn std::io::Read> {
+    let zstd_coded = trace_archive_is_zstd(path);
+    let file = std::fs::File::open(path)
+        .unwrap_or_else(|error| panic!("{}: cannot open: {error}", path.display()));
+    trace_archive_decoder(path, zstd_coded, file)
+}
+
+/// How often one archive names the locked corpus: [`locked_corpus_tokens`] at
+/// the production read size, on the bytes [`trace_archive_reader`] yields.
+fn locked_corpus_mentions(path: &std::path::Path) -> usize {
+    locked_corpus_tokens(trace_archive_reader(path), TRACE_SCAN_READ, path)
+}
+
+/// How often the allowed archive `path` names the locked corpus in the blob
+/// `blob` of the repository at `root`: [`locked_corpus_tokens`] at the
+/// production read size, on the bytes `git cat-file blob` streams, decoded as
+/// the archive's name says. The guard's pins name index blobs, so its scan
+/// reads them too and never the work tree: a pin and a scan vouch for the same
+/// bytes. A failed `git cat-file` fails the guard instead of counting nothing.
+fn locked_corpus_mentions_in_blob(root: &std::path::Path, path: &str, blob: &str) -> usize {
+    let label = std::path::Path::new(path);
+    let zstd_coded = trace_archive_is_zstd(label);
+    let mut cat_file = git_at(root)
+        .args(["cat-file", "blob", blob])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{path}: cannot run git cat-file: {error}"));
+    let stored = cat_file
+        .stdout
+        .take()
+        .expect("git cat-file's stdout is piped");
+    // The scan reads the stream to its end, so git is not left blocked on a
+    // full pipe when it is waited for.
+    let mentions = locked_corpus_tokens(
+        trace_archive_decoder(label, zstd_coded, stored),
+        TRACE_SCAN_READ,
+        label,
+    );
+    let finished = cat_file
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("{path}: git cat-file did not finish: {error}"));
+    assert!(
+        finished.status.success(),
+        "{path}: git cat-file blob {blob} failed: {}",
+        String::from_utf8_lossy(&finished.stderr)
+    );
+    mentions
+}
+
+/// How often a stream names the locked corpus: each occurrence of the token
+/// `heldout`, in any ASCII case, with no `[A-Za-z0-9_-]` byte on either side,
+/// the start and the end of the stream counting as boundaries. That covers a
+/// bare component, `/heldout/` and a trailing `heldout/` in strace output, and
+/// not `heldout_manifest_locked` or `heldout-notes`. Each read is handed a
+/// buffer of `read_size` bytes; `path` only labels a read error. The bytes are
+/// streamed through a window and are never kept or printed.
+///
+/// The candidates are the `h` and `H` bytes in the UTF-8 runs of the window
+/// (an ASCII token never crosses an invalid byte), found by the standard
+/// library's byte search rather than a loop compiled in this unoptimized
+/// test crate.
+fn locked_corpus_tokens(
+    mut reader: impl std::io::Read,
+    read_size: usize,
+    path: &std::path::Path,
+) -> usize {
+    const TOKEN: &str = "heldout";
+    assert!(read_size > 0, "the scan reads at least one byte at a time");
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
+    // A token that ends the window waits for the next read to show the byte
+    // after it, so it is carried over with the byte before it. A token that
+    // ends before the carried bytes do was decided in an earlier window.
+    let carry = TOKEN.len() + 1;
+    let mut window = Vec::with_capacity(carry + read_size);
+    let mut chunk = vec![0; read_size];
+    let mut at_stream_start = true;
+    let mut mentions = 0;
+    loop {
+        let read = match reader.read(&mut chunk) {
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => panic!("{}: cannot read: {error}", path.display()),
+        };
+        let at_stream_end = read == 0;
+        let carried = window.len();
+        window.extend_from_slice(&chunk[..read]);
+        let mut offset = 0;
+        for run in window.utf8_chunks() {
+            for first in ['h', 'H'] {
+                for (at, _) in run.valid().match_indices(first) {
+                    let start = offset + at;
+                    let end = start + TOKEN.len();
+                    if end < carried
+                        || !window
+                            .get(start..end)
+                            .is_some_and(|bytes| bytes.eq_ignore_ascii_case(TOKEN.as_bytes()))
+                    {
+                        continue;
+                    }
+                    let bounded_before = start
+                        .checked_sub(1)
+                        .map_or(at_stream_start, |before| !word(window[before]));
+                    let bounded_after =
+                        window.get(end).map_or(at_stream_end, |&after| !word(after));
+                    if bounded_before && bounded_after {
+                        mentions += 1;
+                    }
+                }
+            }
+            offset += run.valid().len() + run.invalid().len();
+        }
+        if at_stream_end {
+            break;
+        }
+        let drained = window.len().saturating_sub(carry);
+        window.drain(..drained);
+        at_stream_start &= drained == 0;
+    }
+    mentions
+}
+
+/// The blob id the index holds for each stage-0 entry under
+/// [`TRACE_ARCHIVE_HOME`], from `git ls-files -s`: the index only, and nothing
+/// under conformance/corpora.
+fn access_archive_blobs(root: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    let mut command = Command::new("git");
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(root)
+        .args([
+            "ls-files",
+            "-s",
+            "-z",
+            "--",
+            TRACE_ARCHIVE_HOME.trim_end_matches('/'),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+        .stdout
+        .split(|&byte| byte == 0)
+        .filter_map(|entry| {
+            let entry = String::from_utf8_lossy(entry);
+            let (status, path) = entry.split_once('\t')?;
+            let mut fields = status.split(' ');
+            let (_mode, blob, stage) = (fields.next()?, fields.next()?, fields.next()?);
+            (stage == "0").then(|| (path.to_owned(), blob.to_owned()))
+        })
+        .collect()
+}
+
+/// Whether an allowed archive is pinned in [`SCANNED_CLEAN_ACCESS_ARCHIVES`]
+/// at the blob the index holds for it now.
+fn pinned_clean(path: &str, index_blobs: &std::collections::BTreeMap<String, String>) -> bool {
+    SCANNED_CLEAN_ACCESS_ARCHIVES.iter().any(|&(pinned, blob)| {
+        pinned == path && index_blobs.get(path).is_some_and(|held| held == blob)
+    })
+}
+
+/// `git` at `root` with no inherited `GIT_*` variable, so that it reads the
+/// repository there and no other.
+fn git_at(root: &std::path::Path) -> Command {
+    let mut command = Command::new("git");
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    command.current_dir(root);
+    command
+}
+
+/// What the trace-archive guard finds in the index of the repository at
+/// `root`: the archives it refuses (tracked outside [`TRACE_ARCHIVE_HOME`], or
+/// a symbolic link there), and the allowed archives whose index blob names
+/// the locked corpus, with their match counts. The listing reads the index
+/// only, with the corpus excluded, and gives each entry's mode and blob. An
+/// allowed archive pinned in [`SCANNED_CLEAN_ACCESS_ARCHIVES`] at the blob the
+/// index holds was scanned clean when it was pinned and is skipped; any other
+/// is scanned in full from its index blob, and stderr says so.
+fn trace_archive_findings(root: &std::path::Path) -> (Vec<String>, Vec<(String, usize)>) {
+    let output = git_at(root)
+        .args([
+            "ls-files",
+            "-s",
+            "-z",
+            "--",
+            ":(top,exclude)conformance/corpora/heldout",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let index_blobs = access_archive_blobs(root);
+    let mut misplaced = Vec::new();
+    let mut naming_the_corpus = Vec::new();
+    for entry in output.stdout.split(|&byte| byte == 0) {
+        if entry.is_empty() {
+            continue;
+        }
+        let entry = String::from_utf8_lossy(entry);
+        let (status, path) = entry
+            .split_once('\t')
+            .unwrap_or_else(|| panic!("not a `git ls-files -s` entry: {entry:?}"));
+        let mut fields = status.split(' ');
+        let (Some(mode), Some(blob)) = (fields.next(), fields.next()) else {
+            panic!("not a `git ls-files -s` entry: {entry:?}");
+        };
+        match classify_trace_archive_entry(path, mode) {
+            TraceArchive::No => {}
+            TraceArchive::Misplaced => misplaced.push(path.to_owned()),
+            TraceArchive::Allowed if pinned_clean(path, &index_blobs) => {}
+            TraceArchive::Allowed => {
+                let mentions = locked_corpus_mentions_in_blob(root, path, blob);
+                eprintln!(
+                    "{path}: not pinned at its index blob; scanned in full, {mentions} mentions"
+                );
+                if mentions > 0 {
+                    naming_the_corpus.push((path.to_owned(), mentions));
+                }
+            }
+        }
+    }
+    (misplaced, naming_the_corpus)
+}
+
+/// AM-S0.3 B20 (ADR-0023 item 10, ADR-0028): no trace archive is tracked
+/// outside the frozen fuzz access evidence. An strace of a run that walked
+/// `conformance/corpora/heldout/` records its entry names and sizes, so an
+/// archive anywhere else is a copy of them outside the closed list of readers;
+/// the review lanes in docs/execution/reviews held five until S0 removed them.
+/// A symbolic link there is refused too: the bytes it stands for lie wherever
+/// it points. The archives that stay must not name the locked corpus either;
+/// [`trace_archive_findings`] says which are scanned, and they are read from
+/// the index. A failure names paths and match counts, never content.
+#[test]
+fn no_trace_archive_is_tracked_outside_the_frozen_access_evidence() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (misplaced, naming_the_corpus) = trace_archive_findings(&root);
+    assert_eq!(
+        (misplaced, naming_the_corpus),
+        (Vec::<String>::new(), Vec::<(String, usize)>::new()),
+        "(trace archives tracked outside {TRACE_ARCHIVE_HOME}, archives there that name \
+         the locked corpus with their match counts)"
+    );
+}
+
+/// The classifier behind the trace-archive guard: which file names are
+/// archives, and that only the access evidence directory itself, trailing
+/// slash included, may hold them.
+#[test]
+fn trace_archives_are_allowed_only_in_the_frozen_access_evidence() {
+    let flagged = [
+        "docs/x/a.trace",
+        "docs/x/a.TRACE.zst",
+        "scripts/x.strace",
+        "conformance/haqp/evidence/access-notes/x.trace",
+    ];
+    let allowed = ["conformance/haqp/evidence/access/x.trace.zst"];
+    let not_archives = [
+        "conformance/fixtures/traces/labeled/x.trace.ndjson",
+        "docs/x/a.trace.json",
+    ];
+    let expected: Vec<(&str, TraceArchive)> = flagged
+        .iter()
+        .map(|&path| (path, TraceArchive::Misplaced))
+        .chain(allowed.iter().map(|&path| (path, TraceArchive::Allowed)))
+        .chain(not_archives.iter().map(|&path| (path, TraceArchive::No)))
+        .collect();
+    let classified: Vec<(&str, TraceArchive)> = expected
+        .iter()
+        .map(|&(path, _)| (path, classify_trace_archive(path)))
+        .collect();
+    assert_eq!(classified, expected);
+}
+
+/// The archive scan behind the guard at its production read size, in a plain
+/// archive and a zstd one: it counts a token that straddles the first 4 MiB
+/// read, one beside bytes that are not UTF-8 and a bare one, and no near miss.
+#[test]
+fn the_trace_archive_scan_counts_every_mention_of_the_locked_corpus() {
+    let scratch = liminal_scratch::ScratchDir::new("trace-archive-scan").expect("scratch");
+    let mut bytes = vec![b'.'; TRACE_SCAN_READ - 10];
+    // One mention across the first read's end, one between invalid bytes and,
+    // in the second line, one bare token among the near misses.
+    bytes.extend_from_slice(b"corpora/heldout/v1 \xff heldout/ \xc3");
+    bytes.extend_from_slice(b" held out heldout corpora/ heldout-notes corpora/held");
+    let plain = scratch.as_std_path().join("a.trace");
+    let compressed = scratch.as_std_path().join("a.TRACE.ZST");
+    std::fs::write(&plain, &bytes).unwrap();
+    std::fs::write(&compressed, zstd::encode_all(&bytes[..], 0).unwrap()).unwrap();
+    assert_eq!(
+        [
+            locked_corpus_mentions(&plain),
+            locked_corpus_mentions(&compressed)
+        ],
+        [3, 3]
+    );
+}
+
+/// The classifier's wider names: one compression suffix, then one strace `-ff`
+/// pid suffix, is stripped before `.trace` or `.strace` is looked for, and an
+/// `strace*` file with the extension `.log`, `.txt` or `.out` is an archive too.
+#[test]
+fn trace_archive_names_cover_compression_pid_suffixes_and_strace_logs() {
+    let flagged = [
+        "docs/x/a.strace.zst",
+        "docs/x/reviews.trace.12345",
+        "docs/x/a.trace.12345.zst",
+        "docs/x/a.trace.gz",
+        "docs/x/a.trace.xz",
+        "docs/x/a.trace.bz2",
+        "docs/x/a.trace.lz4",
+        "docs/x/a.Trace.ZSTD",
+        "docs/x/strace.log",
+        "docs/x/strace-out.txt",
+        "docs/x/STRACE.out",
+    ];
+    let allowed = [
+        "conformance/haqp/evidence/access/x.strace.zst",
+        "conformance/haqp/evidence/access/x.trace.12345",
+        "conformance/haqp/evidence/access/strace.log",
+    ];
+    let not_archives = [
+        "docs/x/a.trace.ndjson",
+        "docs/x/a.trace.json",
+        "docs/x/notes-strace.md",
+        "docs/x/a.trace.12a45",
+        "conformance/haqp/evidence/access/strace.version",
+    ];
+    let expected: Vec<(&str, TraceArchive)> = flagged
+        .iter()
+        .map(|&path| (path, TraceArchive::Misplaced))
+        .chain(allowed.iter().map(|&path| (path, TraceArchive::Allowed)))
+        .chain(not_archives.iter().map(|&path| (path, TraceArchive::No)))
+        .collect();
+    let classified: Vec<(&str, TraceArchive)> = expected
+        .iter()
+        .map(|&(path, _)| (path, classify_trace_archive(path)))
+        .collect();
+    assert_eq!(classified, expected);
+}
+
+/// The token rule on its own, in memory: a mention of the locked corpus is the
+/// token in any ASCII case with no `[A-Za-z0-9_-]` byte beside it, the start
+/// and end of the stream counting as boundaries.
+#[test]
+fn the_trace_archive_scan_counts_the_locked_corpus_as_a_token() {
+    let cases: &[(&[u8], usize)] = &[
+        (b"openat(5, \"heldout\", O_RDONLY)", 1),
+        (b"heldout", 1),
+        (b"/heldout/", 1),
+        (b"heldout/", 1),
+        (b"corpora/heldout/v1", 1),
+        (b"HeldOut", 1),
+        (b"\xffheldout\xfe", 1),
+        (b"heldout heldout", 2),
+        (b"heldout_manifest_locked", 0),
+        (b"heldout-notes", 0),
+        (b"xheldout", 0),
+        (b"heldout9", 0),
+        (b"-heldout", 0),
+        (b"held out", 0),
+        (b"heldou", 0),
+    ];
+    let label = std::path::Path::new("in-memory");
+    let expected: Vec<(String, usize)> = cases
+        .iter()
+        .map(|&(bytes, count)| (String::from_utf8_lossy(bytes).into_owned(), count))
+        .collect();
+    let counted: Vec<(String, usize)> = cases
+        .iter()
+        .map(|&(bytes, _)| {
+            (
+                String::from_utf8_lossy(bytes).into_owned(),
+                locked_corpus_tokens(bytes, TRACE_SCAN_READ, label),
+            )
+        })
+        .collect();
+    assert_eq!(counted, expected);
+}
+
+/// Hands the scan exactly `size` bytes per read until the stream runs out,
+/// however `inner` delivers them, and records each read's length.
+struct ExactReads<R> {
+    inner: R,
+    size: usize,
+    reads: Vec<usize>,
+}
+
+impl<R: std::io::Read> std::io::Read for ExactReads<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let want = self.size.min(buffer.len());
+        let mut filled = 0;
+        while filled < want {
+            match self.inner.read(&mut buffer[filled..want]) {
+                Ok(0) => break,
+                Ok(read) => filled += read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.reads.push(filled);
+        Ok(filled)
+    }
+}
+
+/// The scan at small read sizes, on a scratch archive in plain, `.zst` and
+/// `.zstd` form, behind a reader that hands it exactly the read size each
+/// time: at every size from 1 to 16 the read boundaries fall inside the
+/// mentions by construction, and every count is pinned.
+#[test]
+fn the_trace_archive_scan_finds_the_token_across_read_boundaries() {
+    let scratch = liminal_scratch::ScratchDir::new("trace-archive-boundaries").expect("scratch");
+    // Seven mentions: at the start of the stream, in capitals between slashes,
+    // quoted in an openat line, twice in one path, between bytes that are not
+    // UTF-8, and at the end of the stream; eight near misses between them.
+    let bytes: &[u8] = b"heldout/v1 /HELDOUT/ openat(5, \"heldout\", O_RDONLY) \
+        heldout_manifest_locked heldout-notes xheldout heldout9 -heldout _heldout \
+        held out heldou /heldout/heldout/ \xffHeldOut\xfe heldout";
+    let plain = scratch.as_std_path().join("a.trace");
+    let zst = scratch.as_std_path().join("a.trace.zst");
+    let per_pid = scratch.as_std_path().join("a.strace.12345.ZSTD");
+    std::fs::write(&plain, bytes).unwrap();
+    std::fs::write(&zst, zstd::encode_all(bytes, 0).unwrap()).unwrap();
+    std::fs::write(&per_pid, zstd::encode_all(bytes, 3).unwrap()).unwrap();
+    let mut expected = Vec::new();
+    let mut counted = Vec::new();
+    for path in [&plain, &zst, &per_pid] {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        for size in 1..=16 {
+            let mut boundaries = vec![size; bytes.len() / size];
+            if !bytes.len().is_multiple_of(size) {
+                boundaries.push(bytes.len() % size);
+            }
+            boundaries.push(0);
+            let mut exact = ExactReads {
+                inner: trace_archive_reader(path),
+                size,
+                reads: Vec::new(),
+            };
+            let mentions = locked_corpus_tokens(&mut exact, size, path);
+            expected.push((name.clone(), size, 7, true));
+            counted.push((name.clone(), size, mentions, exact.reads == boundaries));
+        }
+    }
+    assert_eq!(
+        counted, expected,
+        "(archive, read size, mentions, reads exactly that size)"
+    );
+}
+
+/// An allowed archive under a compression the scan cannot decode fails the
+/// guard instead of passing on its compressed bytes.
+#[test]
+#[should_panic(expected = "the scan cannot decode a .gz archive")]
+fn the_trace_archive_scan_refuses_a_compression_it_cannot_decode() {
+    // Unretained: this test passes by panicking, and its scratch must not stay.
+    let scratch = liminal_scratch::ScratchDir::new_unretained("trace-archive-gz").expect("scratch");
+    let path = scratch.as_std_path().join("a.trace.gz");
+    std::fs::write(&path, b"not scanned").unwrap();
+    locked_corpus_mentions(&path);
+}
+
+/// A pin in [`SCANNED_CLEAN_ACCESS_ARCHIVES`] vouches for one blob. Once the
+/// index no longer holds its path at that blob, the guard scans the archive in
+/// full again, and this test fails until the pin is renewed or dropped, so a
+/// stale pin cannot rot unseen.
+#[test]
+fn every_pinned_access_archive_is_in_the_index_at_its_blob() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let index_blobs = access_archive_blobs(&root);
+    let stale: Vec<(&str, &str, Option<&str>)> = SCANNED_CLEAN_ACCESS_ARCHIVES
+        .iter()
+        .map(|&(path, blob)| (path, blob, index_blobs.get(path).map(String::as_str)))
+        .filter(|&(_, blob, held)| held != Some(blob))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "stale pins in SCANNED_CLEAN_ACCESS_ARCHIVES (path, pinned blob, index blob): \
+         {stale:?}. Re-scan and re-pin each: drop its pin, run \
+         no_trace_archive_is_tracked_outside_the_frozen_access_evidence, which then scans \
+         it in full, and pin the blob the index holds only if that passes; drop the pin \
+         of an archive that left the index"
+    );
+}
+
+/// The `strace*` clause strips suffixes as the `.trace` clause does: at most
+/// one compression suffix, then at most one all-digit `.<pid>` suffix, before
+/// it reads the extension. So `strace -ff -o strace.log` output, a compressed
+/// log, and the two together are archives.
+#[test]
+fn strace_logs_are_archives_under_a_compression_and_a_pid_suffix() {
+    let flagged = [
+        "docs/x/strace.log.12345",
+        "docs/x/strace.log.gz",
+        "docs/x/strace.log.12345.zst",
+        "docs/x/STRACE.out.12345.XZ",
+        "docs/x/strace-run.txt.zstd",
+    ];
+    let allowed = [
+        "conformance/haqp/evidence/access/strace.log.12345",
+        "conformance/haqp/evidence/access/strace.log.12345.zst",
+    ];
+    let not_archives = [
+        "docs/x/strace.log.12a45",
+        "docs/x/strace.log.12345.67890",
+        "docs/x/strace.log.gz.zst",
+        "conformance/haqp/evidence/access/strace.version.gz",
+    ];
+    let expected: Vec<(&str, TraceArchive)> = flagged
+        .iter()
+        .map(|&path| (path, TraceArchive::Misplaced))
+        .chain(allowed.iter().map(|&path| (path, TraceArchive::Allowed)))
+        .chain(not_archives.iter().map(|&path| (path, TraceArchive::No)))
+        .collect();
+    let classified: Vec<(&str, TraceArchive)> = expected
+        .iter()
+        .map(|&(path, _)| (path, classify_trace_archive(path)))
+        .collect();
+    assert_eq!(classified, expected, "(path, verdict)");
+}
+
+/// An index entry's mode joins its name in the guard's verdict: an allowed
+/// archive whose mode is `120000`, a symbolic link, is refused as misplaced
+/// and so is never opened. Other modes, and a path that is not an allowed
+/// archive, keep the verdict its name gives.
+#[test]
+fn an_allowed_trace_archive_that_is_a_symbolic_link_is_refused() {
+    let cases = [
+        (
+            "conformance/haqp/evidence/access/x.trace.zst",
+            "100644",
+            TraceArchive::Allowed,
+        ),
+        (
+            "conformance/haqp/evidence/access/x.trace.zst",
+            "100755",
+            TraceArchive::Allowed,
+        ),
+        (
+            "conformance/haqp/evidence/access/x.trace.zst",
+            "120000",
+            TraceArchive::Misplaced,
+        ),
+        (
+            "conformance/haqp/evidence/access/strace.log.12345",
+            "120000",
+            TraceArchive::Misplaced,
+        ),
+        ("docs/x/a.trace", "100644", TraceArchive::Misplaced),
+        ("docs/x/a.trace", "120000", TraceArchive::Misplaced),
+        (
+            "conformance/haqp/evidence/access/strace.version",
+            "120000",
+            TraceArchive::No,
+        ),
+    ];
+    let classified: Vec<(&str, &str, TraceArchive)> = cases
+        .iter()
+        .map(|&(path, mode, _)| (path, mode, classify_trace_archive_entry(path, mode)))
+        .collect();
+    assert_eq!(classified, cases, "(path, index mode, verdict)");
+}
+
+/// The guard end to end on a scratch repository whose index and work tree
+/// disagree: it scans each allowed archive's index blob, never the work tree,
+/// and refuses a symbolic link under [`TRACE_ARCHIVE_HOME`] without reading
+/// it. `staged.trace.zst` names the locked corpus in its staged blob only and
+/// `unstaged.trace` in its work-tree file only. `link.trace` is a symbolic
+/// link in the index, whose target names the corpus, over a clean regular
+/// file in the work tree.
+#[test]
+fn the_trace_archive_guard_reads_index_blobs_and_refuses_archive_symlinks() {
+    let scratch = liminal_scratch::ScratchDir::new("trace-archive-index").expect("scratch");
+    let root = scratch.as_std_path().join("repo");
+    let home = root.join(TRACE_ARCHIVE_HOME);
+    std::fs::create_dir_all(&home).unwrap();
+    let git = |args: &[&str]| {
+        let output = git_at(&root).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let naming = b"openat(AT_FDCWD, \"conformance/corpora/heldout/v1\", O_RDONLY) = 3\n";
+    let clean = b"openat(AT_FDCWD, \"src/lib.rs\", O_RDONLY) = 3\n";
+    let zstd_of = |bytes: &[u8]| zstd::encode_all(bytes, 0).unwrap();
+    let staged = home.join("staged.trace.zst");
+    let unstaged = home.join("unstaged.trace");
+    git(&["-c", "init.templateDir=", "init", "--quiet"]);
+    std::fs::write(&staged, zstd_of(naming)).unwrap();
+    std::fs::write(&unstaged, clean).unwrap();
+    git(&["add", "--", TRACE_ARCHIVE_HOME]);
+    std::fs::write(&staged, zstd_of(clean)).unwrap();
+    std::fs::write(&unstaged, naming).unwrap();
+    let target = scratch.as_std_path().join("link-target");
+    std::fs::write(
+        &target,
+        "../../../../conformance/corpora/heldout/v1/a.trace",
+    )
+    .unwrap();
+    let link_blob = git(&[
+        "hash-object",
+        "-w",
+        "--no-filters",
+        "--",
+        &target.to_string_lossy(),
+    ]);
+    let link = format!("{TRACE_ARCHIVE_HOME}link.trace");
+    git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("{SYMLINK_MODE},{link_blob},{link}"),
+    ]);
+    std::fs::write(root.join(&link), clean).unwrap();
+    assert_eq!(
+        trace_archive_findings(&root),
+        (
+            vec![link],
+            vec![(format!("{TRACE_ARCHIVE_HOME}staged.trace.zst"), 1)]
+        ),
+        "(refused archives, allowed archives whose index blob names the locked corpus): \
+         the guard read the work tree, or read or accepted a symbolic link"
+    );
+}

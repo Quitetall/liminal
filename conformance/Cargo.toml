@@ -8,6 +8,13 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 publish.workspace = true
+# With `include`, cargo lists this package's files (for `cargo doc`'s
+# fingerprint) by its own walk, which stops at any directory holding a
+# Cargo.toml, instead of git's dirwalk, which opens every directory first.
+# conformance/corpora/Cargo.toml is that stop, so the listing never opens
+# conformance/corpora/heldout (00-protocol §5.14; AM-S0.3 B3). "**" keeps
+# every other file of the package in the listing.
+include = ["**"]
 
 [[bin]]
 name = "gates"

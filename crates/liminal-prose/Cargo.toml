@@ -1,0 +1,17 @@
+[package]
+name = "liminal-prose"
+description = "The prose@1 schema shared by the prose dialects (CommonMark, plain text, Org): its kinds, attributes and HTML backend."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+liminal-dialect.workspace = true
+liminal-hir.workspace = true
+
+[lints]
+workspace = true

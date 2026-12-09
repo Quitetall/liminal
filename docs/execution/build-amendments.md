@@ -116,7 +116,30 @@ None.
 
 ## Entries
 
-No entries yet.
+```text
+AM-S0.1 (2026-10-29, Brian): no_agenda_symbols's walk skips the one exact
+directory conformance/corpora/heldout and follows no symlink.
+
+Rationale: The sweep recurses crates/ and conformance/ with read_dir and
+reads every .rs file it meets (conformance/tests/milestones/m05.rs:186-188,
+225-250), so it lists and stats the locked corpus and reads any .rs file in
+it. 00-protocol §5.14 and ADR-0023 item 10 forbid that. The held-out walk
+audit of 2026-10-24 found it (site A1). Brian ruled on S1 decision row 42,
+"Fix in S0 after an audit (Recommended)", and on the audit, "All of it in S0
+(Recommended)". The skip is a scope boundary of one exact
+repository-relative path, compared before any stat. It is not a residue
+allowance: AM-12.4's rule that only two exact coordinates may hold the token
+is unchanged, and no prefix, wildcard, substring or whole-file allowance is
+added. The files skipped are corpus data the test was never allowed to read,
+and no source file of crates/ or conformance/ outside it leaves the sweep.
+The swept trees hold no tracked symlink today, so not following symlinks
+changes nothing the sweep reads now and closes the alias route. M05.md stays
+unedited, as the S1 packet's sweep widenings (AM-S1.4) leave their work
+orders. Brian approved this text: "Approve (Recommended)".
+
+Touches: conformance/tests/milestones/m05.rs; no_agenda_symbols,
+scan_for_needle, new test the_token_sweep_skips_the_locked_corpus.
+```
 
 ## Open amendments outside this ledger
 
@@ -126,3 +149,75 @@ in no ledger at commit `68b629c8`, were ratified by Brian in ADR-0025, Table B, 
 the follow-up that restates M20's exit criterion, is in M20.md and
 `docs/execution/phase1-amendments.md`; Brian ratified it on 2026-10-20. They
 amend work orders, so they are not entries here.
+
+```text
+AM-S0.2 (2026-10-29, Brian): overlay_debt_visible_without_agenda's walk skips
+the one exact directory conformance/corpora/heldout and follows no symlink.
+
+Rationale: The sweep recurses crates/ and conformance/ with read_dir and
+reads every .rs file it meets, panicking on one it cannot read
+(conformance/tests/gate_final.rs:131-150, 565-567), so it lists and stats the
+locked corpus and reads any .rs file in it. 00-protocol §5.14 and ADR-0023
+item 10 forbid that. The held-out walk audit of 2026-10-24 found it (site
+A2). Brian ruled on S1 decision row 42, "Fix in S0 after an audit
+(Recommended)", and on the audit, "All of it in S0 (Recommended)". As in
+AM-S0.1, the skip is a scope boundary of one exact repository-relative path,
+compared before any stat, and not a residue allowance: AM-12.4's two exact
+coordinates are unchanged. No source file outside the corpus leaves the
+sweep, and the swept trees hold no tracked symlink today. M12.md stays
+unedited, as AM-S1.5 leaves it. Brian approved this text: "Approve
+(Recommended)".
+
+Touches: conformance/tests/gate_final.rs; overlay_debt_visible_without_agenda,
+scan_token_hits, new test the_final_token_sweep_skips_the_locked_corpus.
+```
+
+```text
+AM-S0.3 (2026-10-29, Brian): S0 gains step 9, the held-out walk fixes, and
+S0's exit waits for it.
+
+Rationale: S1 decision row 42 found two active tests that walk the held-out
+corpus, and Brian moved the fix into S0: "Fix in S0 after an audit
+(Recommended)" (2026-10-23). The audit of 2026-10-24 found 57 sites, and he
+ruled on its four questions: "All of it in S0 (Recommended)", "New ADR + guard
+(Recommended)", "Move it out, same disk (Recommended)" and "Accept all
+(Recommended)". Step 9 holds that work, one commit each with a red test
+first:
+- A1 and A2 (AM-S0.1, AM-S0.2);
+- A3 (the M09 spike's git describe --dirty) and A4 (the debt meter's
+  git ls-files and fallback walk);
+- B1-B4: the tracked-size guard, the assurance runner's whole-tree git
+  status and diff, cargo doc's fingerprint walk, and rust-cache's glob;
+- the prune of the three haq walkers the audit names under D3;
+- the readers ADR and its guard;
+- the removal of the four review trace archives at HEAD, with a guard;
+- an alias-scan guard against a non-canonical held-out directory;
+- the pass-entry list's additions.
+C1's and C2's content-free failure messages are separate entries, each for
+Brian's ruling.
+
+Touches: docs/roadmap/PRODUCTION_ROADMAP.md (S0 step table, S0 exit,
+blockers); each step 9 commit names its own files and tests.
+```
+
+```text
+AM-S0.4 (2026-11-12, Brian): a replay on an ancestor of the locked corpus
+refuses, and the test that pinned the old behaviour expects the refusal.
+
+Rationale: pipeline::tests::a_locked_trace_below_an_unlocked_root_names_no_
+trace_and_quotes_no_content (conformance/src/pipeline.rs, added in
+cb50daee) builds root/dev/ok.trace.ndjson and
+root/heldout/v9/<trace> and expects run(root) to report the locked trace by
+position. ADR-0028 admits C1 and C8 only on the locked version itself. A run
+on an ancestor read held-out traces and folded them into one scorecard with
+dev traces. The test pinned that behaviour, so it must change with the fix.
+It changes to expect run(root) to return the ancestor-walk refusal on the
+same layout, and it keeps its no-secretname and no-sentinel checks. On
+2026-11-12 Brian was offered "(a) T1 / AM-S0.n entry (Recommended): rewrite
+that test to expect the refusal on its layout, keeping its no-secretname and
+no-sentinel checks", and answered "A".
+
+Touches: conformance/src/pipeline.rs;
+pipeline::tests::a_locked_trace_below_an_unlocked_root_names_no_trace_and_
+quotes_no_content, corpus_traces, run.
+```

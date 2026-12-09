@@ -1,0 +1,20 @@
+[package]
+name = "liminal-data"
+description = "The data dialects: JSON (RFC 8259) and CSV (RFC 4180)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+liminal-dialect.workspace = true
+
+[dev-dependencies]
+liminal-id.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

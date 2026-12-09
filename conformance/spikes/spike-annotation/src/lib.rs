@@ -675,6 +675,24 @@ pub fn declared_level(
     2
 }
 
+/// The report's `git:` field: the exact `git --version` line, as M09.md's
+/// report format specifies and as `gitenv::git_version` reads it for M07. It
+/// reads no repository, so it cannot depend on the work tree in `cwd`, where
+/// the child runs. It was `git describe --always --dirty`, whose index refresh
+/// stats every tracked file, the locked corpus's included (AM-S0.3 A3).
+fn git_label(cwd: &std::path::Path) -> String {
+    std::process::Command::new("git")
+        .current_dir(cwd)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map_or_else(
+            || "unknown".to_owned(),
+            |o| String::from_utf8_lossy(&o.stdout).trim().to_owned(),
+        )
+}
+
 /// Render the anchor recovery report in the golden format.
 pub fn render_report(
     cfg: &liminal_conformance::identity::Config,
@@ -687,14 +705,7 @@ pub fn render_report(
         let bytes = cfg.raw_bytes.clone();
         blake3::hash(&bytes).to_hex().to_string()
     };
-    let git_version = {
-        let out = std::process::Command::new("git")
-            .args(["describe", "--always", "--dirty"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-            .unwrap_or_else(|_| "unknown".to_owned());
-        out
-    };
+    let git_version = git_label(std::path::Path::new("."));
 
     let level = declared_level(foreign, richedit, true);
 
@@ -783,5 +794,51 @@ mod foreign_edit_tests {
         for o in &outcomes {
             assert_eq!(*o, AnchorOutcome::Exact);
         }
+    }
+}
+
+#[cfg(test)]
+mod git_label_tests {
+    use super::*;
+    use liminal_conformance::identity::gitenv;
+
+    /// AM-S0.3 A3: the report's `git:` field is the running git's exact
+    /// version (M09.md's report format), so it cannot depend on the work tree
+    /// git runs in. In a scratch repository that tracks a placeholder under its
+    /// own `conformance/corpora/heldout`, editing the placeholder must not
+    /// change the label: a label that does change had to stat the corpus.
+    #[test]
+    fn the_report_git_label_never_reads_the_work_tree() {
+        let repo = gitenv::case_tmpdir("annotation-git-label").expect("scratch repo");
+        let placeholder = repo.join("conformance/corpora/heldout/v1/x");
+        std::fs::create_dir_all(placeholder.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&placeholder, "placeholder\n").expect("write placeholder");
+        for args in [
+            &["init", "--quiet"][..],
+            &["add", "."],
+            &["commit", "--quiet", "-m", "fixture"],
+        ] {
+            let out = gitenv::git(&repo, args).output().expect("run git");
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+
+        let clean = git_label(repo.as_std_path());
+        std::fs::write(&placeholder, "edited\n").expect("edit placeholder");
+        let edited = git_label(repo.as_std_path());
+
+        assert_eq!(
+            clean, edited,
+            "the report's git label changed when a file under the scratch \
+             repository's conformance/corpora/heldout changed"
+        );
+        assert_eq!(
+            edited,
+            gitenv::git_version().expect("git --version"),
+            "M09.md's report format: `git: <exact version>`"
+        );
     }
 }

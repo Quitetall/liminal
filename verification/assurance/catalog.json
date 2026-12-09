@@ -75,9 +75,25 @@
     {
       "id": "client-daemon", "owner": "daemon owner",
       "source_areas": ["crates/liminal-cli", "crates/liminal-daemon", "crates/liminal-protocol"],
-      "targets": ["crates/liminal-cli/Cargo.toml::lib::liminal_cli", "crates/liminal-cli/Cargo.toml::bin::lim", "crates/liminal-daemon/Cargo.toml::lib::liminal_daemon", "crates/liminal-daemon/Cargo.toml::bin::liminald", "crates/liminal-daemon/Cargo.toml::test::acceptance_actor", "crates/liminal-daemon/Cargo.toml::test::crash", "crates/liminal-daemon/Cargo.toml::test::workspace_owner", "crates/liminal-protocol/Cargo.toml::lib::liminal_protocol"],
+      "targets": ["crates/liminal-cli/Cargo.toml::lib::liminal_cli", "crates/liminal-cli/Cargo.toml::bin::lim", "crates/liminal-cli/Cargo.toml::test::build", "crates/liminal-cli/Cargo.toml::test::compile", "crates/liminal-cli/Cargo.toml::test::convert", "crates/liminal-cli/Cargo.toml::test::determinism", "crates/liminal-cli/Cargo.toml::test::hostile", "crates/liminal-cli/Cargo.toml::test::laws", "crates/liminal-daemon/Cargo.toml::lib::liminal_daemon", "crates/liminal-daemon/Cargo.toml::bin::liminald", "crates/liminal-daemon/Cargo.toml::test::acceptance_actor", "crates/liminal-daemon/Cargo.toml::test::crash", "crates/liminal-daemon/Cargo.toml::test::workspace_owner", "crates/liminal-protocol/Cargo.toml::lib::liminal_protocol"],
       "references": [{"path": "docs/security/threat-model.md", "anchor": "TM-04"}],
       "review_triggers": ["phase-gate", "client-trust-boundary"],
+      "profiles": ["merge", "portability"], "platforms": ["linux", "macos", "windows"]
+    },
+    {
+      "id": "dialect-contract", "owner": "dialect owner",
+      "source_areas": ["crates/liminal-dialect", "crates/liminal-effect", "crates/liminal-prose"],
+      "targets": ["crates/liminal-dialect/Cargo.toml::lib::liminal_dialect", "crates/liminal-dialect/Cargo.toml::test::contract", "crates/liminal-effect/Cargo.toml::lib::liminal_effect", "crates/liminal-effect/Cargo.toml::test::contract", "crates/liminal-prose/Cargo.toml::lib::liminal_prose"],
+      "references": [{"path": "docs/security/threat-model.md", "anchor": "TM-11"}],
+      "review_triggers": ["phase-gate", "dialect-or-effect-interface"],
+      "profiles": ["merge", "portability"], "platforms": ["linux", "macos", "windows"]
+    },
+    {
+      "id": "dialects", "owner": "dialect owner",
+      "source_areas": ["dialects/chess", "dialects/commonmark", "dialects/data", "dialects/org", "dialects/plaintext"],
+      "targets": ["dialects/chess/Cargo.toml::lib::liminal_chess", "dialects/chess/Cargo.toml::test::games", "dialects/chess/Cargo.toml::test::graph", "dialects/chess/Cargo.toml::test::graph_html", "dialects/chess/Cargo.toml::test::hostile", "dialects/commonmark/Cargo.toml::lib::liminal_commonmark", "dialects/commonmark/Cargo.toml::test::graph", "dialects/commonmark/Cargo.toml::test::hostile", "dialects/commonmark/Cargo.toml::test::roundtrip", "dialects/commonmark/Cargo.toml::test::spec", "dialects/data/Cargo.toml::lib::liminal_data", "dialects/data/Cargo.toml::test::data", "dialects/data/Cargo.toml::test::hostile", "dialects/org/Cargo.toml::lib::liminal_org", "dialects/org/Cargo.toml::test::hostile", "dialects/org/Cargo.toml::test::md_org", "dialects/org/Cargo.toml::test::org", "dialects/plaintext/Cargo.toml::lib::liminal_plaintext", "dialects/plaintext/Cargo.toml::test::hostile", "dialects/plaintext/Cargo.toml::test::text"],
+      "references": [{"path": "docs/security/threat-model.md", "anchor": "TM-03"}],
+      "review_triggers": ["phase-gate", "parser-or-format-interface"],
       "profiles": ["merge", "portability"], "platforms": ["linux", "macos", "windows"]
     },
     {
@@ -91,7 +107,7 @@
     {
       "id": "assurance-tooling", "owner": "release owner",
       "source_areas": ["crates/liminal-xtask", "verification/assurance"],
-      "targets": ["crates/liminal-xtask/Cargo.toml::lib::liminal_xtask", "crates/liminal-xtask/Cargo.toml::bin::liminal-xtask", "crates/liminal-xtask/Cargo.toml::test::formal", "crates/liminal-xtask/Cargo.toml::test::assurance", "crates/liminal-xtask/Cargo.toml::test::haq_review_unresolved"],
+      "targets": ["crates/liminal-xtask/Cargo.toml::lib::liminal_xtask", "crates/liminal-xtask/Cargo.toml::bin::liminal-xtask", "crates/liminal-xtask/Cargo.toml::test::formal", "crates/liminal-xtask/Cargo.toml::test::assurance", "crates/liminal-xtask/Cargo.toml::test::haq_review_unresolved", "crates/liminal-xtask/Cargo.toml::test::heldout_readers"],
       "references": [{"path": "docs/security/threat-model.md", "anchor": "TM-16"}],
       "review_triggers": ["phase-gate", "gate-change", "dependency-change"],
       "profiles": ["merge", "portability"], "platforms": ["linux", "macos"]

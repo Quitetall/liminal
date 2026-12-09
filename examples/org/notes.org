@@ -1,0 +1,24 @@
+* Chess notes                                                   :chess:
+A few notes in the *Org* subset Liminal reads, with a game written as
+PGN inside a source block. See [[https://orgmode.org][Org mode]] for the
+full syntax.
+
+** TODO Review the Scholar's Mate
+The game, as PGN:
+
+#+BEGIN_SRC pgn
+1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6?? 4. Qxf7# 1-0
+#+END_SRC
+
+** DONE Openings to try
+1. The /Italian/ game, starting with =1. e4 e5 2. Nf3=
+2. The +King's Gambit+ _for the brave_
+   - with ~3. Nf3~
+   - or with ~3. Bc4~
+
+-----
+
+#+BEGIN_QUOTE
+Every chess master was once a beginner.\\
+--- Irving Chernev
+#+END_QUOTE
