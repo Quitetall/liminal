@@ -679,7 +679,7 @@ printf 'a\nb\n\nc\n' > /mnt/4tb/tmp/liminal-build-plan/x.xyz && target/debug/lim
 **done_when:**
 ```
 T cargo test -p liminal-org && T cargo clippy -p liminal-org --all-targets -- -D warnings
-target/debug/lim compile examples/org/notes.org --to html | grep -c 'class="board'   # ≥1 (rebuild lim)
+target/debug/lim compile examples/org/notes.org --to html | grep -c 'class="chess-board'   # ≥1 (rebuild lim)
 ```
 
 ### Track `data` (depends on core-render)
