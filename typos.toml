@@ -11,6 +11,9 @@ extend-ignore-re = [
   # Codegen-unit names such as `cst_parse.6be4151ba0cf3c2-cgu.0` are cited
   # verbatim in the findings (F-42); a bare hex run is an identifier, not prose.
   "[0-9a-f]{12,}",
+  # Chess moves in standard algebraic notation (`Nd2`, `Ba4`, `Ng1-f3`) appear
+  # in the chess dialect's tests; a piece letter plus a square is not a word.
+  "\\b[KQRBN][a-h]?[1-8]?x?[a-h][1-8]\\b",
 ]
 
 [default.extend-words]
@@ -46,4 +49,8 @@ extend-exclude = [
   "docs/sas/LIMINAL_Software_Architecture_Specification.md",
   "docs/migration/source-map.json",
   "docs/migration/source-crosswalk.json",
+  # Generated from the WHATWG entities.json: entity names, not prose.
+  "dialects/commonmark/src/entities.rs",
+  # The CommonMark 0.31.2 spec examples, copied verbatim from the spec.
+  "dialects/commonmark/tests/data/spec-*.json",
 ]
