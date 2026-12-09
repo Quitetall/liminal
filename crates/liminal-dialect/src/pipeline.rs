@@ -240,8 +240,7 @@ pub fn html_with(
 ) -> Result<Rendered, PipelineError> {
     let lowered = lower(registry, dialect, name, text, receipts).map_err(PipelineError::Lower)?;
     let basis = workspace_basis([(name, ContentHash::of(text.as_bytes()))]);
-    let resolved =
-        resolve(dialect, name, &lowered.hir, &basis).map_err(PipelineError::Resolve)?;
+    let resolved = resolve(dialect, name, &lowered.hir, &basis).map_err(PipelineError::Resolve)?;
     let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
     let rendered = view.documents().next().map_or_else(
         || crate::html::Page::new(registry, Links::Verbatim).finish(),

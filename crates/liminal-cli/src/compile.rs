@@ -117,6 +117,48 @@ fn fallback_diagnostic(
     })
 }
 
+/// The receipts that answer the work a file asks for now: its requests and
+/// the receipts read from the receipts file.
+type Answered = (Vec<liminal_effect::Request>, Vec<liminal_effect::Receipt>);
+
+/// HTML for one file. A dialect with a schema renders from the graph, with
+/// the receipts recorded in it. A dialect without one still renders from
+/// its syntax tree. Either way the receipt counts come from
+/// `Results::new`, as `diagnostics`.
+#[allow(clippy::too_many_arguments)]
+fn html(
+    registry: &Registry,
+    workspace: &Utf8Path,
+    path: &Utf8Path,
+    chosen: &'static dyn Dialect,
+    parsed: &dyn liminal_dialect::Parsed,
+    source: &str,
+    answered: Option<&Answered>,
+    diagnostics: &mut Vec<String>,
+) -> Result<String> {
+    let results = match answered {
+        Some((requests, receipts)) => {
+            let (results, outcome) = liminal_effect::Results::new(requests, receipts);
+            report(path, outcome, diagnostics);
+            results
+        }
+        None => liminal_effect::Results::none(),
+    };
+    if chosen.schemas().is_empty() {
+        return Ok(parsed.html(&|name, text| registry.embed(name, text, &results), &results));
+    }
+    let name = pipeline::source_name(workspace, path);
+    let rendered = pipeline::html_with(
+        registry,
+        chosen,
+        &name,
+        source,
+        answered.map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
+    )
+    .with_context(|| format!("render {path}"))?;
+    Ok(rendered.html)
+}
+
 /// Compile the file at `path` to `target`. The dialect is the one named by
 /// `dialect`, or else the one that claims the file's extension.
 ///
@@ -202,33 +244,17 @@ pub fn compile_in(
     };
     match target {
         CompileTarget::Html => {
-            let results = match &answered {
-                Some((requests, receipts)) => {
-                    let (results, outcome) = liminal_effect::Results::new(requests, receipts);
-                    report(path, outcome, &mut diagnostics);
-                    results
-                }
-                None => liminal_effect::Results::none(),
-            };
-            // While some dialects have no schema, they render from their
-            // syntax tree.
-            if chosen.schemas().is_empty() {
-                let html =
-                    parsed.html(&|name, text| registry.embed(name, text, &results), &results);
-                return Ok(done(html.into_bytes(), diagnostics));
-            }
-            let name = pipeline::source_name(workspace, path);
-            let rendered = pipeline::html_with(
+            let html = html(
                 &registry,
+                workspace,
+                path,
                 chosen,
-                &name,
+                parsed.as_ref(),
                 source,
-                answered
-                    .as_ref()
-                    .map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
-            )
-            .with_context(|| format!("render {path}"))?;
-            return Ok(done(rendered.html.into_bytes(), diagnostics));
+                answered.as_ref(),
+                &mut diagnostics,
+            )?;
+            return Ok(done(html.into_bytes(), diagnostics));
         }
         CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes(), diagnostics)),
         CompileTarget::Canonical => {

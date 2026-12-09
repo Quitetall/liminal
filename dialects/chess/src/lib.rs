@@ -24,9 +24,7 @@ use liminal_dialect::{
 pub use graph_render::{CHESS_HTML, ChessHtml};
 pub use rules::Played;
 
-use liminal_dialect::schema::{
-    AttrDecl, AttrType, KindDecl, RelationDecl, Role, Schema,
-};
+use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, RelationDecl, Role, Schema};
 
 const fn attr(name: &'static str, ty: AttrType, required: bool) -> AttrDecl {
     AttrDecl { name, ty, required }

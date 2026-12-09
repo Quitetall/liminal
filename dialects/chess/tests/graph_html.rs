@@ -257,10 +257,7 @@ fn receipts_show_in_the_graph_html() {
     let registry = registry();
     let requests = requests(&registry, &Fen, POSITIONS);
     assert_eq!(requests.len(), 3);
-    let receipts: Vec<Receipt> = requests
-        .iter()
-        .map(|request| receipt(request, 0))
-        .collect();
+    let receipts: Vec<Receipt> = requests.iter().map(|request| receipt(request, 0)).collect();
     let html = assert_same(&registry, &Fen, POSITIONS, Some((&requests, &receipts)));
     assert_eq!(html.matches("<p class=\"chess-evaluation\">").count(), 3);
     assert!(html.contains("Engine A, depth 12: <strong>"));
@@ -333,9 +330,21 @@ fn chess_graphs_match_the_schema() {
     let registry = registry();
     assert_eq!(check_kind_ids(registry.schemas()), Ok(()));
     let mut cases: Vec<(&'static dyn Dialect, String)> = Vec::new();
-    cases.extend(games().into_iter().map(|g| (&Pgn as &'static dyn Dialect, g)));
-    cases.extend(positions().into_iter().map(|p| (&Fen as &'static dyn Dialect, p)));
-    cases.extend(notes().into_iter().map(|n| (&CommonMark as &'static dyn Dialect, n)));
+    cases.extend(
+        games()
+            .into_iter()
+            .map(|g| (&Pgn as &'static dyn Dialect, g)),
+    );
+    cases.extend(
+        positions()
+            .into_iter()
+            .map(|p| (&Fen as &'static dyn Dialect, p)),
+    );
+    cases.extend(
+        notes()
+            .into_iter()
+            .map(|n| (&CommonMark as &'static dyn Dialect, n)),
+    );
     for (dialect, text) in cases {
         let asked = requests(&registry, dialect, &text);
         let receipts: Vec<Receipt> = asked
@@ -343,13 +352,16 @@ fn chess_graphs_match_the_schema() {
             .enumerate()
             .map(|(index, request)| receipt(request, index))
             .collect();
-        let lowered =
-            pipeline::lower(&registry, dialect, "input", &text, Some((&asked, &receipts)))
-                .expect("lowers");
-        let basis = pipeline::workspace_basis([(
+        let lowered = pipeline::lower(
+            &registry,
+            dialect,
             "input",
-            liminal_id::ContentHash::of(text.as_bytes()),
-        )]);
+            &text,
+            Some((&asked, &receipts)),
+        )
+        .expect("lowers");
+        let basis =
+            pipeline::workspace_basis([("input", liminal_id::ContentHash::of(text.as_bytes()))]);
         let resolved = pipeline::resolve(dialect, "input", &lowered.hir, &basis).expect("resolves");
         let view = GraphView::new(&resolved.graph).expect("views");
         let problems = check(&view, registry.schemas());
@@ -370,12 +382,15 @@ fn chess_graphs_match_the_schema() {
 
 #[test]
 fn the_chess_dialects_share_one_schema() {
-    assert_eq!(Pgn.schemas().len(), 1);
-    assert!(std::ptr::eq(Pgn.schemas()[0], &CHESS));
-    assert!(std::ptr::eq(Fen.schemas()[0], &CHESS));
+    for dialect in [&Pgn as &dyn Dialect, &Fen] {
+        let ids: Vec<&str> = dialect.schemas().iter().map(|schema| schema.id).collect();
+        assert_eq!(ids, [CHESS.id]);
+    }
     let registry = registry();
-    assert!(std::ptr::eq(
-        registry.schema_for_kind("chess.move").expect("declared"),
-        &CHESS
-    ));
+    let schema = registry.schema_for_kind("chess.move").expect("declared");
+    assert_eq!(schema.id, "chess@1");
+    assert_eq!(
+        registry.schema_for_kind("chess.position").map(|s| s.id),
+        Some("chess@1")
+    );
 }
