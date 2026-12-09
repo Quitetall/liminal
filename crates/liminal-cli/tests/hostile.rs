@@ -8,6 +8,8 @@
 //! panic or a stack overflow and give the same result the second time.
 //! Errors are allowed: a file may fail to have a canonical form, for one.
 
+use std::fmt::Write as _;
+
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cli::{CompileTarget, compile_file, convert_file, dialects};
 
@@ -83,7 +85,7 @@ fn outcomes(path: &Utf8Path) -> String {
     let registry = dialects();
     let mut out = String::new();
     for target in TARGETS {
-        out.push_str(&format!("--to {target:?}\n"));
+        let _ = writeln!(out, "--to {target:?}");
         match compile_file(path, target, None) {
             Ok(compiled) => {
                 out.push_str(&String::from_utf8_lossy(&compiled.output));
@@ -92,14 +94,16 @@ fn outcomes(path: &Utf8Path) -> String {
                     out.push('\n');
                 }
             }
-            Err(error) => out.push_str(&format!("error: {error:#}\n")),
+            Err(error) => {
+                let _ = writeln!(out, "error: {error:#}");
+            }
         }
     }
     for dialect in registry.all() {
         if dialect.emitter().is_none() {
             continue;
         }
-        out.push_str(&format!("convert --to {}\n", dialect.id()));
+        let _ = writeln!(out, "convert --to {}", dialect.id());
         match convert_file(path, dialect.id(), None, true) {
             Ok(converted) => {
                 out.push_str(&String::from_utf8_lossy(&converted.output));
@@ -114,7 +118,9 @@ fn outcomes(path: &Utf8Path) -> String {
                 }
                 assert!(!converted.refused, "loss was accepted");
             }
-            Err(error) => out.push_str(&format!("error: {error:#}\n")),
+            Err(error) => {
+                let _ = writeln!(out, "error: {error:#}");
+            }
         }
     }
     out
