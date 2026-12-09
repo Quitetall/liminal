@@ -265,3 +265,50 @@ fn evaluations_show_under_their_boards() {
         "the PGN block's final position and the FEN block's are the same"
     );
 }
+
+/// Every example whose dialect has a schema renders from the graph, with
+/// no region falling back to the syntax tree and no kind left unrendered,
+/// and `lim compile --to html` writes exactly that HTML.
+#[test]
+fn examples_render_from_the_graph_without_falling_back() {
+    use liminal_dialect::pipeline;
+    let registry = liminal_cli::dialects();
+    let root = example("");
+    let mut files = Vec::new();
+    let mut directories = vec![root.clone()];
+    while let Some(directory) = directories.pop() {
+        for entry in directory.read_dir_utf8().unwrap() {
+            let path = entry.unwrap().into_path();
+            if path.is_dir() {
+                directories.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut rendered = Vec::new();
+    for path in files {
+        let name = path.strip_prefix(&root).unwrap().as_str().to_owned();
+        let Some((dialect, _)) = registry.for_file_name_or_fallback(&name) else {
+            continue;
+        };
+        if dialect.schemas().is_empty() {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let page = pipeline::html(&registry, dialect, &name, &source).unwrap();
+        assert!(!page.fallback_used, "{name} fell back to the syntax tree");
+        assert!(page.unrendered.is_empty(), "{name}: {:?}", page.unrendered);
+        assert_eq!(page.html, text(&name, CompileTarget::Html), "{name}");
+        rendered.push(name);
+    }
+    for name in [
+        "chess/opera.pgn",
+        "chess/positions.fen",
+        "commonmark/hello.md",
+        "mixed/chess-note.md",
+    ] {
+        assert!(rendered.iter().any(|done| done == name), "{name}");
+    }
+}
