@@ -433,24 +433,26 @@ impl Parser<'_> {
         }
     }
 
+    /// The first delimiter above `stack_bottom`. Above a given bottom it is
+    /// the bottom's successor, which keeps text with many links after many
+    /// unmatched delimiters linear; with no bottom it is the oldest.
+    fn first_above(&self, stack_bottom: Option<usize>) -> Option<usize> {
+        if let Some(bottom) = stack_bottom {
+            return self.delims[bottom].next;
+        }
+        let mut first = self.top;
+        while let Some(c) = first {
+            if self.delims[c].prev.is_none() {
+                break;
+            }
+            first = self.delims[c].prev;
+        }
+        first
+    }
+
     fn process_emphasis(&mut self, stack_bottom: Option<usize>) {
         let mut openers_bottom = [stack_bottom; 14];
-        // The first delimiter above the stack bottom. Above a given bottom it
-        // is the bottom's successor, which keeps text with many links and
-        // many unmatched delimiters linear; with no bottom it is the oldest.
-        let mut closer = match stack_bottom {
-            Some(bottom) => self.delims[bottom].next,
-            None => {
-                let mut closer = self.top;
-                while let Some(c) = closer {
-                    if self.delims[c].prev.is_none() {
-                        break;
-                    }
-                    closer = self.delims[c].prev;
-                }
-                closer
-            }
-        };
+        let mut closer = self.first_above(stack_bottom);
         while let Some(c) = closer {
             if !self.delims[c].can_close {
                 closer = self.delims[c].next;

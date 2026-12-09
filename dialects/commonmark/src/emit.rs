@@ -237,8 +237,6 @@ struct Context {
     block: bool,
     /// Line breaks are written as spaces (an ATX heading).
     single_line: bool,
-    /// How many emphasis or link constructs enclose the run.
-    depth: usize,
     /// The run is inside a link's text, where links cannot be written.
     in_link: bool,
     style: Style,
@@ -829,7 +827,6 @@ impl Writer<'_, '_> {
                 after: LINE,
                 block: true,
                 single_line,
-                depth: 0,
                 in_link: false,
                 style,
             };
@@ -946,44 +943,7 @@ impl Writer<'_, '_> {
                     let after = Self::next_edge(nodes, index, context);
                     self.emphasis(node, before, after, context, out);
                 }
-                LINK if context.in_link => {
-                    // A link in a link's text (an autolink can be) would
-                    // end the outer one, so it is written as raw tags.
-                    let destination = node.str_attr("destination").unwrap_or("");
-                    out.push_str("<a href=\"");
-                    escape_href(destination, out);
-                    let title = node.str_attr("title").unwrap_or("");
-                    if !title.is_empty() {
-                        out.push_str("\" title=\"");
-                        escape_html(title, out);
-                    }
-                    out.push_str("\">");
-                    let children = self.emission.content_children(node);
-                    let inner = Context {
-                        before: Edge::Char('>'),
-                        after: Edge::Char('<'),
-                        block: false,
-                        depth: context.depth + 1,
-                        ..context
-                    };
-                    self.inlines(&children, inner, out);
-                    out.push_str("</a>");
-                }
-                LINK => {
-                    out.push('[');
-                    let children = self.emission.content_children(node);
-                    let inner = Context {
-                        before: Edge::Char('['),
-                        after: Edge::Char(']'),
-                        block: false,
-                        depth: context.depth + 1,
-                        in_link: true,
-                        ..context
-                    };
-                    self.inlines(&children, inner, out);
-                    out.push(']');
-                    self.destination(node, out);
-                }
+                LINK => self.link(node, context, out),
                 IMAGE => {
                     out.push_str("![");
                     escape_text(&alt_text(node), false, false, out);
@@ -1008,6 +968,43 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// Write a link inline. A link in a link's text (an autolink can be)
+    /// would end the outer one, so it is written as raw tags.
+    fn link(&mut self, node: NodeRef<'_>, context: Context, out: &mut String) {
+        let children = self.emission.content_children(node);
+        if context.in_link {
+            let destination = node.str_attr("destination").unwrap_or("");
+            out.push_str("<a href=\"");
+            escape_href(destination, out);
+            let title = node.str_attr("title").unwrap_or("");
+            if !title.is_empty() {
+                out.push_str("\" title=\"");
+                escape_html(title, out);
+            }
+            out.push_str("\">");
+            let inner = Context {
+                before: Edge::Char('>'),
+                after: Edge::Char('<'),
+                block: false,
+                ..context
+            };
+            self.inlines(&children, inner, out);
+            out.push_str("</a>");
+            return;
+        }
+        out.push('[');
+        let inner = Context {
+            before: Edge::Char('['),
+            after: Edge::Char(']'),
+            block: false,
+            in_link: true,
+            ..context
+        };
+        self.inlines(&children, inner, out);
+        out.push(']');
+        self.destination(node, out);
+    }
+
     /// Write emphasis with delimiters if they read back, else as raw tags.
     fn emphasis(
         &mut self,
@@ -1028,7 +1025,6 @@ impl Writer<'_, '_> {
             before: Edge::Punct,
             after: Edge::Punct,
             block: false,
-            depth: context.depth + 1,
             ..context
         };
         let mut inner = String::new();

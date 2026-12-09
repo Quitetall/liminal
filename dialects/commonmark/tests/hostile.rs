@@ -6,6 +6,8 @@
 //! output on a second run, and report diagnostics whose ranges lie inside
 //! the text.
 
+use std::fmt::Write as _;
+
 use liminal_commonmark::CommonMark;
 use liminal_dialect::html::{Links, render_document};
 use liminal_dialect::limits::NESTING_MESSAGE;
@@ -33,7 +35,7 @@ fn pipeline_output(text: &str) -> String {
             "diagnostic {diagnostic:?} is outside a text of {} bytes",
             text.len()
         );
-        out.push_str(&format!("{range:?} {}\n", diagnostic.message));
+        let _ = writeln!(out, "{range:?} {}", diagnostic.message);
     }
     let lowered = pipeline::lower(&registry, &CommonMark, NAME, text, None).expect("lowers");
     let basis = pipeline::workspace_basis([(NAME, ContentHash::of(text.as_bytes()))]);
@@ -45,7 +47,7 @@ fn pipeline_output(text: &str) -> String {
     out.push_str(&rendered.html);
     let (emitted, losses) = emit::convert(&registry, document, &CommonMark).expect("emits");
     out.push_str(&emitted);
-    out.push_str(&format!("{losses:?}\n"));
+    let _ = writeln!(out, "{losses:?}");
     out
 }
 
