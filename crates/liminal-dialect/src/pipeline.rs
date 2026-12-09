@@ -21,9 +21,21 @@ use crate::html::{Links, Rendered, render_document};
 use crate::{Diagnostic, Dialect, Parsed, Registry};
 
 /// A path split into an optional prefix (`/` or a drive such as `C:`) and
-/// its components, with `.` dropped and `name/..` folded.
+/// its components, with `.` dropped and `name/..` folded. A Windows
+/// verbatim or device prefix (`\\?\`, `\\.\`, as `canonicalize` gives) is
+/// dropped, so `\\?\C:\w` and `C:\w` name the same place; `\\?\UNC\`
+/// becomes `//`. Drive letters are upper-cased.
 fn normalize(path: &str) -> (String, Vec<String>) {
-    let path = path.replace('\\', "/");
+    let mut path = path.replace('\\', "/");
+    if let Some(rest) = path
+        .strip_prefix("//?/")
+        .or_else(|| path.strip_prefix("//./"))
+    {
+        path = match rest.strip_prefix("UNC/") {
+            Some(unc) => format!("//{unc}"),
+            None => rest.to_owned(),
+        };
+    }
     let (prefix, rest) = if let Some(rest) = path.strip_prefix('/') {
         ("/".to_owned(), rest.to_owned())
     } else if path.len() >= 2
@@ -31,7 +43,7 @@ fn normalize(path: &str) -> (String, Vec<String>) {
         && path.as_bytes()[0].is_ascii_alphabetic()
     {
         let rest = path[2..].trim_start_matches('/').to_owned();
-        (format!("{}/", &path[..2]), rest)
+        (format!("{}/", path[..2].to_ascii_uppercase()), rest)
     } else {
         (String::new(), path.clone())
     };
@@ -264,6 +276,13 @@ mod tests {
         assert_eq!(name("/w", "/other/a.md"), "/other/a.md");
         assert_eq!(name("/w", "/w/../w/a.md"), "a.md");
         assert_eq!(name("C:\\w", "C:\\w\\notes\\a.md"), "notes/a.md");
+        assert_eq!(name("C:\\w", "\\\\?\\C:\\w\\notes\\a.md"), "notes/a.md");
+        assert_eq!(name("\\\\?\\C:\\w", "c:\\w\\notes\\a.md"), "notes/a.md");
+        assert_eq!(name("C:\\w", "\\\\?\\D:\\a.md"), "D:/a.md");
+        assert_eq!(
+            name("\\\\server\\share", "\\\\?\\UNC\\server\\share\\a.md"),
+            "a.md"
+        );
         let cwd = std::env::current_dir().unwrap();
         let absolute = Utf8PathBuf::from_path_buf(cwd)
             .unwrap()
