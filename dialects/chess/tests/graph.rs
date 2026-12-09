@@ -11,6 +11,7 @@
 //! start, with comments, NAGs and variations.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use liminal_chess::rules::Position;
 use liminal_chess::{CHESS, Fen, Pgn};
@@ -41,8 +42,8 @@ struct Emitted {
 fn through_graph(registry: &Registry, dialect: &'static dyn Dialect, text: &str) -> Emitted {
     let resolved = pipeline::graph(registry, dialect, "input", text)
         .unwrap_or_else(|error| panic!("{error} for {text:?}"));
-    let view = GraphView::new(&resolved.graph)
-        .unwrap_or_else(|error| panic!("{error} for {text:?}"));
+    let view =
+        GraphView::new(&resolved.graph).unwrap_or_else(|error| panic!("{error} for {text:?}"));
     let problems = check(&view, &[&CHESS]);
     assert!(problems.is_empty(), "{problems:?} for {text:?}");
     let document = view.documents().next().expect("one document");
@@ -54,7 +55,7 @@ fn through_graph(registry: &Registry, dialect: &'static dyn Dialect, text: &str)
         .iter()
         .filter_map(|node| view.node(node.id))
         .filter(|node| node.is("chess.position"))
-        .map(|node| node.id())
+        .map(liminal_dialect::view::NodeRef::id)
         .collect();
     Emitted {
         text: emitted,
@@ -70,9 +71,15 @@ fn law(registry: &Registry, dialect: &'static dyn Dialect, text: &str) -> Vec<Lo
         .canonical()
         .expect("chess has a canonical form");
     let first = through_graph(registry, dialect, text);
-    assert_eq!(first.text, canonical, "emit(G(x)) != canonical(x) for {text:?}");
+    assert_eq!(
+        first.text, canonical,
+        "emit(G(x)) != canonical(x) for {text:?}"
+    );
     let second = through_graph(registry, dialect, &first.text);
-    assert_eq!(second.text, first.text, "emit is not idempotent for {text:?}");
+    assert_eq!(
+        second.text, first.text,
+        "emit is not idempotent for {text:?}"
+    );
     assert_eq!(
         second.positions, first.positions,
         "the shared positions differ for {text:?}"
@@ -141,7 +148,10 @@ fn awkward_spellings_round_trip() {
         .parse(&format!("{long} %odd Nb8 *"))
         .canonical()
         .expect("canonical");
-    assert!(canonical.contains(&format!("{long} %odd\n9. Nb8 *\n")), "{canonical}");
+    assert!(
+        canonical.contains(&format!("{long} %odd\n9. Nb8 *\n")),
+        "{canonical}"
+    );
 }
 
 #[test]
@@ -163,7 +173,10 @@ fn escapes_unknown_text_and_closing_braces_are_reported_as_lost() {
             ("chess.tag", &note("a second `Event` tag is not written")),
             ("chess.unknown", &LossWhat::Kind),
             ("chess.line", &note("an empty variation is not written")),
-            ("chess.comment", &note("a `}` in a comment is written as `)`")),
+            (
+                "chess.comment",
+                &note("a `}` in a comment is written as `)`")
+            ),
         ]
     );
 }
@@ -215,7 +228,14 @@ impl Rng {
 }
 
 const WORDS: [&str; 8] = [
-    "good", "bad", "the", "idea", "is", "<b>", "&amp;", "\u{e9}t\u{e9}",
+    "good",
+    "bad",
+    "the",
+    "idea",
+    "is",
+    "<b>",
+    "&amp;",
+    "\u{e9}t\u{e9}",
 ];
 
 /// Up to `plies` random legal moves from `position`, written loosely: move
@@ -247,8 +267,12 @@ fn random_line(
             let dots = if white { "." } else { "..." };
             match rng.below(4) {
                 0 => {}
-                1 => out.push_str(&format!("{number}{dots}")),
-                _ => out.push_str(&format!("{number}{dots} ")),
+                1 => {
+                    let _ = write!(out, "{number}{dots}");
+                }
+                _ => {
+                    let _ = write!(out, "{number}{dots} ");
+                }
             }
         }
         need_number = false;
@@ -258,15 +282,17 @@ fn random_line(
         }
         out.push_str(rng.pick(&[" ", " ", " ", "\n", "  \t"]));
         match rng.below(12) {
-            0 => out.push_str(&format!("${} ", rng.below(256))),
+            0 => {
+                let _ = write!(out, "${} ", rng.below(256));
+            }
             1 => {
                 let count = rng.below(4);
                 let words: Vec<&str> = (0..count).map(|_| rng.pick(&WORDS)).collect();
-                out.push_str(&format!("{{ {} }} ", words.join(rng.pick(&[" ", "\n", "  "]))));
+                let _ = write!(out, "{{ {} }} ", words.join(rng.pick(&[" ", "\n", "  "])));
                 need_number = true;
             }
             2 => {
-                out.push_str(&format!("; {}\n", rng.pick(&WORDS)));
+                let _ = writeln!(out, "; {}", rng.pick(&WORDS));
                 need_number = true;
             }
             3 if depth < 3 => {
@@ -287,11 +313,18 @@ fn random_game(seed: u64, plies: usize) -> (String, Vec<String>) {
     if rng.below(2) == 0 {
         text.push_str("[Event \"Random\"]\n[White \"A \\\"B\\\"\"]\n[Opening \"x\"]\n\n");
     }
-    let mut seen = Vec::new();
-    random_line(&mut rng, Position::start(), plies, 0, &mut text, &mut seen);
+    let mut reached = Vec::new();
+    random_line(
+        &mut rng,
+        Position::start(),
+        plies,
+        0,
+        &mut text,
+        &mut reached,
+    );
     text.push_str(rng.pick(&["1-0", "0-1", "1/2-1/2", "*", ""]));
     text.push('\n');
-    (text, seen)
+    (text, reached)
 }
 
 /// The positions of a game as FEN and EPD lines, some with operations.

@@ -258,10 +258,7 @@ fn variations_deeper_than_the_cap_are_read_as_text() {
         .iter()
         .map(|d| d.message.as_str())
         .collect();
-    assert_eq!(
-        messages,
-        ["nesting deeper than 128 levels is read as text"]
-    );
+    assert_eq!(messages, ["nesting deeper than 128 levels is read as text"]);
     // Game, main line, 128 variations, then the unknown text.
     assert_eq!(depth(&document.nodes[0]), 130);
     let mut line = main_line(&document.nodes[0]);

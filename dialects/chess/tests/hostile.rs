@@ -115,11 +115,7 @@ fn a_megabyte_move_list() {
     let mut text = String::new();
     let mut number = 1;
     while text.len() < 1 << 20 {
-        let _ = write!(
-            text,
-            "{number}. Nf3 Nf6 {}. Ng1 Ng8 ",
-            number + 1
-        );
+        let _ = write!(text, "{number}. Nf3 Nf6 {}. Ng1 Ng8 ", number + 1);
         number += 2;
     }
     text.push('*');

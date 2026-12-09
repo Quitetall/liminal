@@ -475,7 +475,11 @@ pub(crate) fn record_line(fen: &str, legal: bool, operations: &str, out: &mut St
     if operations.is_empty() {
         out.push_str(fen);
     } else {
-        out.push_str(&if legal { position_key(fen) } else { fen.to_owned() });
+        out.push_str(&if legal {
+            position_key(fen)
+        } else {
+            fen.to_owned()
+        });
         out.push(' ');
         out.push_str(operations);
     }
