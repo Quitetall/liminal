@@ -281,6 +281,7 @@ fn run(args: Lim) -> ExitCode {
             accept_loss,
             output,
         } => convert(
+            &args.workspace,
             &file,
             &to,
             dialect.as_deref(),
@@ -334,10 +335,12 @@ fn run(args: Lim) -> ExitCode {
     }
 }
 
-/// `lim convert`: losses and diagnostics to standard error, the text to
-/// standard output or to `output` (written to a temporary file, then
-/// renamed). Exit 2 when the conversion is refused for loss.
+/// `lim convert`: diagnostics, losses and the count of each kind of loss
+/// to standard error, the text to standard output or to `output` (written
+/// to a temporary file beside it, then renamed). Exit 2 when the conversion
+/// is refused for loss; nothing is written then.
 fn convert(
+    workspace: &camino::Utf8Path,
     file: &camino::Utf8Path,
     to: &str,
     dialect: Option<&str>,
@@ -345,25 +348,41 @@ fn convert(
     output: Option<&camino::Utf8Path>,
 ) -> ExitCode {
     use std::io::Write as _;
-    let converted = match liminal_cli::convert_file(file, to, dialect, accept_loss) {
-        Ok(converted) => converted,
-        Err(error) => {
-            eprintln!("{error:#}");
-            return ExitCode::from(1);
-        }
-    };
-    for line in converted.diagnostics.iter().chain(&converted.losses) {
+    let registry = liminal_cli::dialects();
+    let converted =
+        match liminal_cli::convert_in(&registry, workspace, file, to, dialect, accept_loss) {
+            Ok(converted) => converted,
+            Err(error) => {
+                eprintln!("{error:#}");
+                return ExitCode::from(1);
+            }
+        };
+    for line in converted
+        .diagnostics
+        .iter()
+        .chain(&converted.losses)
+        .chain(&converted.summary)
+    {
         eprintln!("{line}");
     }
     if converted.refused {
+        eprintln!(
+            "{file}: not converted: {} cannot carry everything in it; \
+             pass --accept-loss to convert anyway",
+            converted.to
+        );
         return ExitCode::from(2);
     }
     let written = match output {
         None => std::io::stdout().write_all(&converted.output),
         Some(path) => {
             let temporary = Utf8PathBuf::from(format!("{path}.lim-tmp"));
-            std::fs::write(&temporary, &converted.output)
-                .and_then(|()| std::fs::rename(&temporary, path))
+            let written = std::fs::write(&temporary, &converted.output)
+                .and_then(|()| std::fs::rename(&temporary, path));
+            if written.is_err() {
+                let _ = std::fs::remove_file(&temporary);
+            }
+            written.map_err(|error| std::io::Error::new(error.kind(), format!("{path}: {error}")))
         }
     };
     match written {
