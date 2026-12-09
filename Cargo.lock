@@ -610,6 +610,7 @@ dependencies = [
  "liminal-plaintext",
  "liminal-revision",
  "liminal-source",
+ "proptest",
  "serde_json",
  "toml",
 ]
