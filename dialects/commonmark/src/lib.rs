@@ -7,9 +7,14 @@
 //! The parser follows the reference algorithm of the CommonMark spec's
 //! appendix: a line-by-line block phase that builds containers and leaves,
 //! then an inline phase with a delimiter stack. It never rejects input.
+//! Nesting is capped at [`liminal_dialect::limits::MAX_NESTING`] levels;
+//! deeper openers are read as text, with one diagnostic.
+//!
+//! [`EMITTER`] writes a `prose@1` graph back out as CommonMark that reads
+//! back to the same HTML (`tests/roundtrip.rs`).
 //!
 //! The bar for this crate is the specification's own 652 examples
-//! (`tests/spec.rs`).
+//! (`tests/spec.rs`, and through the graph `tests/graph.rs`).
 
 mod blocks;
 mod emit;
