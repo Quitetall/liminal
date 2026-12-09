@@ -49,9 +49,11 @@ pub fn dialects() -> Registry {
     registry
 }
 
+/// The line and column, both from 1, of byte offset `at` in `source`. The
+/// column counts characters.
 #[allow(clippy::naive_bytecount)]
-fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
-    let at = diagnostic.range.start.min(source.len());
+pub(crate) fn position(source: &str, at: usize) -> (usize, usize) {
+    let at = at.min(source.len());
     let before = &source.as_bytes()[..at];
     let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
     let line_start = before
@@ -62,6 +64,11 @@ fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
         .chars()
         .count()
         + 1;
+    (line, column)
+}
+
+pub(crate) fn describe(path: &Utf8Path, source: &str, diagnostic: &Diagnostic) -> String {
+    let (line, column) = position(source, diagnostic.range.start);
     format!("{path}:{line}:{column}: {}", diagnostic.message)
 }
 
@@ -102,7 +109,7 @@ pub(crate) fn choose_dialect(
 }
 
 /// The diagnostic for a file read by the fallback dialect, if it was.
-fn fallback_diagnostic(
+pub(crate) fn fallback_diagnostic(
     registry: &Registry,
     path: &Utf8Path,
     dialect: Option<&str>,
