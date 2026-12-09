@@ -20,6 +20,7 @@
 //! Resolved Graph IR, v4 §11) at an explicit `WorkspaceBasis` from
 //! `liminal-revision` (v4 §7.5).
 
+pub mod reserved;
 mod schema;
 
 pub use liminal_source::{

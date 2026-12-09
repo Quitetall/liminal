@@ -9,11 +9,28 @@
 //! The contract was drawn from two real dialects, `commonmark` and `chess`,
 //! and holds only what both needed. A [`Registry`] finds the dialect for a
 //! file name or for the info string of a fenced block in another dialect.
+//!
+//! A dialect also declares the [`schema::Schema`]s of what it writes into
+//! the graph, whose HTML backends render the graph ([`html`]), and may
+//! have an [`emit::Emitter`] that writes a graph back as its text.
+//! [`pipeline`] is the one path from text to graph and HTML.
 
+pub mod emit;
+pub mod html;
+pub mod limits;
+pub mod pipeline;
+pub mod schema;
+
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-pub use liminal_effect::{Found, Request, Results};
+pub use liminal_cir::view;
+pub use liminal_effect::{Found, Receipt, Request, Results};
 pub use liminal_hir::{HirDocument, HirError, HirValue, SourceBasis};
+
+use crate::emit::Emitter;
+use crate::limits::MAX_EMBED_DEPTH;
+use crate::schema::Schema;
 
 /// A problem found while parsing. Parsing never fails; it reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +81,19 @@ pub trait Dialect: Sync {
     /// Parse source text. Every input is accepted; problems become
     /// [`Diagnostic`]s on the result.
     fn parse(&self, source: &str) -> Box<dyn Parsed>;
+
+    /// The schemas of what the dialect writes into the graph. The first is
+    /// its primary schema, whose HTML backend renders its documents. Empty
+    /// while the dialect has no graph renderer.
+    fn schemas(&self) -> &'static [&'static Schema] {
+        &[]
+    }
+
+    /// The dialect's emitter, which writes a graph as its text, if it has
+    /// one.
+    fn emitter(&self) -> Option<&'static dyn Emitter> {
+        None
+    }
 }
 
 /// A parsed document of some dialect.
@@ -114,6 +144,28 @@ pub trait Parsed {
 #[derive(Default)]
 pub struct Registry {
     dialects: Vec<&'static dyn Dialect>,
+    /// Every schema of the registered dialects, once each, in registration
+    /// order.
+    schemas: Vec<&'static Schema>,
+    /// The schema that declares each kind.
+    by_kind: BTreeMap<&'static str, &'static Schema>,
+    fallback: Option<&'static dyn Dialect>,
+}
+
+impl std::fmt::Debug for Registry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Registry")
+            .field(
+                "dialects",
+                &self.dialects.iter().map(|d| d.id()).collect::<Vec<_>>(),
+            )
+            .field(
+                "schemas",
+                &self.schemas.iter().map(|s| s.id).collect::<Vec<_>>(),
+            )
+            .field("fallback", &self.fallback.map(|d| d.id()))
+            .finish()
+    }
 }
 
 impl Registry {
@@ -124,8 +176,70 @@ impl Registry {
     }
 
     /// Add a dialect. Earlier dialects win when two claim the same name.
+    ///
+    /// # Panics
+    ///
+    /// If one of the dialect's schemas declares a kind that a different
+    /// schema (by id) already declares. That is a programming error.
     pub fn register(&mut self, dialect: &'static dyn Dialect) {
         self.dialects.push(dialect);
+        for &schema in dialect.schemas() {
+            if self.schemas.iter().any(|known| known.id == schema.id) {
+                continue;
+            }
+            for decl in schema.kinds {
+                if let Some(existing) = self.by_kind.get(decl.name) {
+                    assert!(
+                        existing.id == schema.id,
+                        "kind {:?} is declared by both {} and {}",
+                        decl.name,
+                        existing.id,
+                        schema.id
+                    );
+                }
+                self.by_kind.insert(decl.name, schema);
+            }
+            self.schemas.push(schema);
+        }
+    }
+
+    /// Read files no dialect claims with `dialect`.
+    pub fn set_fallback(&mut self, dialect: &'static dyn Dialect) {
+        self.fallback = Some(dialect);
+    }
+
+    /// The dialect for files no dialect claims, if one is set.
+    #[must_use]
+    pub fn fallback(&self) -> Option<&'static dyn Dialect> {
+        self.fallback
+    }
+
+    /// The dialect that claims a file name's extension, or else the
+    /// fallback dialect. The flag says whether it fell back.
+    #[must_use]
+    pub fn for_file_name_or_fallback(&self, name: &str) -> Option<(&'static dyn Dialect, bool)> {
+        match self.for_file_name(name) {
+            Some(dialect) => Some((dialect, false)),
+            None => self.fallback.map(|dialect| (dialect, true)),
+        }
+    }
+
+    /// Every schema of the registered dialects, once each.
+    #[must_use]
+    pub fn schemas(&self) -> &[&'static Schema] {
+        &self.schemas
+    }
+
+    /// The schema that declares `kind`.
+    #[must_use]
+    pub fn schema_for_kind(&self, kind: &str) -> Option<&'static Schema> {
+        self.by_kind.get(kind).copied()
+    }
+
+    /// A dialect's primary schema: the first of its schemas.
+    #[must_use]
+    pub fn primary_schema(&self, dialect: &dyn Dialect) -> Option<&'static Schema> {
+        dialect.schemas().first().copied()
     }
 
     /// Every registered dialect, in registration order.
@@ -165,35 +279,64 @@ impl Registry {
     }
 
     /// Render an embedded region with the dialect that claims `name`.
+    /// Regions nested deeper than [`MAX_EMBED_DEPTH`] are not rendered.
     #[must_use]
     pub fn embed(&self, name: &str, text: &str, results: &Results) -> Option<String> {
-        let dialect = self.for_embed_name(name)?;
-        Some(
-            dialect
-                .parse(text)
-                .html(&|inner, body| self.embed(inner, body, results), results),
-        )
+        self.embed_at(name, text, results, 1)
     }
 
-    /// The effect requests of an embedded region.
+    fn embed_at(&self, name: &str, text: &str, results: &Results, depth: usize) -> Option<String> {
+        if depth > MAX_EMBED_DEPTH {
+            return None;
+        }
+        let dialect = self.for_embed_name(name)?;
+        Some(dialect.parse(text).html(
+            &|inner, body| self.embed_at(inner, body, results, depth + 1),
+            results,
+        ))
+    }
+
+    /// The effect requests of an embedded region. Regions nested deeper
+    /// than [`MAX_EMBED_DEPTH`] ask for nothing.
     #[must_use]
     pub fn requests_embedded(&self, name: &str, text: &str) -> Vec<Request> {
+        self.requests_embedded_at(name, text, 1)
+    }
+
+    fn requests_embedded_at(&self, name: &str, text: &str, depth: usize) -> Vec<Request> {
+        if depth > MAX_EMBED_DEPTH {
+            return Vec::new();
+        }
         self.for_embed_name(name).map_or_else(Vec::new, |dialect| {
             dialect
                 .parse(text)
-                .requests(&|inner, body| self.requests_embedded(inner, body))
+                .requests(&|inner, body| self.requests_embedded_at(inner, body, depth + 1))
         })
     }
 
     /// Lower an embedded region with the dialect that claims `name`. The
-    /// result's ranges are offsets into `text`.
+    /// result's ranges are offsets into `text`. Regions nested deeper than
+    /// [`MAX_EMBED_DEPTH`] are not lowered.
     #[must_use]
     pub fn lower_embedded(&self, name: &str, text: &str, basis: &SourceBasis) -> Option<HirDocument> {
+        self.lower_embedded_at(name, text, basis, 1)
+    }
+
+    fn lower_embedded_at(
+        &self,
+        name: &str,
+        text: &str,
+        basis: &SourceBasis,
+        depth: usize,
+    ) -> Option<HirDocument> {
+        if depth > MAX_EMBED_DEPTH {
+            return None;
+        }
         let dialect = self.for_embed_name(name)?;
         dialect
             .parse(text)
             .lower(basis.clone(), text.len() as u64, &|inner, body, basis| {
-                self.lower_embedded(inner, body, basis)
+                self.lower_embedded_at(inner, body, basis, depth + 1)
             })
             .ok()
     }
@@ -259,14 +402,21 @@ pub trait SyntaxNode: Sized {
 }
 
 mod lowering {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::{BTreeMap, HashMap, HashSet};
 
     use liminal_hir::{
         Annotation, AnnotationKind, HirDocument, HirError, HirId, HirItem, HirItemKind,
         HirReference, HirValue, SourceBasis, SourceMap, SourceRange, validate_source_map,
     };
 
+    use liminal_hir::reserved;
+
     use super::{EmbedLower, Embedded, Form, SyntaxNode};
+    use crate::limits::MAX_NESTING;
+
+    /// The deepest node [`Lowering::node`] descends into. Parsers cap their
+    /// nesting, so this is only a guard.
+    const MAX_LOWERING_DEPTH: usize = 4 * MAX_NESTING;
 
     pub(super) struct Lowering<'a> {
         pub(super) items: Vec<HirItem>,
@@ -276,6 +426,8 @@ mod lowering {
         shared: HashMap<String, HirId>,
         basis: &'a SourceBasis,
         embed: &'a EmbedLower<'a>,
+        /// How many nodes [`Lowering::node`] is inside.
+        depth: usize,
     }
 
     fn next_id(items: &[HirItem]) -> HirId {
@@ -291,6 +443,7 @@ mod lowering {
                 shared: HashMap::new(),
                 basis,
                 embed,
+                depth: 0,
             }
         }
 
@@ -340,6 +493,8 @@ mod lowering {
                 .collect();
             item.attributes
                 .insert("id".to_owned(), HirValue::String(shared_id.clone()));
+            item.attributes
+                .insert(reserved::SHARED.to_owned(), HirValue::Bool(true));
             self.shared.insert(shared_id, id);
             self.roots.push(id);
             id
@@ -372,12 +527,18 @@ mod lowering {
             if let Some(value) = literal {
                 children.push(self.push(range, literal_item(value)));
             }
-            for child in node.children() {
-                children.push(self.node(child));
+            self.depth += 1;
+            if self.depth <= MAX_LOWERING_DEPTH {
+                for child in node.children() {
+                    children.push(self.node(child));
+                }
             }
+            self.depth -= 1;
+            let mut embedded_as = None;
             if let Some(embedded) = node.embedded()
                 && let Some(guest) = (self.embed)(embedded.name, embedded.text, self.basis)
             {
+                embedded_as = Some(embedded.name.to_owned());
                 children.extend(self.graft(guest, &embedded, range));
             }
             for link in node.links() {
@@ -397,6 +558,11 @@ mod lowering {
                 .into_iter()
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect();
+            // After the assignment above, which replaces the attributes.
+            if let Some(name) = embedded_as {
+                item.attributes
+                    .insert(reserved::EMBEDDED.to_owned(), HirValue::String(name));
+            }
             id
         }
 
@@ -430,12 +596,13 @@ mod lowering {
             };
 
             // First pass: decide each guest item's id in the host.
+            let guest_root_set: HashSet<HirId> = guest.roots.iter().copied().collect();
             let mut ids = Vec::with_capacity(guest.items.len());
             let mut reused = vec![false; guest.items.len()];
             let mut next = self.items.len();
             for (index, item) in guest.items.iter().enumerate() {
                 let existing = match item.attributes.get("id") {
-                    Some(HirValue::String(id)) if guest.roots.contains(&item.id) => {
+                    Some(HirValue::String(id)) if guest_root_set.contains(&item.id) => {
                         self.shared.get(id).copied()
                     }
                     _ => None,
@@ -502,7 +669,7 @@ mod lowering {
                 };
                 let id = ids[index];
                 if let Some(HirValue::String(shared_id)) = item.attributes.get("id")
-                    && guest_roots.contains(&item.id)
+                    && guest_root_set.contains(&item.id)
                 {
                     self.shared.insert(shared_id.clone(), id);
                 }

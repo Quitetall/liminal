@@ -9,7 +9,33 @@ use liminal_dialect::{
     no_embed,
 };
 
+use liminal_prose::kinds;
+
 use crate::{Kind, Node};
+
+/// The `prose@1` kind a node lowers to. Text lowers to a literal, and the
+/// document's children are the roots, so neither has a kind here.
+fn prose_kind(kind: &Kind) -> &'static str {
+    match kind {
+        Kind::Document | Kind::Text(_) => kind.name(),
+        Kind::BlockQuote => kinds::BLOCK_QUOTE,
+        Kind::List { .. } => kinds::LIST,
+        Kind::Item => kinds::ITEM,
+        Kind::Paragraph => kinds::PARAGRAPH,
+        Kind::Heading { .. } => kinds::HEADING,
+        Kind::ThematicBreak => kinds::THEMATIC_BREAK,
+        Kind::CodeBlock { .. } => kinds::CODE_BLOCK,
+        Kind::HtmlBlock(_) => kinds::HTML_BLOCK,
+        Kind::SoftBreak => kinds::SOFT_BREAK,
+        Kind::HardBreak => kinds::HARD_BREAK,
+        Kind::Code(_) => kinds::CODE,
+        Kind::Emph => kinds::EMPH,
+        Kind::Strong => kinds::STRONG,
+        Kind::Link { .. } => kinds::LINK,
+        Kind::Image { .. } => kinds::IMAGE,
+        Kind::HtmlInline(_) => kinds::HTML_INLINE,
+    }
+}
 
 /// Lower a parsed document into Human IR tied to `basis`. `source_len` is the
 /// byte length of the source the document was parsed from. Fenced blocks in
@@ -89,7 +115,7 @@ impl SyntaxNode for Node {
             _ => Vec::new(),
         };
         Form::Node {
-            name: self.kind.name(),
+            name: prose_kind(&self.kind),
             attributes,
             literal,
         }

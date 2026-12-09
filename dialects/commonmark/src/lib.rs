@@ -203,6 +203,10 @@ impl liminal_dialect::Dialect for CommonMark {
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
         Box::new(Document(parse(source)))
     }
+
+    fn schemas(&self) -> &'static [&'static liminal_dialect::schema::Schema] {
+        &[&liminal_prose::PROSE]
+    }
 }
 
 /// A parsed CommonMark document, as the dialect contract sees it.

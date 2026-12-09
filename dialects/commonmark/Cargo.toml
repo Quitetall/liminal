@@ -11,8 +11,10 @@ publish.workspace = true
 
 [dependencies]
 liminal-dialect.workspace = true
+liminal-prose.workspace = true
 
 [dev-dependencies]
+camino.workspace = true
 liminal-hir.workspace = true
 liminal-id.workspace = true
 serde.workspace = true

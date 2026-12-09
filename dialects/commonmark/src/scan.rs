@@ -130,34 +130,7 @@ pub(crate) fn normalize_uri(s: &str) -> String {
     out
 }
 
-/// Append `s` to `out` with `&`, `<`, `>` and `"` escaped.
-pub(crate) fn escape_html(s: &str, out: &mut String) {
-    let mut run = 0;
-    for (i, b) in s.bytes().enumerate() {
-        let rep = match b {
-            b'&' => "&amp;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            b'"' => "&quot;",
-            _ => continue,
-        };
-        out.push_str(&s[run..i]);
-        out.push_str(rep);
-        run = i + 1;
-    }
-    out.push_str(&s[run..]);
-}
-
-/// Append a link destination to `out` for use in an attribute. As
-/// [`escape_html`], and `'` is escaped too.
-pub(crate) fn escape_href(s: &str, out: &mut String) {
-    for (i, part) in s.split('\'').enumerate() {
-        if i > 0 {
-            out.push_str("&#x27;");
-        }
-        escape_html(part, out);
-    }
-}
+pub(crate) use liminal_prose::{escape_href, escape_html};
 
 /// Normalize a link label (given with its brackets) for matching (spec §6.3).
 pub(crate) fn normalize_label(raw: &str) -> String {

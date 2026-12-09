@@ -75,6 +75,10 @@ liminal-daemon = { path = "crates/liminal-daemon" }
 liminal-cli = { path = "crates/liminal-cli" }
 liminal-commonmark = { path = "dialects/commonmark" }
 liminal-chess = { path = "dialects/chess" }
+liminal-plaintext = { path = "dialects/plaintext" }
+liminal-org = { path = "dialects/org" }
+liminal-data = { path = "dialects/data" }
+liminal-prose = { path = "crates/liminal-prose" }
 liminal-dialect = { path = "crates/liminal-dialect" }
 liminal-effect = { path = "crates/liminal-effect" }
 liminal-xtask = { path = "crates/liminal-xtask" }

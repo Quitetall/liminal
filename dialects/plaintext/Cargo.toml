@@ -1,0 +1,16 @@
+[package]
+name = "liminal-plaintext"
+description = "The text@1 dialect: plain text, and the dialect for files no other dialect claims."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+liminal-dialect.workspace = true
+
+[lints]
+workspace = true

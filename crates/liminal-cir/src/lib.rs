@@ -1932,3 +1932,139 @@ mod mutation_kills {
         }
     }
 }
+
+/// Ids that must not change when the resolver changes. The goldens were
+/// computed with the recursive resolver at 6641d1f2.
+#[cfg(test)]
+mod id_goldens {
+    use super::*;
+    use liminal_hir::HirDocument;
+    use liminal_id::{PathId, TransactionId};
+    use liminal_revision::BasisPerspective;
+
+    fn item(id: u32, kind: HirItemKind, attributes: &[(&str, HirValue)], children: &[u32]) -> HirItem {
+        HirItem {
+            id: HirId(id),
+            range: SourceRange {
+                start: u64::from(id),
+                end: u64::from(id) + 1,
+            },
+            kind,
+            attributes: attributes
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), value.clone()))
+                .collect(),
+            children: children.iter().copied().map(HirId).collect(),
+        }
+    }
+
+    fn node(name: &str) -> HirItemKind {
+        HirItemKind::NodeConstruction {
+            name: name.to_owned(),
+        }
+    }
+
+    /// A HIR document whose items are reached more than once: `z` is a
+    /// child of `x` and of `y` and also a root, and `w` is listed twice
+    /// under `y`.
+    pub(super) fn dag() -> (HirDocument, WorkspaceBasis) {
+        let source = SourceId::from_name("dag.md");
+        let hash = ContentHash::of(b"dag");
+        let basis = SourceBasis {
+            source,
+            content_hash: hash,
+        };
+        let items = vec![
+            item(0, node("a"), &[], &[1, 2, 6]),
+            item(1, node("x"), &[("id", HirValue::String("named".into()))], &[3]),
+            item(2, node("y"), &[("level", HirValue::Integer(2))], &[3, 4, 4, 5]),
+            item(3, node("z"), &[], &[7]),
+            item(4, node("w"), &[], &[]),
+            item(
+                5,
+                HirItemKind::RelationConstruction {
+                    source: HirReference::Resolved(HirId(2)),
+                    kind: "points-at".into(),
+                    target: HirReference::Unresolved("named".into()),
+                },
+                &[],
+                &[],
+            ),
+            item(
+                6,
+                HirItemKind::Reference {
+                    target: HirReference::Resolved(HirId(4)),
+                },
+                &[],
+                &[],
+            ),
+            item(7, HirItemKind::Literal { value: "text".into() }, &[], &[]),
+            item(8, node("unreached"), &[], &[]),
+        ];
+        let document = HirDocument {
+            basis: basis.clone(),
+            roots: vec![HirId(0), HirId(3)],
+            items,
+            source_map: liminal_hir::SourceMap {
+                basis,
+                annotations: Vec::new(),
+            },
+        };
+        let holder = JurisdictionKey::Path(PathId("dag.md".into()));
+        let workspace = WorkspaceBasis {
+            transaction: TransactionId::from_uuid(Uuid::nil()),
+            perspective: BasisPerspective::DurableOnly,
+            components: BTreeMap::from([(
+                holder,
+                BasisComponent::FileContent {
+                    path: PathId("dag.md".into()),
+                    hash,
+                },
+            )]),
+        };
+        (document, workspace)
+    }
+
+    pub(super) fn listing(graph: &DerivedGraph) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for node in &graph.nodes {
+            let _ = writeln!(out, "node {} {:?}", node.id, node.payload);
+        }
+        for relation in &graph.relations {
+            let _ = writeln!(
+                out,
+                "relation {} {} -> {:?} {:?}",
+                relation.id, relation.source, relation.target, relation.payload
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn dag_ids_match_the_recursive_resolver() {
+        let (hir, basis) = dag();
+        let resolved = resolve(&hir, &basis).expect("dag resolves");
+        let actual = listing(&resolved.graph);
+        assert_eq!(actual, DAG_GOLDEN, "\n{actual}");
+    }
+
+    const DAG_GOLDEN: &str = r#"node node:21d1d270-6762-5e2a-a387-ea1a3324c462 Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"a\"}},\"attributes\":{}}")
+node node:3d155ece-d041-5b31-8929-7c980992d60a Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"w\"}},\"attributes\":{}}")
+node node:5db171ab-b509-550c-a517-6a2b689f268b Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"x\"}},\"attributes\":{\"id\":{\"string\":\"named\"}}}")
+node node:666e02a0-9384-5e0a-8074-11544af695ea Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"document\"}},\"attributes\":{}}")
+node node:666e02a0-9384-5e0a-8074-11544af695ea Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"unreached\"}},\"attributes\":{}}")
+node node:6f12576c-5eef-589a-97e9-3a04713bd4dc Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"z\"}},\"attributes\":{}}")
+node node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 Text("{\"schema_version\":1,\"kind\":{\"node-construction\":{\"name\":\"y\"}},\"attributes\":{\"level\":{\"integer\":2}}}")
+node node:ab6d4ac4-a885-5efc-bce9-bc13e7010781 Text("{\"schema_version\":1,\"kind\":{\"literal\":{\"value\":\"text\"}},\"attributes\":{}}")
+relation relation:15b0b9c0-7533-5240-8a97-a51e77854b3b node:21d1d270-6762-5e2a-a387-ea1a3324c462 -> Node(NodeId(a2362cc0-0a36-5cb6-a836-7ec27e542d85)) Text("1")
+relation relation:30e669d1-6dc5-5846-8db0-af6d5e5ae036 node:666e02a0-9384-5e0a-8074-11544af695ea -> Node(NodeId(21d1d270-6762-5e2a-a387-ea1a3324c462)) Text("0")
+relation relation:4eb0b938-4193-5241-a620-92089c52eb1f node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 -> Node(NodeId(5db171ab-b509-550c-a517-6a2b689f268b)) Text("{\"schema_version\":1,\"kind\":{\"relation-construction\":{\"source\":{\"resolved\":2},\"kind\":\"points-at\",\"target\":{\"unresolved\":\"named\"}}},\"attributes\":{}}")
+relation relation:5f8af843-241e-5bcc-925d-eb1ad23bb237 node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 -> Node(NodeId(3d155ece-d041-5b31-8929-7c980992d60a)) Text("1")
+relation relation:626c1a6e-066f-5876-90f0-fb284858a9f3 node:21d1d270-6762-5e2a-a387-ea1a3324c462 -> Node(NodeId(5db171ab-b509-550c-a517-6a2b689f268b)) Text("0")
+relation relation:65e2f34a-c1c2-545e-ba6b-2258b746589e node:666e02a0-9384-5e0a-8074-11544af695ea -> Node(NodeId(666e02a0-9384-5e0a-8074-11544af695ea)) Text("0")
+relation relation:8e010afd-3c83-5dfb-8a6f-cbfabeca0823 node:6f12576c-5eef-589a-97e9-3a04713bd4dc -> Node(NodeId(ab6d4ac4-a885-5efc-bce9-bc13e7010781)) Text("0")
+relation relation:cbe1efe5-13c0-577a-9688-a5ca08989d9b node:21d1d270-6762-5e2a-a387-ea1a3324c462 -> Node(NodeId(3d155ece-d041-5b31-8929-7c980992d60a)) Text("{\"schema_version\":1,\"kind\":{\"reference\":{\"target\":{\"resolved\":4}}},\"attributes\":{}}")
+relation relation:f5599f39-93d1-548b-9aaf-896df569e793 node:a2362cc0-0a36-5cb6-a836-7ec27e542d85 -> Node(NodeId(6f12576c-5eef-589a-97e9-3a04713bd4dc)) Text("0")
+"#;
+}
