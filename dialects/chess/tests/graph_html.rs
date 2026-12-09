@@ -1,0 +1,381 @@
+//! The chess dialects through the graph: HTML rendered from the graph
+//! (`pipeline::html_with`) must equal the syntax-tree renderer's, byte for
+//! byte, for the examples, the games in `tests/games.rs` and damaged
+//! copies of the Opera game, with and without receipts.
+//!
+//! The syntax-tree renderer is the oracle until the tree path is removed.
+
+use std::collections::HashSet;
+
+use liminal_chess::rules::Position;
+use liminal_chess::{CHESS, Fen, Pgn, position_key};
+use liminal_commonmark::CommonMark;
+use liminal_dialect::schema::{check, check_kind_ids};
+use liminal_dialect::view::GraphView;
+use liminal_dialect::{Dialect, Receipt, Registry, Request, Results, pipeline};
+use liminal_effect::{Declared, Status};
+use serde_json::{Value, json};
+
+const OPERA: &str = include_str!("../../../examples/chess/opera.pgn");
+const POSITIONS: &str = include_str!("../../../examples/chess/positions.fen");
+const NOTE: &str = include_str!("../../../examples/mixed/chess-note.md");
+
+fn registry() -> Registry {
+    let mut registry = Registry::new();
+    registry.register(&CommonMark);
+    registry.register(&Pgn);
+    registry.register(&Fen);
+    registry
+}
+
+/// The document's requests, without duplicates, as `lim` collects them.
+fn requests(registry: &Registry, dialect: &dyn Dialect, text: &str) -> Vec<Request> {
+    let mut seen = HashSet::new();
+    dialect
+        .parse(text)
+        .requests(&|name, body| registry.requests_embedded(name, body))
+        .into_iter()
+        .filter(|request| seen.insert(request.id.clone()))
+        .collect()
+}
+
+/// The syntax-tree renderer's HTML.
+fn tree_html(
+    registry: &Registry,
+    dialect: &dyn Dialect,
+    text: &str,
+    receipts: Option<(&[Request], &[Receipt])>,
+) -> String {
+    let results = match receipts {
+        Some((requests, receipts)) => Results::new(requests, receipts).0,
+        None => Results::none(),
+    };
+    dialect
+        .parse(text)
+        .html(&|name, body| registry.embed(name, body, &results), &results)
+}
+
+/// The graph renderer's HTML, checking that nothing fell back to the
+/// syntax tree and every kind was rendered.
+fn graph_html(
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    text: &str,
+    receipts: Option<(&[Request], &[Receipt])>,
+) -> String {
+    let rendered = pipeline::html_with(registry, dialect, "input", text, receipts)
+        .unwrap_or_else(|error| panic!("{error} for {text:?}"));
+    assert!(!rendered.fallback_used, "fell back for {text:?}");
+    assert!(
+        rendered.unrendered.is_empty(),
+        "{:?} for {text:?}",
+        rendered.unrendered
+    );
+    rendered.html
+}
+
+fn assert_same(
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    text: &str,
+    receipts: Option<(&[Request], &[Receipt])>,
+) -> String {
+    let tree = tree_html(registry, dialect, text, receipts);
+    let graph = graph_html(registry, dialect, text, receipts);
+    assert_eq!(graph, tree, "graph and tree HTML differ for {text:?}");
+    graph
+}
+
+/// Up to `plies` legal moves from `fen`, in UCI, found by trying every
+/// from-to pair in a fixed order.
+fn legal_line(fen: &str, plies: usize) -> Vec<String> {
+    const SQUARES: [&str; 64] = [
+        "a1", "b1", "c1", "d1", "e1", "f1", "g1", "h1", "a2", "b2", "c2", "d2", "e2", "f2", "g2",
+        "h2", "a3", "b3", "c3", "d3", "e3", "f3", "g3", "h3", "a4", "b4", "c4", "d4", "e4", "f4",
+        "g4", "h4", "a5", "b5", "c5", "d5", "e5", "f5", "g5", "h5", "a6", "b6", "c6", "d6", "e6",
+        "f6", "g6", "h6", "a7", "b7", "c7", "d7", "e7", "f7", "g7", "h7", "a8", "b8", "c8", "d8",
+        "e8", "f8", "g8", "h8",
+    ];
+    let Some(mut position) = Position::from_fen(fen) else {
+        return Vec::new();
+    };
+    let mut line = Vec::new();
+    'ply: for _ in 0..plies {
+        for from in SQUARES {
+            for to in SQUARES {
+                let uci = format!("{from}{to}");
+                let mut next = position.clone();
+                if next.play_uci(&uci).is_ok() {
+                    position = next;
+                    line.push(uci);
+                    continue 'ply;
+                }
+            }
+        }
+        break;
+    }
+    line
+}
+
+/// The FEN a request asks about.
+fn request_fen(request: &Request) -> String {
+    request.input["fen"].as_str().unwrap_or_default().to_owned()
+}
+
+/// A receipt for `request` of one of several shapes, chosen by `variant`:
+/// centipawns from the side to move with a legal line, mate from White's
+/// side with no engine name, a partial result, a failure, a line with an
+/// illegal move in it, and mate already on the board.
+fn receipt(request: &Request, variant: usize) -> Receipt {
+    let fen = request_fen(request);
+    let line = legal_line(&fen, 3);
+    let best = line.first().cloned().map_or(Value::Null, Value::String);
+    let (status, output) = match variant % 6 {
+        0 => (
+            Status::Ok,
+            json!({"score": {"cp": 37}, "pov": "side-to-move", "depth": 12,
+                   "best": best, "pv": line, "engine": "Engine A"}),
+        ),
+        1 => (
+            Status::Ok,
+            json!({"score": {"mate": -2}, "pov": "white", "depth": 0,
+                   "best": null, "pv": []}),
+        ),
+        2 => (
+            Status::Gap,
+            json!({"score": {"cp": -150}, "pov": "side-to-move", "depth": 7,
+                   "best": best, "pv": line, "engine": "Engine B"}),
+        ),
+        3 => (Status::Failed, json!({"error": "engine crashed"})),
+        4 => (
+            Status::Ok,
+            json!({"score": {"cp": 0}, "pov": "side-to-move", "depth": 3,
+                   "best": "a1a1", "pv": [best, "z9z9"], "engine": "Engine <C>"}),
+        ),
+        _ => (
+            Status::Ok,
+            json!({"score": {"mate": 0}, "pov": "side-to-move", "depth": 0,
+                   "best": null, "pv": [], "engine": "Engine D"}),
+        ),
+    };
+    Receipt {
+        request: request.id.clone(),
+        status,
+        output,
+        runner: format!("runner {variant}"),
+    }
+}
+
+/// Render `text` without receipts, and with receipts of every shape for
+/// its requests, starting at each shape in turn.
+fn check_all_receipts(registry: &Registry, dialect: &'static dyn Dialect, text: &str) {
+    assert_same(registry, dialect, text, None);
+    let requests = requests(registry, dialect, text);
+    for shift in 0..6 {
+        let receipts: Vec<Receipt> = requests
+            .iter()
+            .enumerate()
+            .map(|(index, request)| receipt(request, index + shift))
+            .collect();
+        assert_same(registry, dialect, text, Some((&requests, &receipts)));
+    }
+}
+
+/// Games from `tests/games.rs`, and one with every kind a line can hold.
+fn games() -> Vec<String> {
+    vec![
+        OPERA.to_owned(),
+        "1. e4 e5 2. Ke3 Nf6 *".to_owned(),
+        "1. Nf3 Nf6 2. d3 d6 3. Nd2 *".to_owned(),
+        "1. Nf3 Nf6 2. d3 d6 3. Nbd2 *".to_owned(),
+        "1.e4 e5 2.Ng1-f3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.0-0 Be7 6.e2e4?? 1/2-1/2".to_owned(),
+        "[FEN \"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1\"]\n\n\
+         1... c5 2. Nf3 *\n"
+            .to_owned(),
+        format!("{OPERA}\n[White \"A\"]\n\n1. d4 d5 0-1\n\n1. c4 *\n"),
+        "1. e4 e5 2. Nf3 *\n\n1. e4 e5 2. Nc3 *\n\n1. Nf3 e5 2. e4 *\n".to_owned(),
+        "% an escape line\n[Event \"All kinds\"]\n[Site \"<here> & \\\"there\\\"\"]\n\n\
+         1. e4 {a comment <b>} e5 $1 2. Nf3 (2. Nc3 $14 {alt} Nf6 (2... d6 $200)) 2... Nc6 ?! \
+         junk 3. Bb5 $6 *\n"
+            .to_owned(),
+        "[Variant \"Atomic\"]\n\n1. e4 *\n".to_owned(),
+        "[FEN \"not a fen\"]\n\n1. e4 *\n".to_owned(),
+        "[White \"No moves\"]\n\n*\n".to_owned(),
+        String::new(),
+    ]
+}
+
+fn positions() -> Vec<String> {
+    vec![
+        POSITIONS.to_owned(),
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1\n".to_owned(),
+        "8/8/8/8/8/8/8/8 w - - 0 1\nnot a position\n\
+         rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - bm e4; id \"start\";\n"
+            .to_owned(),
+    ]
+}
+
+fn notes() -> Vec<String> {
+    vec![
+        NOTE.to_owned(),
+        format!(
+            "# Two games\n\n```pgn\n{OPERA}```\n\n> ```pgn\n> 1. e4 e5 *\n> ```\n\n\
+             - ```fen\n  {}\n  ```\n\n```fen\n```\n\n```pgn\n```\n\n```text\nnot chess\n```\n",
+            POSITIONS.lines().nth(1).unwrap_or_default()
+        ),
+    ]
+}
+
+#[test]
+fn games_render_the_same_from_the_graph() {
+    let registry = registry();
+    for game in games() {
+        check_all_receipts(&registry, &Pgn, &game);
+    }
+}
+
+#[test]
+fn positions_render_the_same_from_the_graph() {
+    let registry = registry();
+    for text in positions() {
+        check_all_receipts(&registry, &Fen, &text);
+    }
+}
+
+#[test]
+fn chess_in_markdown_renders_the_same_from_the_graph() {
+    let registry = registry();
+    for text in notes() {
+        check_all_receipts(&registry, &CommonMark, &text);
+    }
+}
+
+/// The receipts reach the HTML at all, so the comparisons above are not
+/// comparing two pages without evaluations.
+#[test]
+fn receipts_show_in_the_graph_html() {
+    let registry = registry();
+    let requests = requests(&registry, &Fen, POSITIONS);
+    assert_eq!(requests.len(), 3);
+    let receipts: Vec<Receipt> = requests
+        .iter()
+        .map(|request| receipt(request, 0))
+        .collect();
+    let html = assert_same(&registry, &Fen, POSITIONS, Some((&requests, &receipts)));
+    assert_eq!(html.matches("<p class=\"chess-evaluation\">").count(), 3);
+    assert!(html.contains("Engine A, depth 12: <strong>"));
+}
+
+/// Two receipts about one position: the page shows the first request's,
+/// in whichever order the requests come.
+#[test]
+fn of_two_results_for_one_position_the_first_is_shown() {
+    let registry = registry();
+    for (dialect, text) in [
+        (&Pgn as &'static dyn Dialect, OPERA),
+        (&Fen, POSITIONS),
+        (&CommonMark, NOTE),
+    ] {
+        let asked = requests(&registry, dialect, text);
+        let first = &asked[0];
+        let deeper = Request::new(
+            "chess.eval",
+            first.subject.clone(),
+            json!({ "fen": request_fen(first), "depth": 20 }),
+            Declared {
+                determinism: "BitExact".to_owned(),
+                effect: "Pure".to_owned(),
+                partiality: "Atomic".to_owned(),
+            },
+            "chess.evaluation",
+            "chess.evaluates",
+        );
+        assert_ne!(deeper.id, first.id);
+        let receipts = vec![receipt(first, 0), receipt(&deeper, 2)];
+        for order in [
+            vec![first.clone(), deeper.clone()],
+            vec![deeper.clone(), first.clone()],
+        ] {
+            let html = assert_same(&registry, dialect, text, Some((&order, &receipts)));
+            let shown = if order[0].id == first.id {
+                "Engine A"
+            } else {
+                "Engine B"
+            };
+            assert!(html.contains(shown), "{shown} in {html}");
+        }
+    }
+}
+
+/// Cut the Opera game at every character and add junk, as `tests/games.rs`
+/// does: the graph renders every damaged copy as the tree does.
+#[test]
+fn damaged_games_render_the_same_from_the_graph() {
+    let registry = registry();
+    for (at, _) in OPERA.char_indices() {
+        let inputs = [
+            OPERA[..at].to_owned(),
+            OPERA[at..].to_owned(),
+            format!("{}(\u{e9}{{[%{}", &OPERA[..at], &OPERA[at..]),
+            format!("{})) }} $ $99999999 ½-½ {}", &OPERA[at..], &OPERA[..at]),
+        ];
+        for input in &inputs {
+            assert_same(&registry, &Pgn, input, None);
+            assert_same(&registry, &Fen, input, None);
+        }
+    }
+}
+
+/// Every graph the chess dialects make matches the `chess@1` schema, and
+/// the kind names of every schema here have distinct kind ids.
+#[test]
+fn chess_graphs_match_the_schema() {
+    let registry = registry();
+    assert_eq!(check_kind_ids(registry.schemas()), Ok(()));
+    let mut cases: Vec<(&'static dyn Dialect, String)> = Vec::new();
+    cases.extend(games().into_iter().map(|g| (&Pgn as &'static dyn Dialect, g)));
+    cases.extend(positions().into_iter().map(|p| (&Fen as &'static dyn Dialect, p)));
+    cases.extend(notes().into_iter().map(|n| (&CommonMark as &'static dyn Dialect, n)));
+    for (dialect, text) in cases {
+        let asked = requests(&registry, dialect, &text);
+        let receipts: Vec<Receipt> = asked
+            .iter()
+            .enumerate()
+            .map(|(index, request)| receipt(request, index))
+            .collect();
+        let lowered =
+            pipeline::lower(&registry, dialect, "input", &text, Some((&asked, &receipts)))
+                .expect("lowers");
+        let basis = pipeline::workspace_basis([(
+            "input",
+            liminal_id::ContentHash::of(text.as_bytes()),
+        )]);
+        let resolved = pipeline::resolve(dialect, "input", &lowered.hir, &basis).expect("resolves");
+        let view = GraphView::new(&resolved.graph).expect("views");
+        let problems = check(&view, registry.schemas());
+        assert!(problems.is_empty(), "{problems:?} for {text:?}");
+        // Every evaluation is about a position.
+        for node in view.nodes().filter(|node| node.is("chess.evaluation")) {
+            let about = node
+                .out("chess.evaluates")
+                .next()
+                .expect("an evaluation evaluates something")
+                .target();
+            assert!(about.is("chess.position") && about.is_shared());
+            let key = about.str_attr("position").expect("a position has a key");
+            assert_eq!(position_key(key), key);
+        }
+    }
+}
+
+#[test]
+fn the_chess_dialects_share_one_schema() {
+    assert_eq!(Pgn.schemas().len(), 1);
+    assert!(std::ptr::eq(Pgn.schemas()[0], &CHESS));
+    assert!(std::ptr::eq(Fen.schemas()[0], &CHESS));
+    let registry = registry();
+    assert!(std::ptr::eq(
+        registry.schema_for_kind("chess.move").expect("declared"),
+        &CHESS
+    ));
+}

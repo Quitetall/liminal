@@ -562,6 +562,7 @@ name = "liminal-chess"
 version = "0.0.0"
 dependencies = [
  "cozy-chess",
+ "liminal-commonmark",
  "liminal-dialect",
  "liminal-effect",
  "liminal-hir",

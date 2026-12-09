@@ -16,6 +16,7 @@ liminal-effect.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+liminal-commonmark.workspace = true
 liminal-dialect.workspace = true
 liminal-hir.workspace = true
 liminal-id.workspace = true
