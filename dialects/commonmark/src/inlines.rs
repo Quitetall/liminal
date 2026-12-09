@@ -66,8 +66,6 @@ struct INode {
     title: String,
     start: usize,
     end: usize,
-    /// For emphasis: how many delimiter characters it used on each side.
-    delims: usize,
     parent: usize,
     prev: usize,
     next: usize,
@@ -146,7 +144,6 @@ impl Parser<'_> {
             title: String::new(),
             start,
             end,
-            delims: 0,
             parent: NONE,
             prev: NONE,
             next: NONE,
@@ -508,7 +505,6 @@ impl Parser<'_> {
                     self.nodes[opener_node].end,
                     self.nodes[closer_node].start,
                 );
-                self.nodes[emph].delims = use_delims;
                 let mut tmp = self.nodes[opener_node].next;
                 while tmp != NONE && tmp != closer_node {
                     let next = self.nodes[tmp].next;
@@ -727,8 +723,8 @@ impl Parser<'_> {
                 IKind::Emph | IKind::Strong | IKind::Link | IKind::Image
             );
             if nests && depth >= MAX_NESTING {
-                let start = node.start - node.delims;
-                let end = node.end + node.delims;
+                // The node's range covers its delimiters or brackets.
+                let (start, end) = (node.start, node.end);
                 let source = map.range(start, end);
                 deep.get_or_insert(source.start);
                 let text = self.s[start..end].replace('\0', "\u{fffd}");

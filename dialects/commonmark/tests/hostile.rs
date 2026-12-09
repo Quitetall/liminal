@@ -230,3 +230,31 @@ proptest! {
         run(&text);
     }
 }
+
+/// Emphasis and block quotes past the limit are their own source text,
+/// delimiters included once. Links do not nest, so deep brackets make one.
+#[test]
+fn openers_past_the_limit_read_as_their_source_text() {
+    let stars = deep("*", "a", "*", 300);
+    let mut expected = "<p>".to_owned() + &"<strong>".repeat(128);
+    expected.push_str(&deep("*", "a", "*", 44));
+    expected.push_str(&"</strong>".repeat(128));
+    expected.push_str("</p>\n");
+    assert_eq!(
+        liminal_commonmark::to_html(&liminal_commonmark::parse(&stars)),
+        expected
+    );
+
+    let links = deep("[", "a", "](b)", 130);
+    let html = liminal_commonmark::to_html(&liminal_commonmark::parse(&links));
+    assert_eq!(html.matches("<a ").count(), 1, "{html}");
+
+    let quotes = deep(">", " a", "", 130);
+    let mut expected = "<blockquote>\n".repeat(128);
+    expected.push_str("<p>&gt;&gt; a</p>\n");
+    expected.push_str(&"</blockquote>\n".repeat(128));
+    assert_eq!(
+        liminal_commonmark::to_html(&liminal_commonmark::parse(&quotes)),
+        expected
+    );
+}
