@@ -84,8 +84,14 @@ const DEEP: usize = 100_000;
 #[test]
 fn deep_lists() {
     survive(vec![
-        (0..20_000).map(|n| format!("{}- a\n", " ".repeat(n % 300))).collect(),
-        (0..2000).map(|n| format!("{}{}. a\n", " ".repeat(n), n)).collect(),
+        (0..20_000).fold(String::new(), |mut out, n| {
+            let _ = writeln!(out, "{}- a", " ".repeat(n % 300));
+            out
+        }),
+        (0..2000).fold(String::new(), |mut out, n| {
+            let _ = writeln!(out, "{}{n}. a", " ".repeat(n));
+            out
+        }),
         "- ".repeat(DEEP) + "a",
     ]);
 }
@@ -93,7 +99,10 @@ fn deep_lists() {
 #[test]
 fn deep_quotes() {
     survive(vec![
-        "#+BEGIN_QUOTE\n".repeat(DEEP) + &"#+END_QUOTE\n".repeat(DEEP),
+        // Blocks of one type do not nest in Org: the first end line closes
+        // the first quote, and the other lines are paragraph text, two
+        // nodes each, so this stays smaller than the other inputs.
+        "#+BEGIN_QUOTE\n".repeat(DEEP / 5) + &"#+END_QUOTE\n".repeat(DEEP / 5),
         "#+BEGIN_QUOTE\n- a\n  ".repeat(2000) + &"#+END_QUOTE\n".repeat(2000),
         "#+BEGIN_SRC pgn\n".repeat(DEEP / 10) + "#+END_SRC\n",
     ]);

@@ -33,6 +33,10 @@ pub(crate) struct Output {
 struct Line {
     start: usize,
     end: usize,
+    /// The number of spaces and tabs it starts with.
+    indent: usize,
+    /// Whether it holds only spaces and tabs.
+    blank: bool,
 }
 
 /// The part of a line a block reads: the whole line, or, on the first line
@@ -95,7 +99,13 @@ fn split(source: &str) -> Vec<Line> {
         while at < bytes.len() && bytes[at] != b'\n' && bytes[at] != b'\r' {
             at += 1;
         }
-        lines.push(Line { start, end: at });
+        let indent = leading_ws(&source[start..at]);
+        lines.push(Line {
+            start,
+            end: at,
+            indent,
+            blank: start + indent == at,
+        });
         if bytes.get(at) == Some(&b'\r') && bytes.get(at + 1) == Some(&b'\n') {
             at += 2;
         } else if at < bytes.len() {
@@ -267,8 +277,33 @@ impl Parser<'_> {
     }
 
     fn view(&self, line: usize) -> View {
-        let Line { start, end } = self.lines[line];
+        let Line { start, end, .. } = self.lines[line];
         View { line, start, end }
+    }
+
+    /// The number of spaces and tabs `view` starts with.
+    fn indent(&self, view: View) -> usize {
+        let line = self.lines[view.line];
+        if view.start == line.start {
+            line.indent
+        } else {
+            leading_ws(self.text(view))
+        }
+    }
+
+    /// Whether `view` holds only spaces and tabs.
+    fn blank(&self, view: View) -> bool {
+        let line = self.lines[view.line];
+        if view.start == line.start {
+            line.blank
+        } else {
+            is_blank(self.text(view))
+        }
+    }
+
+    /// `view` without the spaces and tabs it starts with.
+    fn content(&self, view: View) -> &str {
+        &self.text(view)[self.indent(view)..]
     }
 
     fn diagnose(&mut self, range: Range<usize>, message: String) {
@@ -333,9 +368,8 @@ impl Parser<'_> {
         if view.start != self.lines[view.line].start {
             return None;
         }
-        let text = self.text(view);
-        let indent = leading_ws(text);
-        let rest = text[indent..].as_bytes();
+        let indent = self.indent(view);
+        let rest = self.content(view).as_bytes();
         let (width, ordered, marker) = match rest.first()? {
             b'-' => (1, false, '-'),
             b'+' => (1, false, '+'),
@@ -384,23 +418,23 @@ impl Parser<'_> {
 
     /// Whether `views[at]` starts a block that ends a paragraph.
     fn interrupts(&mut self, views: &[View], at: usize, depth: usize) -> bool {
-        let text = self.text(views[at]);
-        if is_rule(text) {
+        let view = views[at];
+        let content = self.content(view);
+        let start = view.start + self.indent(view);
+        if is_rule(content) {
             return true;
         }
-        if let Some((block, _)) = begin(text)
+        if let Some((block, _)) = begin(content)
             && self.end_of(views, at, block).is_some()
         {
             if block == Block::Quote && depth >= MAX_NESTING {
-                let start = views[at].start + leading_ws(text);
                 self.too_deep(start);
                 return false;
             }
             return true;
         }
-        if self.bullet(views[at]).is_some() {
+        if self.bullet(view).is_some() {
             if depth >= MAX_NESTING {
-                let start = views[at].start + leading_ws(text);
                 self.too_deep(start);
                 return false;
             }
@@ -419,9 +453,7 @@ impl Parser<'_> {
         let mut blank = false;
         let mut at = 0;
         while at < views.len() {
-            let view = views[at];
-            let text = self.text(view);
-            if is_blank(text) {
+            if self.blank(views[at]) {
                 blank |= !out.is_empty();
                 at += 1;
                 continue;
@@ -430,12 +462,12 @@ impl Parser<'_> {
                 loose = true;
                 blank = false;
             }
-            if !(item && at == 0) {
-                if let Some((node, next)) = self.block(views, at, depth) {
-                    out.push(node);
-                    at = next;
-                    continue;
-                }
+            if !(item && at == 0)
+                && let Some((node, next)) = self.block(views, at, depth)
+            {
+                out.push(node);
+                at = next;
+                continue;
             }
             let (node, next) = self.paragraph(views, at, depth);
             out.push(node);
@@ -448,13 +480,13 @@ impl Parser<'_> {
     /// and the index after it.
     fn block(&mut self, views: &[View], at: usize, depth: usize) -> Option<(Node, usize)> {
         let view = views[at];
-        let text = self.text(view);
-        let start = view.start + leading_ws(text);
-        let end = view.start + trim_end(text).len();
-        if is_rule(text) {
+        let content = self.content(view);
+        let start = view.start + self.indent(view);
+        let end = start + trim_end(content).len();
+        if is_rule(content) {
             return Some((Node::leaf(Kind::Rule, start..end), at + 1));
         }
-        if let Some((block, rest)) = begin(text) {
+        if let Some((block, rest)) = begin(content) {
             let close = self.end_of(views, at, block)?;
             let close_view = views[close];
             let span = start..close_view.start + trim_end(self.text(close_view)).len();
@@ -533,20 +565,20 @@ impl Parser<'_> {
     fn paragraph(&mut self, views: &[View], at: usize, depth: usize) -> (Node, usize) {
         let mut next = at + 1;
         while next < views.len()
-            && !is_blank(self.text(views[next]))
+            && !self.blank(views[next])
             && !self.interrupts(views, next, depth)
         {
             next += 1;
         }
-        for &view in &views[at..next] {
-            let text = self.text(view);
-            let start = view.start + leading_ws(text);
-            let line = trim_end(&text[leading_ws(text)..]);
+        for index in at..next {
+            let view = views[index];
+            let start = view.start + self.indent(view);
+            let line = trim_end(self.content(view));
             if !line.starts_with("#+") {
                 continue;
             }
             let message = match begin(line) {
-                Some((block, _)) if self.end_of(views, at, block).is_none() => {
+                Some((block, _)) if self.end_of(views, index, block).is_none() => {
                     let name = block.name();
                     format!("#+BEGIN_{name} has no #+END_{name}; the line is read as text")
                 }
@@ -580,8 +612,8 @@ impl Parser<'_> {
         let mut last = at;
         let mut blanks = 0;
         while next < views.len() {
-            let text = self.text(views[next]);
-            if is_blank(text) {
+            let view = views[next];
+            if self.blank(view) {
                 blanks += 1;
                 if blanks >= 2 {
                     return (last, true);
@@ -589,11 +621,11 @@ impl Parser<'_> {
                 next += 1;
                 continue;
             }
-            if leading_ws(text) <= indent {
+            if self.indent(view) <= indent {
                 break;
             }
             blanks = 0;
-            if let Some((block, _)) = begin(text)
+            if let Some((block, _)) = begin(self.content(view))
                 && let Some(close) = self.end_of(views, next, block)
             {
                 last = close;
@@ -650,7 +682,7 @@ impl Parser<'_> {
             }
             let mut next = last + 1;
             let mut blanks = 0;
-            while next < views.len() && is_blank(self.text(views[next])) {
+            while next < views.len() && self.blank(views[next]) {
                 blanks += 1;
                 next += 1;
             }
@@ -681,6 +713,8 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     fn shape(nodes: &[Node]) -> String {
@@ -711,7 +745,7 @@ mod tests {
                 }
                 kind => kind.name().to_owned(),
             };
-            out.push_str(&format!("{name}("));
+            let _ = write!(out, "{name}(");
             out.push_str(&shape(&node.children));
             out.push(')');
         }
@@ -782,7 +816,10 @@ mod tests {
 
     #[test]
     fn deep_nesting_is_read_as_text() {
-        let deep: String = (0..200).map(|n| format!("{}- a\n", " ".repeat(n))).collect();
+        let mut deep = String::new();
+        for n in 0..200 {
+            let _ = writeln!(deep, "{}- a", " ".repeat(n));
+        }
         let output = parse(&deep);
         assert_eq!(output.diagnostics.len(), 1);
         assert_eq!(output.diagnostics[0].message, NESTING_MESSAGE);

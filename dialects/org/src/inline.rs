@@ -486,6 +486,8 @@ pub(crate) fn parse(subject: &Subject) -> (Vec<Node>, Option<usize>) {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     fn read(text: &str) -> Vec<Node> {
@@ -510,15 +512,15 @@ mod tests {
                     out.push_str("</code>");
                 }
                 Kind::Link { destination } => {
-                    out.push_str(&format!("<a {destination}>"));
+                    let _ = write!(out, "<a {destination}>");
                     out.push_str(&shape(&node.children));
                     out.push_str("</a>");
                 }
                 kind => {
                     let name = kind.name();
-                    out.push_str(&format!("<{name}>"));
+                    let _ = write!(out, "<{name}>");
                     out.push_str(&shape(&node.children));
-                    out.push_str(&format!("</{name}>"));
+                    let _ = write!(out, "</{name}>");
                 }
             }
         }
