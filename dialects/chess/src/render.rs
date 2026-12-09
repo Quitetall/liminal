@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use liminal_dialect::Results;
+use liminal_dialect::{Found, Results};
 use serde_json::Value;
 
 use crate::rules::Position;
@@ -55,7 +55,7 @@ pub(crate) fn outline(node: &Node, depth: usize, out: &mut String) {
     }
 }
 
-fn escape(text: &str, out: &mut String) {
+pub(crate) fn escape(text: &str, out: &mut String) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -72,7 +72,7 @@ fn move_text(data: &crate::MoveData) -> &str {
     data.played.as_ref().map_or(&data.written, |p| &p.san)
 }
 
-fn nag_glyph(code: u16) -> Option<&'static str> {
+pub(crate) fn nag_glyph(code: u16) -> Option<&'static str> {
     Some(match code {
         1 => "!",
         2 => "?",
@@ -85,7 +85,7 @@ fn nag_glyph(code: u16) -> Option<&'static str> {
 }
 
 /// A board diagram for the piece placement of `fen`.
-fn board(fen: &str, out: &mut String) {
+pub(crate) fn board(fen: &str, out: &mut String) {
     let placement = fen.split(' ').next().unwrap_or_default();
     out.push_str("<table class=\"chess-board\">\n");
     for (row, rank) in placement.split('/').enumerate() {
@@ -131,7 +131,7 @@ fn board(fen: &str, out: &mut String) {
     out.push_str("</table>\n");
 }
 
-const STYLE: &str = "<style>\n\
+pub(crate) const STYLE: &str = "<style>\n\
 .chess-board { border-collapse: collapse; font-size: 2em; line-height: 1; }\n\
 .chess-board td { width: 1.2em; height: 1.2em; text-align: center; padding: 0; }\n\
 .chess-board .light { background: #f0d9b5; color: #000; }\n\
@@ -210,6 +210,12 @@ fn evaluation(fen: &str, results: &Results, out: &mut String) {
     let Some(found) = results.about(&subject, "chess.evaluation") else {
         return;
     };
+    write_evaluation(fen, found, out);
+}
+
+/// The evaluation `found` of the position `fen`, as a paragraph under its
+/// board.
+pub(crate) fn write_evaluation(fen: &str, found: &Found, out: &mut String) {
     let output = &found.output;
     let white_to_move = fen.split(' ').nth(1) != Some("b");
     let Some(score) = score_text(output, white_to_move) else {

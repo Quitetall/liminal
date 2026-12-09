@@ -210,8 +210,25 @@ pub fn compile_in(
                 }
                 None => liminal_effect::Results::none(),
             };
-            let html = parsed.html(&|name, text| registry.embed(name, text, &results), &results);
-            return Ok(done(html.into_bytes(), diagnostics));
+            // While some dialects have no schema, they render from their
+            // syntax tree.
+            if chosen.schemas().is_empty() {
+                let html =
+                    parsed.html(&|name, text| registry.embed(name, text, &results), &results);
+                return Ok(done(html.into_bytes(), diagnostics));
+            }
+            let name = pipeline::source_name(workspace, path);
+            let rendered = pipeline::html_with(
+                &registry,
+                chosen,
+                &name,
+                source,
+                answered
+                    .as_ref()
+                    .map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
+            )
+            .with_context(|| format!("render {path}"))?;
+            return Ok(done(rendered.html.into_bytes(), diagnostics));
         }
         CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes(), diagnostics)),
         CompileTarget::Canonical => {

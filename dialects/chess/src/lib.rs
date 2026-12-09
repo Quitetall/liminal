@@ -9,6 +9,7 @@
 //! The rules engine is behind [`rules::Position`], the only place it is named.
 
 mod fen;
+mod graph_render;
 mod pgn;
 mod render;
 pub mod rules;
@@ -20,7 +21,127 @@ use liminal_dialect::{
     Request, SourceBasis, SyntaxNode, lower_tree,
 };
 
+pub use graph_render::{CHESS_HTML, ChessHtml};
 pub use rules::Played;
+
+use liminal_dialect::schema::{
+    AttrDecl, AttrType, KindDecl, RelationDecl, Role, Schema,
+};
+
+const fn attr(name: &'static str, ty: AttrType, required: bool) -> AttrDecl {
+    AttrDecl { name, ty, required }
+}
+
+const fn kind(
+    name: &'static str,
+    attributes: &'static [AttrDecl],
+    literal: bool,
+    role: Role,
+) -> KindDecl {
+    KindDecl {
+        name,
+        attributes,
+        literal,
+        role,
+        href: None,
+    }
+}
+
+const fn derived(name: &'static str) -> RelationDecl {
+    RelationDecl {
+        name,
+        derived: true,
+    }
+}
+
+/// Any attribute, of any type: shared positions and evaluations carry
+/// whatever their key or the receipt gave them.
+const ANY: &[AttrDecl] = &[attr("*", AttrType::Any, false)];
+
+/// `chess@1`: what the PGN and FEN dialects write into the graph.
+///
+/// Games, records and everything in a game are content. A position
+/// (`chess.position`) is shared: one node per position, however many
+/// moves, games and records reach it. An engine's evaluation
+/// (`chess.evaluation`) is derived from a receipt. Every relation points
+/// at a position or comes from an evaluation, so all of them are derived.
+pub static CHESS: Schema = Schema {
+    id: "chess@1",
+    kinds: &[
+        kind(
+            "chess.game",
+            &[attr("start", AttrType::String, false)],
+            false,
+            Role::Content,
+        ),
+        kind(
+            "chess.tag",
+            &[
+                attr("name", AttrType::String, true),
+                attr("value", AttrType::String, true),
+            ],
+            false,
+            Role::Content,
+        ),
+        kind(
+            "chess.line",
+            &[attr("variation", AttrType::Bool, true)],
+            false,
+            Role::Content,
+        ),
+        kind(
+            "chess.move",
+            &[
+                attr("written", AttrType::String, true),
+                attr("number", AttrType::Integer, true),
+                attr("color", AttrType::String, true),
+                attr("ply", AttrType::Integer, true),
+                attr("san", AttrType::String, false),
+                attr("uci", AttrType::String, false),
+                attr("fen", AttrType::String, false),
+            ],
+            false,
+            Role::Content,
+        ),
+        kind(
+            "chess.nag",
+            &[attr("code", AttrType::Integer, true)],
+            false,
+            Role::Content,
+        ),
+        kind("chess.comment", &[], true, Role::Content),
+        kind("chess.escape", &[], true, Role::Content),
+        kind("chess.unknown", &[], true, Role::Content),
+        kind(
+            "chess.result",
+            &[attr("value", AttrType::String, true)],
+            false,
+            Role::Content,
+        ),
+        kind(
+            "chess.record",
+            &[
+                attr("fen", AttrType::String, true),
+                attr("legal", AttrType::Bool, true),
+                attr("operations", AttrType::String, true),
+            ],
+            false,
+            Role::Content,
+        ),
+        kind("chess.position", ANY, false, Role::Shared),
+        kind("chess.evaluation", ANY, false, Role::Derived),
+    ],
+    relations: &[
+        derived("chess.starts-from"),
+        derived("chess.position-after"),
+        derived("chess.describes"),
+        derived("chess.evaluates"),
+    ],
+    extensions: &[],
+    html: &CHESS_HTML,
+};
+
+static SCHEMAS: [&Schema; 1] = [&CHESS];
 
 /// One node of a parsed chess document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,6 +454,10 @@ impl Dialect for Pgn {
     fn parse(&self, source: &str) -> Box<dyn Parsed> {
         Box::new(parse_pgn(source))
     }
+
+    fn schemas(&self) -> &'static [&'static Schema] {
+        &SCHEMAS
+    }
 }
 
 /// The `chess.fen@1` dialect.
@@ -358,5 +483,9 @@ impl Dialect for Fen {
 
     fn parse(&self, source: &str) -> Box<dyn Parsed> {
         Box::new(parse_fen(source))
+    }
+
+    fn schemas(&self) -> &'static [&'static Schema] {
+        &SCHEMAS
     }
 }
