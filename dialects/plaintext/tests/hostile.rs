@@ -81,7 +81,10 @@ fn survive(inputs: Vec<String>) {
 
 #[test]
 fn a_ten_megabyte_line() {
-    survive(vec!["x".repeat(10 << 20), format!("{}\0 \t", "<&".repeat(5 << 20))]);
+    survive(vec![
+        "x".repeat(10 << 20),
+        format!("{}\0 \t", "<&".repeat(5 << 20)),
+    ]);
 }
 
 #[test]

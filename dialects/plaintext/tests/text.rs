@@ -200,14 +200,17 @@ fn a_text_graph_is_paragraphs_of_lines_and_breaks() {
     let resolved = pipeline::graph(&registry, &Text, "input.txt", "a\nb\n\nc").unwrap();
     let view = GraphView::new(&resolved.graph).unwrap();
     let document = view.documents().next().unwrap();
-    let kinds: Vec<&str> = document.children().map(|node| node.kind()).collect();
+    let kinds: Vec<&str> = document
+        .children()
+        .map(liminal_dialect::view::NodeRef::kind)
+        .collect();
     assert_eq!(kinds, ["paragraph", "paragraph"]);
     let first: Vec<&str> = document
         .children()
         .next()
         .unwrap()
         .children()
-        .map(|node| node.kind())
+        .map(liminal_dialect::view::NodeRef::kind)
         .collect();
     assert_eq!(first, ["literal", "soft-break", "literal"]);
 }

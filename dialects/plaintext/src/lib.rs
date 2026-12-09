@@ -241,7 +241,11 @@ impl Parsed for Document {
                 let span = &child.span;
                 let _ = match child.kind {
                     Kind::Line => {
-                        writeln!(out, "    text {}..{} {:?}", span.start, span.end, child.text)
+                        writeln!(
+                            out,
+                            "    text {}..{} {:?}",
+                            span.start, span.end, child.text
+                        )
                     }
                     Kind::Break | Kind::Paragraph => {
                         writeln!(out, "    soft-break {}..{}", span.start, span.end)
@@ -339,7 +343,10 @@ mod tests {
         assert_eq!(normalize(""), "");
         assert_eq!(normalize("\n \n\t\r\n"), "");
         assert_eq!(normalize("a"), "a\n");
-        assert_eq!(normalize("\n\na  \r\n\r\n\r\n  b\t\rc\0\n\n"), "a\n\n  b\nc\u{FFFD}\n");
+        assert_eq!(
+            normalize("\n\na  \r\n\r\n\r\n  b\t\rc\0\n\n"),
+            "a\n\n  b\nc\u{FFFD}\n"
+        );
     }
 
     #[test]
