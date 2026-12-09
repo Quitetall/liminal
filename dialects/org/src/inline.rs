@@ -417,7 +417,7 @@ impl<'a> Inlines<'a> {
                     let mut children = Vec::new();
                     match description {
                         Some(range) => {
-                            self.run(range.start, range.end, depth + 1, true, &mut children)
+                            self.run(range.start, range.end, depth + 1, true, &mut children);
                         }
                         None => children.push(Node::leaf(
                             Kind::Text(raw.clone()),
