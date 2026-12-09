@@ -1,0 +1,909 @@
+//! Writing a graph as `org@0.1`.
+//!
+//! The emitter writes for the same HTML on reading back, not for the
+//! source's spelling. Blocks are separated by a blank line, except inside
+//! the items of a tight list. Two lists in a row are separated by two blank
+//! lines, which end a list in Org. Headings are written with their
+//! `TODO`/`DONE` keyword and tags; quotes and code blocks as `#+BEGIN_`
+//! blocks; thematic breaks as `-----`; list items with their bullet and,
+//! for an ordered list that does not count from 1, a `[@N]` counter on the
+//! first item.
+//!
+//! Text is escaped where Org could read it as syntax: markup characters
+//! that could open or close markup, `[` that could start a link, `\`, and
+//! line-leading characters that could start a heading, list item, table,
+//! keyword or rule. Spaces and tabs at the start or end of a line, which
+//! reading drops, are escaped too. Escapes are the entities of
+//! [`ESCAPES`](crate::ESCAPES) and the subset's own `\x{HH}`.
+//!
+//! Each paragraph and heading is read back as it was written, and a loss
+//! is reported when its markup reads back differently: Org cannot write
+//! every graph, for instance markup inside a word or directly inside other
+//! markup.
+
+use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
+use liminal_dialect::view::NodeRef;
+use liminal_prose::kinds::{
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE,
+    ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+};
+
+use crate::inline::{self, Subject, escape, escape_target, is_post, is_pre, is_ws};
+use crate::parse::{heading, leading_ws, split_heading};
+use crate::{Kind, Node, TAGS, TODO};
+
+/// Writes any graph as `org@0.1`.
+#[derive(Debug)]
+pub struct OrgEmitter;
+
+/// The `org@0.1` emitter.
+pub static ORG_EMITTER: OrgEmitter = OrgEmitter;
+
+const fn covered(kind: &'static str, attributes: &'static [&'static str]) -> Covered {
+    Covered { kind, attributes }
+}
+
+static COVERAGE: Coverage = Coverage {
+    dialect: "org@0.1",
+    kinds: &[
+        covered(HEADING, &["level", TODO, TAGS]),
+        covered(PARAGRAPH, &[]),
+        covered(LIST, &["ordered", "tight", "start", "marker"]),
+        covered(ITEM, &[]),
+        covered(BLOCK_QUOTE, &[]),
+        covered(THEMATIC_BREAK, &[]),
+        covered(CODE_BLOCK, &["info", "fenced"]),
+        covered(SOFT_BREAK, &[]),
+        covered(HARD_BREAK, &[]),
+        covered(CODE, &[]),
+        covered(EMPH, &[]),
+        covered(STRONG, &[]),
+        covered(LINK, &["destination"]),
+        covered(STRIKE, &[]),
+        covered(UNDERLINE, &[]),
+        covered("literal", &[]),
+    ],
+};
+
+/// The largest number an ordered list's bullet or counter may have.
+const MAX_NUMBER: i64 = 999_999_999;
+
+impl Emitter for OrgEmitter {
+    fn coverage(&self) -> &'static Coverage {
+        &COVERAGE
+    }
+
+    fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
+        let children = out.content_children(document);
+        let lines = Writer { out }
+            .blocks(&children, Context::Top, 0, false)
+            .lines;
+        if !lines.is_empty() {
+            out.text.push_str(&lines.join("\n"));
+            out.text.push('\n');
+        }
+    }
+}
+
+/// What a block is, for the blank lines between blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Paragraph,
+    List,
+    Other,
+}
+
+/// Where blocks are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Context {
+    /// The document itself, the only place a heading can be.
+    Top,
+    /// Inside a quote.
+    Quote,
+    /// Inside a list item.
+    Item { tight: bool },
+}
+
+/// Lines written for a run of blocks.
+struct Blocks {
+    lines: Vec<String>,
+    /// Whether the first block is a paragraph, whose first line may go on
+    /// a list item's bullet line.
+    paragraph_first: bool,
+}
+
+/// One character of inline text being written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tok {
+    /// Text, escaped as needed; `link` inside a link's description.
+    Text { c: char, link: bool },
+    /// Syntax, written as it is.
+    Syntax(char),
+    /// A marker that opens markup, whose contents Org reads as a region
+    /// of their own.
+    Open(char),
+    /// A marker that closes markup.
+    Close(char),
+    /// The `][` that opens a link's description, also read as a region.
+    Describe,
+    /// The `]]` that closes a link's description.
+    Described,
+    /// A line break.
+    Soft,
+    /// A `\\` line break.
+    Hard,
+}
+
+/// What follows a character being written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Next {
+    /// The end of the line.
+    End,
+    /// This character.
+    Char(char),
+    /// Text that may itself be escaped.
+    Unknown,
+}
+
+fn is_inline(node: NodeRef<'_>) -> bool {
+    node.literal().is_some()
+        || matches!(
+            node.kind(),
+            SOFT_BREAK
+                | HARD_BREAK
+                | CODE
+                | EMPH
+                | STRONG
+                | LINK
+                | IMAGE
+                | HTML_INLINE
+                | STRIKE
+                | UNDERLINE
+        )
+}
+
+fn ascii(c: char) -> Option<u8> {
+    u8::try_from(c).ok().filter(u8::is_ascii)
+}
+
+fn char_ws(c: char) -> bool {
+    ascii(c).is_some_and(is_ws)
+}
+
+/// Whether a marker between `prev` and `next` could open markup.
+fn could_open(prev: Option<char>, next: Next) -> bool {
+    prev.is_none_or(|p| ascii(p).is_some_and(is_pre))
+        && match next {
+            Next::End => false,
+            Next::Char(n) => !char_ws(n),
+            Next::Unknown => true,
+        }
+}
+
+/// Whether a marker between `prev` and `next` could close markup.
+fn could_close(prev: Option<char>, next: Next) -> bool {
+    prev.is_some_and(|p| !char_ws(p))
+        && match next {
+            Next::End | Next::Unknown => true,
+            Next::Char(n) => ascii(n).is_some_and(is_post),
+        }
+}
+
+/// Whether text character `c` must be escaped, after `line` and before
+/// `next`. `prev` is the character before it as markup sees it: `None` at
+/// the start of a line or of a region.
+fn needs_escape(c: char, line: &str, prev: Option<char>, next: Next, link: bool) -> bool {
+    let start = line.is_empty();
+    match c {
+        '\\' | '\n' | '\r' => true,
+        ' ' | '\t' => prev.is_none() || next == Next::End,
+        '*' | '/' | '=' | '~' | '+' | '_' => {
+            start || could_open(prev, next) || could_close(prev, next)
+        }
+        '#' | '-' | '|' | ':' => start,
+        '[' => start || link || matches!(next, Next::Char('[') | Next::Unknown),
+        ']' => link,
+        '.' | ')' => {
+            !line.is_empty()
+                && line.bytes().all(|b| b.is_ascii_digit())
+                && matches!(next, Next::End | Next::Char(' ' | '\t') | Next::Unknown)
+        }
+        _ => false,
+    }
+}
+
+/// Write inline tokens as lines.
+fn render(toks: &[Tok]) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for (at, &tok) in toks.iter().enumerate() {
+        let line = lines.last_mut().expect("there is always a line");
+        match tok {
+            Tok::Soft => lines.push(String::new()),
+            Tok::Hard => {
+                line.push_str("\\\\");
+                lines.push(String::new());
+            }
+            Tok::Syntax(c) | Tok::Open(c) | Tok::Close(c) => line.push(c),
+            Tok::Describe => line.push_str("]["),
+            Tok::Described => line.push_str("]]"),
+            Tok::Text { c, link } => {
+                let prev = match at.checked_sub(1).map(|before| toks[before]) {
+                    Some(Tok::Open(_) | Tok::Describe) => None,
+                    _ => line.chars().next_back(),
+                };
+                let next = match toks.get(at + 1) {
+                    None | Some(Tok::Soft | Tok::Close(_) | Tok::Described) => Next::End,
+                    Some(Tok::Hard) => Next::Char('\\'),
+                    Some(Tok::Describe) => Next::Char(']'),
+                    Some(Tok::Syntax(n) | Tok::Open(n)) => Next::Char(*n),
+                    Some(Tok::Text { c: n, .. }) => {
+                        if n.is_ascii_punctuation() || n.is_ascii_whitespace() || n.is_control() {
+                            Next::Unknown
+                        } else {
+                            Next::Char(*n)
+                        }
+                    }
+                };
+                if needs_escape(c, line, prev, next, link) {
+                    escape(c, line);
+                } else {
+                    line.push(c);
+                }
+            }
+        }
+    }
+    if toks.last() == Some(&Tok::Hard) {
+        lines.pop();
+    }
+    lines
+}
+
+/// One event of inline content, for comparing what was meant with what
+/// reads back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Event {
+    Text(String),
+    Soft,
+    Hard,
+    Code(String),
+    Open(&'static str),
+    Link(String),
+    Close,
+}
+
+fn push_text(out: &mut Vec<Event>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(Event::Text(previous)) = out.last_mut() {
+        previous.push_str(text);
+    } else {
+        out.push(Event::Text(text.to_owned()));
+    }
+}
+
+/// The events of inline nodes as read back.
+fn read_events(nodes: &[Node], out: &mut Vec<Event>) {
+    for node in nodes {
+        match &node.kind {
+            Kind::Text(text) => push_text(out, text),
+            Kind::SoftBreak => out.push(Event::Soft),
+            Kind::HardBreak => out.push(Event::Hard),
+            Kind::Verbatim(code) => out.push(Event::Code(code.clone())),
+            Kind::Link { destination } => {
+                out.push(Event::Link(destination.clone()));
+                read_events(&node.children, out);
+                out.push(Event::Close);
+            }
+            kind => {
+                out.push(Event::Open(kind.name()));
+                read_events(&node.children, out);
+                out.push(Event::Close);
+            }
+        }
+    }
+}
+
+/// The text of an image's description, as the emitter writes it.
+fn alt_text(image: NodeRef<'_>) -> String {
+    let mut out = String::new();
+    let mut stack: Vec<NodeRef<'_>> = image.children().rev().collect();
+    while let Some(node) = stack.pop() {
+        if let Some(text) = node.literal() {
+            out.push_str(text);
+        } else if node.is(SOFT_BREAK) || node.is(HARD_BREAK) {
+            out.push(' ');
+        } else {
+            stack.extend(node.children().rev());
+        }
+    }
+    out
+}
+
+/// What a code span's text may be delimited by: `~` or `=`, if either
+/// does not close early inside it.
+fn verbatim_marker(code: &str) -> Option<char> {
+    let b = code.as_bytes();
+    ['~', '='].into_iter().find(|&marker| {
+        let m = ascii(marker).unwrap_or(b'~');
+        !(1..b.len()).any(|at| {
+            b[at] == m && !is_ws(b[at - 1]) && b.get(at + 1).is_some_and(|&next| is_post(next))
+        })
+    })
+}
+
+/// A code block's literal as Org reads it back: the lines, and whether
+/// they have indentation in common, which reading removes.
+fn code_lines(literal: &str) -> (Vec<&str>, bool) {
+    if literal.is_empty() {
+        return (Vec::new(), false);
+    }
+    let body = literal.strip_suffix('\n').unwrap_or(literal);
+    let lines: Vec<&str> = body.split('\n').collect();
+    let common = lines
+        .iter()
+        .filter(|line| !line.bytes().all(|b| matches!(b, b' ' | b'\t')))
+        .map(|line| leading_ws(line))
+        .min()
+        .unwrap_or(0);
+    (lines, common > 0)
+}
+
+struct Writer<'e, 'a> {
+    out: &'e mut Emission<'a>,
+}
+
+impl<'v> Writer<'_, '_> {
+    /// Write `nodes` as blocks in `context`, at `column`. `quoted` says
+    /// whether they are inside a quote, where another quote cannot be.
+    fn blocks(
+        &mut self,
+        nodes: &[NodeRef<'v>],
+        context: Context,
+        column: usize,
+        quoted: bool,
+    ) -> Blocks {
+        let mut lines = Vec::new();
+        let mut previous: Option<Sort> = None;
+        let mut paragraph_first = false;
+        let mut at = 0;
+        while at < nodes.len() {
+            let owner = nodes[at];
+            let (sort, block) = if is_inline(owner) {
+                let start = at;
+                while at < nodes.len() && is_inline(nodes[at]) {
+                    at += 1;
+                }
+                (Sort::Paragraph, self.paragraph(owner, &nodes[start..at]))
+            } else {
+                at += 1;
+                self.block(owner, context, column, quoted)
+            };
+            if block.is_empty() {
+                continue;
+            }
+            match previous {
+                None => paragraph_first = sort == Sort::Paragraph,
+                Some(before) => {
+                    match context {
+                        Context::Item { tight: true } => {
+                            if before == Sort::Paragraph && sort == Sort::Paragraph {
+                                self.out.lose(
+                                    owner,
+                                    "two paragraphs in a row in a tight list item are written with a blank line between them, which makes the list loose",
+                                );
+                                lines.push(String::new());
+                            }
+                        }
+                        _ => lines.push(String::new()),
+                    }
+                    if before == Sort::List && sort == Sort::List {
+                        match context {
+                            Context::Item { .. } => self.out.lose(
+                                owner,
+                                "two lists in a row in a list item read back as one list",
+                            ),
+                            _ => lines.push(String::new()),
+                        }
+                    }
+                }
+            }
+            lines.extend(block);
+            previous = Some(sort);
+        }
+        Blocks {
+            lines,
+            paragraph_first,
+        }
+    }
+
+    /// Write one block that is not a run of inline nodes.
+    fn block(
+        &mut self,
+        node: NodeRef<'v>,
+        context: Context,
+        column: usize,
+        quoted: bool,
+    ) -> (Sort, Vec<String>) {
+        match node.kind() {
+            HEADING if context == Context::Top => (Sort::Other, self.heading(node)),
+            HEADING | PARAGRAPH => {
+                if node.is(HEADING) {
+                    self.out.lose(
+                        node,
+                        "a heading inside a list or quote cannot be written in Org; it is written as a paragraph",
+                    );
+                }
+                let children = self.out.content_children(node);
+                (Sort::Paragraph, self.paragraph(node, &children))
+            }
+            LIST => (Sort::List, self.list(node, column, quoted)),
+            BLOCK_QUOTE => {
+                let children = self.out.content_children(node);
+                if quoted {
+                    self.out.lose(
+                        node,
+                        "a quote inside a quote cannot be written in Org; its blocks are written in the outer quote",
+                    );
+                    let inner = self.blocks(&children, Context::Quote, column, true);
+                    return (Sort::Other, inner.lines);
+                }
+                let inner = self.blocks(&children, Context::Quote, column, true);
+                let mut lines = Vec::with_capacity(inner.lines.len() + 2);
+                lines.push("#+BEGIN_QUOTE".to_owned());
+                lines.extend(inner.lines);
+                lines.push("#+END_QUOTE".to_owned());
+                (Sort::Other, lines)
+            }
+            THEMATIC_BREAK => (Sort::Other, vec!["-----".to_owned()]),
+            CODE_BLOCK | HTML_BLOCK => (Sort::Other, self.code_block(node, column)),
+            _ => {
+                let children = self.out.content_children(node);
+                let inner = self.blocks(&children, context, column, quoted);
+                let sort = if inner.paragraph_first && inner.lines.len() == 1 {
+                    Sort::Paragraph
+                } else {
+                    Sort::Other
+                };
+                (sort, inner.lines)
+            }
+        }
+    }
+
+    fn code_block(&mut self, node: NodeRef<'v>, column: usize) -> Vec<String> {
+        let info = node.str_attr("info").unwrap_or("");
+        let literal = node.own_literal().unwrap_or("");
+        if info.contains(['\n', '\r', '\0']) || info.trim_matches([' ', '\t']) != info {
+            self.out.lose(
+                node,
+                "a code block's info string with a line ending, NUL or surrounding spaces does not read back as written",
+            );
+        }
+        if !literal.is_empty() && !literal.ends_with('\n') {
+            self.out.lose(
+                node,
+                "a code block's text that does not end with a line ending reads back with one",
+            );
+        }
+        if literal.contains(['\r', '\0']) {
+            self.out.lose(
+                node,
+                "a code block's text with a carriage return or NUL does not read back as written",
+            );
+        }
+        let (lines, indented) = code_lines(literal);
+        if indented {
+            self.out.lose(
+                node,
+                "indentation common to every line of a code block is removed when Org reads it",
+            );
+        }
+        if column > 0
+            && !lines.is_empty()
+            && lines
+                .iter()
+                .all(|line| line.bytes().all(|b| matches!(b, b' ' | b'\t')))
+            && lines.iter().any(|line| !line.is_empty())
+        {
+            self.out.lose(
+                node,
+                "a code block of only spaces inside a list item reads back with the item's indentation",
+            );
+        }
+        let mut out = Vec::with_capacity(lines.len() + 2);
+        let close = if info.is_empty() {
+            out.push("#+BEGIN_EXAMPLE".to_owned());
+            "#+END_EXAMPLE"
+        } else {
+            out.push(format!("#+BEGIN_SRC {info}"));
+            "#+END_SRC"
+        };
+        for line in lines {
+            let indent = leading_ws(line);
+            let after = &line[indent..];
+            let rest = after.trim_start_matches(',');
+            if rest.starts_with('*') || rest.starts_with("#+") {
+                out.push(format!("{},{after}", &line[..indent]));
+            } else {
+                out.push(line.to_owned());
+            }
+        }
+        out.push(close.to_owned());
+        out
+    }
+
+    fn list(&mut self, node: NodeRef<'v>, column: usize, quoted: bool) -> Vec<String> {
+        let ordered = node.bool_attr("ordered") == Some(true);
+        let tight = node.bool_attr("tight") == Some(true);
+        let marker = node.str_attr("marker");
+        let items = self.out.content_children(node);
+        if items.is_empty() {
+            self.out.lose(node, "an empty list cannot be written in Org");
+            return Vec::new();
+        }
+        let bullet = if ordered {
+            match marker {
+                None | Some(".") => '.',
+                Some(")") => ')',
+                Some(_) => {
+                    self.out.lose(node, "Org numbers items with `.` or `)` only");
+                    '.'
+                }
+            }
+        } else {
+            match marker {
+                None | Some("-") => '-',
+                Some("+") => '+',
+                Some("*") if column > 0 => '*',
+                Some("*") => {
+                    self.out.lose(
+                        node,
+                        "a `*` bullet at the start of a line is a heading in Org; it is written as `-`",
+                    );
+                    '-'
+                }
+                Some(_) => {
+                    self.out.lose(node, "Org writes bullets as `-`, `+` or `*` only");
+                    '-'
+                }
+            }
+        };
+        let mut start = node.int_attr("start").unwrap_or(1);
+        if ordered && !(0..=MAX_NUMBER).contains(&start) {
+            self.out.lose(
+                node,
+                "Org counts lists from a number between 0 and 999999999 only",
+            );
+            start = 1;
+        }
+        let mut lines = Vec::new();
+        for (index, item) in items.into_iter().enumerate() {
+            let mut head = if ordered {
+                let number = i64::try_from(index)
+                    .ok()
+                    .and_then(|index| start.checked_add(index))
+                    .filter(|number| *number <= MAX_NUMBER)
+                    .unwrap_or(MAX_NUMBER);
+                format!("{number}{bullet}")
+            } else {
+                bullet.to_string()
+            };
+            let width = head.len() + 1;
+            if ordered && index == 0 && start != 1 {
+                head.push_str(&format!(" [@{start}]"));
+            }
+            let children = if item.is(ITEM) {
+                self.out.content_children(item)
+            } else {
+                self.out
+                    .lose(item, "a list holds something other than items");
+                vec![item]
+            };
+            let content = self.blocks(
+                &children,
+                Context::Item { tight },
+                column + width,
+                quoted,
+            );
+            if index > 0 && !tight {
+                lines.push(String::new());
+            }
+            let mut rest = content.lines.into_iter();
+            if content.paragraph_first {
+                match rest.next() {
+                    Some(first) if !first.is_empty() => lines.push(format!("{head} {first}")),
+                    _ => lines.push(head),
+                }
+            } else {
+                lines.push(head);
+            }
+            for line in rest {
+                if line.is_empty() {
+                    lines.push(line);
+                } else {
+                    lines.push(format!("{}{line}", " ".repeat(width)));
+                }
+            }
+        }
+        lines
+    }
+
+    /// The tokens of inline `nodes`. `link` says whether they are a link's
+    /// description; `heading` whether they are a heading's title, which
+    /// has no line breaks. Notes for what cannot be written go to `notes`.
+    fn inline(
+        &mut self,
+        nodes: &[NodeRef<'v>],
+        link: bool,
+        heading: bool,
+        toks: &mut Vec<Tok>,
+        notes: &mut Vec<(NodeRef<'v>, &'static str)>,
+    ) {
+        let text = |toks: &mut Vec<Tok>, text: &str| {
+            toks.extend(text.chars().map(|c| Tok::Text { c, link }));
+        };
+        for &node in nodes {
+            if let Some(literal) = node.literal() {
+                text(toks, literal);
+                continue;
+            }
+            match node.kind() {
+                SOFT_BREAK | HARD_BREAK if heading => {
+                    notes.push((node, "a line break in a heading is written as a space"));
+                    text(toks, " ");
+                }
+                SOFT_BREAK => toks.push(Tok::Soft),
+                HARD_BREAK => toks.push(Tok::Hard),
+                CODE => {
+                    let code = node.own_literal().unwrap_or("");
+                    let b = code.as_bytes();
+                    let marker = verbatim_marker(code);
+                    match marker {
+                        Some(marker)
+                            if !b.is_empty()
+                                && !is_ws(b[0])
+                                && !is_ws(b[b.len() - 1])
+                                && !code.contains(['\n', '\r']) =>
+                        {
+                            toks.push(Tok::Syntax(marker));
+                            toks.extend(code.chars().map(Tok::Syntax));
+                            toks.push(Tok::Syntax(marker));
+                        }
+                        _ => {
+                            notes.push((
+                                node,
+                                "Org cannot write this code span: it is empty, starts or ends with whitespace, holds a line ending, or holds both `~` and `=` where they would end it",
+                            ));
+                            text(toks, code);
+                        }
+                    }
+                }
+                EMPH | STRONG | STRIKE | UNDERLINE => {
+                    let marker = match node.kind() {
+                        EMPH => '/',
+                        STRONG => '*',
+                        STRIKE => '+',
+                        _ => '_',
+                    };
+                    let children = self.out.content_children(node);
+                    if children.is_empty() {
+                        notes.push((node, "empty markup cannot be written in Org"));
+                        continue;
+                    }
+                    toks.push(Tok::Open(marker));
+                    self.inline(&children, link, heading, toks, notes);
+                    toks.push(Tok::Close(marker));
+                }
+                LINK => {
+                    let children = self.out.content_children(node);
+                    let destination = node.str_attr("destination").unwrap_or("");
+                    if link {
+                        notes.push((node, "a link inside a link's text cannot be written in Org"));
+                        self.inline(&children, link, heading, toks, notes);
+                    } else if destination.is_empty() {
+                        notes.push((node, "a link with no destination cannot be written in Org"));
+                        self.inline(&children, link, heading, toks, notes);
+                    } else {
+                        let mut target = String::new();
+                        escape_target(destination, &mut target);
+                        toks.extend("[[".chars().map(Tok::Syntax));
+                        toks.extend(target.chars().map(Tok::Syntax));
+                        if children.is_empty() {
+                            notes.push((
+                                node,
+                                "a link with no text reads back with its destination as its text",
+                            ));
+                            toks.extend("]]".chars().map(Tok::Syntax));
+                        } else {
+                            toks.push(Tok::Describe);
+                            self.inline(&children, true, heading, toks, notes);
+                            toks.push(Tok::Described);
+                        }
+                    }
+                }
+                IMAGE => text(toks, &alt_text(node)),
+                HTML_INLINE => text(toks, node.own_literal().unwrap_or("")),
+                _ => {
+                    let children = self.out.content_children(node);
+                    self.inline(&children, link, heading, toks, notes);
+                }
+            }
+        }
+    }
+
+    /// The events of inline graph nodes, as they should read back.
+    fn events(&self, nodes: &[NodeRef<'_>], link: bool, heading: bool, out: &mut Vec<Event>) {
+        for &node in nodes {
+            if let Some(text) = node.literal() {
+                push_text(out, text);
+                continue;
+            }
+            let children = || self.out.content_children(node);
+            match node.kind() {
+                SOFT_BREAK | HARD_BREAK if heading => push_text(out, " "),
+                SOFT_BREAK => out.push(Event::Soft),
+                HARD_BREAK => out.push(Event::Hard),
+                CODE => out.push(Event::Code(node.own_literal().unwrap_or("").to_owned())),
+                EMPH | STRONG | STRIKE | UNDERLINE => {
+                    let kind = match node.kind() {
+                        EMPH => Kind::Emph,
+                        STRONG => Kind::Strong,
+                        STRIKE => Kind::Strike,
+                        _ => Kind::Underline,
+                    };
+                    out.push(Event::Open(kind.name()));
+                    self.events(&children(), link, heading, out);
+                    out.push(Event::Close);
+                }
+                LINK => {
+                    let destination = node.str_attr("destination").unwrap_or("");
+                    if link || destination.is_empty() {
+                        self.events(&children(), link, heading, out);
+                    } else {
+                        out.push(Event::Link(destination.to_owned()));
+                        self.events(&children(), true, heading, out);
+                        out.push(Event::Close);
+                    }
+                }
+                IMAGE => push_text(out, &alt_text(node)),
+                HTML_INLINE => push_text(out, node.own_literal().unwrap_or("")),
+                _ => self.events(&children(), link, heading, out),
+            }
+        }
+    }
+
+    /// Report what of inline `nodes`, written as `lines`, does not read
+    /// back: the notes taken while writing, or else one note on `owner`.
+    fn check(
+        &mut self,
+        owner: NodeRef<'v>,
+        nodes: &[NodeRef<'v>],
+        subject: &Subject,
+        heading: bool,
+        notes: Vec<(NodeRef<'v>, &'static str)>,
+    ) {
+        let mut expected = Vec::new();
+        self.events(nodes, false, heading, &mut expected);
+        let (read, deep) = inline::parse(subject);
+        let mut actual = Vec::new();
+        read_events(&read, &mut actual);
+        if expected == actual && deep.is_none() {
+            return;
+        }
+        if notes.is_empty() {
+            self.out.lose(
+                owner,
+                "this text's markup reads back differently in Org, for instance markup inside a word or directly inside other markup",
+            );
+        }
+        for (node, note) in notes {
+            self.out.lose(node, note);
+        }
+    }
+
+    fn paragraph(&mut self, owner: NodeRef<'v>, nodes: &[NodeRef<'v>]) -> Vec<String> {
+        let mut toks = Vec::new();
+        let mut notes = Vec::new();
+        self.inline(nodes, false, false, &mut toks, &mut notes);
+        let mut lines = render(&toks);
+        if lines.iter().any(String::is_empty) {
+            notes.push((
+                owner,
+                "a line with no text would end the paragraph in Org; it is left out",
+            ));
+            lines.retain(|line| !line.is_empty());
+        }
+        if lines.is_empty() {
+            self.out
+                .lose(owner, "an empty paragraph cannot be written in Org");
+            return lines;
+        }
+        let subject = Subject::new(lines.iter().map(|line| (0, line.as_str())));
+        self.check(owner, nodes, &subject, false, notes);
+        lines
+    }
+
+    fn heading(&mut self, node: NodeRef<'v>) -> Vec<String> {
+        let mut level = node.int_attr("level").unwrap_or(1);
+        if !(1..=6).contains(&level) {
+            self.out
+                .lose(node, "Org headings are read at levels 1 to 6 only");
+            level = level.clamp(1, 6);
+        }
+        let todo = match node.str_attr(TODO) {
+            None | Some("") => None,
+            Some(keyword @ ("TODO" | "DONE")) => Some(keyword),
+            Some(_) => {
+                self.out
+                    .lose(node, "only TODO and DONE are read as heading keywords");
+                None
+            }
+        };
+        let mut tags = Vec::new();
+        if let Some(value) = node.attr(TAGS) {
+            let valid = match value {
+                liminal_dialect::HirValue::List(values) => values.iter().all(|value| {
+                    matches!(value, liminal_dialect::HirValue::String(tag)
+                        if !tag.is_empty() && tag.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '%')))
+                }),
+                _ => false,
+            };
+            if valid && let liminal_dialect::HirValue::List(values) = value {
+                for value in values {
+                    if let liminal_dialect::HirValue::String(tag) = value {
+                        tags.push(tag.clone());
+                    }
+                }
+            } else {
+                self.out.lose(
+                    node,
+                    "Org tags are words of letters, digits, `_`, `@`, `#` and `%`",
+                );
+            }
+        }
+        let children = self.out.content_children(node);
+        let mut toks = Vec::new();
+        let mut notes = Vec::new();
+        self.inline(&children, false, true, &mut toks, &mut notes);
+        let mut title = render(&toks).concat();
+        // A title that starts like a keyword or ends like tags would be
+        // read as one: escape the character that makes it so.
+        let parts = split_heading(&format!(" {title}"));
+        if parts.todo.is_some()
+            && let Some(first) = title.chars().next()
+        {
+            let mut escaped = String::new();
+            escape(first, &mut escaped);
+            title.replace_range(..first.len_utf8(), &escaped);
+        }
+        if !parts.tags.is_empty() && title.ends_with(':') {
+            title.pop();
+            escape(':', &mut title);
+        }
+        let mut line = "*".repeat(usize::try_from(level).unwrap_or(1));
+        if let Some(keyword) = todo {
+            line.push(' ');
+            line.push_str(keyword);
+        }
+        if !title.is_empty() {
+            line.push(' ');
+            line.push_str(&title);
+        }
+        if !tags.is_empty() {
+            line.push_str(" :");
+            for tag in &tags {
+                line.push_str(tag);
+                line.push(':');
+            }
+        }
+        let stars = heading(&line).unwrap_or(0);
+        let parts = split_heading(&line[stars..]);
+        if parts.todo != todo || parts.tags != tags {
+            notes.push((node, "this heading's keyword or tags read back differently in Org"));
+        }
+        let title = &line[stars + parts.title.start..stars + parts.title.end];
+        let subject = Subject::new([(0, title)]);
+        self.check(node, &children, &subject, true, notes);
+        vec![line]
+    }
+}

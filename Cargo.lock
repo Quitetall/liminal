@@ -814,7 +814,14 @@ version = "0.0.0"
 name = "liminal-org"
 version = "0.0.0"
 dependencies = [
+ "liminal-chess",
+ "liminal-commonmark",
  "liminal-dialect",
+ "liminal-id",
+ "liminal-prose",
+ "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
