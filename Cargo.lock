@@ -622,6 +622,7 @@ dependencies = [
  "liminal-hir",
  "liminal-id",
  "liminal-prose",
+ "proptest",
  "serde",
  "serde_json",
 ]

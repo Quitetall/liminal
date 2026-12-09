@@ -9,6 +9,7 @@ use crate::scan::{
     scan_html_inline, scan_link_destination, scan_link_label, scan_link_title, skip_spnl,
 };
 use crate::{Kind, Node};
+use liminal_dialect::limits::MAX_NESTING;
 
 /// Link reference definitions: normalized label → (destination, title).
 pub(crate) type RefMap = HashMap<String, (String, String)>;
@@ -107,8 +108,15 @@ struct Parser<'a> {
     last_backtick_run: Option<HashMap<usize, usize>>,
 }
 
-/// Parse the inline content `subject` of one leaf block.
-pub(crate) fn parse(subject: &str, map: &SourceMap<'_>, refmap: &RefMap) -> Vec<Node> {
+/// Parse the inline content `subject` of one leaf block. Emphasis, links
+/// and images nested more than [`MAX_NESTING`] deep are read as their
+/// source text, and `deep` records the source offset of the first one.
+pub(crate) fn parse(
+    subject: &str,
+    map: &SourceMap<'_>,
+    refmap: &RefMap,
+    deep: &mut Option<usize>,
+) -> Vec<Node> {
     let mut parser = Parser {
         s: subject,
         pos: 0,
@@ -124,7 +132,7 @@ pub(crate) fn parse(subject: &str, map: &SourceMap<'_>, refmap: &RefMap) -> Vec<
         parser.parse_inline();
     }
     parser.process_emphasis(None);
-    parser.build(0, map)
+    parser.build(0, map, 0, deep)
 }
 
 impl Parser<'_> {
@@ -422,15 +430,26 @@ impl Parser<'_> {
         }
     }
 
-    fn process_emphasis(&mut self, stack_bottom: Option<usize>) {
-        let mut openers_bottom = [stack_bottom; 14];
-        let mut closer = self.top;
-        while let Some(c) = closer {
-            if self.delims[c].prev == stack_bottom {
+    /// The first delimiter above `stack_bottom`. Above a given bottom it is
+    /// the bottom's successor, which keeps text with many links after many
+    /// unmatched delimiters linear; with no bottom it is the oldest.
+    fn first_above(&self, stack_bottom: Option<usize>) -> Option<usize> {
+        if let Some(bottom) = stack_bottom {
+            return self.delims[bottom].next;
+        }
+        let mut first = self.top;
+        while let Some(c) = first {
+            if self.delims[c].prev.is_none() {
                 break;
             }
-            closer = self.delims[c].prev;
+            first = self.delims[c].prev;
         }
+        first
+    }
+
+    fn process_emphasis(&mut self, stack_bottom: Option<usize>) {
+        let mut openers_bottom = [stack_bottom; 14];
+        let mut closer = self.first_above(stack_bottom);
         while let Some(c) = closer {
             if !self.delims[c].can_close {
                 closer = self.delims[c].next;
@@ -624,8 +643,12 @@ impl Parser<'_> {
         self.unlink(opener_node);
         if !image {
             // No links inside links: earlier link openers become inactive.
-            for bracket in &mut self.brackets {
+            // Below an inactive link opener all are inactive already.
+            for bracket in self.brackets.iter_mut().rev() {
                 if !bracket.image {
+                    if !bracket.active {
+                        break;
+                    }
                     bracket.active = false;
                 }
             }
@@ -678,15 +701,50 @@ impl Parser<'_> {
         true
     }
 
-    /// Convert the children of `parent` into public nodes, merging runs of
-    /// adjacent text.
-    fn build(&self, parent: usize, map: &SourceMap<'_>) -> Vec<Node> {
+    /// Convert the children of `parent`, which is nested `depth` deep, into
+    /// public nodes, merging runs of adjacent text. Emphasis, links and
+    /// images that would nest deeper than [`MAX_NESTING`] become their
+    /// source text.
+    fn build(
+        &self,
+        parent: usize,
+        map: &SourceMap<'_>,
+        depth: usize,
+        deep: &mut Option<usize>,
+    ) -> Vec<Node> {
         let mut out: Vec<Node> = Vec::new();
         let mut at = self.nodes[parent].first;
         while at != NONE {
             let index = at;
             let node = &self.nodes[index];
             at = node.next;
+            let nests = matches!(
+                node.kind,
+                IKind::Emph | IKind::Strong | IKind::Link | IKind::Image
+            );
+            if nests && depth >= MAX_NESTING {
+                // The node's range covers its delimiters or brackets.
+                let (start, end) = (node.start, node.end);
+                let source = map.range(start, end);
+                deep.get_or_insert(source.start);
+                let text = self.s[start..end].replace('\0', "\u{fffd}");
+                match out.last_mut() {
+                    Some(Node {
+                        kind: Kind::Text(previous),
+                        span: previous_span,
+                        ..
+                    }) => {
+                        previous.push_str(&text);
+                        previous_span.end = source.end.max(previous_span.end);
+                    }
+                    _ => out.push(Node {
+                        kind: Kind::Text(text),
+                        span: source,
+                        children: Vec::new(),
+                    }),
+                }
+                continue;
+            }
             let span = map.range(node.start, node.end);
             let literal = || {
                 if node.literal.contains('\0') {
@@ -731,7 +789,7 @@ impl Parser<'_> {
             out.push(Node {
                 kind,
                 span,
-                children: self.build(index, map),
+                children: self.build(index, map, depth + 1, deep),
             });
         }
         out
