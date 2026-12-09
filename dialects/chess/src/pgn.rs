@@ -9,6 +9,7 @@
 use std::ops::Range;
 
 use liminal_dialect::Diagnostic;
+use liminal_dialect::limits::{MAX_NESTING, NESTING_MESSAGE};
 
 use crate::rules::Position;
 use crate::{Kind, MoveData, Node};
@@ -45,6 +46,8 @@ struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
     diagnostics: Vec<Diagnostic>,
+    /// Whether a variation nested too deep has been reported.
+    reported_nesting: bool,
 }
 
 /// Parse a PGN file into its games.
@@ -54,6 +57,7 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
         bytes: source.as_bytes(),
         at: if source.starts_with('\u{feff}') { 3 } else { 0 },
         diagnostics: Vec::new(),
+        reported_nesting: false,
     };
     let mut games = Vec::new();
     loop {
@@ -285,6 +289,10 @@ impl Parser<'_> {
                     let node = self.rest_of_line(Kind::Escape);
                     stack[frame_index].items.push(node);
                 }
+                b'(' if stack.len() > MAX_NESTING => {
+                    let node = self.too_deep();
+                    stack[frame_index].items.push(node);
+                }
                 b'(' => {
                     self.at += 1;
                     let frame = &stack[frame_index];
@@ -394,6 +402,43 @@ impl Parser<'_> {
             span: start..end,
             children,
         }
+    }
+
+    /// A variation at `(` that would nest deeper than [`MAX_NESTING`]: the
+    /// text up to its matching `)` (or the next game's first tag, or the end
+    /// of the file) is one unknown node. Parentheses inside comments are not
+    /// counted. The first one in a file is reported.
+    fn too_deep(&mut self) -> Node {
+        let start = self.at;
+        let mut depth = 0usize;
+        while let Some(&byte) = self.bytes.get(self.at) {
+            match byte {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.at += 1;
+                        break;
+                    }
+                }
+                b'{' => {
+                    let close = self.bytes[self.at..].iter().position(|&b| b == b'}');
+                    self.at = close.map_or(self.bytes.len(), |n| self.at + n);
+                    continue;
+                }
+                b'[' if self.at_line_start() => break,
+                _ => {}
+            }
+            self.at += 1;
+        }
+        if !self.reported_nesting {
+            self.reported_nesting = true;
+            self.report(start..start + 1, NESTING_MESSAGE.to_owned());
+        }
+        Self::leaf(
+            Kind::Unknown(self.source[start..self.at].to_owned()),
+            start..self.at,
+        )
     }
 
     /// A movetext word: a move number, a move, or both glued together.

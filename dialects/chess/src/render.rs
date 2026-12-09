@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use liminal_dialect::limits::MAX_NESTING;
 use liminal_dialect::{Found, Results};
 use serde_json::Value;
 
@@ -9,6 +10,15 @@ use crate::rules::Position;
 use crate::{Kind, Node, position_key};
 
 const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+/// The deepest variation the recursive walks below descend into. The parser
+/// nests variations at most [`MAX_NESTING`] deep, so a parsed tree never
+/// reaches it; a tree built by hand that does is cut off there.
+pub(crate) const MAX_VARIATION_DEPTH: usize = MAX_NESTING + 1;
+
+/// The deepest node [`outline`] writes: a game, its main line, the
+/// variations, and a leaf.
+const MAX_OUTLINE_DEPTH: usize = MAX_VARIATION_DEPTH + 2;
 
 /// One line per node: kind, source range, data.
 pub(crate) fn outline(node: &Node, depth: usize, out: &mut String) {
@@ -50,6 +60,9 @@ pub(crate) fn outline(node: &Node, depth: usize, out: &mut String) {
         } => write!(out, " legal={legal} {fen:?} {operations:?}"),
     };
     out.push('\n');
+    if depth >= MAX_OUTLINE_DEPTH {
+        return;
+    }
     for child in &node.children {
         outline(child, depth + 1, out);
     }
@@ -249,7 +262,7 @@ pub(crate) fn write_evaluation(fen: &str, found: &Found, out: &mut String) {
     out.push_str("</p>\n");
 }
 
-fn line_html(line: &Node, out: &mut String) {
+fn line_html(line: &Node, depth: usize, out: &mut String) {
     let mut need_number = true;
     let mut first = true;
     for item in &line.children {
@@ -291,7 +304,9 @@ fn line_html(line: &Node, out: &mut String) {
             }
             Kind::Line { .. } => {
                 out.push_str("<span class=\"chess-variation\">(");
-                line_html(item, out);
+                if depth < MAX_VARIATION_DEPTH {
+                    line_html(item, depth + 1, out);
+                }
                 out.push_str(")</span>");
                 need_number = true;
             }
@@ -328,7 +343,7 @@ pub(crate) fn html(nodes: &[Node], results: &Results) -> String {
                 for child in &node.children {
                     match &child.kind {
                         Kind::Line { .. } => {
-                            line_html(child, &mut out);
+                            line_html(child, 0, &mut out);
                             wrote_line = true;
                             let last_played =
                                 child.children.iter().rev().find_map(|n| match &n.kind {
@@ -382,7 +397,7 @@ pub(crate) fn html(nodes: &[Node], results: &Results) -> String {
 }
 
 /// Movetext tokens of a line for PGN export.
-fn line_tokens(line: &Node, tokens: &mut Vec<String>) {
+fn line_tokens(line: &Node, depth: usize, tokens: &mut Vec<String>) {
     let mut need_number = true;
     for item in &line.children {
         match &item.kind {
@@ -412,8 +427,11 @@ fn line_tokens(line: &Node, tokens: &mut Vec<String>) {
                 need_number = true;
             }
             Kind::Line { .. } => {
+                if depth >= MAX_VARIATION_DEPTH {
+                    continue;
+                }
                 let at = tokens.len();
-                line_tokens(item, tokens);
+                line_tokens(item, depth + 1, tokens);
                 if tokens.len() == at {
                     continue;
                 }
@@ -428,23 +446,34 @@ fn line_tokens(line: &Node, tokens: &mut Vec<String>) {
     }
 }
 
+/// A FEN or EPD record as one line. A legal record with EPD operations is
+/// written as EPD, the four position fields and then the operations: its
+/// move counters were not in the source, and written as six fields the
+/// line would read back as four fields with the counters as operations.
+pub(crate) fn record_line(fen: &str, legal: bool, operations: &str, out: &mut String) {
+    if operations.is_empty() {
+        out.push_str(fen);
+    } else {
+        out.push_str(&if legal { position_key(fen) } else { fen.to_owned() });
+        out.push(' ');
+        out.push_str(operations);
+    }
+    out.push('\n');
+}
+
 /// Canonical PGN: the Seven Tag Roster first, moves in canonical SAN, lines
 /// of at most 80 columns. Escape lines and unknown text are dropped.
+/// Positions are written one per line by [`record_line`].
 pub(crate) fn canonical(nodes: &[Node]) -> String {
     const ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
     let mut out = String::new();
     for node in nodes {
         match &node.kind {
             Kind::Position {
-                fen, operations, ..
-            } => {
-                out.push_str(fen);
-                if !operations.is_empty() {
-                    out.push(' ');
-                    out.push_str(operations);
-                }
-                out.push('\n');
-            }
+                fen,
+                legal,
+                operations,
+            } => record_line(fen, *legal, operations, &mut out),
             Kind::Game { .. } => {
                 if !out.is_empty() {
                     out.push('\n');
@@ -487,7 +516,7 @@ pub(crate) fn canonical(nodes: &[Node]) -> String {
                 let mut tokens = Vec::new();
                 for child in &node.children {
                     if matches!(child.kind, Kind::Line { .. }) {
-                        line_tokens(child, &mut tokens);
+                        line_tokens(child, 0, &mut tokens);
                     }
                 }
                 tokens.push(result.to_owned());
