@@ -78,7 +78,10 @@ fn the_notes_example_renders_a_board_through_the_graph() {
     let page = html(&registry, NOTES);
     assert!(page.contains("class=\"chess-board"), "{page}");
     assert!(page.contains("<h1>Chess notes</h1>"), "{page}");
-    assert!(page.contains("<h2>Review the Scholar's Mate</h2>"), "{page}");
+    assert!(
+        page.contains("<h2>Review the Scholar's Mate</h2>"),
+        "{page}"
+    );
     assert!(page.contains("<blockquote>"), "{page}");
 }
 
@@ -88,7 +91,11 @@ fn the_corpus_reads_back_from_its_emitted_text() {
     for (name, source) in CORPUS {
         let (once, losses) = emit(&registry, source);
         assert!(losses.is_empty(), "{name}: {losses:?}");
-        assert_eq!(html(&registry, &once), html(&registry, source), "{name}:\n{once}");
+        assert_eq!(
+            html(&registry, &once),
+            html(&registry, source),
+            "{name}:\n{once}"
+        );
         let (twice, losses) = emit(&registry, &once);
         assert!(losses.is_empty(), "{name}: {losses:?}");
         assert_eq!(twice, once, "{name}");
@@ -104,7 +111,11 @@ fn the_corpus_matches_the_schema() {
     for (name, source) in CORPUS {
         let resolved = pipeline::graph(&registry, &Org, name, source).expect("graph");
         let view = GraphView::new(&resolved.graph).expect("view");
-        assert_eq!(check(&view, &[&PROSE, &ORG, &CHESS]), Vec::<String>::new(), "{name}");
+        assert_eq!(
+            check(&view, &[&PROSE, &ORG, &CHESS]),
+            Vec::<String>::new(),
+            "{name}"
+        );
     }
 }
 
@@ -119,7 +130,10 @@ fn blocks_render_as_prose() {
             "- a\n\n- b",
             "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n",
         ),
-        ("3. [@3] a\n4. b", "<ol start=\"3\">\n<li>a</li>\n<li>b</li>\n</ol>\n"),
+        (
+            "3. [@3] a\n4. b",
+            "<ol start=\"3\">\n<li>a</li>\n<li>b</li>\n</ol>\n",
+        ),
         ("3. a", "<ol>\n<li>a</li>\n</ol>\n"),
         (
             "#+BEGIN_QUOTE\na\n#+END_QUOTE",
@@ -129,7 +143,10 @@ fn blocks_render_as_prose() {
             "#+BEGIN_SRC rust\n  fn f() {}\n#+END_SRC",
             "<pre><code class=\"language-rust\">fn f() {}\n</code></pre>\n",
         ),
-        ("#+BEGIN_EXAMPLE\n<a>\n#+END_EXAMPLE", "<pre><code>&lt;a&gt;\n</code></pre>\n"),
+        (
+            "#+BEGIN_EXAMPLE\n<a>\n#+END_EXAMPLE",
+            "<pre><code>&lt;a&gt;\n</code></pre>\n",
+        ),
         ("a\n-----\nb", "<p>a</p>\n<hr />\n<p>b</p>\n"),
         (
             "*b* /i/ _u_ +s+ =v= ~c~",
@@ -164,7 +181,9 @@ fn diagnostics_say_what_is_read_as_text() {
     assert_eq!(messages("* a\n- b\n"), Vec::<String>::new());
     assert_eq!(
         messages("#+TITLE: x"),
-        ["#+ lines other than #+BEGIN_SRC, #+BEGIN_EXAMPLE and #+BEGIN_QUOTE blocks are read as text"]
+        [
+            "#+ lines other than #+BEGIN_SRC, #+BEGIN_EXAMPLE and #+BEGIN_QUOTE blocks are read as text"
+        ]
     );
     assert_eq!(
         messages("#+BEGIN_SRC\nx"),

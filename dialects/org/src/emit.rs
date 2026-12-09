@@ -25,8 +25,8 @@ use std::fmt::Write as _;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE,
-    ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM,
+    LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::inline::{self, Subject, escape, escape_target, is_post, is_pre, is_ws};
@@ -239,9 +239,7 @@ fn needs_escape(
         '#' | '-' | '|' | ':' => start,
         '[' => start || link || matches!(next, Next::Char('[') | Next::Unknown),
         ']' => link,
-        '.' | ')' => {
-            digits && matches!(next, Next::End | Next::Char(' ' | '\t') | Next::Unknown)
-        }
+        '.' | ')' => digits && matches!(next, Next::End | Next::Char(' ' | '\t') | Next::Unknown),
         _ => false,
     }
 }
@@ -425,7 +423,10 @@ impl<'v> Writer<'_, '_> {
                 while at < nodes.len() && is_inline(nodes[at]) {
                     at += 1;
                 }
-                (Sort::Paragraph, to_lines(self.paragraph(owner, &nodes[start..at])))
+                (
+                    Sort::Paragraph,
+                    to_lines(self.paragraph(owner, &nodes[start..at])),
+                )
             } else {
                 at += 1;
                 self.block(owner, context, column, quoted)
@@ -589,7 +590,8 @@ impl<'v> Writer<'_, '_> {
         let marker = node.str_attr("marker");
         let items = self.out.content_children(node);
         if items.is_empty() {
-            self.out.lose(node, "an empty list cannot be written in Org");
+            self.out
+                .lose(node, "an empty list cannot be written in Org");
             return Vec::new();
         }
         let bullet = if ordered {
@@ -597,7 +599,8 @@ impl<'v> Writer<'_, '_> {
                 None | Some(".") => '.',
                 Some(")") => ')',
                 Some(_) => {
-                    self.out.lose(node, "Org numbers items with `.` or `)` only");
+                    self.out
+                        .lose(node, "Org numbers items with `.` or `)` only");
                     '.'
                 }
             }
@@ -614,7 +617,8 @@ impl<'v> Writer<'_, '_> {
                     '-'
                 }
                 Some(_) => {
-                    self.out.lose(node, "Org writes bullets as `-`, `+` or `*` only");
+                    self.out
+                        .lose(node, "Org writes bullets as `-`, `+` or `*` only");
                     '-'
                 }
             }
@@ -650,12 +654,7 @@ impl<'v> Writer<'_, '_> {
                     .lose(item, "a list holds something other than items");
                 vec![item]
             };
-            let content = self.blocks(
-                &children,
-                Context::Item { tight },
-                column + width,
-                quoted,
-            );
+            let content = self.blocks(&children, Context::Item { tight }, column + width, quoted);
             if index > 0 && !tight {
                 lines.push(Line::blank());
             }
@@ -943,7 +942,10 @@ impl<'v> Writer<'_, '_> {
         let stars = heading(&line).unwrap_or(0);
         let parts = split_heading(&line[stars..]);
         if parts.todo != todo || parts.tags != tags {
-            lost.push((node, "this heading's keyword or tags read back differently in Org"));
+            lost.push((
+                node,
+                "this heading's keyword or tags read back differently in Org",
+            ));
         }
         let title = &line[stars + parts.title.start..stars + parts.title.end];
         let subject = Subject::new([(0, title)]);

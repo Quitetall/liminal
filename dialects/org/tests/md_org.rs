@@ -40,10 +40,8 @@ struct Example {
 }
 
 fn examples() -> Vec<Example> {
-    serde_json::from_str(include_str!(
-        "../../commonmark/tests/data/spec-0.31.2.json"
-    ))
-    .expect("spec.json parses")
+    serde_json::from_str(include_str!("../../commonmark/tests/data/spec-0.31.2.json"))
+        .expect("spec.json parses")
 }
 
 fn registry() -> Registry {
@@ -99,7 +97,10 @@ fn lossless_examples_read_back_from_org() {
             ));
         }
     }
-    eprintln!("{lossless} of {} examples convert to Org with no loss", examples.len());
+    eprintln!(
+        "{lossless} of {} examples convert to Org with no loss",
+        examples.len()
+    );
     if !failed.is_empty() {
         eprintln!("failing examples: {failed:?}");
     }

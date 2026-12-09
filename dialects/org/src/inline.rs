@@ -357,9 +357,8 @@ impl<'a> Inlines<'a> {
         // The region's last character may close whatever follows it: its
         // end counts as the end of a line.
         let last = end - 1;
-        first(&self.closers[index], at + 2, last).or_else(|| {
-            (last >= at + 2 && b[last] == b[at] && !is_ws(b[last - 1])).then_some(last)
-        })
+        first(&self.closers[index], at + 2, last)
+            .or_else(|| (last >= at + 2 && b[last] == b[at] && !is_ws(b[last - 1])).then_some(last))
     }
 
     /// A link starting at `at`, which holds `[[`: where it ends, its
@@ -417,7 +416,9 @@ impl<'a> Inlines<'a> {
                     let raw = unescape_target(&self.subject.text[target.clone()]);
                     let mut children = Vec::new();
                     match description {
-                        Some(range) => self.run(range.start, range.end, depth + 1, true, &mut children),
+                        Some(range) => {
+                            self.run(range.start, range.end, depth + 1, true, &mut children)
+                        }
                         None => children.push(Node::leaf(
                             Kind::Text(raw.clone()),
                             self.subject.span(target),
@@ -529,7 +530,10 @@ mod tests {
 
     #[test]
     fn markup_follows_orgs_neighbour_rules() {
-        assert_eq!(shape(&read("*a* /b/ _c_ +d+")), "<strong>a</strong> <emph>b</emph> <underline>c</underline> <strike>d</strike>");
+        assert_eq!(
+            shape(&read("*a* /b/ _c_ +d+")),
+            "<strong>a</strong> <emph>b</emph> <underline>c</underline> <strike>d</strike>"
+        );
         assert_eq!(shape(&read("x*a*")), "x*a*");
         assert_eq!(shape(&read("*a*x")), "*a*x");
         assert_eq!(shape(&read("* a*")), "* a*");
@@ -544,11 +548,17 @@ mod tests {
 
     #[test]
     fn links_and_escapes() {
-        assert_eq!(shape(&read("[[http://a b][x *y*]]")), "<a http://a%20b>x <strong>y</strong></a>");
+        assert_eq!(
+            shape(&read("[[http://a b][x *y*]]")),
+            "<a http://a%20b>x <strong>y</strong></a>"
+        );
         assert_eq!(shape(&read("[[x]]")), "<a x>x</a>");
         assert_eq!(shape(&read("[[a\\]b]]")), "<a a%5Db>a]b</a>");
         assert_eq!(shape(&read("[[a]")), "[[a]");
-        assert_eq!(shape(&read("\\star{}a\\star{} \\x{5B}\\x{5b}\\x{80} \\alpha")), "*a* [[\\x{80} \\alpha");
+        assert_eq!(
+            shape(&read("\\star{}a\\star{} \\x{5B}\\x{5b}\\x{80} \\alpha")),
+            "*a* [[\\x{80} \\alpha"
+        );
         assert_eq!(shape(&read("a\\\\\nb \\\\")), "a<br>b <br>");
         assert_eq!(shape(&read("a\\\\\\")), "a\\\\\\");
     }

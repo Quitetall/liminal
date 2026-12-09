@@ -117,7 +117,9 @@ fn split(source: &str) -> Vec<Line> {
 
 /// The number of spaces and tabs `text` starts with.
 pub(crate) fn leading_ws(text: &str) -> usize {
-    text.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count()
+    text.bytes()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .count()
 }
 
 fn is_blank(text: &str) -> bool {
@@ -187,7 +189,10 @@ pub(crate) fn split_heading(text: &str) -> HeadingParts {
     for keyword in ["TODO", "DONE"] {
         let rest = &text[start..end];
         if rest.starts_with(keyword)
-            && matches!(rest.as_bytes().get(keyword.len()), None | Some(b' ' | b'\t'))
+            && matches!(
+                rest.as_bytes().get(keyword.len()),
+                None | Some(b' ' | b'\t')
+            )
         {
             todo = Some(keyword);
             start += keyword.len();
@@ -536,8 +541,8 @@ impl Parser<'_> {
             let indent = leading_ws(text);
             let after = &text[indent..];
             let commas = after.bytes().take_while(|&b| b == b',').count();
-            let escaped =
-                commas > 0 && (after[commas..].starts_with('*') || after[commas..].starts_with("#+"));
+            let escaped = commas > 0
+                && (after[commas..].starts_with('*') || after[commas..].starts_with("#+"));
             lines.push((literal.len(), source));
             if escaped {
                 if indent == 0 {
@@ -564,9 +569,7 @@ impl Parser<'_> {
     /// A paragraph starting at `views[at]`, and the index after it.
     fn paragraph(&mut self, views: &[View], at: usize, depth: usize) -> (Node, usize) {
         let mut next = at + 1;
-        while next < views.len()
-            && !self.blank(views[next])
-            && !self.interrupts(views, next, depth)
+        while next < views.len() && !self.blank(views[next]) && !self.interrupts(views, next, depth)
         {
             next += 1;
         }
@@ -669,8 +672,8 @@ impl Parser<'_> {
             let (children, blank) = self.blocks(&item_views, depth + 1, true);
             loose |= blank;
             let last_view = views[last];
-            let span = views[at].start + indent
-                ..last_view.start + trim_end(self.text(last_view)).len();
+            let span =
+                views[at].start + indent..last_view.start + trim_end(self.text(last_view)).len();
             let span = span.start..span.end.max(span.start);
             items.push(Node {
                 kind: Kind::Item,
@@ -777,8 +780,14 @@ mod tests {
 
     #[test]
     fn tightness_counters_and_two_blank_lines() {
-        assert_eq!(read("- a\n- b"), "list1-(item(paragraph(a))item(paragraph(b)))");
-        assert_eq!(read("+ a\n\n+ b"), "list~1+(item(paragraph(a))item(paragraph(b)))");
+        assert_eq!(
+            read("- a\n- b"),
+            "list1-(item(paragraph(a))item(paragraph(b)))"
+        );
+        assert_eq!(
+            read("+ a\n\n+ b"),
+            "list~1+(item(paragraph(a))item(paragraph(b)))"
+        );
         assert_eq!(
             read("3. [@3] a\n4. b"),
             "list#3.(item(paragraph(a))item(paragraph(b)))"
@@ -811,7 +820,10 @@ mod tests {
             read("- a\n  #+BEGIN_EXAMPLE\nless\n  #+END_EXAMPLE\n- b"),
             "list1-(item(paragraph(a)code[]\"less\\n\"())item(paragraph(b)))"
         );
-        assert_eq!(read("a\n-----\nb"), "paragraph(a)thematic-break()paragraph(b)");
+        assert_eq!(
+            read("a\n-----\nb"),
+            "paragraph(a)thematic-break()paragraph(b)"
+        );
     }
 
     #[test]
