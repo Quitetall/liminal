@@ -479,7 +479,8 @@ ORG (`org@0.1`): it adds `ExtensionDecl{heading: [org.todo String, org.tags Stri
 
 ### D6 notes (not delivered here; record blockers)
 - Windows: lexical `source_name` normalizes `\`; tests compare `/`-names only; hostile tests use 1 MiB stacks. Add `.gitattributes eol=lf` for examples and test data if CI shows CRLF diffs.
-- The HAQ pins are untouched. No new external crates means cargo-deny is unaffected.
+- The HAQ pins are untouched. No new external crates means cargo-deny `bans`, `licenses` and `sources` are unaffected.
+- Recorded by `final` (deviation from its done_when): `cargo deny check` fails on `advisories`, and `RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps` fails in `liminal-conformance`. Both failures were present at the base commit 6641d1f2 and are outside every track's files. The advisories are against external crate versions that `Cargo.lock` already held at the base (serde_json, zstd, zstd-safe, zstd-sys; pin-project-lite is yanked). The rustdoc errors are four links to private items in the doc comment of `run` in `conformance/src/pipeline.rs`, which is unchanged since the base. With `--exclude liminal-conformance` the rustdoc command exits 0. The README lists both under "What is not done".
 
 ---
 

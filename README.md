@@ -291,7 +291,22 @@ A dialect can also say that a document calls for outside work (`requests`).
   or test data, a `.gitattributes` with `eol=lf` for them is the fix.
 - The repository's CI gate (`just ci`) has not been run on the compiler work;
   it covers the larger design's suites. The files pinned by its HAQ checks are
-  untouched, and no external crate was added, so `cargo deny` is unaffected.
+  untouched.
+- `cargo deny check` fails, and the compiler work did not cause it. No
+  external crate was added and no external crate version in `Cargo.lock`
+  changed from the base commit (6641d1f2), so `bans`, `licenses` and
+  `sources` pass. `advisories` fails against the current advisory database
+  on crates that were already locked at the base: serde_json 1.0.151
+  (RUSTSEC-2026-0649, -0650, -0659), zstd 0.13.3 (RUSTSEC-2026-0391),
+  zstd-safe 7.2.4 (RUSTSEC-2026-0398, -0403) and zstd-sys 2.0.16
+  (RUSTSEC-2026-0410), plus pin-project-lite 0.2.17, which is yanked. Upgrading them changes the lockfile for the whole repository
+  and is left to the repository's dependency review; per ADR-0006 the
+  per-push CI runs `bans licenses sources` and advisories run on a schedule.
+- `RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps` fails in
+  `liminal-conformance` only: the doc comment of `pipeline::run`
+  (conformance/src/pipeline.rs) links to four private items. That file has
+  not changed since the base commit, and this work does not edit the
+  conformance crate. With `--exclude liminal-conformance` the command passes.
 - Org is a subset (`org@0.1`). Tables, drawers, footnotes and timestamps are
   read as text.
 - A shared node in a site keeps the provenance of the first file that reaches
