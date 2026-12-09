@@ -59,14 +59,7 @@ pub fn convert_file(
     from: Option<&str>,
     accept_loss: bool,
 ) -> Result<Converted> {
-    convert_in(
-        &dialects(),
-        Utf8Path::new("."),
-        path,
-        to,
-        from,
-        accept_loss,
-    )
+    convert_in(&dialects(), Utf8Path::new("."), path, to, from, accept_loss)
 }
 
 /// As [`convert_file`], with the dialects of `registry`, in the workspace
