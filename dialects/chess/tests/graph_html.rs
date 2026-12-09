@@ -1,19 +1,24 @@
 //! The chess dialects through the graph: HTML rendered from the graph
-//! (`pipeline::html_with`) must equal the syntax-tree renderer's, byte for
-//! byte, for the examples, the games in `tests/games.rs` and damaged
-//! copies of the Opera game, with and without receipts.
+//! (`pipeline::html_with`) for the examples, the games in `tests/games.rs`
+//! and damaged copies of the Opera game, with and without receipts.
 //!
-//! The syntax-tree renderer is the oracle until the tree path is removed.
+//! The pages are pinned by their BLAKE3 digests in `tests/data/graph_html/`.
+//! The digests were written while the syntax-tree renderer still existed and
+//! this test checked every page against it byte for byte, so they pin the
+//! tree renderer's output. After an intended change to the HTML, run the
+//! test with `LIMINAL_BLESS=1` to write them again.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 
 use liminal_chess::rules::Position;
 use liminal_chess::{CHESS, Fen, Pgn, position_key};
 use liminal_commonmark::CommonMark;
 use liminal_dialect::schema::{check, check_kind_ids};
 use liminal_dialect::view::GraphView;
-use liminal_dialect::{Dialect, Receipt, Registry, Request, Results, pipeline};
+use liminal_dialect::{Dialect, Receipt, Registry, Request, pipeline};
 use liminal_effect::{Declared, Status};
+use liminal_id::ContentHash;
 use serde_json::{Value, json};
 
 const OPERA: &str = include_str!("../../../examples/chess/opera.pgn");
@@ -39,24 +44,7 @@ fn requests(registry: &Registry, dialect: &dyn Dialect, text: &str) -> Vec<Reque
         .collect()
 }
 
-/// The syntax-tree renderer's HTML.
-fn tree_html(
-    registry: &Registry,
-    dialect: &dyn Dialect,
-    text: &str,
-    receipts: Option<(&[Request], &[Receipt])>,
-) -> String {
-    let results = match receipts {
-        Some((requests, receipts)) => Results::new(requests, receipts).0,
-        None => Results::none(),
-    };
-    dialect
-        .parse(text)
-        .html(&|name, body| registry.embed(name, body, &results), &results)
-}
-
-/// The graph renderer's HTML, checking that nothing fell back to the
-/// syntax tree and every kind was rendered.
+/// The graph renderer's HTML, checking that every kind was rendered.
 fn graph_html(
     registry: &Registry,
     dialect: &'static dyn Dialect,
@@ -65,7 +53,6 @@ fn graph_html(
 ) -> String {
     let rendered = pipeline::html_with(registry, dialect, "input", text, receipts)
         .unwrap_or_else(|error| panic!("{error} for {text:?}"));
-    assert!(!rendered.fallback_used, "fell back for {text:?}");
     assert!(
         rendered.unrendered.is_empty(),
         "{:?} for {text:?}",
@@ -74,16 +61,65 @@ fn graph_html(
     rendered.html
 }
 
-fn assert_same(
-    registry: &Registry,
-    dialect: &'static dyn Dialect,
-    text: &str,
-    receipts: Option<(&[Request], &[Receipt])>,
-) -> String {
-    let tree = tree_html(registry, dialect, text, receipts);
-    let graph = graph_html(registry, dialect, text, receipts);
-    assert_eq!(graph, tree, "graph and tree HTML differ for {text:?}");
-    graph
+/// Rendered pages of one test, each under a label, checked against the
+/// digests in `tests/data/graph_html/<name>.txt`.
+struct Pins {
+    name: &'static str,
+    pages: Vec<(String, String)>,
+}
+
+impl Pins {
+    fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            pages: Vec::new(),
+        }
+    }
+
+    fn pin(&mut self, label: String, html: String) {
+        self.pages.push((label, html));
+    }
+
+    /// Compare every page's digest with the file, or write the file when
+    /// `LIMINAL_BLESS` is set.
+    fn check(self) {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/graph_html")
+            .join(format!("{}.txt", self.name));
+        let mut actual = String::new();
+        for (label, html) in &self.pages {
+            let _ = writeln!(
+                actual,
+                "{label} {}",
+                ContentHash::of(html.as_bytes()).to_hex()
+            );
+        }
+        if std::env::var_os("LIMINAL_BLESS").is_some() {
+            std::fs::create_dir_all(path.parent().expect("a parent"))
+                .expect("create the directory");
+            std::fs::write(&path, actual).expect("write the digests");
+            return;
+        }
+        let expected = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+            panic!("{}: {error}; run with LIMINAL_BLESS=1", path.display())
+        });
+        let expected: Vec<&str> = expected.lines().collect();
+        let actual: Vec<&str> = actual.lines().collect();
+        for (index, (label, html)) in self.pages.iter().enumerate() {
+            assert_eq!(
+                actual.get(index),
+                expected.get(index),
+                "{}: the page {label} changed:\n{html}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            actual.len(),
+            expected.len(),
+            "{}: page count",
+            path.display()
+        );
+    }
 }
 
 /// Up to `plies` legal moves from `fen`, in UCI, found by trying every
@@ -167,9 +203,18 @@ fn receipt(request: &Request, variant: usize) -> Receipt {
 }
 
 /// Render `text` without receipts, and with receipts of every shape for
-/// its requests, starting at each shape in turn.
-fn check_all_receipts(registry: &Registry, dialect: &'static dyn Dialect, text: &str) {
-    assert_same(registry, dialect, text, None);
+/// its requests, starting at each shape in turn, and pin each page.
+fn pin_all_receipts(
+    pins: &mut Pins,
+    label: &str,
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    text: &str,
+) {
+    pins.pin(
+        format!("{label}/none"),
+        graph_html(registry, dialect, text, None),
+    );
     let requests = requests(registry, dialect, text);
     for shift in 0..6 {
         let receipts: Vec<Receipt> = requests
@@ -177,7 +222,13 @@ fn check_all_receipts(registry: &Registry, dialect: &'static dyn Dialect, text: 
             .enumerate()
             .map(|(index, request)| receipt(request, index + shift))
             .collect();
-        assert_same(registry, dialect, text, Some((&requests, &receipts)));
+        let html = graph_html(registry, dialect, text, Some((&requests, &receipts)));
+        assert_eq!(
+            html,
+            graph_html(registry, dialect, text, Some((&requests, &receipts))),
+            "rendering twice differs for {text:?}"
+        );
+        pins.pin(format!("{label}/shift-{shift}"), html);
     }
 }
 
@@ -227,38 +278,56 @@ fn notes() -> Vec<String> {
 }
 
 #[test]
-fn games_render_the_same_from_the_graph() {
+fn games_render_from_the_graph() {
     let registry = registry();
-    for game in games() {
-        check_all_receipts(&registry, &Pgn, &game);
+    let mut pins = Pins::new("games");
+    for (index, game) in games().iter().enumerate() {
+        pin_all_receipts(&mut pins, &format!("game-{index}"), &registry, &Pgn, game);
     }
+    pins.check();
 }
 
 #[test]
-fn positions_render_the_same_from_the_graph() {
+fn positions_render_from_the_graph() {
     let registry = registry();
-    for text in positions() {
-        check_all_receipts(&registry, &Fen, &text);
+    let mut pins = Pins::new("positions");
+    for (index, text) in positions().iter().enumerate() {
+        pin_all_receipts(
+            &mut pins,
+            &format!("positions-{index}"),
+            &registry,
+            &Fen,
+            text,
+        );
     }
+    pins.check();
 }
 
 #[test]
-fn chess_in_markdown_renders_the_same_from_the_graph() {
+fn chess_in_markdown_renders_from_the_graph() {
     let registry = registry();
-    for text in notes() {
-        check_all_receipts(&registry, &CommonMark, &text);
+    let mut pins = Pins::new("notes");
+    for (index, text) in notes().iter().enumerate() {
+        pin_all_receipts(
+            &mut pins,
+            &format!("note-{index}"),
+            &registry,
+            &CommonMark,
+            text,
+        );
     }
+    pins.check();
 }
 
-/// The receipts reach the HTML at all, so the comparisons above are not
-/// comparing two pages without evaluations.
+/// The receipts reach the HTML at all, so the pages pinned above are not
+/// all pages without evaluations.
 #[test]
 fn receipts_show_in_the_graph_html() {
     let registry = registry();
     let requests = requests(&registry, &Fen, POSITIONS);
     assert_eq!(requests.len(), 3);
     let receipts: Vec<Receipt> = requests.iter().map(|request| receipt(request, 0)).collect();
-    let html = assert_same(&registry, &Fen, POSITIONS, Some((&requests, &receipts)));
+    let html = graph_html(&registry, &Fen, POSITIONS, Some((&requests, &receipts)));
     assert_eq!(html.matches("<p class=\"chess-evaluation\">").count(), 3);
     assert!(html.contains("Engine A, depth 12: <strong>"));
 }
@@ -293,7 +362,7 @@ fn of_two_results_for_one_position_the_first_is_shown() {
             vec![first.clone(), deeper.clone()],
             vec![deeper.clone(), first.clone()],
         ] {
-            let html = assert_same(&registry, dialect, text, Some((&order, &receipts)));
+            let html = graph_html(&registry, dialect, text, Some((&order, &receipts)));
             let shown = if order[0].id == first.id {
                 "Engine A"
             } else {
@@ -305,22 +374,33 @@ fn of_two_results_for_one_position_the_first_is_shown() {
 }
 
 /// Cut the Opera game at every character and add junk, as `tests/games.rs`
-/// does: the graph renders every damaged copy as the tree does.
+/// does: every damaged copy renders, and the pages are pinned, one digest
+/// for the eight pages of each cut.
 #[test]
-fn damaged_games_render_the_same_from_the_graph() {
+fn damaged_games_render_from_the_graph() {
     let registry = registry();
+    let mut pins = Pins::new("damaged");
     for (at, _) in OPERA.char_indices() {
         let inputs = [
             OPERA[..at].to_owned(),
             OPERA[at..].to_owned(),
             format!("{}(\u{e9}{{[%{}", &OPERA[..at], &OPERA[at..]),
-            format!("{})) }} $ $99999999 ½-½ {}", &OPERA[at..], &OPERA[..at]),
+            format!(
+                "{})) }} $ $99999999 \u{bd}-\u{bd} {}",
+                &OPERA[at..],
+                &OPERA[..at]
+            ),
         ];
+        let mut pages = String::new();
         for input in &inputs {
-            assert_same(&registry, &Pgn, input, None);
-            assert_same(&registry, &Fen, input, None);
+            pages.push_str(&graph_html(&registry, &Pgn, input, None));
+            pages.push('\0');
+            pages.push_str(&graph_html(&registry, &Fen, input, None));
+            pages.push('\0');
         }
+        pins.pin(format!("cut-{at}"), pages);
     }
+    pins.check();
 }
 
 /// Every graph the chess dialects make matches the `chess@1` schema, and
@@ -360,8 +440,7 @@ fn chess_graphs_match_the_schema() {
             Some((&asked, &receipts)),
         )
         .expect("lowers");
-        let basis =
-            pipeline::workspace_basis([("input", liminal_id::ContentHash::of(text.as_bytes()))]);
+        let basis = pipeline::workspace_basis([("input", ContentHash::of(text.as_bytes()))]);
         let resolved = pipeline::resolve(dialect, "input", &lowered.hir, &basis).expect("resolves");
         let view = GraphView::new(&resolved.graph).expect("views");
         let problems = check(&view, registry.schemas());
