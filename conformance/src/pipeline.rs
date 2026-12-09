@@ -794,10 +794,10 @@ pub fn read_trace_file(path: &Utf8Path) -> anyhow::Result<String> {
 /// requested profile (an empty measurement is meaningless and fails loudly).
 /// C1 and C8 of ADR-0028 run this on `heldout/v1`, and only there: a run on
 /// a dir above the locked corpus, such as `conformance/corpora`, refuses
-/// before it lists it ([`corpus_traces`], AM-S0.4). Whether a trace is locked
-/// is still decided per trace ([`trace_lock`]), as defense in depth. An error about a locked trace names it by position only and
-/// withholds the detail (see [`trace_error`]), and its replay workspace is
-/// named by that position and never retained ([`ReplayScratch::Locked`]).
+/// before it lists it (`corpus_traces`, AM-S0.4). Whether a trace is locked
+/// is still decided per trace (`trace_lock`), as defense in depth. An error about a locked trace names it by position only and
+/// withholds the detail (see `trace_error`), and its replay workspace is
+/// named by that position and never retained (`ReplayScratch::Locked`).
 /// An empty measurement names a locked `corpus_dir` by its label.
 pub fn run(
     corpus_dir: &Utf8Path,
