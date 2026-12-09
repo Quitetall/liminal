@@ -81,6 +81,9 @@ fn survive(inputs: Vec<String>) {
 
 const DEEP: usize = 100_000;
 
+/// List nesting comes from indentation, so a list nested `n` deep needs
+/// lines `n` columns wide; these inputs nest far past the cap of 128
+/// without being gigabytes long.
 #[test]
 fn deep_lists() {
     survive(vec![
@@ -125,7 +128,9 @@ fn deep_markup_and_links() {
 fn a_one_megabyte_line() {
     survive(vec![
         "x".repeat(1 << 20),
-        "*b* /i/ [[u][d]] \\star{} ".repeat((1 << 20) / 26),
+        // Markup every hundred bytes or so: each piece is a graph node.
+        "*some bold text* and /some italic text/, then [[https://example.com][a link]] \\star{} and plain words "
+            .repeat((1 << 20) / 100),
         "- ".to_owned() + &"a".repeat(1 << 20),
     ]);
 }

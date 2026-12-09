@@ -18,8 +18,7 @@
 //!
 //! Each paragraph and heading is read back as it was written, and a loss
 //! is reported when its markup reads back differently: Org cannot write
-//! every graph, for instance markup inside a word or directly inside other
-//! markup.
+//! every graph, for instance markup inside a word.
 
 use std::fmt::Write as _;
 
@@ -838,7 +837,7 @@ impl<'v> Writer<'_, '_> {
         if lost.is_empty() {
             self.out.lose(
                 owner,
-                "this text's markup reads back differently in Org, for instance markup inside a word or directly inside other markup",
+                "this text's markup reads back differently in Org, for instance markup inside a word",
             );
         }
         for (node, note) in lost {
