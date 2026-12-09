@@ -743,7 +743,7 @@ pub(crate) mod tests {
         let graph = sample("a.md");
         let view = GraphView::new(&graph).unwrap();
         let document = view.document_at("a.md").unwrap();
-        let kinds: Vec<&str> = document.children().map(|c| c.kind()).collect();
+        let kinds: Vec<&str> = document.children().map(super::NodeRef::kind).collect();
         assert_eq!(kinds, ["paragraph", "code-block", "pos", "eval", "eval"]);
         let paragraph = document.children().next().unwrap();
         assert_eq!(paragraph.text(), "a b");

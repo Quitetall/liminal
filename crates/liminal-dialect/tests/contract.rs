@@ -196,7 +196,9 @@ impl Emitter for ToyEmitter {
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
         for block in out.content_children(document) {
             if let Some((name, text)) = out.region_text(block) {
-                out.text.push_str(&format!(">{name} {text}\n"));
+                for part in [">", name, " ", text, "\n"] {
+                    out.text.push_str(part);
+                }
             } else {
                 out.text.push_str(block.str_attr("label").unwrap_or(""));
                 out.text.push('\n');

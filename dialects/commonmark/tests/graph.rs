@@ -16,7 +16,8 @@ use serde::Deserialize;
 struct Example {
     markdown: String,
     html: String,
-    example: u32,
+    #[serde(rename = "example")]
+    number: u32,
 }
 
 fn examples() -> Vec<Example> {
@@ -48,18 +49,18 @@ fn every_spec_example_renders_to_the_spec_html_through_the_graph() {
     let mut details = Vec::new();
     for example in &examples {
         let rendered = graph_html(&registry, &example.markdown);
-        assert!(!rendered.fallback_used, "example {}", example.example);
+        assert!(!rendered.fallback_used, "example {}", example.number);
         assert!(
             rendered.unrendered.is_empty(),
             "example {}: {:?}",
-            example.example,
+            example.number,
             rendered.unrendered
         );
         if rendered.html != example.html {
-            failed.push(example.example);
+            failed.push(example.number);
             details.push(format!(
                 "example {}\n--- markdown\n{:?}\n--- expected\n{:?}\n--- actual\n{:?}\n",
-                example.example, example.markdown, example.html, rendered.html
+                example.number, example.markdown, example.html, rendered.html
             ));
         }
     }
@@ -91,7 +92,7 @@ fn every_spec_graph_matches_the_prose_schema() {
         assert!(
             problems.is_empty(),
             "example {}: {problems:?}",
-            example.example
+            example.number
         );
     }
 }

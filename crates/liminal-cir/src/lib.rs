@@ -2443,10 +2443,13 @@ mod resolve_bounds {
         let mut items = vec![item(0, node("list"), &[], &(1..=width).collect::<Vec<_>>())];
         items.extend((1..=width).map(|id| item(id, node("item"), &[], &[])));
         let (hir, basis) = document("wide.md", items, &[0]);
+        // About a second in an unloaded debug build; the old quadratic
+        // contains index took minutes. The bound leaves room for a busy
+        // machine running other tests at the same time.
         let started = std::time::Instant::now();
         let resolved = resolve(&hir, &basis).unwrap();
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
+            started.elapsed() < std::time::Duration::from_secs(10),
             "{:?}",
             started.elapsed()
         );
