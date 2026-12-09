@@ -346,7 +346,7 @@ struct PageInfo {
 
 /// The documents, other than `except`, that are parents of the shared node
 /// `node`.
-fn other_documents<'v>(node: NodeRef<'v>, except: Option<NodeId>) -> Vec<NodeRef<'v>> {
+fn other_documents(node: NodeRef<'_>, except: Option<NodeId>) -> Vec<NodeRef<'_>> {
     node.parents()
         .filter(|parent| parent.is(reserved::DOCUMENT) && Some(parent.id()) != except)
         .collect()
