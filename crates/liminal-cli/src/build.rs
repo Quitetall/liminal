@@ -101,7 +101,10 @@ fn lexical(path: &Utf8Path) -> Result<Vec<String>> {
             Component::RootDir => parts.push("/".to_owned()),
             Component::CurDir => {}
             Component::ParentDir => {
-                if parts.last().is_some_and(|last| last != "/" && !last.ends_with(':')) {
+                if parts
+                    .last()
+                    .is_some_and(|last| last != "/" && !last.ends_with(':'))
+                {
                     parts.pop();
                 }
             }
@@ -358,11 +361,9 @@ fn page_link(
     pages: &BTreeMap<String, PageInfo>,
 ) {
     let name = document.str_attr(reserved::PATH).unwrap_or("");
-    let (target, title) = pages
-        .get(name)
-        .map_or((page_path(name), name), |info| {
-            (info.page.clone(), info.title.as_str())
-        });
+    let (target, title) = pages.get(name).map_or((page_path(name), name), |info| {
+        (info.page.clone(), info.title.as_str())
+    });
     out.push_str("<a href=\"");
     escape_html(&relative_url(from, &target), out);
     out.push_str("\">");
@@ -468,7 +469,9 @@ fn page_sections(
         })
         .collect();
     if !shared.is_empty() {
-        out.push_str("<section class=\"liminal-shared\">\n<h2>Shared with other pages</h2>\n<ul>\n");
+        out.push_str(
+            "<section class=\"liminal-shared\">\n<h2>Shared with other pages</h2>\n<ul>\n",
+        );
         for (node, others) in &shared {
             shared_item(out, &info.page, *node, others, pages);
         }
@@ -571,8 +574,14 @@ fn resolve_page(
         asked.extend(requests.iter().map(|request| request.id.clone()));
     }
     let answered = requests.as_deref().zip(receipts);
-    let lowered = pipeline::lower(registry, source.dialect, &source.name, &source.text, answered)
-        .with_context(|| format!("lower {display}"))?;
+    let lowered = pipeline::lower(
+        registry,
+        source.dialect,
+        &source.name,
+        &source.text,
+        answered,
+    )
+    .with_context(|| format!("lower {display}"))?;
     for diagnostic in &lowered.diagnostics {
         diagnostics.push(format!(
             "{}: {}",
@@ -659,10 +668,7 @@ fn find_links(
             Local::File(name) if assets.contains(name.as_str()) => {}
             Local::File(name) if by_name.contains_key(name.as_str()) => {
                 let target = liminal_cir::document_node_id(SourceId::from_name(&name));
-                let provenance = node
-                    .provenance()
-                    .or_else(|| document.provenance())
-                    .cloned();
+                let provenance = node.provenance().or_else(|| document.provenance()).cloned();
                 if let Some(provenance) = provenance {
                     found.push(LinkOutcome::To {
                         link: node.id(),
@@ -731,11 +737,12 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         }
     }
 
-    let basis = pipeline::workspace_basis(
-        sources
-            .iter()
-            .map(|source| (source.name.as_str(), ContentHash::of(source.text.as_bytes()))),
-    );
+    let basis = pipeline::workspace_basis(sources.iter().map(|source| {
+        (
+            source.name.as_str(),
+            ContentHash::of(source.text.as_bytes()),
+        )
+    }));
     let mut graphs = Vec::with_capacity(sources.len());
     let mut tree_html = Vec::with_capacity(sources.len());
     let mut asked = BTreeSet::new();
@@ -839,16 +846,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         };
         let body = match tree {
             Some(html) => html.clone(),
-            None => {
-                render_document(
-                    &registry,
-                    document,
-                    Links::Site {
-                        page: &source.page,
-                    },
-                )
-                .html
-            }
+            None => render_document(&registry, document, Links::Site { page: &source.page }).html,
         };
         let mut html = String::new();
         frame_start(&mut html, &source.page, &info.title);
@@ -922,7 +920,11 @@ mod tests {
             "#top",
             "?q=1",
         ] {
-            assert_eq!(local_target("a.md", destination), Local::Elsewhere, "{destination}");
+            assert_eq!(
+                local_target("a.md", destination),
+                Local::Elsewhere,
+                "{destination}"
+            );
         }
     }
 
@@ -930,9 +932,18 @@ mod tests {
     fn local_paths_resolve_against_the_page_directory() {
         let file = |s: &str| Local::File(s.to_owned());
         assert_eq!(local_target("notes/a.md", "b.md"), file("notes/b.md"));
-        assert_eq!(local_target("notes/a.md", "../index.md#x"), file("index.md"));
-        assert_eq!(local_target("notes/a.md", "/games/g.pgn?x"), file("games/g.pgn"));
-        assert_eq!(local_target("notes/a.md", "./c%20d.md"), file("notes/c d.md"));
+        assert_eq!(
+            local_target("notes/a.md", "../index.md#x"),
+            file("index.md")
+        );
+        assert_eq!(
+            local_target("notes/a.md", "/games/g.pgn?x"),
+            file("games/g.pgn")
+        );
+        assert_eq!(
+            local_target("notes/a.md", "./c%20d.md"),
+            file("notes/c d.md")
+        );
         assert_eq!(local_target("a.md", "x/../y.md"), file("y.md"));
         assert_eq!(local_target("notes/a.md", "../../up.md"), Local::Outside);
         assert_eq!(local_target("a.md", "/"), Local::Outside);
@@ -963,6 +974,9 @@ mod tests {
             out_within_root(root, Utf8Path::new("/w/site/./out/x/..")).unwrap(),
             Some("out".to_owned())
         );
-        assert_eq!(out_within_root(root, Utf8Path::new("/w/other")).unwrap(), None);
+        assert_eq!(
+            out_within_root(root, Utf8Path::new("/w/other")).unwrap(),
+            None
+        );
     }
 }
