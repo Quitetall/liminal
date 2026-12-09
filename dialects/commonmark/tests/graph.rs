@@ -30,8 +30,13 @@ fn registry() -> Registry {
 }
 
 fn graph_html(registry: &Registry, markdown: &str) -> liminal_dialect::html::Rendered {
-    pipeline::html(registry, &liminal_commonmark::CommonMark, "example.md", markdown)
-        .unwrap_or_else(|error| panic!("{error} for {markdown:?}"))
+    pipeline::html(
+        registry,
+        &liminal_commonmark::CommonMark,
+        "example.md",
+        markdown,
+    )
+    .unwrap_or_else(|error| panic!("{error} for {markdown:?}"))
 }
 
 #[test]
@@ -83,7 +88,11 @@ fn every_spec_graph_matches_the_prose_schema() {
         .unwrap();
         let view = GraphView::new(&resolved.graph).unwrap();
         let problems = check(&view, &[&PROSE]);
-        assert!(problems.is_empty(), "example {}: {problems:?}", example.example);
+        assert!(
+            problems.is_empty(),
+            "example {}: {problems:?}",
+            example.example
+        );
     }
 }
 

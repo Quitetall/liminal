@@ -346,7 +346,10 @@ mod tests {
 
     #[test]
     fn a_shared_node_has_a_parent_in_each_document() {
-        let merged = merge(basis(&["a.md", "b.md"]), vec![sample("a.md"), sample("b.md")]);
+        let merged = merge(
+            basis(&["a.md", "b.md"]),
+            vec![sample("a.md"), sample("b.md")],
+        );
         assert_eq!(merged.conflicts, []);
         let view = GraphView::new(&merged.graph).unwrap();
         assert_eq!(view.documents().len(), 2);

@@ -2477,7 +2477,12 @@ mod resolve_bounds {
             let items = vec![
                 item(0, node("game"), &[], &[]),
                 item(1, node("chess.position"), &attributes, &[]),
-                item(2, node("named"), &[("id", HirValue::String("x".into()))], &[]),
+                item(
+                    2,
+                    node("named"),
+                    &[("id", HirValue::String("x".into()))],
+                    &[],
+                ),
             ];
             let (hir, basis) = document(name, items, &[0, 1, 2]);
             resolve(&hir, &basis).unwrap().graph
@@ -2526,6 +2531,9 @@ mod resolve_bounds {
         let PayloadRef::Text(text) = &document.payload else {
             unreachable!()
         };
-        assert!(text.contains("\"liminal.path\":{\"string\":\"dag.md\"}"), "{text}");
+        assert!(
+            text.contains("\"liminal.path\":{\"string\":\"dag.md\"}"),
+            "{text}"
+        );
     }
 }

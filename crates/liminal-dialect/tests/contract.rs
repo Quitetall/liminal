@@ -440,7 +440,10 @@ fn convert_reports_coverage_and_emitter_losses() {
         what,
         [
             ("toy.block".to_owned(), LossWhat::Attribute("extra".into())),
-            ("toy.block".to_owned(), LossWhat::Note("cannot write lossy".into())),
+            (
+                "toy.block".to_owned(),
+                LossWhat::Note("cannot write lossy".into())
+            ),
             ("toy.block".to_owned(), LossWhat::Attribute("extra".into())),
             ("toy.block".to_owned(), LossWhat::Attribute("extra".into())),
         ]

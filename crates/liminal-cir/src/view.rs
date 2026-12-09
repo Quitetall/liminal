@@ -631,8 +631,8 @@ pub(crate) mod tests {
 
     use liminal_graph::{NodeFlags, PayloadRef, Relation, RelationFlags, Target};
     use liminal_hir::{
-        HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue, SourceBasis,
-        SourceRange, reserved,
+        HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue, SourceBasis, SourceRange,
+        reserved,
     };
     use liminal_id::{ContentHash, JurisdictionKey, PathId, RevisionId, SourceId, TransactionId};
     use liminal_revision::{BasisComponent, BasisPerspective, WorkspaceBasis};
@@ -640,7 +640,12 @@ pub(crate) mod tests {
     use super::{GraphView, ViewError};
     use crate::{DerivedGraph, ResolveOptions, kind_id, resolve_with};
 
-    fn item(id: u32, kind: HirItemKind, attributes: &[(&str, HirValue)], children: &[u32]) -> HirItem {
+    fn item(
+        id: u32,
+        kind: HirItemKind,
+        attributes: &[(&str, HirValue)],
+        children: &[u32],
+    ) -> HirItem {
         HirItem {
             id: HirId(id),
             range: SourceRange {
