@@ -4,8 +4,10 @@
 //! Recovery: a closer of the wrong type ends every open container up to
 //! one it matches, text that cannot start a value is skipped, and a missing
 //! `,` or `:` is reported and assumed. A string ends at the end of its line
-//! if it is not closed before. Text after the top-level value is reported
-//! and ignored.
+//! if it is not closed before. A comment (`//` to the end of the line, or
+//! `/*` to the next `*/` or the end of the text) is reported and skipped
+//! whole, wherever whitespace may stand. Text after the top-level value is
+//! reported and ignored.
 
 use std::ops::Range;
 
@@ -66,7 +68,7 @@ fn is_structural(b: u8) -> bool {
 
 /// Whether `lexeme` is a number as RFC 8259 writes them:
 /// `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`.
-fn valid_number(lexeme: &str) -> bool {
+pub(crate) fn valid_number(lexeme: &str) -> bool {
     let b = lexeme.as_bytes();
     let mut i = 0;
     let digits = |i: &mut usize| {
@@ -113,10 +115,51 @@ impl Parser<'_> {
         self.b.get(self.pos).copied()
     }
 
+    /// Skip whitespace and comments; each comment is reported.
     fn skip_ws(&mut self) {
-        while self.peek().is_some_and(is_ws) {
-            self.pos += 1;
+        loop {
+            while self.peek().is_some_and(is_ws) {
+                self.pos += 1;
+            }
+            if !self.comment() {
+                return;
+            }
         }
+    }
+
+    /// Whether a comment starts at `pos`.
+    fn at_comment(&self) -> bool {
+        self.peek() == Some(b'/') && matches!(self.b.get(self.pos + 1), Some(b'/' | b'*'))
+    }
+
+    /// Skip a comment at `pos` and report it. Whether there was one.
+    fn comment(&mut self) -> bool {
+        if !self.at_comment() {
+            return false;
+        }
+        let start = self.pos;
+        let closed = if self.b[start + 1] == b'/' {
+            let end = self.s[start..]
+                .find(['\n', '\r'])
+                .map_or(self.b.len(), |at| start + at);
+            self.pos = end;
+            true
+        } else if let Some(at) = self.s[start + 2..].find("*/") {
+            self.pos = start + 2 + at + 2;
+            true
+        } else {
+            self.pos = self.b.len();
+            false
+        };
+        self.report(
+            start..self.pos,
+            if closed {
+                "comments are not JSON; this comment is skipped"
+            } else {
+                "comments are not JSON; this comment is not closed, so the rest of the text is skipped"
+            },
+        );
+        true
     }
 
     fn report(&mut self, range: Range<usize>, message: &str) {
@@ -151,13 +194,14 @@ impl Parser<'_> {
         }
     }
 
-    /// Skip a run of text that cannot start a value.
+    /// Skip a run of text that cannot start a value. The run stops before
+    /// a comment, which is skipped on its own.
     fn junk(&mut self) {
         let start = self.pos;
         if self.peek() == Some(b':') {
             self.pos += 1;
         } else {
-            while !self.at_end() && !is_structural(self.b[self.pos]) {
+            while !self.at_end() && !is_structural(self.b[self.pos]) && !self.at_comment() {
                 self.pos += self.char_len();
             }
             if self.pos == start {
@@ -173,6 +217,17 @@ impl Parser<'_> {
         let start = self.pos;
         let mut depth = 0usize;
         while let Some(b) = self.peek() {
+            if self.at_comment() {
+                // Brackets in a comment do not count; the comment stays in
+                // the text.
+                let end = if self.b[self.pos + 1] == b'/' {
+                    self.s[self.pos..].find(['\n', '\r'])
+                } else {
+                    self.s[self.pos + 2..].find("*/").map(|at| at + 4)
+                };
+                self.pos = end.map_or(self.b.len(), |at| self.pos + at);
+                continue;
+            }
             match b {
                 b'"' => {
                     self.pos += 1;
@@ -419,7 +474,9 @@ impl Parser<'_> {
             }
         }
         Node {
-            kind: Kind::Array,
+            kind: Kind::Array {
+                columns: Vec::new(),
+            },
             span: start..self.pos,
             children,
         }
@@ -450,7 +507,13 @@ impl Parser<'_> {
                     continue;
                 }
                 Some(b'"') => children.push(self.member(open)),
-                Some(_) => self.bad_member(open),
+                Some(_) => {
+                    // Skipped text is not a member, so no comma is owed
+                    // after it.
+                    if !self.bad_member(open) {
+                        continue;
+                    }
+                }
             }
             self.skip_ws();
             match self.peek() {
@@ -476,25 +539,35 @@ impl Parser<'_> {
         }
     }
 
-    /// A member whose name is not a string: the name, and the colon and
-    /// value after it if there are, are skipped.
-    fn bad_member(&mut self, open: usize) {
+    /// Text in an object where a member name should be, which is not a
+    /// string. If a colon follows, it was a member with a name that is not
+    /// a string: the name, colon and value are skipped and reported, and
+    /// this returns true. Otherwise only the text is skipped, reported as
+    /// what it is, and this returns false.
+    fn bad_member(&mut self, open: usize) -> bool {
         let at = self.pos;
+        let name = self.value(open);
+        if name.is_none() && self.pos == at {
+            self.junk();
+        }
+        let end = self.pos;
+        self.skip_ws();
+        if self.peek() != Some(b':') {
+            if name.is_some() {
+                self.report(at..end, "a value without a member name is skipped");
+            }
+            return false;
+        }
+        self.pos += 1;
+        self.skip_ws();
+        if !matches!(self.peek(), None | Some(b',' | b'}' | b']')) {
+            let _ = self.value(open);
+        }
         self.report(
-            at..at + 1,
+            at..self.pos,
             "a member name must be a string; this member is skipped",
         );
-        if self.value(open).is_none() && self.pos == at {
-            self.pos += self.char_len();
-        }
-        self.skip_ws();
-        if self.peek() == Some(b':') {
-            self.pos += 1;
-            self.skip_ws();
-            if !matches!(self.peek(), None | Some(b',' | b'}' | b']')) {
-                let _ = self.value(open);
-            }
-        }
+        true
     }
 
     /// A member starting at the `"` of its key.

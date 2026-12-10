@@ -1,13 +1,16 @@
 //! HTML for the `data@1` graph.
 //!
-//! An array of objects that all have the same keys, in the same order, and
-//! only scalar values is a `<table>` with the keys as its header. Any other
-//! object is a `<dl>` of keys and values, any other array an `<ol>`. A
-//! scalar at the top of a document is a paragraph.
+//! An array of objects with only scalar values is a `<table>` when each
+//! row's keys, in order, are a prefix of one column list: the array's
+//! `columns` (a CSV header), then the keys of its rows in order of first
+//! use. A short row gets empty cells. Any other object is a `<dl>` of keys
+//! and values, any other array an `<ol>`. A scalar at the top of a document
+//! is a paragraph.
 
 use liminal_dialect::html::{HtmlBackend, Page};
 use liminal_dialect::view::NodeRef;
 
+use crate::emit::columns;
 use crate::kinds::{ARRAY, BOOL, MEMBER, NULL, NUMBER, OBJECT, STRING};
 
 /// Renders `data@1` nodes.
@@ -42,17 +45,17 @@ fn flat_keys<'v>(page: &Page<'_>, object: NodeRef<'v>) -> Option<Vec<&'v str>> {
 
 /// The column keys if `array` renders as a table.
 fn table_keys<'v>(page: &Page<'_>, array: NodeRef<'v>) -> Option<Vec<&'v str>> {
-    let rows = page.content_children(array);
-    let first = flat_keys(page, *rows.first()?)?;
-    if first.is_empty() {
-        return None;
-    }
-    for row in &rows[1..] {
-        if flat_keys(page, *row)? != first {
-            return None;
+    let mut keys = columns(array);
+    for row in page.content_children(array) {
+        for (index, key) in flat_keys(page, row)?.into_iter().enumerate() {
+            match keys.get(index) {
+                Some(column) if *column == key => {}
+                Some(_) => return None,
+                None => keys.push(key),
+            }
         }
     }
-    Some(first)
+    (!keys.is_empty()).then_some(keys)
 }
 
 /// Write a member's value, or nothing if it has none.
@@ -72,10 +75,14 @@ fn table(page: &mut Page<'_>, array: NodeRef<'_>, keys: &[&str]) {
     page.out.push_str("</tr>\n</thead>\n<tbody>\n");
     for row in page.content_children(array) {
         page.out.push_str("<tr>");
-        for member in page.content_children(row) {
+        let members = page.content_children(row);
+        for member in &members {
             page.out.push_str("<td>");
-            member_value(page, member);
+            member_value(page, *member);
             page.out.push_str("</td>");
+        }
+        for _ in members.len()..keys.len() {
+            page.out.push_str("<td></td>");
         }
         page.out.push_str("</tr>\n");
     }

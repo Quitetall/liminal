@@ -104,20 +104,21 @@ fn deep_nesting() {
 
 #[test]
 fn deep_nesting_is_read_as_text_once() {
-    let text = "[".repeat(100_000);
-    let messages: Vec<String> = Json
-        .parse(&text)
-        .diagnostics()
-        .into_iter()
-        .map(|d| d.message)
-        .collect();
+    let nesting = |text: &str| {
+        Json.parse(text)
+            .diagnostics()
+            .into_iter()
+            .filter(|d| d.message == liminal_dialect::limits::NESTING_MESSAGE)
+            .count()
+    };
+    assert_eq!(nesting(&("[".repeat(100_000) + &"]".repeat(100_000))), 1);
     assert_eq!(
-        messages
-            .iter()
-            .filter(|m| m.as_str() == liminal_dialect::limits::NESTING_MESSAGE)
-            .count(),
+        nesting(&("{\"a\":".repeat(50_000) + "1" + &"}".repeat(50_000))),
         1
     );
+    // Unclosed, the 128 open arrays are reported first, and the cap keeps
+    // the first problems in source order.
+    assert_eq!(nesting(&"[".repeat(100_000)), 0);
 }
 
 #[test]
