@@ -367,7 +367,7 @@ fn canonical_output_is_refused_when_reading_lost_something() {
                 b"* L1\n****** L6\n******* L7\n******** L8 child of L7\n",
             ),
             ("q.md", (">".repeat(130) + " x\n").as_bytes()),
-            ("a.org", b"a ~e\nf~ g\n"),
+            ("a.org", b"a ~e\n+f~ g\n"),
         ],
     );
     for (file, says) in [

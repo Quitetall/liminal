@@ -136,11 +136,18 @@ fn a_relative_destination_is_written_as_a_file_link() {
         assert_eq!(org, expected, "{source:?}");
         assert_eq!(losses, Vec::<String>::new(), "{source:?}");
     }
-    // A destination that Org would read differently is a loss.
-    for source in ["[x](file:b.md)", "[x](docs/a.md::b)"] {
+    // A destination that Org would read differently is a loss, and the
+    // loss names the reason.
+    for (source, says) in [
+        ("[x](file:b.md)", "reads back without `file:`"),
+        ("[x](docs/a.md::b)", "`::` starts a search"),
+        ("[x](~x)", "a leading `~` names a home directory"),
+    ] {
         let (org, losses) = md_to_org(source);
         assert!(
-            losses.iter().any(|loss| loss.starts_with("link: ")),
+            losses
+                .iter()
+                .any(|loss| loss.starts_with("link: ") && loss.contains(says)),
             "{source:?}: {losses:?}\n{org}"
         );
     }

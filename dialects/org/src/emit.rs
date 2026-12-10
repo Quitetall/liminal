@@ -479,6 +479,10 @@ fn link_loss(destination: &str, target: &str) -> Option<&'static str> {
         Some(
             "Org reads a `file:` link to a relative path as that path, so this destination reads back without `file:`",
         )
+    } else if destination.starts_with('~') {
+        Some(
+            "Org reads a relative destination as a search unless it is written as a `file:` link, where a leading `~` names a home directory, so this destination does not read back",
+        )
     } else {
         Some(
             "Org reads a relative destination as a search unless it is written as a `file:` link, where `::` starts a search, so this destination does not read back",
