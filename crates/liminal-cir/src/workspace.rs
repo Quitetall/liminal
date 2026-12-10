@@ -7,6 +7,7 @@
 //! every document that reaches it, so [`merge`] makes it one node with a
 //! `contains` parent in each of those documents.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use liminal_graph::{Node, NodeFlags, PayloadRef, Relation, RelationFlags, Target};
@@ -113,7 +114,7 @@ pub fn workspace_relation_id(kind: &str, source: NodeId, target: NodeId) -> Rela
 /// two node ids, so a [`crate::view::GraphView`] can read it.
 ///
 /// Each call moves the relations after the new one; to add many, use
-/// [`add_relations`].
+/// [`add_relations`]. [`relations_moved`] counts those moves.
 pub fn add_relation(
     graph: &mut DerivedGraph,
     kind: &str,
@@ -128,12 +129,25 @@ pub fn add_relation(
     else {
         return;
     };
+    MOVED.with(|moved| moved.set(moved.get() + (graph.relations.len() - at) as u64));
     graph
         .relations
         .insert(at, workspace_relation(kind, id, source, target));
     graph
         .provenance
         .insert(ProvenanceSubject::Relation(id), provenance);
+}
+
+thread_local! {
+    static MOVED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many relations [`add_relation`] has moved on this thread to make
+/// room for the ones it added. Tests read it to check that adding many
+/// relations does not cost a move of the rest for each one.
+#[must_use]
+pub fn relations_moved() -> u64 {
+    MOVED.with(Cell::get)
 }
 
 /// As [`add_relation`] for each `(source, target, provenance)` in turn, in
@@ -488,6 +502,8 @@ mod tests {
             add_relation(&mut one_by_one, reserved::LINKS_TO, from, to, provenance);
         }
         add_relation(&mut one_by_one, reserved::LINKS_TO, b, b, at(4));
+        assert!(relations_moved() > 0);
+        let moved = relations_moved();
         let mut at_once = graph;
         add_relations(&mut at_once, reserved::LINKS_TO, links.clone());
         add_relations(
@@ -496,5 +512,6 @@ mod tests {
             [(b, b, at(4)), (a, b, at(5))],
         );
         assert_eq!(at_once, one_by_one);
+        assert_eq!(relations_moved(), moved);
     }
 }
