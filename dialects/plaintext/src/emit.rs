@@ -4,7 +4,9 @@
 //! literals are written as they are and its line breaks as line endings.
 //! Any other block (a heading, a list item, a quote, a code block) is
 //! written as its text in a paragraph of its own; any other inline node is
-//! written as its text. Those kinds are reported as lost by the coverage
+//! written as its text. A node of a kind that is not `prose@1`'s, such as
+//! a data value, is a block too, so the texts of two values are not run
+//! together. Those kinds are reported as lost by the coverage
 //! check, so the emitter reports only what that check cannot see: a hard
 //! break, and paragraph content that does not read back as written. A
 //! `text@1` graph has no line ending, NUL or line-final space or tab in a
@@ -14,8 +16,8 @@
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, ITEM, LIST,
-    PARAGRAPH, SOFT_BREAK, THEMATIC_BREAK,
+    CODE, CODE_BLOCK, EMPH, HARD_BREAK, HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH,
+    SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::fold;
@@ -202,12 +204,14 @@ impl Emitter for TextEmitter {
                     writer.end(out);
                 }
                 THEMATIC_BREAK => writer.end(out),
-                PARAGRAPH | HEADING | LIST | ITEM | BLOCK_QUOTE => {
+                EMPH | STRONG | STRIKE | UNDERLINE | LINK | IMAGE => {
+                    stack.extend(out.content_children(node).into_iter().rev().map(Step::Node));
+                }
+                _ => {
                     writer.end(out);
                     stack.push(Step::End);
                     stack.extend(out.content_children(node).into_iter().rev().map(Step::Node));
                 }
-                _ => stack.extend(out.content_children(node).into_iter().rev().map(Step::Node)),
             }
         }
         writer.end(out);

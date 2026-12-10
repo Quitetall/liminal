@@ -312,3 +312,50 @@ proptest! {
         law(&registry, &source);
     }
 }
+
+/// A node of a kind text cannot carry and `prose@1` does not have, such as
+/// a data value, is written as a block: its text is a paragraph of its own,
+/// as CommonMark writes it, not run into its neighbours'.
+#[test]
+fn data_values_are_written_as_paragraphs() {
+    let mut registry = registry();
+    registry.register(&liminal_data::Csv);
+    registry.register(&liminal_data::Json);
+    let csv = "name,city\nAlice,Paris\nBob,Rome\n";
+    let (text, mut losses) = emit(&registry, &liminal_data::Csv, csv, &Text);
+    assert_eq!(text, "Alice\n\nParis\n\nBob\n\nRome\n");
+    losses.sort();
+    losses.dedup();
+    assert_eq!(
+        losses,
+        ["data.array", "data.member", "data.object", "data.string"]
+    );
+    let (commonmark, _) = emit(&registry, &liminal_data::Csv, csv, &CommonMark);
+    assert_eq!(commonmark, "Alice\n\nParis\n\nBob\n\nRome\n");
+    for (json, expected) in [
+        (r#"{"a":"x","b":"y"}"#, "x\n\ny\n"),
+        (r#"{"a": "x", "b": ["y", "z"]}"#, "x\n\ny\n\nz\n"),
+        (r#"["x"]"#, "x\n"),
+    ] {
+        let (text, losses) = emit(&registry, &liminal_data::Json, json, &Text);
+        assert_eq!(text, expected, "{json}");
+        assert!(!losses.is_empty(), "{json}");
+    }
+}
+
+/// Emphasis, strong emphasis, links and images stay inside their
+/// paragraph, written as their text.
+#[test]
+fn inline_prose_stays_in_its_paragraph() {
+    let registry = registry();
+    let (text, _) = emit(
+        &registry,
+        &CommonMark,
+        "a *b* **c** [d](e) ![f](g) `h` <i>j</i>\n\nPara two.\n",
+        &Text,
+    );
+    assert_eq!(text, "a b c d f h <i>j</i>\n\nPara two.\n");
+    let (text, losses) = emit(&registry, &CommonMark, "Para one.\n\nPara two.\n", &Text);
+    assert_eq!(text, "Para one.\n\nPara two.\n");
+    assert!(losses.is_empty(), "{losses:?}");
+}
