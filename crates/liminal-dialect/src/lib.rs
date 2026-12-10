@@ -834,12 +834,16 @@ mod lowering {
 
         pub(super) fn finish(self, source_len: u64) -> Result<HirDocument, HirError> {
             let Lowering {
-                items,
+                mut items,
                 mut annotations,
                 roots,
                 basis,
                 ..
             } = self;
+            // The document is held whole from here on, without the slack of
+            // the growing vectors.
+            items.shrink_to_fit();
+            annotations.shrink_to_fit();
             annotations.sort_by_key(|a| (a.range.start, a.range.end, a.kind, a.hir));
             let source_map = SourceMap {
                 basis: basis.clone(),

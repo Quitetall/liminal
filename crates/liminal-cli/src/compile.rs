@@ -36,6 +36,57 @@ pub struct Compiled {
     pub diagnostics: Vec<String>,
 }
 
+/// What `lim compile` writes, before it is written. A graph is serialized
+/// as it is written, so its JSON is never held whole.
+#[derive(Debug)]
+pub enum Output {
+    /// The bytes themselves.
+    Bytes(Vec<u8>),
+    /// A graph, checked, to be written as debug JSON v1.
+    Graph(Box<liminal_cir::DebugGraphV1>),
+}
+
+impl Output {
+    /// Write the output to `out`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `out` does.
+    pub fn write_to(&self, out: &mut dyn std::io::Write) -> std::io::Result<()> {
+        match self {
+            Self::Bytes(bytes) => out.write_all(bytes),
+            Self::Graph(graph) => liminal_cir::write_debug_v1(graph, out),
+        }
+    }
+
+    /// The output's bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a graph cannot be serialized.
+    pub fn into_bytes(self) -> Result<Vec<u8>> {
+        match self {
+            Self::Bytes(bytes) => Ok(bytes),
+            Self::Graph(graph) => {
+                let mut bytes = Vec::new();
+                liminal_cir::write_debug_v1(&graph, &mut bytes)?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+
+/// The result of compiling one file, with its output not yet written.
+#[derive(Debug)]
+pub struct Streamed {
+    /// The id of the dialect that read the file.
+    pub dialect: &'static str,
+    /// The requested output.
+    pub output: Output,
+    /// Problems the dialect found, as `path:line:column: message`.
+    pub diagnostics: Vec<String>,
+}
+
 /// Why `lim compile --to canonical` wrote nothing: reading the file
 /// reported problems, so the text was not read exactly as written, or the
 /// dialect's emitter cannot carry everything that was read. `lim` exits 2
@@ -302,6 +353,29 @@ pub fn compile_in(
     dialect: Option<&str>,
     receipts: Option<&Utf8Path>,
 ) -> Result<Compiled> {
+    let streamed = compile_streamed(workspace, path, target, dialect, receipts)?;
+    Ok(Compiled {
+        dialect: streamed.dialect,
+        output: streamed.output.into_bytes()?,
+        diagnostics: streamed.diagnostics,
+    })
+}
+
+/// As [`compile_in`], with the output not yet written: a graph is
+/// written as it is serialized (see [`Output::write_to`]). Each stage's
+/// data is dropped once the next is made, so the syntax tree, the Human IR
+/// and the graph are not all held at once.
+///
+/// # Errors
+///
+/// As [`compile_in`].
+pub fn compile_streamed(
+    workspace: &Utf8Path,
+    path: &Utf8Path,
+    target: CompileTarget,
+    dialect: Option<&str>,
+    receipts: Option<&Utf8Path>,
+) -> Result<Streamed> {
     let registry = dialects();
     let chosen = choose_dialect(&registry, path, dialect)?;
     let source = crate::source::read(path)?;
@@ -315,7 +389,7 @@ pub fn compile_in(
         .map(|receipts| answered(&registry, &*parsed, receipts))
         .transpose()?;
     let dialect_id = chosen.id();
-    let done = |output: Vec<u8>, diagnostics: Vec<String>| Compiled {
+    let done = |output: Output, diagnostics: Vec<String>| Streamed {
         dialect: dialect_id,
         output,
         diagnostics,
@@ -323,7 +397,10 @@ pub fn compile_in(
     let name = pipeline::source_name(workspace, path);
     let mut positions = Positions::new(source);
     match target {
-        CompileTarget::Canonical => return canonical(&registry, workspace, path, chosen, dialect),
+        CompileTarget::Canonical => {
+            let compiled = canonical(&registry, workspace, path, chosen, dialect)?;
+            return Ok(done(Output::Bytes(compiled.output), compiled.diagnostics));
+        }
         CompileTarget::Tree => {
             // The tree needs no Human IR; the regions in other dialects are
             // lowered only for what their dialects find wrong.
@@ -340,12 +417,20 @@ pub fn compile_in(
                     .iter()
                     .map(|diagnostic| describe(path, &mut positions, diagnostic)),
             );
-            return Ok(done(parsed.outline().into_bytes(), diagnostics));
+            return Ok(done(
+                Output::Bytes(parsed.outline().into_bytes()),
+                diagnostics,
+            ));
         }
         CompileTarget::Html | CompileTarget::Hir | CompileTarget::Graph => {}
     }
     let holder = JurisdictionKey::Path(PathId(name.clone().into()));
-    let lowered = pipeline::lower_parsed(
+    let pipeline::Lowered {
+        parsed,
+        hir,
+        diagnostics: read,
+        effects,
+    } = pipeline::lower_parsed(
         &registry,
         parsed,
         &name,
@@ -355,10 +440,9 @@ pub fn compile_in(
             .map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
     )
     .with_context(|| format!("lower {path}"))?;
+    drop(parsed);
     diagnostics.extend(
-        lowered
-            .diagnostics
-            .iter()
+        read.iter()
             .map(|diagnostic| describe(path, &mut positions, diagnostic)),
     );
     if target == CompileTarget::Html {
@@ -367,32 +451,32 @@ pub fn compile_in(
             let (_, outcome) = liminal_effect::Results::new(requests, receipts);
             report(path, outcome, &mut diagnostics);
         }
-        let rendered = pipeline::html_of(&registry, chosen, &name, source, &lowered.hir)
+        let rendered = pipeline::html_of(&registry, chosen, &name, source, hir)
             .with_context(|| format!("render {path}"))?;
-        return Ok(done(rendered.html.into_bytes(), diagnostics));
+        return Ok(done(Output::Bytes(rendered.html.into_bytes()), diagnostics));
     }
-    if let Some(outcome) = lowered.effects {
+    if let Some(outcome) = effects {
         report(path, outcome, &mut diagnostics);
     }
-    let hir = lowered.hir;
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;
         json.push(b'\n');
-        return Ok(done(json, diagnostics));
+        return Ok(done(Output::Bytes(json), diagnostics));
     }
     let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(bytes))]);
     let resolved = pipeline::resolve(chosen, &name, &hir, &basis)
         .with_context(|| format!("resolve {path}"))?;
+    drop(hir);
     let source_basis = pipeline::source_basis(&name, bytes);
-    let graph = liminal_cir::to_debug_v1(&resolved.graph, holder, source_basis);
-    let json = liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
     diagnostics.extend(
         resolved
             .diagnostics
             .iter()
             .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
     );
-    Ok(done(json, diagnostics))
+    let graph = liminal_cir::into_debug_v1(resolved.graph, holder, source_basis);
+    liminal_cir::check_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
+    Ok(done(Output::Graph(Box::new(graph)), diagnostics))
 }
 
 #[cfg(test)]

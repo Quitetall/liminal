@@ -281,7 +281,7 @@ fn run(args: Lim) -> ExitCode {
                 Target::Graph => liminal_cli::CompileTarget::Graph,
                 Target::Canonical => liminal_cli::CompileTarget::Canonical,
             };
-            match liminal_cli::compile_in(
+            match liminal_cli::compile_streamed(
                 &args.workspace,
                 &file,
                 target,
@@ -293,7 +293,8 @@ fn run(args: Lim) -> ExitCode {
                     for diagnostic in &compiled.diagnostics {
                         eprintln!("{diagnostic}");
                     }
-                    if std::io::stdout().write_all(&compiled.output).is_ok() {
+                    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+                    if compiled.output.write_to(&mut out).is_ok() && out.flush().is_ok() {
                         ExitCode::SUCCESS
                     } else {
                         ExitCode::from(1)

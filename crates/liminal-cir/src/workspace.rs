@@ -7,7 +7,7 @@
 //! every document that reaches it, so [`merge`] makes it one node with a
 //! `contains` parent in each of those documents.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use liminal_graph::{Node, NodeFlags, PayloadRef, Relation, RelationFlags, Target};
 use liminal_hir::{HirItemKind, HirReference};
@@ -111,6 +111,9 @@ pub fn workspace_relation_id(kind: &str, source: NodeId, target: NodeId) -> Rela
 /// relations sorted by id. A relation that is already there is left as it
 /// is. Its payload names its kind, as a relation construction between the
 /// two node ids, so a [`crate::view::GraphView`] can read it.
+///
+/// Each call moves the relations after the new one; to add many, use
+/// [`add_relations`].
 pub fn add_relation(
     graph: &mut DerivedGraph,
     kind: &str,
@@ -125,6 +128,46 @@ pub fn add_relation(
     else {
         return;
     };
+    graph
+        .relations
+        .insert(at, workspace_relation(kind, id, source, target));
+    graph
+        .provenance
+        .insert(ProvenanceSubject::Relation(id), provenance);
+}
+
+/// As [`add_relation`] for each `(source, target, provenance)` in turn, in
+/// one pass: the relations are sorted once, so adding n of them to m costs
+/// O((n + m) log(n + m)) rather than O(n m). The result is the same.
+pub fn add_relations(
+    graph: &mut DerivedGraph,
+    kind: &str,
+    links: impl IntoIterator<Item = (NodeId, NodeId, SourceProvenance)>,
+) {
+    let before = graph.relations.len();
+    let mut added = HashSet::new();
+    for (source, target, provenance) in links {
+        let id = workspace_relation_id(kind, source, target);
+        let there = graph.relations[..before]
+            .binary_search_by_key(&id, |relation| relation.id)
+            .is_ok();
+        if there || !added.insert(id) {
+            continue;
+        }
+        graph
+            .relations
+            .push(workspace_relation(kind, id, source, target));
+        graph
+            .provenance
+            .insert(ProvenanceSubject::Relation(id), provenance);
+    }
+    if graph.relations.len() > before {
+        graph.relations.sort_unstable_by_key(|relation| relation.id);
+    }
+}
+
+/// The relation [`add_relation`] adds.
+fn workspace_relation(kind: &str, id: RelationId, source: NodeId, target: NodeId) -> Relation {
     let payload = DerivedPayloadV1 {
         schema_version: 1,
         kind: HirItemKind::RelationConstruction {
@@ -135,22 +178,16 @@ pub fn add_relation(
         attributes: BTreeMap::new(),
     };
     let payload = serde_json::to_string(&payload).map_or(PayloadRef::None, PayloadRef::Text);
-    graph.relations.insert(
-        at,
-        Relation {
-            id,
-            source,
-            target: Target::Node(target),
-            kind: kind_id(kind),
-            payload,
-            revision: RevisionId(0),
-            flags: RelationFlags::default(),
-            requires: None,
-        },
-    );
-    graph
-        .provenance
-        .insert(ProvenanceSubject::Relation(id), provenance);
+    Relation {
+        id,
+        source,
+        target: Target::Node(target),
+        kind: kind_id(kind),
+        payload,
+        revision: RevisionId(0),
+        flags: RelationFlags::default(),
+        requires: None,
+    }
 }
 
 /// One source of a workspace graph.
@@ -291,12 +328,21 @@ pub fn validate_debug_graph_v2(value: &DebugGraphV2) -> Result<(), DebugJsonErro
 /// after checking it with [`validate_debug_graph_v2`].
 pub fn serialize_debug_v2(value: &DebugGraphV2) -> Result<Vec<u8>, String> {
     validate_debug_graph_v2(value).map_err(|error| error.to_string())?;
-    let mut canonical = value.clone();
-    canonical.sources.sort_by(|a, b| a.holder.cmp(&b.holder));
-    canonical.nodes.sort_by_key(|node| node.id);
-    canonical.relations.sort_by_key(|relation| relation.id);
-    canonical.provenance.sort_by_key(|entry| entry.subject);
-    let mut bytes = serde_json::to_vec_pretty(&canonical).map_err(|error| error.to_string())?;
+    let sorted = value.sources.is_sorted_by(|a, b| a.holder <= b.holder)
+        && value.nodes.is_sorted_by_key(|node| node.id)
+        && value.relations.is_sorted_by_key(|relation| relation.id)
+        && value.provenance.is_sorted_by_key(|entry| entry.subject);
+    let mut bytes = if sorted {
+        serde_json::to_vec_pretty(value)
+    } else {
+        let mut canonical = value.clone();
+        canonical.sources.sort_by(|a, b| a.holder.cmp(&b.holder));
+        canonical.nodes.sort_by_key(|node| node.id);
+        canonical.relations.sort_by_key(|relation| relation.id);
+        canonical.provenance.sort_by_key(|entry| entry.subject);
+        serde_json::to_vec_pretty(&canonical)
+    }
+    .map_err(|error| error.to_string())?;
     bytes.push(b'\n');
     Ok(bytes)
 }
@@ -419,5 +465,36 @@ mod tests {
         let mut dangling = debug;
         dangling.nodes.pop();
         assert!(validate_debug_graph_v2(&dangling).is_err());
+    }
+
+    #[test]
+    fn adding_relations_at_once_is_adding_them_one_by_one() {
+        let paths = ["a.md", "b.md"];
+        let graph = merge(basis(&paths), vec![sample("a.md"), sample("b.md")]).graph;
+        let a = crate::document_node_id(SourceId::from_name("a.md"));
+        let b = crate::document_node_id(SourceId::from_name("b.md"));
+        let at = |start: u64| SourceProvenance {
+            source: SourceId::from_name("a.md"),
+            content_hash: ContentHash::of(b"a.md"),
+            range: SourceRange {
+                start,
+                end: start + 1,
+            },
+            identity_grade: IdentityGrade::Anchored,
+        };
+        let links = [(a, b, at(0)), (b, a, at(1)), (a, b, at(2)), (a, a, at(3))];
+        let mut one_by_one = graph.clone();
+        for (from, to, provenance) in links.clone() {
+            add_relation(&mut one_by_one, reserved::LINKS_TO, from, to, provenance);
+        }
+        add_relation(&mut one_by_one, reserved::LINKS_TO, b, b, at(4));
+        let mut at_once = graph;
+        add_relations(&mut at_once, reserved::LINKS_TO, links.clone());
+        add_relations(
+            &mut at_once,
+            reserved::LINKS_TO,
+            [(b, b, at(4)), (a, b, at(5))],
+        );
+        assert_eq!(at_once, one_by_one);
     }
 }

@@ -616,3 +616,49 @@ fn diagnostics_of_an_embedded_region_are_listed() {
         )]
     );
 }
+
+/// Finding 80: link resolution is linear in the number of links. Four
+/// times the links take about four times as long to build and to compile
+/// to a graph, not sixteen times; the bound leaves room for a busy machine.
+#[test]
+fn time_grows_linearly_with_links() {
+    use std::time::{Duration, Instant};
+    let page = |links: usize| -> Utf8PathBuf {
+        let root = scratch(&format!("links-{links}"));
+        std::fs::write(root.join("g.md"), "# G\n").unwrap();
+        std::fs::write(
+            root.join("f.md"),
+            format!("# T\n\n{}", "word *x* [l](g.md) ".repeat(links)),
+        )
+        .unwrap();
+        root
+    };
+    let timed = |run: &dyn Fn()| -> Duration {
+        let start = Instant::now();
+        run();
+        start.elapsed()
+    };
+    let (small, large) = (page(5_000), page(20_000));
+    let build_time = |root: &Utf8Path| {
+        let out = root.with_extension("out");
+        timed(&|| {
+            build(root, &out);
+        })
+    };
+    let (one, four) = (build_time(&small), build_time(&large));
+    assert!(
+        four < one * 7,
+        "build: {one:?} for 5,000 links, {four:?} for 20,000"
+    );
+    let graph_time = |root: &Utf8Path| {
+        timed(&|| {
+            liminal_cli::compile_file(&root.join("f.md"), liminal_cli::CompileTarget::Graph, None)
+                .unwrap();
+        })
+    };
+    let (one, four) = (graph_time(&small), graph_time(&large));
+    assert!(
+        four < one * 7,
+        "compile --to graph: {one:?} for 5,000 links, {four:?} for 20,000"
+    );
+}

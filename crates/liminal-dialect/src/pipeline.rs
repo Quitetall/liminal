@@ -260,21 +260,25 @@ pub fn html_with(
     text: &str,
     receipts: Option<(&[Request], &[Receipt])>,
 ) -> Result<Rendered, PipelineError> {
-    let lowered = lower(registry, dialect, name, text, receipts).map_err(PipelineError::Lower)?;
-    html_of(registry, dialect, name, text, &lowered.hir)
+    let Lowered { parsed, hir, .. } =
+        lower(registry, dialect, name, text, receipts).map_err(PipelineError::Lower)?;
+    drop(parsed);
+    html_of(registry, dialect, name, text, hir)
 }
 
 /// HTML for `hir`, the Human IR of the source `text` called `name`, through
-/// its graph, with link destinations as written.
+/// its graph, with link destinations as written. The Human IR is dropped
+/// once the graph is made.
 pub fn html_of(
     registry: &Registry,
     dialect: &'static dyn Dialect,
     name: &str,
     text: &str,
-    hir: &HirDocument,
+    hir: HirDocument,
 ) -> Result<Rendered, PipelineError> {
     let basis = workspace_basis([(name, ContentHash::of(text.as_bytes()))]);
-    let resolved = resolve(dialect, name, hir, &basis).map_err(PipelineError::Resolve)?;
+    let resolved = resolve(dialect, name, &hir, &basis).map_err(PipelineError::Resolve)?;
+    drop(hir);
     let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
     let rendered = view.documents().next().map_or_else(
         || crate::html::Page::new(registry, Links::Verbatim).finish(),
