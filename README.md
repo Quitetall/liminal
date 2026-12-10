@@ -126,7 +126,7 @@ graph is not exactly what the file says.
 Some round trips are tested as laws (`crates/liminal-cli/tests/laws.rs` and
 each dialect's tests): CommonMark → graph → CommonMark renders the same HTML
 on all 652 specification examples; PGN and FEN are written back as their
-canonical text; CommonMark → Org → CommonMark keeps the HTML on the 458
+canonical text; CommonMark → Org → CommonMark keeps the HTML on the 464
 examples that lose nothing; CSV → JSON → CSV gives the canonical CSV; any
 plain text written as CommonMark renders the same.
 
@@ -143,9 +143,11 @@ lim build DIR --out SITE [--receipts FILE]
   links are not followed. A UTF-8 file is a page; any other file is copied as
   an asset.
 - Each page is written to `SITE/<path>.html` (the extension replaced). Links
-  between pages, such as `[notes](notes/opening.md)`, become
-  `liminal.links-to` relations and point at the target's `.html`. A link to a
-  missing local file is a diagnostic.
+  between pages, such as `[notes](notes/opening.md)` or, in Org,
+  `[[file:notes/opening.org][notes]]`, become `liminal.links-to` relations
+  and point at the target's `.html`. A link to a missing local file is a
+  diagnostic. Org heading links (`[[*Heading]]`, `file:PATH::search`) are
+  not resolved yet; see `dialects/org/README.md`.
 - A node shared across files, such as a chess position reached by a game in
   one file and a FEN record in another, is one node in the graph. Each page
   lists the other pages it shares nodes with, and its backlinks.

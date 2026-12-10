@@ -150,6 +150,31 @@ pub(crate) fn escape_target(target: &str, out: &mut String) {
     out.extend(std::iter::repeat_n('\\', 2 * run));
 }
 
+/// Whether a link target starts with a URI scheme or Org link type, such
+/// as `https:` or `file:`: a letter, then letters, digits, `+`, `-` or
+/// `.`, then `:`.
+pub(crate) fn has_scheme(target: &str) -> bool {
+    let b = target.as_bytes();
+    b.first().is_some_and(u8::is_ascii_alphabetic)
+        && b.iter()
+            .position(|&c| !(c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.')))
+            .is_some_and(|end| b[end] == b':')
+}
+
+/// The local path that Org's file link `target` names, if the subset
+/// reads it as one: `file:PATH`, where `PATH` is not empty, does not start
+/// with `/`, `~`, `#` or `*`, has no scheme of its own and holds no `::`
+/// search. Any other target, `file:` with an absolute path or a search
+/// included, is read as it is written.
+pub(crate) fn file_path(target: &str) -> Option<&str> {
+    let path = target.strip_prefix("file:")?;
+    (!path.is_empty()
+        && !path.starts_with(['/', '~', '#', '*'])
+        && !has_scheme(path)
+        && !path.contains("::"))
+    .then_some(path)
+}
+
 /// Percent-encode a link destination as CommonMark does. `%` itself is
 /// kept, so existing escapes survive, and encoding twice changes nothing.
 pub(crate) fn normalize_uri(s: &str) -> String {
@@ -424,10 +449,9 @@ impl<'a> Inlines<'a> {
                             self.subject.span(target),
                         )),
                     }
+                    let destination = normalize_uri(file_path(&raw).unwrap_or(&raw));
                     out.push(Node {
-                        kind: Kind::Link {
-                            destination: normalize_uri(&raw),
-                        },
+                        kind: Kind::Link { destination },
                         span: self.subject.span(at..stop),
                         children,
                     });
@@ -555,6 +579,14 @@ mod tests {
         assert_eq!(shape(&read("[[x]]")), "<a x>x</a>");
         assert_eq!(shape(&read("[[a\\]b]]")), "<a a%5Db>a]b</a>");
         assert_eq!(shape(&read("[[a]")), "[[a]");
+        assert_eq!(
+            shape(&read("[[file:a b.org]]")),
+            "<a a%20b.org>file:a b.org</a>"
+        );
+        assert_eq!(
+            shape(&read("[[file:a.org::x][y]] [[file:/a]] [[file:http://a]]")),
+            "<a file:a.org::x>y</a> <a file:/a>file:/a</a> <a file:http://a>file:http://a</a>"
+        );
         assert_eq!(
             shape(&read("\\star{}a\\star{} \\x{5B}\\x{5b}\\x{80} \\alpha")),
             "*a* [[\\x{80} \\alpha"

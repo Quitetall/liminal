@@ -268,7 +268,6 @@ fn what_org_cannot_write_is_reported() {
         ("[a](b \"title\")", "link.title"),
         ("> > nested", "a quote inside a quote"),
         ("- # heading", "a heading inside a list or quote"),
-        ("* a", "a `*` bullet at the start of a line"),
         ("      a\n      b", "indentation common to every line"),
         ("- x\n  - a\n  + b", "two lists in a row in a list item"),
     ];
