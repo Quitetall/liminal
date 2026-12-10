@@ -3,15 +3,18 @@
 //! The JSON emitter writes one value per document, indented by two spaces,
 //! one member or element per line, with a final line break. Strings are
 //! written with only the escapes JSON needs; numbers are written as their
-//! lexeme.
+//! lexeme when it is a number as RFC 8259 writes them, and otherwise as a
+//! string holding the lexeme, reported as lost. An array's `columns` (a
+//! CSV header no row fills) are not written, and reported as lost.
 //!
 //! The CSV emitter writes a table: a header of keys, then one record per
 //! row, with LF line endings. A field is quoted when it holds a comma, a
 //! quote or a line break, or when it is the only field of a record and
-//! empty. The columns are the keys of the rows in order of first use; a key
-//! a row has twice is two columns. Rows that do not all have the same keys,
-//! rows that are not objects and nested values are written as well as CSV
-//! allows and reported with a note.
+//! empty. The columns are the array's `columns`, then the keys of the rows
+//! in order of first use; a key a row has twice is two columns. Rows that
+//! lack a column, rows whose members are in a different order from the
+//! columns, rows that are not objects and nested values are written as well
+//! as CSV allows and reported with a note.
 //!
 //! Both accept any graph. A node of another schema is written as its text,
 //! as a string.
@@ -19,9 +22,11 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use liminal_dialect::HirValue;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 
+use crate::json::valid_number;
 use crate::kinds::{ARRAY, BOOL, MEMBER, NULL, NUMBER, OBJECT, STRING};
 
 const LITERAL: &str = "literal";
@@ -49,7 +54,7 @@ static JSON_COVERAGE: Coverage = Coverage {
 static CSV_COVERAGE: Coverage = Coverage {
     dialect: "csv@rfc4180",
     kinds: &[
-        covered(ARRAY, &[]),
+        covered(ARRAY, &["columns"]),
         covered(OBJECT, &[]),
         covered(MEMBER, &["key"]),
         covered(STRING, &[]),
@@ -70,6 +75,20 @@ pub struct CsvEmitter;
 
 /// The `csv@rfc4180` emitter.
 pub static CSV_EMITTER: CsvEmitter = CsvEmitter;
+
+/// An array's `columns` attribute: the CSV header it keeps.
+pub(crate) fn columns(array: NodeRef<'_>) -> Vec<&str> {
+    match array.attr("columns") {
+        Some(HirValue::List(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                HirValue::String(name) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
 
 /// Append `text` as a JSON string.
 fn string(text: &str, buf: &mut String) {
@@ -115,6 +134,12 @@ fn json(out: &mut Emission<'_>, buf: &mut String, node: NodeRef<'_>, indent: Opt
     match node.kind() {
         OBJECT | ARRAY => {
             let object = node.is(OBJECT);
+            if !object && !columns(node).is_empty() {
+                out.lose(
+                    node,
+                    "the header row is not written; JSON keeps only the keys of the rows",
+                );
+            }
             let children = out.content_children(node);
             let (open, close) = if object { ('{', '}') } else { ('[', ']') };
             buf.push(open);
@@ -154,7 +179,11 @@ fn json(out: &mut Emission<'_>, buf: &mut String, node: NodeRef<'_>, indent: Opt
         }
         STRING => string(node.own_literal().unwrap_or(""), buf),
         NUMBER => match node.own_literal() {
-            Some(lexeme) if !lexeme.is_empty() => buf.push_str(lexeme),
+            Some(lexeme) if valid_number(lexeme) => buf.push_str(lexeme),
+            Some(lexeme) if !lexeme.is_empty() => {
+                out.lose(node, "a number JSON cannot write is written as a string");
+                string(lexeme, buf);
+            }
             _ => {
                 out.lose(node, "a number with no text is written as null");
                 buf.push_str("null");
@@ -309,23 +338,27 @@ impl Emitter for CsvEmitter {
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
         let roots = out.content_children(document);
-        let (table, nodes) = match roots.as_slice() {
+        let (table, nodes, header) = match roots.as_slice() {
             [] => return,
-            [root] if root.is(ARRAY) => (*root, out.content_children(*root)),
+            [root] if root.is(ARRAY) => (*root, out.content_children(*root), columns(*root)),
             [first, ..] => {
                 out.lose(
                     *first,
                     "values that are not in one array are written as rows",
                 );
-                (*first, roots.clone())
+                (*first, roots.clone(), Vec::new())
             }
         };
         let rows: Vec<Vec<(String, String)>> = nodes.iter().map(|node| row(out, *node)).collect();
 
-        // Columns in order of first use; the n-th use of a key in a row is
-        // the n-th column with that key.
+        // The header the array keeps, then columns in order of first use;
+        // the n-th use of a key in a row is the n-th column with that key.
         let mut columns: Vec<&str> = Vec::new();
         let mut by_key: HashMap<&str, Vec<usize>> = HashMap::new();
+        for name in header {
+            by_key.entry(name).or_default().push(columns.len());
+            columns.push(name);
+        }
         let mut placed: Vec<Vec<usize>> = Vec::with_capacity(rows.len());
         for cells in &rows {
             let mut seen: HashMap<&str, usize> = HashMap::new();
@@ -342,14 +375,24 @@ impl Emitter for CsvEmitter {
             }
             placed.push(used);
         }
-        let uniform = rows.windows(2).all(|pair| {
-            pair[0].len() == pair[1].len() && pair[0].iter().zip(&pair[1]).all(|(a, b)| a.0 == b.0)
-        });
-        if !uniform {
+        // Each cell has its own column, so a row with fewer cells than
+        // there are columns lacks one.
+        if placed.iter().any(|used| used.len() < columns.len()) {
             out.lose(
                 table,
                 "the rows do not all have the same keys; missing cells are written empty",
             );
+        }
+        for (index, (used, node)) in placed.iter().zip(&nodes).enumerate() {
+            if used.windows(2).any(|pair| pair[0] > pair[1]) {
+                out.lose(
+                    *node,
+                    format!(
+                        "row {} has its members in a different order; they are written in column order",
+                        index + 1
+                    ),
+                );
+            }
         }
         if columns.is_empty() {
             if !rows.is_empty() {

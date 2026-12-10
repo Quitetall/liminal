@@ -75,7 +75,6 @@ const TABLES: &[&str] = &[
     "k,k,k\n1,2,3\n",
     "q,r\n\"a, b\",\"say \"\"hi\"\"\"\n\"line\nbreak\",\"cr\rhere\"\n",
     ",\n,\n",
-    "name\n",
     "",
     "é,ü\n\0,\t\n",
 ];
@@ -197,8 +196,8 @@ fn ragged_csv_rows_are_reported_and_keyed() {
     assert_eq!(
         diagnostics(&Csv, text),
         [
-            "this row has 3 cells and the header has 2",
-            "this row has 1 cells and the header has 2"
+            "this row has 3 cells and the header has 2; the extra cell is keyed \"column 3\"",
+            "this row has 1 cell and the header has 2"
         ]
     );
     let (json, losses) = emit(&Csv, text, &Json);
@@ -290,8 +289,9 @@ fn csv_field(text: &str, alone: bool) -> String {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// Any table of strings goes csv → json → csv and json → csv → json
-    /// without loss.
+    /// Any table of strings with rows goes csv → json → csv and json →
+    /// csv → json without loss. A header with no rows is its own canonical
+    /// CSV, and JSON cannot carry it.
     #[test]
     fn tables_round_trip((keys, rows) in table()) {
         let alone = keys.len() == 1;
@@ -303,10 +303,14 @@ proptest! {
         for row in &rows {
             csv.push_str(&line(row));
         }
-        csv_round_trip(&csv);
-        if !rows.is_empty() {
-            prop_assert_eq!(lossless(&Csv, &csv, &Csv), csv.clone());
+        prop_assert_eq!(lossless(&Csv, &csv, &Csv), csv.clone());
+        if rows.is_empty() {
+            let (json, losses) = emit(&Csv, &csv, &Json);
+            prop_assert_eq!(json, "[]\n");
+            prop_assert_eq!(losses.len(), 1);
+            return Ok(());
         }
+        csv_round_trip(&csv);
         let json = lossless(&Csv, &csv, &Json);
         json_round_trip(&json);
     }
