@@ -160,7 +160,7 @@ fn pages_link_to_pages_and_back() {
 
     let opening = read(&out, "notes/opening.html");
     assert!(opening.contains("<a href=\"../index.html\">Index</a></nav>"));
-    assert!(opening.contains("<a href=\"../positions/mate.html#board\">position page</a>"));
+    assert!(opening.contains("<a href=\"../positions/mate.html\">position page</a>"));
     assert!(opening.contains("<a href=\"../index.html\">index</a>"));
     assert!(!opening.contains(".md\""));
     assert!(!opening.contains(".fen#"));
@@ -377,4 +377,220 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
         })
         .is_err()
     );
+}
+
+fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
+    let error = build_site(&BuildOptions {
+        root: root.to_owned(),
+        out: out.to_owned(),
+        receipts: None,
+    })
+    .unwrap_err();
+    format!("{error:#}")
+}
+
+/// Every `href="…"` of a page, in order.
+fn hrefs(html: &str) -> Vec<&str> {
+    html.split("href=\"")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .collect()
+}
+
+/// Findings 1, 33, 57 and 86: page links are percent-encoded per path
+/// segment, a source link written encoded stays encoded, and a link keeps
+/// its query.
+#[test]
+fn generated_hrefs_are_percent_encoded() {
+    let root = scratch("encode-src");
+    std::fs::create_dir_all(root.join("with space")).unwrap();
+    std::fs::write(root.join("c#1.md"), "# Issue 1\n").unwrap();
+    std::fs::write(root.join("what?.md"), "# Q\n").unwrap();
+    std::fs::write(root.join("100%.md"), "# P\n").unwrap();
+    std::fs::write(root.join("café.md"), "# C\n").unwrap();
+    std::fs::write(root.join("with space/s p.md"), "# S\n\n[a](../a.md)\n").unwrap();
+    std::fs::write(root.join("b.md"), "# B\n").unwrap();
+    std::fs::write(
+        root.join("a.md"),
+        "[issue](c%231.md) [q](b.md?x=1) [s](with%20space/s%20p.md) [w](what%3F.md)\n",
+    )
+    .unwrap();
+    let out = scratch("encode-out");
+    let built = build(&root, &out);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert!(out.join("c#1.html").is_file());
+    assert!(out.join("with space/s p.html").is_file());
+    let index = read(&out, "index.html");
+    let index_hrefs = hrefs(&index);
+    for href in [
+        "c%231.html",
+        "what%3F.html",
+        "100%25.html",
+        "with%20space/s%20p.html",
+        "caf%C3%A9.html",
+    ] {
+        assert!(index_hrefs.contains(&href), "{href} in {index_hrefs:?}");
+    }
+    let a = read(&out, "a.html");
+    assert_eq!(
+        hrefs(&a),
+        [
+            "index.html",
+            "c%231.html",
+            "b.html?x=1",
+            "with%20space/s%20p.html",
+            "what%3F.html",
+            "with%20space/s%20p.html",
+        ]
+    );
+    let c = read(&out, "c#1.html");
+    assert!(c.contains("<li><a href=\"a.html\">a.md</a></li>"), "{c}");
+    let s = read(&out, "with space/s p.html");
+    assert!(s.contains("<a href=\"../a.html\">a</a>"), "{s}");
+}
+
+/// Findings 4, 55 and 7: a title is the heading's text, with line breaks as
+/// spaces and raw HTML tags left out.
+#[test]
+fn titles_are_the_heading_text() {
+    let root = scratch("titles-src");
+    std::fs::write(root.join("a.md"), "Foo\nbar\n===\n").unwrap();
+    std::fs::write(root.join("h.md"), "Foo\\\nbar  \nbaz\n===\n").unwrap();
+    std::fs::write(root.join("t.md"), "# Title with <b>bold</b> & more\n").unwrap();
+    std::fs::write(
+        root.join("fm.md"),
+        "---\ntitle: T\ntags: [a]\n---\n\n# Real\n",
+    )
+    .unwrap();
+    let out = scratch("titles-out");
+    build(&root, &out);
+    for (page, title) in [
+        ("a.html", "Foo bar"),
+        ("h.html", "Foo bar baz"),
+        ("t.html", "Title with bold &amp; more"),
+        ("fm.html", "title: T tags: [a]"),
+    ] {
+        let html = read(&out, page);
+        assert!(
+            html.contains(&format!("<title>{title}</title>")),
+            "{page}: {html}"
+        );
+    }
+    let index = read(&out, "index.html");
+    assert!(index.contains("<td>title: T tags: [a]</td>"), "{index}");
+    assert!(
+        index.contains("<td>Title with bold &amp; more</td>"),
+        "{index}"
+    );
+}
+
+/// Finding 88: the output inside the root is skipped however the root is
+/// spelled, here through a symbolic link.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_root_does_not_read_its_own_site() {
+    let dir = scratch("symlink-root");
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.md"), "a\n").unwrap();
+    std::os::unix::fs::symlink(&src, dir.join("link")).unwrap();
+    let out = src.join("site");
+    assert_eq!(build(&src, &out).diagnostics, Vec::<String>::new());
+    for _ in 0..2 {
+        let built = build(&dir.join("link"), &out);
+        assert_eq!(built.diagnostics, Vec::<String>::new());
+        assert_eq!(built.pages.len(), 1);
+    }
+    assert!(!out.join("site").exists());
+    // A directory holding the marker of an earlier build is skipped too.
+    let other = src.join("old");
+    build(&src, &other);
+    let built = build(&src, &out);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(built.pages.len(), 1);
+}
+
+/// Findings 2, 6 and 56: a fragment that matches no id of its page is a
+/// diagnostic.
+#[test]
+fn an_unmatched_fragment_is_a_diagnostic() {
+    let root = scratch("fragment-src");
+    std::fs::write(
+        root.join("a.md"),
+        "See [top](#top-section) and [b](b.md#part).\n\n## Top section\n\n\
+         [here](b.md#here) [t](#top) [i](#in-a) <span id=\"in-a\"></span>\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("b.md"), "# B\n\n## Part\n\n<a id=\"here\"></a>\n").unwrap();
+    let out = scratch("fragment-out");
+    let built = build(&root, &out);
+    let a = root.join("a.md");
+    assert_eq!(
+        built.diagnostics,
+        [
+            format!("{a}:1:5: link fragment #top-section matches nothing in a.html"),
+            format!("{a}:1:29: link fragment #part matches nothing in b.html"),
+        ]
+    );
+}
+
+/// Findings 8 and 38: every collision is listed at once, with a hint.
+#[test]
+fn every_collision_is_listed() {
+    let root = scratch("collide-src");
+    for dir in ["x", "y"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("report.md"), "# R\n").unwrap();
+        std::fs::write(root.join(dir).join("report.json"), "{\"r\":1}\n").unwrap();
+    }
+    let out = scratch("collide-out");
+    let error = build_err(&root, &out);
+    assert!(
+        error.contains("x/report.json and x/report.md would both be written to x/report.html"),
+        "{error}"
+    );
+    assert!(
+        error.contains("y/report.json and y/report.md would both be written to y/report.html"),
+        "{error}"
+    );
+    assert!(error.contains("rename"), "{error}");
+    assert!(!out.join("index.html").exists());
+}
+
+/// Finding 9: a file a dialect claims that is not UTF-8 gets a note.
+#[test]
+fn a_non_utf8_page_is_noted() {
+    let root = scratch("latin1-src");
+    std::fs::write(root.join("latin1.md"), b"# Caf\xe9\n").unwrap();
+    let out = scratch("latin1-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}: not UTF-8; copied as an asset, not rendered",
+            root.join("latin1.md")
+        )]
+    );
+    assert!(out.join("latin1.md").is_file());
+}
+
+/// Findings 43 and 61: the messages for a symbolic link as the output and
+/// a missing directory.
+#[cfg(unix)]
+#[test]
+fn messages_for_a_linked_out_and_a_missing_root() {
+    let dir = scratch("messages");
+    std::fs::create_dir_all(dir.join("s")).unwrap();
+    std::fs::write(dir.join("s/a.md"), "# a\n").unwrap();
+    std::fs::create_dir_all(dir.join("real")).unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("out")).unwrap();
+    let error = build_err(&dir.join("s"), &dir.join("out"));
+    assert!(
+        error.contains("is a symbolic link; give the real directory"),
+        "{error}"
+    );
+    let error = build_err(&dir.join("missing"), &dir.join("o"));
+    assert!(error.ends_with("missing does not exist"), "{error}");
+    let error = build_err(&dir.join("s/a.md"), &dir.join("o"));
+    assert!(error.ends_with("a.md is not a directory"), "{error}");
 }

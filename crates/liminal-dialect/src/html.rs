@@ -102,6 +102,26 @@ pub fn escape_href(s: &str, out: &mut String) {
     }
 }
 
+/// `path` percent-encoded for use as a URL path, segment by segment: every
+/// byte other than an ASCII letter or digit, `/` or one of `-._~!$&'()*+,;=@`
+/// becomes `%XX`. So `#`, `?`, `%`, `:`, spaces and non-ASCII text are
+/// escaped, and the `/` separators are kept.
+#[must_use]
+pub fn encode_path(path: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(path.len());
+    for &b in path.as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~!$&'()*+,;=@".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push('%');
+            out.push(char::from(HEX[usize::from(b >> 4)]));
+            out.push(char::from(HEX[usize::from(b & 15)]));
+        }
+    }
+    out
+}
+
 /// The role of a node's kind in the schema that declares it. Kinds no
 /// schema declares are content.
 pub(crate) fn role(registry: &Registry, node: NodeRef<'_>) -> Role {
@@ -252,8 +272,9 @@ impl<'a> Page<'a> {
 
     /// The destination to write for a link node. With [`Links::Site`], a
     /// link that has a `liminal.links-to` relation to a document points at
-    /// that document's page, relative to this page, keeping the
-    /// destination's `#fragment`.
+    /// that document's page, relative to this page and percent-encoded
+    /// (see [`encode_path`]), keeping the destination's `?query` and
+    /// `#fragment` as written.
     #[must_use]
     pub fn href<'s>(&self, link: NodeRef<'_>, destination: &'s str) -> Cow<'s, str> {
         let Links::Site { page } = self.links else {
@@ -267,10 +288,9 @@ impl<'a> Page<'a> {
         let Some(target) = target else {
             return Cow::Borrowed(destination);
         };
-        let mut url = relative_url(page, &page_path(target));
-        if let Some((_, fragment)) = destination.split_once('#') {
-            url.push('#');
-            url.push_str(fragment);
+        let mut url = encode_path(&relative_url(page, &page_path(target)));
+        if let Some(at) = destination.find(['?', '#']) {
+            url.push_str(&destination[at..]);
         }
         Cow::Owned(url)
     }
@@ -344,6 +364,19 @@ mod tests {
         assert_eq!(relative_url("notes/a.html", "index.html"), "../index.html");
         assert_eq!(relative_url("notes/a.html", "notes/b.html"), "b.html");
         assert_eq!(relative_url("a/b/c.html", "a/d/e.html"), "../d/e.html");
+    }
+
+    #[test]
+    fn paths_are_encoded_by_segment() {
+        assert_eq!(encode_path("c#1.html"), "c%231.html");
+        assert_eq!(encode_path("what?.html"), "what%3F.html");
+        assert_eq!(encode_path("100%.html"), "100%25.html");
+        assert_eq!(
+            encode_path("../with space/s p.html"),
+            "../with%20space/s%20p.html"
+        );
+        assert_eq!(encode_path("caf\u{e9}:x.html"), "caf%C3%A9%3Ax.html");
+        assert_eq!(encode_path("a-b_c.~d/e(1).html"), "a-b_c.~d/e(1).html");
     }
 
     #[test]
