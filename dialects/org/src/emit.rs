@@ -12,9 +12,16 @@
 //! Text is escaped where Org could read it as syntax: markup characters
 //! that could open or close markup, `[` that could start a link, `\`, and
 //! line-leading characters that could start a heading, list item, table,
-//! keyword or rule. Spaces and tabs at the start or end of a line, which
-//! reading drops, are escaped too. Escapes are the entities of
+//! keyword or rule. A line-leading `-` is escaped only where it is syntax:
+//! a bullet (`-` then whitespace or the line's end) or a rule (five or
+//! more `-` alone on the line). Spaces and tabs at the start or end of a
+//! line, which reading drops, are escaped too. Escapes are the entities of
 //! [`ESCAPES`](crate::ESCAPES) and the subset's own `\x{HH}`.
+//!
+//! A relative link destination is written as a `file:` link, since Org
+//! reads a target with no link type, not starting with `/`, `./`, `../` or
+//! `~/`, as a search in the document; the reader reads it back as the
+//! path.
 //!
 //! Each paragraph and heading is read back as it was written, and a loss
 //! is reported when its markup reads back differently: Org cannot write
@@ -29,7 +36,9 @@ use liminal_prose::kinds::{
     LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
-use crate::inline::{self, Subject, escape, escape_target, is_post, is_pre, is_ws};
+use crate::inline::{
+    self, Subject, escape, escape_target, file_path, has_scheme, is_post, is_pre, is_ws,
+};
 use crate::parse::{heading, leading_ws, split_heading};
 use crate::{Kind, Node, TAGS, TODO};
 
@@ -236,12 +245,31 @@ fn needs_escape(
         '*' | '/' | '=' | '~' | '+' | '_' => {
             start || could_open(prev, next) || could_close(prev, next)
         }
-        '#' | '-' | '|' | ':' => start,
+        '#' | '|' | ':' => start,
         '[' => start || link || matches!(next, Next::Char('[') | Next::Unknown),
         ']' => link,
         '.' | ')' => digits && matches!(next, Next::End | Next::Char(' ' | '\t') | Next::Unknown),
         _ => false,
     }
+}
+
+/// Whether a `-` that starts a line, followed by `rest`, is syntax: a
+/// list item's bullet (`-` then whitespace or the line's end) or a rule
+/// (five or more `-` alone on the line).
+fn dash_is_syntax(rest: &[Tok]) -> bool {
+    let mut dashes = 1;
+    for tok in rest {
+        let c = match tok {
+            Tok::Soft => break,
+            Tok::Hard | Tok::Describe | Tok::Described => return false,
+            Tok::Text { c, .. } | Tok::Syntax(c) | Tok::Open(c) | Tok::Close(c) => *c,
+        };
+        if c != '-' {
+            return dashes == 1 && matches!(c, ' ' | '\t');
+        }
+        dashes += 1;
+    }
+    dashes == 1 || dashes >= 5
 }
 
 /// Write inline tokens as lines.
@@ -291,7 +319,12 @@ fn render(toks: &[Tok]) -> Vec<String> {
                         }
                     }
                 };
-                if needs_escape(c, line.is_empty(), digits, prev, next, link) {
+                let escaped = if c == '-' && line.is_empty() {
+                    dash_is_syntax(&toks[at + 1..])
+                } else {
+                    needs_escape(c, line.is_empty(), digits, prev, next, link)
+                };
+                if escaped {
                     escape(c, line);
                     digits = false;
                 } else {
@@ -379,6 +412,78 @@ fn verbatim_marker(code: &str) -> Option<char> {
             b[at] == m && !is_ws(b[at - 1]) && b.get(at + 1).is_some_and(|&next| is_post(next))
         })
     })
+}
+
+/// Write code span text `code` as tokens, if Org can write it: delimited by
+/// `~` or `=`, not starting or ending with whitespace, and with no line
+/// ending Org would not read in it. Returns whether it was written.
+fn code_span(code: &str, heading: bool, toks: &mut Vec<Tok>) -> bool {
+    let b = code.as_bytes();
+    let Some(marker) = verbatim_marker(code) else {
+        return false;
+    };
+    if b.is_empty() || is_ws(b[0]) || is_ws(b[b.len() - 1]) || !line_ending_fits(code, heading) {
+        return false;
+    }
+    toks.push(Tok::Syntax(marker));
+    toks.extend(code.chars().map(|c| match c {
+        '\n' => Tok::Soft,
+        c => Tok::Syntax(c),
+    }));
+    toks.push(Tok::Syntax(marker));
+    true
+}
+
+/// Whether code span text `code` holds no line ending Org would not read
+/// in it. Org allows one line ending inside markup, so the text may hold
+/// one, outside a heading, if the line before it does not end in
+/// whitespace or `\` and the line after it does not start with whitespace
+/// or with a character that could start a block, a list item or a link.
+fn line_ending_fits(code: &str, heading: bool) -> bool {
+    if code.contains('\r') {
+        return false;
+    }
+    let mut lines = code.split('\n');
+    let (Some(before), Some(after), None) = (lines.next(), lines.next(), lines.next()) else {
+        return !code.contains('\n');
+    };
+    !heading
+        && !before.ends_with(|c: char| c == '\\' || char_ws(c))
+        && !after.starts_with(|c: char| {
+            char_ws(c) || c.is_ascii_digit() || matches!(c, '*' | '-' | '+' | '#' | '|' | ':' | '[')
+        })
+}
+
+/// The target written for link destination `destination`. Org reads a
+/// target with no link type that does not start with `/`, `./`, `../` or
+/// `~/` as a search for a heading or target in the document, not as a
+/// file, so such a relative destination is written as a `file:` link,
+/// which the reader reads back as the path. A destination starting with
+/// `#` or `*`, which Org reads as a custom ID or a heading, is written as
+/// it is.
+fn link_target(destination: &str) -> std::borrow::Cow<'_, str> {
+    let as_is = ["/", "./", "../", "~/", "#", "*"];
+    if has_scheme(destination) || as_is.iter().any(|start| destination.starts_with(start)) {
+        destination.into()
+    } else {
+        format!("file:{destination}").into()
+    }
+}
+
+/// Why link destination `destination`, written as `target`, reads back
+/// differently, if it does.
+fn link_loss(destination: &str, target: &str) -> Option<&'static str> {
+    if file_path(target).unwrap_or(target) == destination {
+        None
+    } else if target == destination {
+        Some(
+            "Org reads a `file:` link to a relative path as that path, so this destination reads back without `file:`",
+        )
+    } else {
+        Some(
+            "Org reads a relative destination as a search unless it is written as a `file:` link, where `::` starts a search, so this destination does not read back",
+        )
+    }
 }
 
 /// A code block's literal as Org reads it back: the lines, and whether
@@ -522,45 +627,14 @@ impl<'v> Writer<'_, '_> {
         }
     }
 
+    /// Write a code block, or an HTML block as an example block. An HTML
+    /// block is reported as lost as a kind, so nothing more is said of it.
     fn code_block(&mut self, node: NodeRef<'v>, column: usize) -> Vec<String> {
         let info = node.str_attr("info").unwrap_or("");
         let literal = node.own_literal().unwrap_or("");
-        if info.contains(['\n', '\r', '\0']) || info.trim_matches([' ', '\t']) != info {
-            self.out.lose(
-                node,
-                "a code block's info string with a line ending, NUL or surrounding spaces does not read back as written",
-            );
-        }
-        if !literal.is_empty() && !literal.ends_with('\n') {
-            self.out.lose(
-                node,
-                "a code block's text that does not end with a line ending reads back with one",
-            );
-        }
-        if literal.contains(['\r', '\0']) {
-            self.out.lose(
-                node,
-                "a code block's text with a carriage return or NUL does not read back as written",
-            );
-        }
         let (lines, indented) = code_lines(literal);
-        if indented {
-            self.out.lose(
-                node,
-                "indentation common to every line of a code block is removed when Org reads it",
-            );
-        }
-        if column > 0
-            && !lines.is_empty()
-            && lines
-                .iter()
-                .all(|line| line.bytes().all(|b| matches!(b, b' ' | b'\t')))
-            && lines.iter().any(|line| !line.is_empty())
-        {
-            self.out.lose(
-                node,
-                "a code block of only spaces inside a list item reads back with the item's indentation",
-            );
+        if !node.is(HTML_BLOCK) {
+            self.code_block_losses(node, (info, literal), (&lines, indented), column);
         }
         let mut out = Vec::with_capacity(lines.len() + 2);
         let close = if info.is_empty() {
@@ -584,6 +658,53 @@ impl<'v> Writer<'_, '_> {
         out
     }
 
+    /// Report what of a code block, its info string and literal, written
+    /// as `lines` at `column`, does not read back as written.
+    fn code_block_losses(
+        &mut self,
+        node: NodeRef<'v>,
+        (info, literal): (&str, &str),
+        (lines, indented): (&[&str], bool),
+        column: usize,
+    ) {
+        if info.contains(['\n', '\r', '\0']) || info.trim_matches([' ', '\t']) != info {
+            self.out.lose(
+                node,
+                "a code block's info string with a line ending, NUL or surrounding spaces does not read back as written",
+            );
+        }
+        if !literal.is_empty() && !literal.ends_with('\n') {
+            self.out.lose(
+                node,
+                "a code block's text that does not end with a line ending reads back with one",
+            );
+        }
+        if literal.contains(['\r', '\0']) {
+            self.out.lose(
+                node,
+                "a code block's text with a carriage return or NUL does not read back as written",
+            );
+        }
+        if indented {
+            self.out.lose(
+                node,
+                "indentation common to every line of a code block is removed when Org reads it",
+            );
+        }
+        if column > 0
+            && !lines.is_empty()
+            && lines
+                .iter()
+                .all(|line| line.bytes().all(|b| matches!(b, b' ' | b'\t')))
+            && lines.iter().any(|line| !line.is_empty())
+        {
+            self.out.lose(
+                node,
+                "a code block of only spaces inside a list item reads back with the item's indentation",
+            );
+        }
+    }
+
     fn list(&mut self, node: NodeRef<'v>, column: usize, quoted: bool) -> Vec<Line> {
         let ordered = node.bool_attr("ordered") == Some(true);
         let tight = node.bool_attr("tight") == Some(true);
@@ -594,6 +715,9 @@ impl<'v> Writer<'_, '_> {
                 .lose(node, "an empty list cannot be written in Org");
             return Vec::new();
         }
+        // A `*` bullet at the start of a line is a heading; indented by one
+        // column it is a bullet, so a `*` list at column 0 is written so.
+        let mut shift = 0;
         let bullet = if ordered {
             match marker {
                 None | Some(".") => '.',
@@ -608,13 +732,11 @@ impl<'v> Writer<'_, '_> {
             match marker {
                 None | Some("-") => '-',
                 Some("+") => '+',
-                Some("*") if column > 0 => '*',
                 Some("*") => {
-                    self.out.lose(
-                        node,
-                        "a `*` bullet at the start of a line is a heading in Org; it is written as `-`",
-                    );
-                    '-'
+                    if column == 0 {
+                        shift = 1;
+                    }
+                    '*'
                 }
                 Some(_) => {
                     self.out
@@ -654,23 +776,28 @@ impl<'v> Writer<'_, '_> {
                     .lose(item, "a list holds something other than items");
                 vec![item]
             };
-            let content = self.blocks(&children, Context::Item { tight }, column + width, quoted);
+            let content = self.blocks(
+                &children,
+                Context::Item { tight },
+                column + shift + width,
+                quoted,
+            );
             if index > 0 && !tight {
                 lines.push(Line::blank());
             }
             let mut rest = content.lines.into_iter();
-            if content.paragraph_first {
-                match rest.next() {
-                    Some(first) if !first.text.is_empty() => {
-                        lines.push(Line::new(format!("{head} {}", first.text)));
-                    }
-                    _ => lines.push(Line::new(head)),
-                }
-            } else {
-                lines.push(Line::new(head));
+            let mut first = Line::new(head);
+            first.indent = shift;
+            if content.paragraph_first
+                && let Some(line) = rest.next()
+                && !line.text.is_empty()
+            {
+                first.text.push(' ');
+                first.text.push_str(&line.text);
             }
+            lines.push(first);
             for mut line in rest {
-                line.indent += width;
+                line.indent += shift + width;
                 lines.push(line);
             }
         }
@@ -705,26 +832,12 @@ impl<'v> Writer<'_, '_> {
                 HARD_BREAK => toks.push(Tok::Hard),
                 CODE => {
                     let code = node.own_literal().unwrap_or("");
-                    let b = code.as_bytes();
-                    let marker = verbatim_marker(code);
-                    match marker {
-                        Some(marker)
-                            if !b.is_empty()
-                                && !is_ws(b[0])
-                                && !is_ws(b[b.len() - 1])
-                                && !code.contains(['\n', '\r']) =>
-                        {
-                            toks.push(Tok::Syntax(marker));
-                            toks.extend(code.chars().map(Tok::Syntax));
-                            toks.push(Tok::Syntax(marker));
-                        }
-                        _ => {
-                            lost.push((
-                                node,
-                                "Org cannot write this code span: it is empty, starts or ends with whitespace, holds a line ending, or holds both `~` and `=` where they would end it",
-                            ));
-                            text(toks, code);
-                        }
+                    if !code_span(code, heading, toks) {
+                        lost.push((
+                            node,
+                            "Org cannot write this code span: it is empty, starts or ends with whitespace, holds a carriage return or a line ending Org would not read in it, or holds both `~` and `=` where they would end it",
+                        ));
+                        text(toks, code);
                     }
                 }
                 EMPH | STRONG | STRIKE | UNDERLINE => {
@@ -753,8 +866,12 @@ impl<'v> Writer<'_, '_> {
                         lost.push((node, "a link with no destination cannot be written in Org"));
                         self.inline(&children, link, heading, toks, lost);
                     } else {
+                        let written = link_target(destination);
+                        if let Some(note) = link_loss(destination, &written) {
+                            lost.push((node, note));
+                        }
                         let mut target = String::new();
-                        escape_target(destination, &mut target);
+                        escape_target(&written, &mut target);
                         toks.extend("[[".chars().map(Tok::Syntax));
                         toks.extend(target.chars().map(Tok::Syntax));
                         if children.is_empty() {
