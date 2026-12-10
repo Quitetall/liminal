@@ -257,3 +257,99 @@ fn openers_past_the_limit_read_as_their_source_text() {
         expected
     );
 }
+
+fn html(text: &str) -> String {
+    liminal_commonmark::to_html(&liminal_commonmark::parse(text))
+}
+
+/// Link destinations that never close, and image openers left open below
+/// matched links, render as cmark 0.31.2 renders them. Parentheses nest at
+/// most 32 deep in a destination, as in cmark.
+#[test]
+fn unclosed_destinations_and_image_openers_render_as_cmark_does() {
+    let cases = [
+        ("[a](", "<p>[a]([a]([a](</p>\n"),
+        (
+            "![[a](b)",
+            "<p>![<a href=\"b\">a</a>![<a href=\"b\">a</a>![<a href=\"b\">a</a></p>\n",
+        ),
+        (
+            "[[a](b)",
+            "<p>[<a href=\"b\">a</a>[<a href=\"b\">a</a>[<a href=\"b\">a</a></p>\n",
+        ),
+        ("[](", "<p>[]([]([](</p>\n"),
+        ("[a](b", "<p>[a](b[a](b[a](b</p>\n"),
+        ("[a](()", "<p>[a](()[a](()[a](()</p>\n"),
+        ("*[a](", "<p><em>[a](</em>[a](*[a](</p>\n"),
+        ("`[a](", "<p><code>[a](</code>[a](`[a](</p>\n"),
+        ("![a](", "<p>![a](![a](![a](</p>\n"),
+    ];
+    for (piece, expected) in cases {
+        assert_eq!(html(&piece.repeat(3)), expected, "{piece:?}");
+    }
+    let nested = |depth: usize| format!("[a]({}{})", "(".repeat(depth), ")".repeat(depth));
+    let destination = "(".repeat(32) + &")".repeat(32);
+    assert_eq!(
+        html(&nested(32)),
+        format!("<p><a href=\"{destination}\">a</a></p>\n")
+    );
+    let text = nested(33);
+    assert_eq!(html(&text), format!("<p>{text}</p>\n"));
+    // A link deactivates the link openers before it, not one opened after
+    // the brackets between them close.
+    assert_eq!(
+        html("[x [a](b) ] [c](d)"),
+        "<p>[x <a href=\"b\">a</a> ] <a href=\"d\">c</a></p>\n"
+    );
+    assert_eq!(
+        html("[x [a](b) [c](d)]"),
+        "<p>[x <a href=\"b\">a</a> <a href=\"d\">c</a>]</p>\n"
+    );
+    assert_eq!(
+        html("[x ![a](b) [c](d)](e)"),
+        "<p>[x <img src=\"b\" alt=\"a\" /> <a href=\"d\">c</a>](e)</p>\n"
+    );
+}
+
+/// How long the fastest of three renders of `text` takes, or `None`
+/// if one takes longer than `limit`. Each render runs on a thread of its
+/// own, which is left behind if it runs over.
+fn render_time(text: &str, limit: std::time::Duration) -> Option<std::time::Duration> {
+    let mut best = None;
+    for _ in 0..3 {
+        let text = text.to_owned();
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let start = std::time::Instant::now();
+            let html = html(&text);
+            let _ = send.send((html.len(), start.elapsed()));
+        });
+        let (_, time) = receive.recv_timeout(limit).ok()?;
+        best = Some(best.map_or(time, |best: std::time::Duration| best.min(time)));
+    }
+    best
+}
+
+/// Each `](` scans its destination no further than 32 parentheses deep,
+/// and a matched link does not walk the openers below it, so these
+/// paragraphs take time linear in their length: four times the text takes
+/// about four times as long, not sixteen.
+#[test]
+fn unclosed_destinations_and_image_openers_take_linear_time() {
+    let limit = std::time::Duration::from_secs(30);
+    for piece in [
+        "[a](", "![[a](b)", "[](", "[a](b", "[a](()", "*[a](", "`[a](", "![a](",
+    ] {
+        let mut times = Vec::new();
+        for n in [20_000, 80_000] {
+            let Some(time) = render_time(&piece.repeat(n), limit) else {
+                panic!("{piece:?} x {n} took longer than {limit:?}");
+            };
+            times.push(time);
+        }
+        assert!(
+            times[1] < times[0] * 8 + std::time::Duration::from_millis(200),
+            "{piece:?}: {times:?}"
+        );
+    }
+}

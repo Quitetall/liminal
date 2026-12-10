@@ -15,6 +15,7 @@ liminal-prose.workspace = true
 
 [dev-dependencies]
 liminal-commonmark.workspace = true
+liminal-data.workspace = true
 liminal-id.workspace = true
 proptest.workspace = true
 
