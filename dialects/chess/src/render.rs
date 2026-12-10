@@ -70,16 +70,10 @@ pub(crate) fn outline(node: &Node, depth: usize, out: &mut String) {
     }
 }
 
+/// Append `text` to `out` escaped for HTML, as
+/// `liminal_dialect::html::escape_html` does.
 pub(crate) fn escape(text: &str, out: &mut String) {
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
-        }
-    }
+    liminal_dialect::html::escape_html(text, out);
 }
 
 /// The text of a move for output: canonical SAN when it was played.
@@ -189,7 +183,7 @@ fn score_text(output: &Value, white_to_move: bool) -> Option<String> {
 }
 
 /// The engine's line as numbered SAN, stopping at the first move that is
-/// not legal.
+/// not legal (a receipt with one is not shown; see [`receipt_problem`]).
 fn line_text(fen: &str, pv: &[Value]) -> String {
     let Some(mut position) = Position::from_fen(fen) else {
         return String::new();
@@ -219,16 +213,66 @@ fn line_text(fen: &str, pv: &[Value]) -> String {
     out
 }
 
+/// Why a receipt's output cannot be true of the position `fen`: a mate in
+/// none where the side to move is not checkmated, a best move or a line
+/// with a move that is not legal, or a negative depth.
+fn receipt_problem(fen: &str, output: &Value) -> Option<String> {
+    let position = Position::from_fen(fen)?;
+    let depth = &output["depth"];
+    if depth.as_i64().is_some_and(|d| d < 0) || depth.as_f64().is_some_and(|d| d < 0.0) {
+        return Some(format!("its depth {depth} is negative"));
+    }
+    if output["score"]["mate"].as_i64() == Some(0) && !position.is_checkmate() {
+        return Some("it says the side to move is checkmated, and it is not".to_owned());
+    }
+    match &output["best"] {
+        Value::Null => {}
+        Value::String(uci) if position.clone().play_uci(uci).is_ok() => {}
+        best => {
+            return Some(format!(
+                "its best move {best} is not legal in this position"
+            ));
+        }
+    }
+    match &output["pv"] {
+        Value::Null => {}
+        Value::Array(moves) => {
+            let mut line = position;
+            for (index, uci) in moves.iter().enumerate() {
+                let legal = uci.as_str().is_some_and(|uci| line.play_uci(uci).is_ok());
+                if !legal {
+                    return Some(format!(
+                        "move {} of its line, {uci}, is not legal there",
+                        index + 1
+                    ));
+                }
+            }
+        }
+        pv => return Some(format!("its line {pv} is not a list of moves")),
+    }
+    None
+}
+
 /// The evaluation `found` of the position `fen`, as a paragraph under its
-/// board.
+/// board. A receipt that cannot be true of the position is not shown; a
+/// paragraph says why instead.
 pub(crate) fn write_evaluation(fen: &str, found: &Found, out: &mut String) {
     let output = &found.output;
+    let engine = output["engine"].as_str().unwrap_or(&found.runner);
+    if let Some(problem) = receipt_problem(fen, output) {
+        out.push_str("<p class=\"chess-evaluation-rejected\">The evaluation from ");
+        escape(engine, out);
+        out.push_str(" is not shown: ");
+        escape(&problem, out);
+        out.push_str(".</p>\n");
+        return;
+    }
     let white_to_move = fen.split(' ').nth(1) != Some("b");
     let Some(score) = score_text(output, white_to_move) else {
         return;
     };
     out.push_str("<p class=\"chess-evaluation\">");
-    escape(output["engine"].as_str().unwrap_or(&found.runner), out);
+    escape(engine, out);
     if let Some(depth) = output["depth"].as_u64().filter(|&depth| depth > 0) {
         let _ = write!(out, ", depth {depth}");
     }
@@ -271,18 +315,7 @@ fn line_tokens(line: &Node, depth: usize, tokens: &mut Vec<String>) {
             }
             Kind::Nag(code) => tokens.push(format!("${code}")),
             Kind::Comment(text) => {
-                // A `}` would end the comment early; PGN has no escape for it.
-                let text = text.replace('}', ")");
-                let words: Vec<&str> = text.split_whitespace().collect();
-                match words.as_slice() {
-                    [] => tokens.push("{}".to_owned()),
-                    [only] => tokens.push(format!("{{{only}}}")),
-                    [first, middle @ .., last] => {
-                        tokens.push(format!("{{{first}"));
-                        tokens.extend(middle.iter().map(|w| (*w).to_owned()));
-                        tokens.push(format!("{last}}}"));
-                    }
-                }
+                tokens.push(comment_token(text));
                 need_number = true;
             }
             Kind::Line { .. } => {
@@ -305,14 +338,24 @@ fn line_tokens(line: &Node, depth: usize, tokens: &mut Vec<String>) {
     }
 }
 
+/// A comment as one movetext token, its text as it was read, so that
+/// reading the token back gives the same comment: lines are never broken
+/// inside it, and its own line breaks are kept. A `}` would end the comment
+/// early and PGN has no escape for it, so it is written as `)`.
+pub(crate) fn comment_token(text: &str) -> String {
+    format!("{{{}}}", text.replace('}', ")"))
+}
+
 /// Movetext tokens joined by spaces into lines of at most 80 columns,
-/// then a newline. A token that starts with `%` is never put at the start
-/// of a line, where it would read back as an escape line; its line may be
-/// longer.
+/// then a newline. Lines are broken only between tokens, never inside one,
+/// so a comment is written whole and a line holding a long one may be
+/// longer. A token that starts with `%` is never put at the start of a
+/// line, where it would read back as an escape line.
 pub(crate) fn write_movetext(tokens: &[String], out: &mut String) {
     let mut column = 0;
     for token in tokens {
-        let width = token.chars().count();
+        let first_line = token.split(['\n', '\r']).next().unwrap_or_default();
+        let width = first_line.chars().count();
         if column > 0 && column + 1 + width > 80 && !token.starts_with('%') {
             out.push('\n');
             column = 0;
@@ -321,7 +364,11 @@ pub(crate) fn write_movetext(tokens: &[String], out: &mut String) {
             column += 1;
         }
         out.push_str(token);
-        column += width;
+        // A token with a line break in it ends on a new line.
+        column = match token.rfind(['\n', '\r']) {
+            Some(at) => token[at + 1..].chars().count(),
+            None => column + width,
+        };
     }
     out.push('\n');
 }

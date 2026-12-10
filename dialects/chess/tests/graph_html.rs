@@ -332,10 +332,12 @@ fn receipts_show_in_the_graph_html() {
     assert!(html.contains("Engine A, depth 12: <strong>"));
 }
 
-/// Two receipts about one position: the page shows the first request's,
-/// in whichever order the requests come.
+/// Two receipts about one position: the page shows the result of the
+/// board's own request, the one for its FEN with its move counters, in
+/// whichever order the requests come. A result for other work about the
+/// same position (here a deeper search) is not that board's.
 #[test]
-fn of_two_results_for_one_position_the_first_is_shown() {
+fn of_two_results_for_one_position_the_boards_own_is_shown() {
     let registry = registry();
     for (dialect, text) in [
         (&Pgn as &'static dyn Dialect, OPERA),
@@ -363,12 +365,8 @@ fn of_two_results_for_one_position_the_first_is_shown() {
             vec![deeper.clone(), first.clone()],
         ] {
             let html = graph_html(&registry, dialect, text, Some((&order, &receipts)));
-            let shown = if order[0].id == first.id {
-                "Engine A"
-            } else {
-                "Engine B"
-            };
-            assert!(html.contains(shown), "{shown} in {html}");
+            assert!(html.contains("Engine A"), "Engine A in {html}");
+            assert!(!html.contains("Engine B"), "no Engine B in {html}");
         }
     }
 }

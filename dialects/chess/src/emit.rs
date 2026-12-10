@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 
-use crate::render::{MAX_VARIATION_DEPTH, record_line, write_movetext};
+use crate::render::{MAX_VARIATION_DEPTH, comment_token, record_line, write_movetext};
 
 const GAME: &str = "chess.game";
 const TAG: &str = "chess.tag";
@@ -212,18 +212,7 @@ fn line_tokens(line: NodeRef<'_>, depth: usize, tokens: &mut Vec<String>, out: &
                 if text.contains('}') {
                     out.lose(item, "a `}` in a comment is written as `)`");
                 }
-                // A `}` would end the comment early; PGN has no escape for it.
-                let text = text.replace('}', ")");
-                let words: Vec<&str> = text.split_whitespace().collect();
-                match words.as_slice() {
-                    [] => tokens.push("{}".to_owned()),
-                    [only] => tokens.push(format!("{{{only}}}")),
-                    [first, middle @ .., last] => {
-                        tokens.push(format!("{{{first}"));
-                        tokens.extend(middle.iter().map(|w| (*w).to_owned()));
-                        tokens.push(format!("{last}}}"));
-                    }
-                }
+                tokens.push(comment_token(text));
                 need_number = true;
             }
             LINE => {
