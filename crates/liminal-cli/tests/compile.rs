@@ -326,3 +326,153 @@ fn examples_render_from_the_graph() {
         assert!(rendered.iter().any(|done| done == name), "{name}");
     }
 }
+
+/// `lim ARGS`, run in `dir`.
+fn lim_in(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stderr(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// A fresh scratch directory holding `files`.
+fn scratch(name: &str, files: &[(&str, &[u8])]) -> std::path::PathBuf {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, bytes) in files {
+        std::fs::write(dir.join(file), bytes).unwrap();
+    }
+    dir
+}
+
+/// A file that was not read exactly as written has no canonical form: the
+/// diagnostics are listed, nothing is written, and the exit status is 2,
+/// as for a refused conversion. So is a file whose emitter cannot write
+/// what was read.
+#[test]
+fn canonical_output_is_refused_when_reading_lost_something() {
+    let deep = "[".repeat(130) + "1" + &"]".repeat(130) + "\n";
+    let dir = scratch(
+        "canonical-read-loss",
+        &[
+            ("d.json", deep.as_bytes()),
+            (
+                "deep.org",
+                b"* L1\n****** L6\n******* L7\n******** L8 child of L7\n",
+            ),
+            ("q.md", (">".repeat(130) + " x\n").as_bytes()),
+            ("a.org", b"a ~e\nf~ g\n"),
+        ],
+    );
+    for (file, says) in [
+        ("d.json", "nesting deeper than 128 levels is read as text"),
+        (
+            "deep.org",
+            "a heading deeper than level 6 is read as level 6",
+        ),
+        ("q.md", "nesting deeper than 128 levels is read as text"),
+        ("a.org", "Org cannot write this code span"),
+    ] {
+        let output = lim_in(&dir, &["compile", file, "--to", "canonical"]);
+        assert_eq!(output.status.code(), Some(2), "{file}: {}", stderr(&output));
+        assert!(output.stdout.is_empty(), "{file}");
+        assert!(
+            stderr(&output).contains(says),
+            "{file}: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(&format!("{file}: no canonical form")),
+            "{file}: {}",
+            stderr(&output)
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// One leading byte order mark is not part of the text, in every dialect.
+#[test]
+fn a_byte_order_mark_is_not_part_of_the_text() {
+    let start = b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\n";
+    let with_bom = |bytes: &[u8]| [&b"\xef\xbb\xbf"[..], bytes].concat();
+    let dir = scratch(
+        "compile-bom",
+        &[
+            ("bom.md", &with_bom(b"# Hello\n")),
+            ("bom.org", &with_bom(b"* TODO Heading :tag:\nbody\n")),
+            ("bom.fen", &with_bom(start)),
+            ("plain.fen", start),
+        ],
+    );
+    let compile = |args: &[&str]| {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(compile(&["compile", "bom.md"]), "<h1>Hello</h1>\n");
+    assert!(compile(&["compile", "bom.org"]).starts_with("<h1>"));
+    assert!(!compile(&["compile", "bom.md", "--to", "canonical"]).contains('\u{FEFF}'));
+    let tree = compile(&["compile", "bom.fen", "--to", "tree"]);
+    assert!(tree.contains("legal=true"), "{tree}");
+    assert_eq!(
+        compile(&["effects", "requests", "bom.fen"]),
+        compile(&["effects", "requests", "plain.fen"])
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file that is not UTF-8 is refused with where, or with what it is.
+#[test]
+fn a_file_that_is_not_utf8_is_refused_plainly() {
+    let dir = scratch(
+        "compile-not-utf8",
+        &[
+            ("u.json", b"\xff\xfe[\x001\x00]\x00"),
+            ("b.json", b"\xfe\xff\x00[\x001\x00]"),
+            ("l.md", b"caf\xe9\n"),
+            ("a.md", b"# Title\n\nline two \xff here\n"),
+        ],
+    );
+    for (file, message) in [
+        (
+            "u.json",
+            "u.json is UTF-16; lim reads UTF-8 only, re-encode it\n",
+        ),
+        (
+            "b.json",
+            "b.json is UTF-16; lim reads UTF-8 only, re-encode it\n",
+        ),
+        (
+            "l.md",
+            "l.md:1:4: not UTF-8 (byte 0xE9); lim reads UTF-8 only\n",
+        ),
+        (
+            "a.md",
+            "a.md:3:10: not UTF-8 (byte 0xFF); lim reads UTF-8 only\n",
+        ),
+    ] {
+        for args in [
+            &["compile", file][..],
+            &["convert", file, "--to", "text"],
+            &["effects", "requests", file],
+        ] {
+            let output = lim_in(&dir, args);
+            assert_eq!(output.status.code(), Some(1), "{args:?}");
+            assert!(output.stdout.is_empty(), "{args:?}");
+            assert_eq!(stderr(&output), message, "{args:?}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

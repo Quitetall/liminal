@@ -36,6 +36,24 @@ pub struct Compiled {
     pub diagnostics: Vec<String>,
 }
 
+/// Why `lim compile --to canonical` wrote nothing: reading the file
+/// reported problems, so the text was not read exactly as written, or the
+/// dialect's emitter cannot carry everything that was read. `lim` exits 2
+/// for it, as for a conversion refused for loss.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoCanonicalForm {
+    /// What the refusal says, one line each.
+    pub lines: Vec<String>,
+}
+
+impl std::fmt::Display for NoCanonicalForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.lines.join("\n"))
+    }
+}
+
+impl std::error::Error for NoCanonicalForm {}
+
 /// Every dialect `lim` knows.
 #[must_use]
 pub fn dialects() -> Registry {
@@ -118,6 +136,31 @@ fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut 
     }
 }
 
+/// The dialect called `name`: its id, with or without the version, or else
+/// a file extension it claims, with or without the dot (`md`, `pgn`).
+///
+/// # Errors
+///
+/// Fails, listing the dialects, if none is called `name`.
+pub(crate) fn dialect_named(registry: &Registry, name: &str) -> Result<&'static dyn Dialect> {
+    let extension = name.strip_prefix('.').unwrap_or(name);
+    registry
+        .by_id(name)
+        .or_else(|| {
+            (!extension.is_empty() && !extension.contains(['.', '/', '\\']))
+                .then(|| registry.for_file_name(&format!("file.{extension}")))
+                .flatten()
+        })
+        .with_context(|| {
+            let ids: Vec<&str> = registry.all().iter().map(|dialect| dialect.id()).collect();
+            format!(
+                "no dialect is called {name:?}; the dialects are {} \
+                 (or a file extension one of them claims; see `lim dialects`)",
+                ids.join(", ")
+            )
+        })
+}
+
 /// The dialect named by `dialect`, or else the one that claims the file's
 /// extension, or else the fallback dialect.
 pub(crate) fn choose_dialect(
@@ -126,9 +169,7 @@ pub(crate) fn choose_dialect(
     dialect: Option<&str>,
 ) -> Result<&'static dyn Dialect> {
     match dialect {
-        Some(id) => registry
-            .by_id(id)
-            .with_context(|| format!("no dialect is called {id:?}; see `lim dialects`")),
+        Some(name) => dialect_named(registry, name),
         None => registry
             .for_file_name_or_fallback(path.as_str())
             .map(|(dialect, _)| dialect)
@@ -186,8 +227,10 @@ fn html(
 }
 
 /// The file converted to its own dialect, through the graph. It is refused
-/// when the dialect has no emitter, or when the emitter cannot carry
-/// everything in the graph.
+/// when the dialect has no emitter, when reading the file reported any
+/// problem (then the graph is not what the file says, and its canonical
+/// form would not be faithful), or when the emitter cannot carry everything
+/// in the graph. The last two are a [`NoCanonicalForm`].
 fn canonical(
     registry: &Registry,
     workspace: &Utf8Path,
@@ -198,14 +241,23 @@ fn canonical(
     if chosen.emitter().is_none() {
         bail!("{} has no canonical form: it has no emitter", chosen.id());
     }
-    let converted =
-        crate::convert::convert_in(registry, workspace, path, chosen.id(), dialect, false)?;
+    let (converted, read) =
+        crate::convert::convert_read(registry, workspace, path, chosen.id(), dialect, false)?;
+    if !read.is_empty() {
+        let mut lines = vec![format!(
+            "{path}: no canonical form: it was not read exactly as written, \
+             so its canonical form would not be faithful:"
+        )];
+        lines.extend(read);
+        return Err(NoCanonicalForm { lines }.into());
+    }
     if converted.refused {
-        bail!(
-            "{path}: no canonical form: {} cannot carry everything in it:\n{}",
-            chosen.id(),
-            converted.losses.join("\n")
-        );
+        let mut lines = vec![format!(
+            "{path}: no canonical form: {} cannot carry everything in it:",
+            chosen.id()
+        )];
+        lines.extend(converted.losses);
+        return Err(NoCanonicalForm { lines }.into());
     }
     Ok(Compiled {
         dialect: chosen.id(),
@@ -261,9 +313,9 @@ pub fn compile_in(
 ) -> Result<Compiled> {
     let registry = dialects();
     let chosen = choose_dialect(&registry, path, dialect)?;
-    let bytes = fs::read(path).with_context(|| format!("read {path}"))?;
-    let source =
-        std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
+    let source = crate::source::read(path)?;
+    let source = source.as_str();
+    let bytes = source.as_bytes();
     let parsed = chosen.parse(source);
     let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
         .into_iter()
@@ -336,10 +388,10 @@ pub fn compile_in(
         json.push(b'\n');
         return Ok(done(json, diagnostics));
     }
-    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(&bytes))]);
+    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(bytes))]);
     let resolved = pipeline::resolve(chosen, &name, &hir, &basis)
         .with_context(|| format!("resolve {path}"))?;
-    let source_basis = pipeline::source_basis(&name, &bytes);
+    let source_basis = pipeline::source_basis(&name, bytes);
     let graph = liminal_cir::to_debug_v1(&resolved.graph, holder, source_basis);
     let json = liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
     diagnostics.extend(
