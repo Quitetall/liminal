@@ -20,34 +20,51 @@ You need Rust (the version is pinned in `rust-toolchain.toml`).
 
 ```sh
 cargo build --release -p liminal-cli
-alias lim=target/release/lim
+alias lim="$PWD/target/release/lim"
+mkdir -p /tmp/lim-try                                # outputs go here, not in the checkout
 
 lim dialects                                         # what it can read
 lim compile examples/commonmark/hello.md             # Markdown to HTML
 lim compile examples/chess/opera.pgn --to tree       # a game, move by move
 lim compile examples/chess/opera.pgn --to canonical  # the game, tidied
-lim compile examples/mixed/chess-note.md > note.html # Markdown with chess in it
+lim compile examples/mixed/chess-note.md             # Markdown with chess in it
 lim compile examples/mixed/chess-note.md --to graph  # the graph, as JSON
 lim convert examples/data/people.csv --to json       # CSV as JSON
 lim convert examples/org/notes.org --to commonmark --accept-loss
-lim build examples/site --out site                   # a directory as a site
+lim build examples/site --out /tmp/lim-try/site      # a directory as a site
 ```
+
+`lim compile` writes an HTML *fragment*: the body of a page, with no
+doctype and no `<meta charset>`. Saved as a file and opened in a browser, it
+may be read in the wrong encoding. `lim build` writes whole pages, with a
+charset; use it for anything you want to open.
 
 `lim compile FILE` picks the dialect from the file extension. `--dialect NAME`
 overrides it. `--to` chooses the output:
 
 | `--to` | What you get |
 |---|---|
-| `html` (default) | HTML. Chess games and positions get a board diagram |
+| `html` (default) | An HTML fragment rendered from the graph. Chess games and positions get a board diagram, CSV a table |
 | `tree` | The syntax tree, one line per node, with source byte ranges |
 | `hir` | The intermediate form the graph is built from, as JSON |
 | `graph` | The graph: nodes, relations and where each came from, as JSON |
 | `canonical` | The file converted to its own dialect through the graph: its standard form. Refused if anything would be lost |
 
-Problems in a file are printed as `path:line:column: message`. A file is never
-rejected: an illegal chess move is reported and the rest of the game is still
-read. A file whose extension no dialect claims is read as plain text, with a
-diagnostic that says so.
+`--dialect` and `lim convert --to` take a dialect's name, with or without its
+version (`commonmark`, `chess.pgn@1`), or a file extension it claims (`md`,
+`pgn`, `fen`, `txt`).
+
+Input must be UTF-8. One leading byte order mark is ignored, by `compile`,
+`convert`, `effects` and `build` alike; source byte ranges still count it,
+so they are offsets into the file. Output that would start with U+FEFF as
+text gets a byte order mark before it, so it reads back the same. A file in
+UTF-16, or with a byte that is not UTF-8, is refused with a message that
+says which, or where (`path:line:column`).
+
+Problems in a UTF-8 file are printed as `path:line:column: message`. Such a
+file is never rejected: an illegal chess move is reported and the rest of the
+game is still read. A file whose extension no dialect claims is read as plain
+text, with a diagnostic that says so.
 
 ## The pipeline
 
@@ -84,17 +101,27 @@ target dialect's emitter. Anything in the graph the target cannot carry is a
 of each kind of loss. If anything is lost, the conversion is refused with exit
 status 2 and nothing is written, unless `--accept-loss` is given. The output
 goes to standard output, or to `-o PATH` through a temporary file that is then
-renamed.
+renamed. `-o` may not name the source file, however it is spelled or linked;
+`lim` refuses before writing anything. If `PATH` is a symbolic link, the file
+it names is replaced and the link kept. An existing file keeps its
+permissions, and one that may not be written is refused, not replaced.
 
 Loss is measured against the graph, so spellings that never reach the graph are
 not reported. From CommonMark these are: reference definitions (links are
 stored with their destination), ATX versus setext headings, the fence
 character, `*` versus `_`, entities and backslash escapes, autolinks versus
-inline links, and the form of a hard break. The emitters write one standard
-spelling for each.
+inline links, and the form of a hard break. In every dialect: line endings
+(CRLF and CR become LF) and a leading byte order mark. From plain text
+(`text@1`): trailing spaces and runs of blank lines (one blank line separates
+paragraphs). From Org: `=verbatim=` and `~code~` (both are written
+`~code~`), and the indentation of text under a heading. The emitters write
+one standard spelling for each.
 
 `lim compile --to canonical` is a conversion to the file's own dialect that is
-refused if anything would be lost.
+refused, with exit status 2, if anything would be lost: if the emitter cannot
+carry something, or if reading the file reported any problem (such as nesting
+past the limit below, or an Org heading deeper than level 6), since then the
+graph is not exactly what the file says.
 
 Some round trips are tested as laws (`crates/liminal-cli/tests/laws.rs` and
 each dialect's tests): CommonMark → graph → CommonMark renders the same HTML
@@ -203,10 +230,10 @@ work, such as evaluating a chess position with an engine, Liminal writes a
 Liminal records the results in the graph.
 
 ```sh
-lim effects requests examples/chess/positions.fen > requests.json
-lim effects run requests.json > receipts.json        # needs `stockfish`
-lim compile examples/chess/positions.fen --receipts receipts.json > positions.html
-lim compile examples/chess/positions.fen --to graph --receipts receipts.json
+lim effects requests examples/chess/positions.fen > /tmp/lim-try/requests.json
+lim effects run /tmp/lim-try/requests.json > /tmp/lim-try/receipts.json  # needs `stockfish`
+lim compile examples/chess/positions.fen --receipts /tmp/lim-try/receipts.json
+lim compile examples/chess/positions.fen --to graph --receipts /tmp/lim-try/receipts.json
 ```
 
 In the HTML, each board gets the engine's verdict under it, from White's
@@ -214,14 +241,15 @@ side: `Stockfish 19, depth 12: +0.32. Best move e4. Line: 1. e4 c5 2. Nf3 …`.
 In the graph, each result is a `chess.evaluation` node linked to its position.
 
 `lim effects run` is a small built-in runner for trying this out: one request at
-a time, no cache. For real use, run the same work with
+a time, no cache. An engine that does not answer within a minute is stopped,
+and the run fails. For real use, run the same work with
 [BLUT](https://github.com/Quitetall/blut), a separate project that schedules,
 caches and contains it, through the cookbook in
 [`integrations/blut-cookbook`](integrations/blut-cookbook):
 
 ```sh
-lim effects plan examples/chess/positions.fen > plan.json
-blut-liminal run-liminal plan.json > receipts.json
+lim effects plan examples/chess/positions.fen > /tmp/lim-try/plan.json
+blut-liminal run-liminal /tmp/lim-try/plan.json > /tmp/lim-try/receipts.json
 ```
 
 Running it again comes from BLUT's cache and gives the same receipts. The two

@@ -6,8 +6,8 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
@@ -24,7 +24,7 @@ use crate::compile::{choose_dialect, dialects};
 pub fn requests_for(path: &Utf8Path, dialect: Option<&str>) -> Result<Requests> {
     let registry = dialects();
     let chosen = choose_dialect(&registry, path, dialect)?;
-    let source = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
+    let source = crate::source::read(path)?;
     let mut seen = std::collections::HashSet::new();
     let requests = chosen
         .parse(&source)
@@ -41,15 +41,22 @@ pub fn requests_for(path: &Utf8Path, dialect: Option<&str>) -> Result<Requests> 
 /// A UCI chess engine running as a child process.
 struct Engine {
     child: Child,
-    stdin: ChildStdin,
+    /// `None` once it is closed, when the engine is stopped.
+    stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     name: String,
+    /// How long to wait for each answer.
+    timeout: Duration,
 }
 
+/// How long the engine may take to answer.
 const ENGINE_TIMEOUT: Duration = Duration::from_mins(1);
 
+/// How long a stopped engine may take to exit before it is killed.
+const ENGINE_EXIT: Duration = Duration::from_secs(2);
+
 impl Engine {
-    fn start(program: &str) -> Result<Self> {
+    fn start(program: &str, timeout: Duration) -> Result<Self> {
         let mut child = Command::new(program)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -68,9 +75,10 @@ impl Engine {
         });
         let mut engine = Self {
             child,
-            stdin,
+            stdin: Some(stdin),
             lines,
             name: program.to_owned(),
+            timeout,
         };
         engine.send("uci")?;
         for line in engine.until("uciok")? {
@@ -86,18 +94,37 @@ impl Engine {
     }
 
     fn send(&mut self, line: &str) -> Result<()> {
-        writeln!(self.stdin, "{line}").context("write to the chess engine")?;
-        self.stdin.flush().context("write to the chess engine")
+        let stdin = self.stdin.as_mut().context("the chess engine is stopped")?;
+        let written = writeln!(stdin, "{line}").and_then(|()| stdin.flush());
+        match written {
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => bail!(
+                "the chess engine `{}` exited before it was sent `{line}`; is it a UCI engine?",
+                self.name
+            ),
+            written => {
+                written.with_context(|| format!("write to the chess engine `{}`", self.name))
+            }
+        }
     }
 
     /// Lines up to and including the first that starts with `prefix`.
     fn until(&mut self, prefix: &str) -> Result<Vec<String>> {
         let mut seen = Vec::new();
         loop {
-            let line = self
-                .lines
-                .recv_timeout(ENGINE_TIMEOUT)
-                .with_context(|| format!("the chess engine did not answer `{prefix}`"))?;
+            let line = match self.lines.recv_timeout(self.timeout) {
+                Ok(line) => line,
+                Err(RecvTimeoutError::Timeout) => bail!(
+                    "the chess engine `{}` did not answer `{prefix}` within {} s; \
+                     is it a UCI engine?",
+                    self.name,
+                    self.timeout.as_secs_f64()
+                ),
+                Err(RecvTimeoutError::Disconnected) => bail!(
+                    "the chess engine `{}` exited without answering `{prefix}`; \
+                     is it a UCI engine?",
+                    self.name
+                ),
+            };
             let done = line.starts_with(prefix);
             seen.push(line);
             if done {
@@ -155,8 +182,20 @@ impl Engine {
 }
 
 impl Drop for Engine {
+    /// Ask the engine to quit and close its input; if it has not exited
+    /// shortly after, kill it. Either way it is reaped, and this never
+    /// waits long.
     fn drop(&mut self) {
         let _ = self.send("quit");
+        drop(self.stdin.take());
+        let deadline = Instant::now() + ENGINE_EXIT;
+        while Instant::now() < deadline {
+            match self.child.try_wait() {
+                Ok(Some(_)) | Err(_) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+        let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
@@ -168,6 +207,11 @@ impl Drop for Engine {
 ///
 /// Fails if the engine cannot be started or stops answering.
 pub fn run_directly(requests: &[Request], engine: &str) -> Result<Receipts> {
+    run_with(requests, engine, ENGINE_TIMEOUT)
+}
+
+/// As [`run_directly`], waiting at most `timeout` for each answer.
+fn run_with(requests: &[Request], engine: &str, timeout: Duration) -> Result<Receipts> {
     let mut running: Option<Engine> = None;
     let mut receipts = Vec::with_capacity(requests.len());
     for request in requests {
@@ -196,7 +240,7 @@ pub fn run_directly(requests: &[Request], engine: &str) -> Result<Receipts> {
         }
         let engine = match &mut running {
             Some(engine) => engine,
-            slot @ None => slot.insert(Engine::start(engine)?),
+            slot @ None => slot.insert(Engine::start(engine, timeout)?),
         };
         let output = engine.evaluate(fen, depth)?;
         receipts.push(Receipt {
@@ -210,4 +254,66 @@ pub fn run_directly(requests: &[Request], engine: &str) -> Result<Receipts> {
         version: CONTRACT_VERSION,
         receipts,
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A request for one position.
+    fn requests() -> Vec<Request> {
+        let dir = Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/chess");
+        let requests = requests_for(&dir.join("positions.fen"), None).expect("requests");
+        requests.requests.into_iter().take(1).collect()
+    }
+
+    /// `run_with` on another thread; its error, or a panic if it does not
+    /// return within `limit`.
+    fn error_within(engine: &str, limit: Duration) -> String {
+        let requests = requests();
+        assert_eq!(requests.len(), 1);
+        let engine = engine.to_owned();
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let result = run_with(&requests, &engine, Duration::from_millis(500));
+            let _ = sender.send(result.map(|_| ()).map_err(|error| format!("{error:#}")));
+        });
+        receiver
+            .recv_timeout(limit)
+            .expect("the runner returns")
+            .expect_err("the engine does not answer")
+    }
+
+    #[test]
+    fn an_engine_that_never_answers_is_an_error_not_a_hang() {
+        let error = error_within("cat", Duration::from_secs(20));
+        assert_eq!(
+            error,
+            "the chess engine `cat` did not answer `uciok` within 0.5 s; is it a UCI engine?"
+        );
+    }
+
+    #[test]
+    fn an_engine_that_stops_answering_is_an_error_not_a_hang() {
+        let dir = std::env::temp_dir().join(format!("lim-silent-engine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("engine.sh");
+        std::fs::write(&script, "#!/bin/sh\nread x\necho uciok\nexec sleep 1000\n").unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let error = error_within(script.to_str().unwrap(), Duration::from_secs(20));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(error.contains("did not answer `readyok`"), "{error}");
+    }
+
+    #[test]
+    fn an_engine_that_exits_says_so() {
+        let error = error_within("true", Duration::from_secs(20));
+        // Whether it exits before or after `uci` is written is a race.
+        assert!(
+            error.starts_with("the chess engine `true` exited ")
+                && error.ends_with("; is it a UCI engine?"),
+            "{error}"
+        );
+    }
 }

@@ -212,9 +212,10 @@ pub fn coverage_loss(registry: &Registry, document: NodeRef<'_>, coverage: &Cove
 #[error("{0} has no emitter")]
 pub struct NoEmitter(pub &'static str);
 
-/// Write `document` in the `target` dialect. Returns the text and every
-/// loss: [`coverage_loss`] and the emitter's own, without duplicates,
-/// sorted by source position, node and what is lost.
+/// Write `document` in the `target` dialect. Returns the text,
+/// [`marked`](crate::marked) so that it reads back as written, and every
+/// loss: [`coverage_loss`] and the emitter's own, without duplicates, sorted
+/// by source position, node and what is lost.
 pub fn convert(
     registry: &Registry,
     document: NodeRef<'_>,
@@ -234,5 +235,5 @@ pub fn convert(
         ))
     });
     losses.dedup();
-    Ok((text, losses))
+    Ok((crate::marked(text), losses))
 }

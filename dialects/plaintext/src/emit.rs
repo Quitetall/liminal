@@ -18,7 +18,7 @@ use liminal_prose::kinds::{
     PARAGRAPH, SOFT_BREAK, THEMATIC_BREAK,
 };
 
-use crate::normalize;
+use crate::fold;
 
 /// Writes any graph as `text@1`.
 #[derive(Debug)]
@@ -142,7 +142,7 @@ impl<'v> Writer<'v> {
     }
 
     /// End the paragraph being written. Blank lines and blank paragraphs
-    /// are left for [`normalize`] to fold.
+    /// are left for [`fold`].
     fn end(&mut self, out: &mut Emission<'_>) {
         self.end_line(out);
         if let Last::Break(node) = self.last
@@ -211,6 +211,6 @@ impl Emitter for TextEmitter {
             }
         }
         writer.end(out);
-        out.text.push_str(&normalize(&writer.text));
+        out.text.push_str(&fold(&writer.text, 0));
     }
 }

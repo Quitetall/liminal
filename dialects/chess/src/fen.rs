@@ -10,8 +10,8 @@ use crate::{Kind, Node};
 pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
     let mut nodes = Vec::new();
     let mut diagnostics = Vec::new();
-    let mut line_start = 0;
-    for line in source.split_inclusive('\n') {
+    let mut line_start = liminal_dialect::text_start(source);
+    for line in source[line_start..].split_inclusive('\n') {
         let text = line.trim();
         let start = line_start + (line.len() - line.trim_start().len());
         line_start += line.len();

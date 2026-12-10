@@ -134,17 +134,21 @@ fn after_path<'s>(path: &Utf8Path, line: &'s str) -> &'s str {
 fn an_unknown_target_is_a_clear_error() {
     let error = convert_file(&example("commonmark/hello.md"), "nope", None, false)
         .expect_err("no dialect is called nope");
-    assert_eq!(
-        format!("{error:#}"),
-        "no dialect is called \"nope\"; see `lim dialects`"
+    let ids: Vec<&str> = dialects()
+        .all()
+        .iter()
+        .map(|dialect| dialect.id())
+        .collect();
+    let message = format!(
+        "no dialect is called \"nope\"; the dialects are {} \
+         (or a file extension one of them claims; see `lim dialects`)",
+        ids.join(", ")
     );
+    assert_eq!(format!("{error:#}"), message);
     let output = lim(&["convert", "examples/commonmark/hello.md", "--to", "nope"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
-    assert_eq!(
-        stderr(&output),
-        "no dialect is called \"nope\"; see `lim dialects`\n"
-    );
+    assert_eq!(stderr(&output), message + "\n");
 }
 
 #[test]
@@ -478,5 +482,254 @@ fn output_goes_to_standard_output_or_to_the_named_file() {
     ]);
     assert_eq!(again.status.code(), Some(2));
     assert_eq!(std::fs::read(&refused_out).unwrap(), b"kept");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `lim ARGS`, run in `dir`.
+fn lim_in(dir: &std::path::Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A fresh scratch directory for one test.
+fn scratch(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The names in `dir`, sorted.
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// `-o` naming the input file, however it is spelled, is refused before
+/// anything is written, and the input is left as it was.
+#[test]
+fn o_naming_the_input_file_is_refused() {
+    let dir = scratch("convert-onto-input");
+    let files: [(&str, &[u8]); 3] = [
+        ("cfg.json", b"{\"port\": 0x1F90, \"debug\": true}\n"),
+        ("a.md", b"# Hi\n\nSee [x][r].\n\n[r]: http://e.com\n"),
+        (
+            "a.pgn",
+            b"[Event \"x\"]\n[Result \"*\"]\n\n1. e4 { hi } e5 *\n",
+        ),
+    ];
+    for (name, bytes) in files {
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
+    let mut cases: Vec<(&str, Vec<&str>)> = vec![
+        (
+            "cfg.json",
+            vec!["cfg.json", "--to", "json", "-o", "cfg.json"],
+        ),
+        (
+            "cfg.json",
+            vec![
+                "cfg.json",
+                "--to",
+                "json",
+                "--accept-loss",
+                "-o",
+                "./cfg.json",
+            ],
+        ),
+        ("a.md", vec!["a.md", "--to", "org", "-o", "./a.md"]),
+        ("a.md", vec!["./a.md", "--to", "commonmark", "-o", "a.md"]),
+        (
+            "a.pgn",
+            vec![
+                "a.pgn",
+                "--to",
+                "commonmark",
+                "--accept-loss",
+                "-o",
+                "a.pgn",
+            ],
+        ),
+        ("a.pgn", vec!["a.pgn", "--to", "chess.pgn", "-o", "a.pgn"]),
+    ];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("a.md", dir.join("link.md")).unwrap();
+        std::fs::hard_link(dir.join("a.md"), dir.join("hard.md")).unwrap();
+        cases.push(("a.md", vec!["a.md", "--to", "commonmark", "-o", "link.md"]));
+        cases.push(("a.md", vec!["link.md", "--to", "commonmark", "-o", "a.md"]));
+        cases.push(("a.md", vec!["a.md", "--to", "commonmark", "-o", "hard.md"]));
+    }
+    let before = names(&dir);
+    for (input, args) in cases {
+        let mut all = vec!["convert"];
+        all.extend(&args);
+        let output = lim_in(&dir, &all);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(
+            stderr(&output).contains("-o names the input file; write the output elsewhere"),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        let original = files.iter().find(|(name, _)| *name == input).unwrap().1;
+        assert_eq!(
+            std::fs::read(dir.join(input)).unwrap(),
+            original,
+            "{args:?}"
+        );
+        assert_eq!(names(&dir), before, "{args:?}: nothing is left behind");
+    }
+    #[cfg(unix)]
+    assert!(
+        std::fs::symlink_metadata(dir.join("link.md"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `-o` onto a symbolic link writes the file the link names and keeps the
+/// link; the file keeps its permissions; a file that may not be written is
+/// refused instead of replaced.
+#[cfg(unix)]
+#[test]
+fn o_writes_through_links_and_keeps_permissions() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = scratch("convert-output-metadata");
+    std::fs::write(dir.join("in.json"), b"{\"a\":1}").unwrap();
+    let expected = lim_in(&dir, &["convert", "in.json", "--to", "json"]);
+    assert_eq!(expected.status.code(), Some(0), "{}", stderr(&expected));
+
+    std::fs::write(dir.join("real.json"), b"old\n").unwrap();
+    std::os::unix::fs::symlink("real.json", dir.join("link.json")).unwrap();
+    let through = lim_in(
+        &dir,
+        &["convert", "in.json", "--to", "json", "-o", "link.json"],
+    );
+    assert_eq!(through.status.code(), Some(0), "{}", stderr(&through));
+    assert!(
+        std::fs::symlink_metadata(dir.join("link.json"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link is kept"
+    );
+    assert_eq!(
+        std::fs::read(dir.join("real.json")).unwrap(),
+        expected.stdout
+    );
+
+    let mode = |name: &str| {
+        std::fs::metadata(dir.join(name))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    std::fs::write(dir.join("private.json"), b"secret\n").unwrap();
+    std::fs::set_permissions(
+        dir.join("private.json"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let private = lim_in(
+        &dir,
+        &["convert", "in.json", "--to", "json", "-o", "private.json"],
+    );
+    assert_eq!(private.status.code(), Some(0), "{}", stderr(&private));
+    assert_eq!(mode("private.json"), 0o600);
+    assert_eq!(
+        std::fs::read(dir.join("private.json")).unwrap(),
+        expected.stdout
+    );
+
+    std::fs::write(dir.join("ro.json"), b"ro\n").unwrap();
+    std::fs::set_permissions(dir.join("ro.json"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    // Root may write any file; the refusal is only observable for others.
+    let writable = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.join("ro.json"))
+        .is_ok();
+    if !writable {
+        let refused = lim_in(
+            &dir,
+            &["convert", "in.json", "--to", "json", "-o", "ro.json"],
+        );
+        assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
+        assert!(stderr(&refused).contains("ro.json"), "{}", stderr(&refused));
+        assert!(
+            stderr(&refused).contains("not writable"),
+            "{}",
+            stderr(&refused)
+        );
+        assert_eq!(std::fs::read(dir.join("ro.json")).unwrap(), b"ro\n");
+        assert_eq!(mode("ro.json"), 0o444);
+    }
+    assert_eq!(
+        names(&dir),
+        [
+            "in.json",
+            "link.json",
+            "private.json",
+            "real.json",
+            "ro.json"
+        ],
+        "no temporary file is left"
+    );
+    std::fs::set_permissions(dir.join("ro.json"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A leading byte order mark is not part of the first CSV column's name.
+#[test]
+fn a_byte_order_mark_is_not_part_of_the_first_key() {
+    let dir = scratch("convert-bom");
+    std::fs::write(dir.join("b.csv"), b"\xef\xbb\xbfname,age\r\nx,1\r\n").unwrap();
+    let output = lim_in(&dir, &["convert", "b.csv", "--to", "json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let json = String::from_utf8(output.stdout).unwrap();
+    assert!(!json.contains('\u{FEFF}'), "{json:?}");
+    assert!(json.contains("\"name\": \"x\""), "{json:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file extension a dialect claims names that dialect; an unknown name
+/// lists the dialects.
+#[test]
+fn extensions_name_dialects() {
+    let dir = scratch("convert-aliases");
+    std::fs::write(dir.join("a.md"), b"# x\n").unwrap();
+    std::fs::write(dir.join("a.pgn"), b"1. e4 *\n").unwrap();
+    for to in ["md", "markdown", ".md", "MD"] {
+        let output = lim_in(&dir, &["convert", "a.md", "--to", to]);
+        assert_eq!(output.status.code(), Some(0), "{to}: {}", stderr(&output));
+        assert_eq!(output.stdout, b"# x\n", "{to}");
+    }
+    let pgn = lim_in(&dir, &["convert", "a.pgn", "--to", "pgn"]);
+    assert_eq!(pgn.status.code(), Some(0), "{}", stderr(&pgn));
+    let read_as = lim_in(
+        &dir,
+        &["convert", "a.pgn", "--dialect", "pgn", "--to", "chess.pgn"],
+    );
+    assert_eq!(read_as.status.code(), Some(0), "{}", stderr(&read_as));
+    let unknown = lim_in(&dir, &["convert", "a.md", "--to", "nope"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    for id in dialects().all().iter().map(|dialect| dialect.id()) {
+        assert!(stderr(&unknown).contains(id), "{id}: {}", stderr(&unknown));
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

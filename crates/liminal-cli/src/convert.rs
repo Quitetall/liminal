@@ -7,7 +7,6 @@
 //! `*` and `_`, are not reported.
 
 use std::collections::BTreeMap;
-use std::fs;
 
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
@@ -16,7 +15,9 @@ use liminal_dialect::emit::{self, Loss, LossWhat};
 use liminal_dialect::{Registry, pipeline};
 use liminal_id::ContentHash;
 
-use crate::compile::{Positions, choose_dialect, describe, dialects, fallback_diagnostic};
+use crate::compile::{
+    Positions, choose_dialect, describe, dialect_named, dialects, fallback_diagnostic,
+};
 
 /// The result of converting one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,9 +78,22 @@ pub fn convert_in(
     from: Option<&str>,
     accept_loss: bool,
 ) -> Result<Converted> {
-    let target = registry
-        .by_id(to)
-        .with_context(|| format!("no dialect is called {to:?}; see `lim dialects`"))?;
+    convert_read(registry, workspace, path, to, from, accept_loss).map(|(converted, _)| converted)
+}
+
+/// As [`convert_in`], and the problems reading the file reported, as
+/// `path:line:column: message`: those of its dialect and of resolving it,
+/// not the note that the fallback dialect read it. They are also among the
+/// diagnostics of the result.
+pub(crate) fn convert_read(
+    registry: &Registry,
+    workspace: &Utf8Path,
+    path: &Utf8Path,
+    to: &str,
+    from: Option<&str>,
+    accept_loss: bool,
+) -> Result<(Converted, Vec<String>)> {
+    let target = dialect_named(registry, to)?;
     if target.emitter().is_none() {
         bail!(
             "{}; it cannot be converted to yet",
@@ -87,32 +101,32 @@ pub fn convert_in(
         );
     }
     let chosen = choose_dialect(registry, path, from)?;
-    let bytes = fs::read(path).with_context(|| format!("read {path}"))?;
-    let source =
-        std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
+    let source = crate::source::read(path)?;
+    let source = source.as_str();
+    let bytes = source.as_bytes();
 
     let name = pipeline::source_name(workspace, path);
     let lowered = pipeline::lower(registry, chosen, &name, source, None)
         .with_context(|| format!("lower {path}"))?;
-    let mut diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
-        .into_iter()
-        .collect();
     let mut positions = Positions::new(source);
-    diagnostics.extend(
-        lowered
-            .diagnostics
-            .iter()
-            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
-    );
-    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(&bytes))]);
+    let mut read: Vec<String> = lowered
+        .diagnostics
+        .iter()
+        .map(|diagnostic| describe(path, &mut positions, diagnostic))
+        .collect();
+    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(bytes))]);
     let resolved = pipeline::resolve(chosen, &name, &lowered.hir, &basis)
         .with_context(|| format!("resolve {path}"))?;
-    diagnostics.extend(
+    read.extend(
         resolved
             .diagnostics
             .iter()
             .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
     );
+    let diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
+        .into_iter()
+        .chain(read.iter().cloned())
+        .collect();
     let view = GraphView::new(&resolved.graph).with_context(|| format!("view {path}"))?;
     let Some(document) = view.documents().next() else {
         bail!("{path}: the graph has no document node");
@@ -125,7 +139,7 @@ pub fn convert_in(
         .iter()
         .map(|loss| describe_loss(path, &mut positions, to, loss))
         .collect::<Vec<_>>();
-    Ok(Converted {
+    let converted = Converted {
         from: chosen.id(),
         to,
         output: text.into_bytes(),
@@ -133,7 +147,8 @@ pub fn convert_in(
         losses,
         summary,
         diagnostics,
-    })
+    };
+    Ok((converted, read))
 }
 
 /// What is lost, without where: `kind`, `kind.attr`, `kind relation name`

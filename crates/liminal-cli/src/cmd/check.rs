@@ -15,6 +15,9 @@ use liminal_revision::{BasisPerspective, WorkspaceBasis};
 /// Unsound → exit 1; one line per finding sorted by `(code, subject)`:
 /// `"{everyday}: {subject} [{code}]\n"`; stderr empty. Checker error → exit 2.
 pub(crate) fn run(workspace: &Utf8Path) -> ExitCode {
+    if let Err(code) = super::require_workspace(workspace) {
+        return code;
+    }
     match run_inner(workspace) {
         Ok(code) => code,
         Err(e) => {

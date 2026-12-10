@@ -253,6 +253,28 @@ fn a_broken_local_link_is_a_diagnostic() {
     assert!(a.contains("<a href=\"https://example.com/\">web</a>"));
 }
 
+/// A page saved with a byte order mark reads as one saved without: its
+/// heading is a heading and titles the page, and link positions do not
+/// count the mark as a column.
+#[test]
+fn a_byte_order_mark_is_not_part_of_a_page() {
+    let root = scratch("bom-src");
+    std::fs::write(root.join("index.md"), "\u{feff}# Hello\n\n[x](gone.md)\n").unwrap();
+    let out = scratch("bom-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:3:1: broken local link to gone.md",
+            root.join("index.md")
+        )]
+    );
+    let index = read(&out, "index.html");
+    assert!(index.contains("<title>Hello</title>"), "{index}");
+    assert!(index.contains("<h1>Hello</h1>"), "{index}");
+    assert!(!index.contains('\u{feff}'), "{index}");
+}
+
 /// Run `lim build DIR --out OUT` in `cwd`.
 fn lim_build(cwd: &Path, dir: &str, out: &str) {
     let output = Command::new(env!("CARGO_BIN_EXE_lim"))
