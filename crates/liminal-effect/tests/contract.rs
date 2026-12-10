@@ -141,7 +141,52 @@ fn only_receipts_for_work_the_document_asks_for_now_are_recorded() {
             stale: 1,
             failed: 1,
             missing: 1,
+            conflicting: 0,
         }
     );
     assert_eq!(hir.items.len(), 2);
+}
+
+/// Of two different receipts for one request the first is recorded and the
+/// second is counted; a repeat of the same receipt is not a conflict.
+#[test]
+fn the_first_of_two_receipts_for_one_request_is_recorded() {
+    let requests = [request("a")];
+    let first = ok(&requests[0]);
+    let second = Receipt {
+        output: json!({ "score": { "mate": 0 } }),
+        ..ok(&requests[0])
+    };
+    let mut hir = document(&["a"]);
+    let outcome = attach(
+        &mut hir,
+        &requests,
+        &[first.clone(), first.clone(), second.clone()],
+    );
+    assert_eq!(
+        outcome,
+        Attached {
+            recorded: 1,
+            stale: 0,
+            failed: 0,
+            missing: 0,
+            conflicting: 1,
+        }
+    );
+    let recorded = hir
+        .items
+        .iter()
+        .find(|item| item.attributes.contains_key("score.cp"));
+    assert!(recorded.is_some(), "the first receipt is recorded");
+    assert!(
+        hir.items
+            .iter()
+            .all(|item| !item.attributes.contains_key("score.mate"))
+    );
+    let (results, outcome) = liminal_effect::Results::new(&requests, &[second, first]);
+    assert_eq!(outcome.conflicting, 1);
+    let found = results
+        .about("chess.position:a", "chess.evaluation")
+        .expect("a result");
+    assert_eq!(found.output["score"]["mate"], 0);
 }

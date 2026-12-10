@@ -73,15 +73,21 @@ impl std::fmt::Debug for Page<'_> {
     }
 }
 
-/// Append `s` to `out` with `&`, `<`, `>` and `"` escaped.
+/// Append `s` to `out` with `&`, `<`, `>` and `"` escaped. U+0000, the
+/// other C0 controls but tab, line feed and carriage return, and DEL may not
+/// appear in HTML text; each is written as U+FFFD, as CommonMark writes
+/// U+0000.
 pub fn escape_html(s: &str, out: &mut String) {
     let mut run = 0;
     for (i, b) in s.bytes().enumerate() {
+        // A control is one byte in UTF-8, never part of a longer character.
         let rep = match b {
             b'&' => "&amp;",
             b'<' => "&lt;",
             b'>' => "&gt;",
             b'"' => "&quot;",
+            b'\t' | b'\n' | b'\r' => continue,
+            0x00..=0x1f | 0x7f => "\u{fffd}",
             _ => continue,
         };
         out.push_str(&s[run..i]);
@@ -354,5 +360,12 @@ mod tests {
         out.clear();
         escape_href("it's", &mut out);
         assert_eq!(out, "it&#x27;s");
+    }
+
+    #[test]
+    fn controls_become_the_replacement_character() {
+        let mut out = String::new();
+        escape_html("a\0b\u{1f}c\u{7f}d\te\nf\rg\u{80}h\u{e9}", &mut out);
+        assert_eq!(out, "a\u{fffd}b\u{fffd}c\u{fffd}d\te\nf\rg\u{80}h\u{e9}");
     }
 }
