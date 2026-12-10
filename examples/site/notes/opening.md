@@ -17,6 +17,6 @@ bishop, and White develops with tempo.
 ```
 
 The queen sacrifice on move 16 leaves the rook to mate on d8. The same
-position is on its own [position page](../positions/mate.fen#board).
+position is on its own [position page](../positions/mate.fen).
 
 Back to the [index](../index.md).
