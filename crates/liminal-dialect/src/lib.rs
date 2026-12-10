@@ -42,10 +42,26 @@ pub struct Diagnostic {
 }
 
 /// Lowers a region written in another dialect. It is given the region's
-/// name, its text and the host document's basis, and returns Human IR whose
-/// ranges are offsets into that text, or `None` when no dialect claims the
-/// name.
-pub type EmbedLower<'a> = dyn Fn(&str, &str, &SourceBasis) -> Option<HirDocument> + 'a;
+/// name, its text, the host document's basis and a map from a range of
+/// that text to the host's source, and returns Human IR whose ranges are
+/// offsets into that text, or `None` when no dialect claims the name. What
+/// the guest dialect finds wrong in the region it reports at host ranges,
+/// through the map (see [`Registry::lower_embedded`]).
+pub type EmbedLower<'a> = dyn Fn(&str, &str, &SourceBasis, &ToHost<'_>) -> Option<HirDocument> + 'a;
+
+/// Maps a byte range of an embedded region's text to the host's source.
+pub type ToHost<'a> = dyn Fn(Range<usize>) -> Range<usize> + 'a;
+
+/// An embedded region lowered by its guest dialect.
+#[derive(Debug)]
+pub struct Guest {
+    /// The region's Human IR, with ranges into its text, unless lowering
+    /// failed.
+    pub hir: Option<HirDocument>,
+    /// What the guest dialect found wrong in the region and in the regions
+    /// nested in it, at ranges into the region's text, in that order.
+    pub diagnostics: Vec<Diagnostic>,
+}
 
 /// Collects the effect requests of a region written in another dialect,
 /// given its name and its text.
@@ -53,7 +69,12 @@ pub type EmbedRequests<'a> = dyn Fn(&str, &str) -> Vec<Request> + 'a;
 
 /// An embedder that knows no other dialect.
 #[must_use]
-pub fn no_embed(_name: &str, _text: &str, _basis: &SourceBasis) -> Option<HirDocument> {
+pub fn no_embed(
+    _name: &str,
+    _text: &str,
+    _basis: &SourceBasis,
+    _to_host: &ToHost<'_>,
+) -> Option<HirDocument> {
     None
 }
 
@@ -313,16 +334,30 @@ impl Registry {
         })
     }
 
-    /// Lower an embedded region with the dialect that claims `name`. The
-    /// result's ranges are offsets into `text`. Regions nested deeper than
-    /// [`MAX_EMBED_DEPTH`] are not lowered.
-    #[must_use]
-    pub fn lower_embedded(
+    /// Lower a parsed document of the host source, with its embedded
+    /// regions lowered by the dialects that claim them. Returns the Human
+    /// IR and the diagnostics the dialects of the regions found, at ranges
+    /// of the host source, in source order.
+    ///
+    /// # Errors
+    ///
+    /// As [`Parsed::lower`].
+    pub fn lower_document(
         &self,
-        name: &str,
-        text: &str,
-        basis: &SourceBasis,
-    ) -> Option<HirDocument> {
+        parsed: &dyn Parsed,
+        basis: SourceBasis,
+        source_len: u64,
+    ) -> Result<(HirDocument, Vec<Diagnostic>), HirError> {
+        let (hir, diagnostics) = self.lower_at(parsed, basis, source_len, 1);
+        Ok((hir?, diagnostics))
+    }
+
+    /// Lower an embedded region with the dialect that claims `name`. The
+    /// result's ranges, and those of its diagnostics, are offsets into
+    /// `text`. `None` when no dialect claims `name`. Regions nested deeper
+    /// than [`MAX_EMBED_DEPTH`] are not lowered and report nothing.
+    #[must_use]
+    pub fn lower_embedded(&self, name: &str, text: &str, basis: &SourceBasis) -> Option<Guest> {
         self.lower_embedded_at(name, text, basis, 1)
     }
 
@@ -332,18 +367,61 @@ impl Registry {
         text: &str,
         basis: &SourceBasis,
         depth: usize,
-    ) -> Option<HirDocument> {
+    ) -> Option<Guest> {
         if depth > MAX_EMBED_DEPTH {
             return None;
         }
-        let dialect = self.for_embed_name(name)?;
-        dialect
-            .parse(text)
-            .lower(basis.clone(), text.len() as u64, &|inner, body, basis| {
-                self.lower_embedded_at(inner, body, basis, depth + 1)
-            })
-            .ok()
+        let parsed = self.for_embed_name(name)?.parse(text);
+        let (hir, nested) = self.lower_at(&*parsed, basis.clone(), text.len() as u64, depth + 1);
+        Some(Guest {
+            hir: hir.ok(),
+            diagnostics: in_source_order(parsed.diagnostics(), nested),
+        })
     }
+
+    /// Lower `parsed`, whose embedded regions are at `depth`, and collect
+    /// those regions' diagnostics at ranges of `parsed`'s source.
+    fn lower_at(
+        &self,
+        parsed: &dyn Parsed,
+        basis: SourceBasis,
+        source_len: u64,
+        depth: usize,
+    ) -> (Result<HirDocument, HirError>, Vec<Diagnostic>) {
+        let embedded = std::cell::RefCell::new(Vec::new());
+        let hir = parsed.lower(basis, source_len, &|name, text, basis, to_host| {
+            let guest = self.lower_embedded_at(name, text, basis, depth)?;
+            embedded
+                .borrow_mut()
+                .extend(guest.diagnostics.into_iter().map(|diagnostic| Diagnostic {
+                    range: to_host(diagnostic.range),
+                    message: diagnostic.message,
+                }));
+            guest.hir
+        });
+        (hir, embedded.into_inner())
+    }
+}
+
+/// A document's own diagnostics merged with those of its embedded regions:
+/// each embedded one goes before the first of the document's own that
+/// starts after it. Each list keeps its order.
+#[must_use]
+pub fn in_source_order(own: Vec<Diagnostic>, embedded: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    if embedded.is_empty() {
+        return own;
+    }
+    let mut all = Vec::with_capacity(own.len() + embedded.len());
+    let mut embedded = embedded.into_iter().peekable();
+    for diagnostic in own {
+        while let Some(guest) = embedded.next_if(|guest| guest.range.start < diagnostic.range.start)
+        {
+            all.push(guest);
+        }
+        all.push(diagnostic);
+    }
+    all.extend(embedded);
+    all
 }
 
 /// How one syntax node appears in Human IR: this is a dialect's schema.
@@ -410,6 +488,7 @@ pub trait SyntaxNode: Sized {
 
 mod lowering {
     use std::collections::{BTreeMap, HashMap, HashSet};
+    use std::ops::Range;
 
     use liminal_hir::{
         Annotation, AnnotationKind, HirDocument, HirError, HirId, HirItem, HirItemKind,
@@ -435,6 +514,28 @@ mod lowering {
         embed: &'a EmbedLower<'a>,
         /// How many nodes [`Lowering::node`] is inside.
         depth: usize,
+    }
+
+    /// A range of an embedded region's text as a range of the host's
+    /// source: mapped through the region's lines and kept inside `host`,
+    /// the range of the node that holds the region.
+    fn to_host(embedded: &Embedded<'_>, host: SourceRange, range: SourceRange) -> SourceRange {
+        let at = |position: u64| -> u64 {
+            let position = usize::try_from(position).unwrap_or(usize::MAX);
+            let after = embedded.lines.partition_point(|line| line.0 <= position);
+            let mapped = match after.checked_sub(1).and_then(|i| embedded.lines.get(i)) {
+                Some(&(text_at, source_at)) => source_at + (position - text_at),
+                None => position,
+            };
+            (mapped as u64).clamp(host.start, host.end)
+        };
+        let start = at(range.start);
+        let end = if range.end > range.start {
+            (at(range.end - 1) + 1).clamp(start, host.end)
+        } else {
+            start
+        };
+        SourceRange { start, end }
     }
 
     fn next_id(items: &[HirItem]) -> HirId {
@@ -543,7 +644,23 @@ mod lowering {
             self.depth -= 1;
             let mut embedded_as = None;
             if let Some(embedded) = node.embedded()
-                && let Some(guest) = (self.embed)(embedded.name, embedded.text, self.basis)
+                && let Some(guest) = (self.embed)(
+                    embedded.name,
+                    embedded.text,
+                    self.basis,
+                    &|guest: Range<usize>| {
+                        let mapped = to_host(
+                            &embedded,
+                            range,
+                            SourceRange {
+                                start: guest.start as u64,
+                                end: guest.end as u64,
+                            },
+                        );
+                        usize::try_from(mapped.start).unwrap_or(usize::MAX)
+                            ..usize::try_from(mapped.end).unwrap_or(usize::MAX)
+                    },
+                )
             {
                 embedded_as = Some(embedded.name.to_owned());
                 children.extend(self.graft(guest, &embedded, range));
@@ -584,24 +701,7 @@ mod lowering {
             embedded: &Embedded<'_>,
             host: SourceRange,
         ) -> Vec<HirId> {
-            let at = |position: u64| -> u64 {
-                let position = usize::try_from(position).unwrap_or(usize::MAX);
-                let after = embedded.lines.partition_point(|line| line.0 <= position);
-                let mapped = match after.checked_sub(1).and_then(|i| embedded.lines.get(i)) {
-                    Some(&(text_at, source_at)) => source_at + (position - text_at),
-                    None => position,
-                };
-                (mapped as u64).clamp(host.start, host.end)
-            };
-            let map_range = |range: SourceRange| -> SourceRange {
-                let start = at(range.start);
-                let end = if range.end > range.start {
-                    (at(range.end - 1) + 1).clamp(start, host.end)
-                } else {
-                    start
-                };
-                SourceRange { start, end }
-            };
+            let map_range = |range: SourceRange| to_host(embedded, host, range);
 
             // First pass: decide each guest item's id in the host.
             let guest_root_set: HashSet<HirId> = guest.roots.iter().copied().collect();

@@ -83,8 +83,9 @@ pub fn convert_in(
 
 /// As [`convert_in`], and the problems reading the file reported, as
 /// `path:line:column: message`: those of its dialect and of resolving it,
-/// not the note that the fallback dialect read it. They are also among the
-/// diagnostics of the result.
+/// not the note that the fallback dialect read it, nor what the dialects
+/// of its embedded regions found. They are also among the diagnostics of
+/// the result.
 pub(crate) fn convert_read(
     registry: &Registry,
     workspace: &Utf8Path,
@@ -109,23 +110,31 @@ pub(crate) fn convert_read(
     let lowered = pipeline::lower(registry, chosen, &name, source, None)
         .with_context(|| format!("lower {path}"))?;
     let mut positions = Positions::new(source);
-    let mut read: Vec<String> = lowered
-        .diagnostics
-        .iter()
-        .map(|diagnostic| describe(path, &mut positions, diagnostic))
-        .collect();
+    // What the dialects of embedded regions found wrong is reported, but
+    // it is not in `read`: the region's text is carried as written, so it
+    // is not a reason to doubt the file was read as written.
+    let own = lowered.parsed.diagnostics();
+    let mut read = Vec::with_capacity(own.len());
+    let mut shown = Vec::with_capacity(lowered.diagnostics.len());
+    let mut own = own.iter().peekable();
+    for diagnostic in &lowered.diagnostics {
+        let line = describe(path, &mut positions, diagnostic);
+        if own.next_if(|&ours| ours == diagnostic).is_some() {
+            read.push(line.clone());
+        }
+        shown.push(line);
+    }
     let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(bytes))]);
     let resolved = pipeline::resolve(chosen, &name, &lowered.hir, &basis)
         .with_context(|| format!("resolve {path}"))?;
-    read.extend(
-        resolved
-            .diagnostics
-            .iter()
-            .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
-    );
+    for diagnostic in &resolved.diagnostics {
+        let line = format!("{path}: {}", diagnostic.message);
+        read.push(line.clone());
+        shown.push(line);
+    }
     let diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
         .into_iter()
-        .chain(read.iter().cloned())
+        .chain(shown)
         .collect();
     let view = GraphView::new(&resolved.graph).with_context(|| format!("view {path}"))?;
     let Some(document) = view.documents().next() else {

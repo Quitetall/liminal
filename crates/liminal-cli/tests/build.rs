@@ -594,3 +594,25 @@ fn messages_for_a_linked_out_and_a_missing_root() {
     let error = build_err(&dir.join("s/a.md"), &dir.join("o"));
     assert!(error.ends_with("a.md is not a directory"), "{error}");
 }
+
+/// Finding 53: a guest dialect's diagnostic for an embedded region is
+/// listed at the host page's line and column.
+#[test]
+fn diagnostics_of_an_embedded_region_are_listed() {
+    let root = scratch("embedded-src");
+    std::fs::write(
+        root.join("g.md"),
+        "# Game\n\n```pgn\n1. e4 e5 2. Ke3 *\n```\n",
+    )
+    .unwrap();
+    let out = scratch("embedded-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:4:13: `Ke3` is not legal in this position; \
+             the moves after it in this line are not checked",
+            root.join("g.md")
+        )]
+    );
+}

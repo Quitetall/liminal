@@ -198,35 +198,23 @@ pub(crate) fn fallback_diagnostic(
     })
 }
 
-/// The receipts that answer the work a file asks for now: its requests and
-/// the receipts read from the receipts file.
-type Answered = (Vec<liminal_effect::Request>, Vec<liminal_effect::Receipt>);
-
-/// HTML for one file, rendered from its graph with the receipts recorded
-/// in it. The receipt counts come from `Results::new`, as `diagnostics`.
-fn html(
+/// The receipts that answer the work a file asks for now: its requests,
+/// without duplicates, and the receipts read from the receipts file.
+fn answered(
     registry: &Registry,
-    workspace: &Utf8Path,
-    path: &Utf8Path,
-    chosen: &'static dyn Dialect,
-    source: &str,
-    answered: Option<&Answered>,
-    diagnostics: &mut Vec<String>,
-) -> Result<String> {
-    if let Some((requests, receipts)) = answered {
-        let (_, outcome) = liminal_effect::Results::new(requests, receipts);
-        report(path, outcome, diagnostics);
-    }
-    let name = pipeline::source_name(workspace, path);
-    let rendered = pipeline::html_with(
-        registry,
-        chosen,
-        &name,
-        source,
-        answered.map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
-    )
-    .with_context(|| format!("render {path}"))?;
-    Ok(rendered.html)
+    parsed: &dyn liminal_dialect::Parsed,
+    receipts: &Utf8Path,
+) -> Result<(Vec<liminal_effect::Request>, Vec<liminal_effect::Receipt>)> {
+    let text = fs::read_to_string(receipts).with_context(|| format!("read {receipts}"))?;
+    let receipts: liminal_effect::Receipts =
+        serde_json::from_str(&text).with_context(|| format!("parse {receipts}"))?;
+    let mut seen = std::collections::HashSet::new();
+    let requests = parsed
+        .requests(&|name, text| registry.requests_embedded(name, text))
+        .into_iter()
+        .filter(|request| seen.insert(request.id.clone()))
+        .collect();
+    Ok((requests, receipts.receipts))
 }
 
 /// The file converted to its own dialect, through the graph. It is refused
@@ -323,58 +311,43 @@ pub fn compile_in(
     let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
         .into_iter()
         .collect();
-    let mut positions = Positions::new(source);
-    diagnostics.extend(
-        parsed
-            .diagnostics()
-            .iter()
-            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
-    );
-    // The receipts that answer the work this file asks for now.
-    let answered = match receipts {
-        None => None,
-        Some(receipts_path) => {
-            let text = fs::read_to_string(receipts_path)
-                .with_context(|| format!("read {receipts_path}"))?;
-            let receipts: liminal_effect::Receipts =
-                serde_json::from_str(&text).with_context(|| format!("parse {receipts_path}"))?;
-            let mut seen = std::collections::HashSet::new();
-            let requests: Vec<_> = parsed
-                .requests(&|name, text| registry.requests_embedded(name, text))
-                .into_iter()
-                .filter(|request| seen.insert(request.id.clone()))
-                .collect();
-            Some((requests, receipts.receipts))
-        }
-    };
+    let answered = receipts
+        .map(|receipts| answered(&registry, &*parsed, receipts))
+        .transpose()?;
     let dialect_id = chosen.id();
     let done = |output: Vec<u8>, diagnostics: Vec<String>| Compiled {
         dialect: dialect_id,
         output,
         diagnostics,
     };
-    match target {
-        CompileTarget::Html => {
-            let html = html(
-                &registry,
-                workspace,
-                path,
-                chosen,
-                source,
-                answered.as_ref(),
-                &mut diagnostics,
-            )?;
-            return Ok(done(html.into_bytes(), diagnostics));
-        }
-        CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes(), diagnostics)),
-        CompileTarget::Canonical => return canonical(&registry, workspace, path, chosen, dialect),
-        CompileTarget::Hir | CompileTarget::Graph => {}
-    }
     let name = pipeline::source_name(workspace, path);
+    let mut positions = Positions::new(source);
+    match target {
+        CompileTarget::Canonical => return canonical(&registry, workspace, path, chosen, dialect),
+        CompileTarget::Tree => {
+            // The tree needs no Human IR; the regions in other dialects are
+            // lowered only for what their dialects find wrong.
+            let embedded = registry
+                .lower_document(
+                    &*parsed,
+                    pipeline::source_basis(&name, bytes),
+                    source.len() as u64,
+                )
+                .map(|(_, embedded)| embedded)
+                .unwrap_or_default();
+            diagnostics.extend(
+                liminal_dialect::in_source_order(parsed.diagnostics(), embedded)
+                    .iter()
+                    .map(|diagnostic| describe(path, &mut positions, diagnostic)),
+            );
+            return Ok(done(parsed.outline().into_bytes(), diagnostics));
+        }
+        CompileTarget::Html | CompileTarget::Hir | CompileTarget::Graph => {}
+    }
     let holder = JurisdictionKey::Path(PathId(name.clone().into()));
-    let lowered = pipeline::lower(
+    let lowered = pipeline::lower_parsed(
         &registry,
-        chosen,
+        parsed,
         &name,
         source,
         answered
@@ -382,6 +355,22 @@ pub fn compile_in(
             .map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
     )
     .with_context(|| format!("lower {path}"))?;
+    diagnostics.extend(
+        lowered
+            .diagnostics
+            .iter()
+            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
+    );
+    if target == CompileTarget::Html {
+        // The receipt counts come from `Results::new`.
+        if let Some((requests, receipts)) = &answered {
+            let (_, outcome) = liminal_effect::Results::new(requests, receipts);
+            report(path, outcome, &mut diagnostics);
+        }
+        let rendered = pipeline::html_of(&registry, chosen, &name, source, &lowered.hir)
+            .with_context(|| format!("render {path}"))?;
+        return Ok(done(rendered.html.into_bytes(), diagnostics));
+    }
     if let Some(outcome) = lowered.effects {
         report(path, outcome, &mut diagnostics);
     }
