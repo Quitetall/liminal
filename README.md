@@ -54,9 +54,12 @@ overrides it. `--to` chooses the output:
 version (`commonmark`, `chess.pgn@1`), or a file extension it claims (`md`,
 `pgn`, `fen`, `txt`).
 
-Input must be UTF-8. One leading byte order mark is ignored. A file in
-UTF-16, or with a byte that is not UTF-8, is refused with a message that says
-which, or where (`path:line:column`).
+Input must be UTF-8. One leading byte order mark is ignored, by `compile`,
+`convert`, `effects` and `build` alike; source byte ranges still count it,
+so they are offsets into the file. Output that would start with U+FEFF as
+text gets a byte order mark before it, so it reads back the same. A file in
+UTF-16, or with a byte that is not UTF-8, is refused with a message that
+says which, or where (`path:line:column`).
 
 Problems in a UTF-8 file are printed as `path:line:column: message`. Such a
 file is never rejected: an illegal chess move is reported and the rest of the

@@ -88,7 +88,7 @@ fn line_break(b: &[u8], at: usize) -> Option<usize> {
 
 fn records(source: &str, diagnostics: &mut Diagnostics) -> Vec<Record> {
     let b = source.as_bytes();
-    let mut pos = 0;
+    let mut pos = liminal_dialect::text_start(source);
     let mut records = Vec::new();
     while pos < b.len() {
         if let Some(len) = line_break(b, pos) {

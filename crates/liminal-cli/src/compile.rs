@@ -69,10 +69,11 @@ pub fn dialects() -> Registry {
     registry
 }
 
-/// Lines and columns of byte offsets in one source. A lookup goes on from
-/// the previous one when the offset is not before it, so a run of lookups
-/// in source order, such as sorted diagnostics or losses, reads the source
-/// once instead of once per lookup.
+/// Lines and columns of byte offsets in one source. A leading byte order
+/// mark is not a column. A lookup goes on from the previous one when the
+/// offset is not before it, so a run of lookups in source order, such as
+/// sorted diagnostics or losses, reads the source once instead of once per
+/// lookup.
 pub(crate) struct Positions<'s> {
     source: &'s str,
     at: usize,
@@ -84,7 +85,7 @@ impl<'s> Positions<'s> {
     pub(crate) fn new(source: &'s str) -> Self {
         Self {
             source,
-            at: 0,
+            at: liminal_dialect::text_start(source),
             line: 1,
             column: 1,
         }
@@ -93,7 +94,9 @@ impl<'s> Positions<'s> {
     /// The line and column, both from 1, of byte offset `at`. The column
     /// counts characters.
     pub(crate) fn of(&mut self, at: usize) -> (usize, usize) {
-        let at = at.min(self.source.len());
+        let at = at
+            .min(self.source.len())
+            .max(liminal_dialect::text_start(self.source));
         if at < self.at {
             *self = Self::new(self.source);
         }
@@ -472,6 +475,11 @@ mod tests {
         assert_eq!(positions.of(1), (1, 2), "backwards");
         assert_eq!(positions.of(8), (4, 1));
         assert_eq!(positions.of(99), (4, 4), "past the end");
+        let mut positions = Positions::new("\u{feff}ab\nc");
+        assert_eq!(positions.of(3), (1, 1), "a byte order mark is not a column");
+        assert_eq!(positions.of(4), (1, 2));
+        assert_eq!(positions.of(0), (1, 1), "inside the byte order mark");
+        assert_eq!(positions.of(6), (2, 1));
     }
 
     #[test]

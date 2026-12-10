@@ -57,6 +57,31 @@ pub fn no_embed(_name: &str, _text: &str, _basis: &SourceBasis) -> Option<HirDoc
     None
 }
 
+/// Where the text of `source` starts: after one leading byte order mark
+/// (U+FEFF), which marks the encoding and is not text. A dialect reads from
+/// there, so a file saved with a byte order mark reads as the same file
+/// without one, and every range stays a byte offset into the file.
+#[must_use]
+pub fn text_start(source: &str) -> usize {
+    if source.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    }
+}
+
+/// `text` as written to a file that a dialect will read back: a text whose
+/// first character is U+FEFF gets a byte order mark before it, since a
+/// reader skips one leading U+FEFF (see [`text_start`]) and would otherwise
+/// take that character for the mark.
+#[must_use]
+pub fn marked(mut text: String) -> String {
+    if text.starts_with('\u{feff}') {
+        text.insert(0, '\u{feff}');
+    }
+    text
+}
+
 /// One format Liminal can read.
 pub trait Dialect: Sync {
     /// Stable id with the format's version, such as `commonmark@0.31.2`.
@@ -74,7 +99,8 @@ pub trait Dialect: Sync {
     }
 
     /// Parse source text. Every input is accepted; problems become
-    /// [`Diagnostic`]s on the result.
+    /// [`Diagnostic`]s on the result. A leading byte order mark is not
+    /// text (see [`text_start`]); ranges are offsets into all of `source`.
     fn parse(&self, source: &str) -> Box<dyn Parsed>;
 
     /// The schemas of what the dialect writes into the graph. The first is
@@ -751,4 +777,20 @@ pub fn lower_tree<N: SyntaxNode>(
         lowering.roots.push(id);
     }
     lowering.finish(source_len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{marked, text_start};
+
+    #[test]
+    fn one_leading_byte_order_mark_is_skipped_and_written_back() {
+        assert_eq!(text_start("\u{feff}a"), 3);
+        assert_eq!(text_start("\u{feff}\u{feff}a"), 3, "only one");
+        assert_eq!(text_start("a\u{feff}"), 0, "only leading");
+        assert_eq!(marked("a".into()), "a");
+        assert_eq!(marked("\u{feff}a".into()), "\u{feff}\u{feff}a");
+        let text = marked("\u{feff}a".into());
+        assert_eq!(&text[text_start(&text)..], "\u{feff}a", "reads back");
+    }
 }

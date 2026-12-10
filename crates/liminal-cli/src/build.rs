@@ -176,11 +176,13 @@ fn walk(root: &Utf8Path, skip: Option<&str>, diagnostics: &mut Vec<String>) -> R
     Ok(files)
 }
 
-/// `path:line:column` for byte `at` of `text`.
+/// `path:line:column` for byte `at` of `text`. A leading byte order mark is
+/// not a column.
 #[allow(clippy::naive_bytecount)]
 fn position(path: &Utf8Path, text: &str, at: usize) -> String {
-    let at = at.min(text.len());
-    let before = &text.as_bytes()[..at];
+    let start = liminal_dialect::text_start(text);
+    let at = at.min(text.len()).max(start);
+    let before = &text.as_bytes()[start..at];
     let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
     let line_start = before
         .iter()

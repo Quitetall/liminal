@@ -132,7 +132,7 @@ pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
     };
     parser.new_block(BKind::Document, 0, 0);
     let bytes = source.as_bytes();
-    let mut at = 0;
+    let mut at = liminal_dialect::text_start(source);
     while at < bytes.len() {
         let mut end = at;
         while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b'\r' {

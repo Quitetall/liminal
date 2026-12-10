@@ -1,9 +1,10 @@
 //! Reading a source file for `lim compile`, `lim convert` and `lim effects`.
 //!
-//! Every reader gets the same text: the file as UTF-8, with one leading byte
-//! order mark (U+FEFF) removed. Positions, lowering and content hashes are
-//! all computed on that text. A file that is not UTF-8 is refused with a
-//! message that says where, or that it is UTF-16.
+//! Every reader gets the same text: the whole file, as UTF-8. A leading byte
+//! order mark (U+FEFF) is kept: the dialects skip it (see
+//! [`liminal_dialect::text_start`]), so ranges, content hashes and source
+//! bases are those of the file's own bytes. A file that is not UTF-8 is
+//! refused with a message that says where, or that it is UTF-16.
 
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
@@ -11,7 +12,7 @@ use camino::Utf8Path;
 /// The byte order mark, as UTF-8.
 const BOM: &str = "\u{FEFF}";
 
-/// The text of the file at `path`, without a leading byte order mark.
+/// The text of the file at `path`.
 ///
 /// # Errors
 ///
@@ -21,19 +22,14 @@ pub(crate) fn read(path: &Utf8Path) -> Result<String> {
     decode(path, bytes)
 }
 
-/// `bytes` as UTF-8 text, without a leading byte order mark. `path` names
-/// the file in errors.
+/// `bytes` as UTF-8 text. `path` names the file in errors, where a leading
+/// byte order mark is not a column.
 pub(crate) fn decode(path: &Utf8Path, bytes: Vec<u8>) -> Result<String> {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         bail!("{path} is UTF-16; lim reads UTF-8 only, re-encode it");
     }
     match String::from_utf8(bytes) {
-        Ok(mut text) => {
-            if text.starts_with(BOM) {
-                text.drain(..BOM.len());
-            }
-            Ok(text)
-        }
+        Ok(text) => Ok(text),
         Err(error) => {
             let bytes = error.as_bytes();
             let at = error.utf8_error().valid_up_to();
@@ -63,18 +59,9 @@ mod tests {
     }
 
     #[test]
-    fn one_leading_byte_order_mark_is_removed() {
-        assert_eq!(decoded(b"\xef\xbb\xbf# a\n").unwrap(), "# a\n");
-        assert_eq!(
-            decoded(b"\xef\xbb\xbf\xef\xbb\xbfa").unwrap(),
-            "\u{FEFF}a",
-            "only one"
-        );
-        assert_eq!(
-            decoded(b"a\xef\xbb\xbf").unwrap(),
-            "a\u{FEFF}",
-            "only leading"
-        );
+    fn the_text_is_every_byte_of_the_file() {
+        assert_eq!(decoded(b"\xef\xbb\xbf# a\n").unwrap(), "\u{FEFF}# a\n");
+        assert_eq!(decoded(b"a\xef\xbb\xbf").unwrap(), "a\u{FEFF}");
         assert_eq!(decoded(b"").unwrap(), "");
     }
 

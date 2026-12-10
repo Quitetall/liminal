@@ -433,6 +433,154 @@ fn a_byte_order_mark_is_not_part_of_the_text() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A byte order mark is skipped, not removed: source byte ranges are
+/// offsets into the file, and the graph's content hash is the file's.
+#[test]
+fn ranges_and_hashes_with_a_byte_order_mark_are_those_of_the_file() {
+    let samples: [(&str, &[u8]); 7] = [
+        ("a.md", b"# Hello\n\nworld *x*\n"),
+        ("a.org", b"* TODO H :t:\nbody ~c~\n"),
+        ("a.csv", b"a,b\n1,2\n3\n"),
+        ("a.json", b"{\"a\": [1, 2]}\n"),
+        (
+            "a.fen",
+            b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\nnot a position\n",
+        ),
+        ("a.pgn", b"[Event \"x\"]\n\n1. e4 e5 *\n"),
+        ("a.txt", b"one\n\ntwo\n"),
+    ];
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for (name, bytes) in samples {
+        files.push((name.to_owned(), bytes.to_vec()));
+        files.push((
+            format!("bom-{name}"),
+            [&b"\xef\xbb\xbf"[..], bytes].concat(),
+        ));
+    }
+    let borrowed: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let dir = scratch("compile-bom-ranges", &borrowed);
+    let run = |args: &[&str]| {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        let diagnostics = stderr(&output).replace("bom-", "");
+        (String::from_utf8(output.stdout).unwrap(), diagnostics)
+    };
+    // Each `start..end` in a tree line.
+    let ranges = |tree: &str| -> Vec<(usize, usize)> {
+        tree.split_whitespace()
+            .filter_map(|word| word.split_once(".."))
+            .filter_map(|(start, end)| Some((start.parse().ok()?, end.parse().ok()?)))
+            .collect()
+    };
+    for (name, _) in samples {
+        let bom = format!("bom-{name}");
+        let (plain_tree, plain_diagnostics) = run(&["compile", name, "--to", "tree"]);
+        let (bom_tree, bom_diagnostics) = run(&["compile", &bom, "--to", "tree"]);
+        assert_eq!(
+            bom_diagnostics, plain_diagnostics,
+            "{name}: same lines and columns"
+        );
+        let (plain, shifted) = (ranges(&plain_tree), ranges(&bom_tree));
+        assert!(!plain.is_empty(), "{name}: {plain_tree}");
+        assert_eq!(
+            plain.len(),
+            shifted.len(),
+            "{name}:\n{plain_tree}\n{bom_tree}"
+        );
+        for (&(start, end), &(bom_start, bom_end)) in plain.iter().zip(&shifted) {
+            assert_eq!(bom_end, end + 3, "{name}:\n{bom_tree}");
+            assert!(
+                bom_start == start + 3 || (start == 0 && bom_start == 0),
+                "{name}: {start}..{end} became {bom_start}..{bom_end}\n{bom_tree}"
+            );
+        }
+        assert_eq!(
+            run(&["compile", &bom]).0,
+            run(&["compile", name]).0,
+            "{name}"
+        );
+        let bytes = std::fs::read(dir.join(&bom)).unwrap();
+        let hash = liminal_id::ContentHash::of(&bytes).to_hex();
+        let graph = run(&["compile", &bom, "--to", "graph"]).0;
+        assert!(
+            graph.contains(&format!("\"content_hash\": \"{hash}\"")),
+            "{name}: the graph's content hash is the file's"
+        );
+    }
+    let (pgn, _) = run(&["compile", "bom-a.pgn", "--to", "tree"]);
+    assert!(
+        pgn.starts_with("chess.game 3..26\n  chess.tag 3..14 "),
+        "{pgn}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A U+FEFF that is text, not a byte order mark, survives canonical: when
+/// the written text would start with it, a byte order mark goes first, so
+/// the file reads back as the same text.
+#[test]
+fn a_leading_feff_that_is_text_is_kept_by_canonical() {
+    let bom = "\u{feff}";
+    let samples = [
+        ("a.md", "x\n\ny\n"),
+        ("a.org", "x\n\ny\n"),
+        ("a.txt", "x\n\ny\n"),
+        ("a.csv", "name,age\nx,1\n"),
+    ];
+    let files: Vec<(String, Vec<u8>)> = samples
+        .iter()
+        .map(|(name, text)| {
+            (
+                format!("in-{name}"),
+                format!("{bom}{bom}{text}").into_bytes(),
+            )
+        })
+        .collect();
+    let borrowed: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let dir = scratch("compile-feff-text", &borrowed);
+    let run = |args: &[&str]| {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for (name, _) in samples {
+        let input = format!("in-{name}");
+        let canonical = run(&["compile", &input, "--to", "canonical"]);
+        assert!(
+            canonical.starts_with(&format!("{bom}{bom}")),
+            "{name}: {canonical:?}"
+        );
+        std::fs::write(dir.join(name), &canonical).unwrap();
+        assert_eq!(
+            run(&["compile", name, "--to", "canonical"]),
+            canonical,
+            "{name}: canonical reads back as itself"
+        );
+        let tree = run(&["compile", name, "--to", "tree"]);
+        assert!(
+            tree.contains("\"\\u{feff}"),
+            "{name}: the U+FEFF is text\n{tree}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A file that is not UTF-8 is refused with where, or with what it is.
 #[test]
 fn a_file_that_is_not_utf8_is_refused_plainly() {

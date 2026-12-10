@@ -74,11 +74,10 @@ struct Line {
     end: usize,
 }
 
-/// The lines of `source`, split at LF, CRLF and lone CR. A source that ends
-/// with a line ending has no empty line after it.
-fn lines(source: &str) -> impl Iterator<Item = Line> + '_ {
+/// The lines of `source` from byte `at`, split at LF, CRLF and lone CR. A
+/// source that ends with a line ending has no empty line after it.
+fn lines(source: &str, mut at: usize) -> impl Iterator<Item = Line> + '_ {
     let bytes = source.as_bytes();
-    let mut at = 0;
     std::iter::from_fn(move || {
         if at >= bytes.len() {
             return None;
@@ -111,12 +110,20 @@ fn line_text(text: &str) -> String {
 /// spaces or tabs at the end of a line, NUL as U+FFFD, no blank lines
 /// before the first paragraph or after the last, one blank line between
 /// paragraphs, and a line ending after the last line. A source with no
-/// text reads as the empty string.
+/// text reads as the empty string. A leading byte order mark is not text;
+/// a text that starts with U+FEFF gets one, so that it reads back the same
+/// (see [`liminal_dialect::marked`]).
 #[must_use]
 pub fn normalize(source: &str) -> String {
+    liminal_dialect::marked(fold(source, liminal_dialect::text_start(source)))
+}
+
+/// The text of `source` from byte `at`, folded as [`normalize`] says, with
+/// no byte order mark added.
+pub(crate) fn fold(source: &str, at: usize) -> String {
     let mut out = String::with_capacity(source.len() + 1);
     let mut blank = false;
-    for line in lines(source) {
+    for line in lines(source, at) {
         let text = &source[line.start..line.end];
         if text.is_empty() {
             blank = !out.is_empty();
@@ -185,7 +192,7 @@ impl SyntaxNode for Node {
 fn parse(source: &str) -> Vec<Node> {
     let mut paragraphs = Vec::new();
     let mut current: Option<Node> = None;
-    for line in lines(source) {
+    for line in lines(source, liminal_dialect::text_start(source)) {
         if line.end == line.start {
             if let Some(paragraph) = current.take() {
                 paragraphs.push(paragraph);
