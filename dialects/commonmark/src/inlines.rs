@@ -356,11 +356,17 @@ impl Parser<'_> {
         let mut break_start = start;
         if last != NONE && self.nodes[last].kind == IKind::Text {
             let node = &mut self.nodes[last];
-            if node.literal.ends_with(' ') {
+            // GFM trims tabs too, as cmark-gfm does, from text as the
+            // source has it; a tab written `&#9;` stays.
+            let raw = self.gfm
+                && node.end == start
+                && node.literal.as_bytes() == &self.s.as_bytes()[node.start..node.end];
+            let trimmed: &[char] = if raw { &[' ', '\t'] } else { &[' '] };
+            if node.literal.ends_with(trimmed) {
                 if node.literal.ends_with("  ") {
                     kind = IKind::HardBreak;
                 }
-                let kept = node.literal.trim_end_matches(' ').len();
+                let kept = node.literal.trim_end_matches(trimmed).len();
                 let removed = node.literal.len() - kept;
                 node.literal.truncate(kept);
                 if node.end - node.start >= removed {

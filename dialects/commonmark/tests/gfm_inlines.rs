@@ -324,6 +324,27 @@ const DEFINED_FOOTNOTES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Spaces and tabs at the end of a line, before a soft or hard break:
+/// cmark-gfm trims both from text as the source has it, and a hard break
+/// needs two spaces right before the line ending. A tab written as `&#9;`
+/// stays.
+const LINE_ENDS: &[(&str, &str)] = &[
+    ("a\t\nb\n", "<p>a\nb</p>\n"),
+    ("c\t  \nd\n", "<p>c<br />\nd</p>\n"),
+    ("c  \t\nd\n", "<p>c\nd</p>\n"),
+    ("a \t\nb\n", "<p>a\nb</p>\n"),
+    ("x\t\t\ny\n", "<p>x\ny</p>\n"),
+    ("a&#9;\nb\n", "<p>a\t\nb</p>\n"),
+    ("a&#32;\t\nb\n", "<p>a \nb</p>\n"),
+    ("a\\\t\nb\n", "<p>a\\\nb</p>\n"),
+    ("`a`\t\nb\n", "<p><code>a</code>\nb</p>\n"),
+    ("Setext\t\nline\n===\n", "<h1>Setext\nline</h1>\n"),
+    (
+        "- [ ] t\t\n  u\n",
+        "<ul>\n<li><input type=\"checkbox\" disabled=\"\" /> t\nu</li>\n</ul>\n",
+    ),
+];
+
 /// Brackets as cmark-gfm reads them: one flag marks link openers
 /// inactive after a link, and any new link opener clears it, so a link can
 /// hold a link, and a `[^` before a link can close as a reference (an
@@ -415,6 +436,11 @@ fn unknown_footnote_references() {
 #[test]
 fn defined_footnote_references() {
     run("footnote reference", DEFINED_FOOTNOTES);
+}
+
+#[test]
+fn spaces_and_tabs_before_a_line_break() {
+    run("line end", LINE_ENDS);
 }
 
 #[test]

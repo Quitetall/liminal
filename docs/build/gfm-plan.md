@@ -42,7 +42,7 @@ Where the designs disagreed, the choice and the reason:
 11. **Emitters**: the gfm emitter does not write by parts. It writes footnote definitions at the end (where the graph has them) and front matter first. The CommonMark emitter carries tables, tasks and footnotes as raw HTML with a loss note, following the existing `strike` precedent. Org and plain text report the new kinds through coverage and skip front matter.
 12. **cmark-gfm quirks we match**: `[x]` anywhere on a task line checks it; a 100-tilde cap; a footnote definition ends at a whitespace-only line with less than 4 columns of indent; no reference definitions in a paragraph that becomes a table header's prefix, and `\|` loses its backslash there, even in code. Quirks we do not match: cmark-gfm is quadratic on nested `[^` (we must stay linear), and its Unicode tables are older.
 
-Smaller choices: footnote labels match like link labels (case-folded, whitespace collapsed); footnote definition nesting counts toward the shared 128-level cap; emails inside image alt text become links in the tree (the HTML is the same); `--markdown` takes only `commonmark|gfm`; `lim dialects` shows `-` for a dialect without extensions.
+Smaller choices: before a line break, GFM trims spaces and tabs from text as the source has it, as cmark-gfm does, while CommonMark still trims only spaces, so that its behaviour does not change; footnote labels match like link labels (case-folded, whitespace collapsed); footnote definition nesting counts toward the shared 128-level cap; emails inside image alt text become links in the tree (the HTML is the same); `--markdown` takes only `commonmark|gfm`; `lim dialects` shows `-` for a dialect without extensions.
 
 ## 4. The graph (`prose@1` additions)
 
