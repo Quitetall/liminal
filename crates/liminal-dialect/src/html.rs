@@ -24,10 +24,40 @@ pub trait HtmlBackend: Sync {
     /// Render a run of nodes as a whole document of this schema, or as a
     /// region embedded in another document.
     fn region(&self, nodes: &[NodeRef<'_>], page: &mut Page<'_>) {
+        self.more(nodes, page);
+    }
+
+    /// Go on with a region that [`HtmlBackend::region`] started: the nodes
+    /// after the ones it was given. A region given in two runs, the first
+    /// to `region` and the second to `more`, must be written as it is when
+    /// `region` is given all of it.
+    fn more(&self, nodes: &[NodeRef<'_>], page: &mut Page<'_>) {
         for node in nodes {
             page.node(*node);
         }
     }
+
+    /// For a long node at the top of a document, a writer that renders it
+    /// from parts holding some of its children each, if the backend has one
+    /// for the node's kind. It must write what [`HtmlBackend::more`] writes
+    /// for the node whole.
+    fn pieces(&self, node: NodeRef<'_>) -> Option<Box<dyn Pieces>> {
+        let _ = node;
+        None
+    }
+}
+
+/// Writes one node from parts of it: each call to [`Pieces::piece`] has the
+/// node with the next run of its children, then [`Pieces::finish`] ends it.
+/// Either returns `false` when what was written so far cannot stand: the
+/// writer has taken it off the page, and wants every piece again from the
+/// first.
+pub trait Pieces {
+    /// Write the next run of children.
+    fn piece(&mut self, node: NodeRef<'_>, page: &mut Page<'_>) -> bool;
+
+    /// End the node after its last piece.
+    fn finish(&mut self, page: &mut Page<'_>) -> bool;
 }
 
 /// How link destinations are written.

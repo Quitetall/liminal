@@ -347,7 +347,7 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        let error = error_within(script.to_str().unwrap(), Duration::from_secs(60));
+        let error = error_within(script.to_str().unwrap(), Duration::from_mins(1));
         assert!(error.contains("did not answer `uciok`"), "{error}");
         let child = std::fs::read_to_string(&pid).unwrap();
         // Killed, it is gone or waits to be reaped by whoever adopted it.

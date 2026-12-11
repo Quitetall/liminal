@@ -18,8 +18,8 @@ pub mod rules;
 use std::ops::Range;
 
 use liminal_dialect::{
-    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Link, Parsed, Request,
-    SourceBasis, SyntaxNode, lower_tree,
+    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Link, Parsed, Part,
+    Request, SourceBasis, SyntaxNode, lower_tree, lower_tree_part, parts_of,
 };
 
 pub use emit::{FEN_EMITTER, FenEmitter, PGN_EMITTER, PgnEmitter};
@@ -363,6 +363,20 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.nodes, basis, source_len, embed)
+    }
+
+    fn parts(&self, size: usize) -> Vec<Part> {
+        parts_of(&self.nodes, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree_part(&self.nodes, part, basis, source_len, embed)
     }
 
     fn canonical(&self) -> Option<String> {

@@ -105,6 +105,12 @@ impl Emitter for PgnEmitter {
             }
         }
     }
+
+    /// Games are independent: one is written after a blank line, whatever
+    /// is before it.
+    fn by_parts(&self) -> bool {
+        true
+    }
 }
 
 impl Emitter for FenEmitter {
@@ -123,6 +129,11 @@ impl Emitter for FenEmitter {
                 );
             }
         }
+    }
+
+    /// A record is one line, whatever is beside it.
+    fn by_parts(&self) -> bool {
+        true
     }
 }
 

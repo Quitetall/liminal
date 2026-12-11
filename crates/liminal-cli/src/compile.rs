@@ -255,23 +255,25 @@ pub(crate) fn fallback_diagnostic(
     })
 }
 
-/// The receipts that answer the work a file asks for now: its requests,
-/// without duplicates, and the receipts read from the receipts file.
-fn answered(
+/// The receipts in the file at `path`.
+fn read_receipts(path: &Utf8Path) -> Result<Vec<liminal_effect::Receipt>> {
+    let text = fs::read_to_string(path).with_context(|| format!("read {path}"))?;
+    let receipts: liminal_effect::Receipts =
+        serde_json::from_str(&text).with_context(|| format!("parse {path}"))?;
+    Ok(receipts.receipts)
+}
+
+/// The work a file asks for now: its requests, without duplicates.
+fn requests(
     registry: &Registry,
     parsed: &dyn liminal_dialect::Parsed,
-    receipts: &Utf8Path,
-) -> Result<(Vec<liminal_effect::Request>, Vec<liminal_effect::Receipt>)> {
-    let text = fs::read_to_string(receipts).with_context(|| format!("read {receipts}"))?;
-    let receipts: liminal_effect::Receipts =
-        serde_json::from_str(&text).with_context(|| format!("parse {receipts}"))?;
+) -> Vec<liminal_effect::Request> {
     let mut seen = std::collections::HashSet::new();
-    let requests = parsed
+    parsed
         .requests(&|name, text| registry.requests_embedded(name, text))
         .into_iter()
         .filter(|request| seen.insert(request.id.clone()))
-        .collect();
-    Ok((requests, receipts.receipts))
+        .collect()
 }
 
 /// The file converted to its own dialect, through the graph. It is refused
@@ -312,6 +314,23 @@ fn canonical(
         output: converted.output,
         diagnostics: converted.diagnostics,
     })
+}
+
+/// What the dialects of a document's embedded regions find wrong in them.
+/// The regions are lowered only for that, a part of the document at a time.
+fn embedded_problems(
+    registry: &Registry,
+    chosen: &'static dyn Dialect,
+    name: &str,
+    source: &str,
+    parsed: &dyn liminal_dialect::Parsed,
+) -> Vec<Diagnostic> {
+    let parts = pipeline::Parts::new(registry, chosen, name, source, parsed);
+    liminal_dialect::whole_roots(parsed.parts(pipeline::PART_SIZE))
+        .iter()
+        .filter_map(|part| parts.lower(part).ok())
+        .flat_map(|(_, found)| found)
+        .collect()
 }
 
 /// Compile the file at `path` to `target`. The dialect is the one named by
@@ -368,9 +387,11 @@ pub fn compile_in(
 }
 
 /// As [`compile_in`], with the output not yet written: a graph is
-/// written as it is serialized (see [`Output::write_to`]). Each stage's
-/// data is dropped once the next is made, so the syntax tree, the Human IR
-/// and the graph are not all held at once.
+/// written as it is serialized (see [`Output::write_to`]). HTML without
+/// receipts is made a part of the file at a time (see
+/// [`pipeline::html_by_parts`]). For the other outputs each stage's data is
+/// dropped once the next is made, so the syntax tree, the Human IR and the
+/// graph are not all held at once.
 ///
 /// # Errors
 ///
@@ -384,6 +405,17 @@ pub fn compile_streamed(
 ) -> Result<Streamed> {
     let registry = dialects();
     let chosen = choose_dialect(&registry, path, dialect)?;
+    let receipts = receipts.map(read_receipts).transpose()?;
+    let dialect_id = chosen.id();
+    let done = |output: Output, diagnostics: Vec<String>| Streamed {
+        dialect: dialect_id,
+        output,
+        diagnostics,
+    };
+    if target == CompileTarget::Canonical {
+        let compiled = canonical(&registry, workspace, path, chosen, dialect)?;
+        return Ok(done(Output::Bytes(compiled.output), compiled.diagnostics));
+    }
     let source = crate::source::read(path)?;
     let source = source.as_str();
     let bytes = source.as_bytes();
@@ -391,44 +423,26 @@ pub fn compile_streamed(
     let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
         .into_iter()
         .collect();
-    let answered = receipts
-        .map(|receipts| answered(&registry, &*parsed, receipts))
-        .transpose()?;
-    let dialect_id = chosen.id();
-    let done = |output: Output, diagnostics: Vec<String>| Streamed {
-        dialect: dialect_id,
-        output,
-        diagnostics,
-    };
+    let answered = receipts.map(|receipts| (requests(&registry, &*parsed), receipts));
     let name = pipeline::source_name(workspace, path);
     let mut positions = Positions::new(source);
-    match target {
-        CompileTarget::Canonical => {
-            let compiled = canonical(&registry, workspace, path, chosen, dialect)?;
-            return Ok(done(Output::Bytes(compiled.output), compiled.diagnostics));
-        }
-        CompileTarget::Tree => {
-            // The tree needs no Human IR; the regions in other dialects are
-            // lowered only for what their dialects find wrong.
-            let embedded = registry
-                .lower_document(
-                    &*parsed,
-                    pipeline::source_basis(&name, bytes),
-                    source.len() as u64,
-                )
-                .map(|(_, embedded)| embedded)
-                .unwrap_or_default();
-            diagnostics.extend(
-                liminal_dialect::in_source_order(parsed.diagnostics(), embedded)
-                    .iter()
-                    .map(|diagnostic| describe(path, &mut positions, diagnostic)),
-            );
-            return Ok(done(
-                Output::Bytes(parsed.outline().into_bytes()),
-                diagnostics,
-            ));
-        }
-        CompileTarget::Html | CompileTarget::Hir | CompileTarget::Graph => {}
+    if target == CompileTarget::Tree || (target == CompileTarget::Html && answered.is_none()) {
+        let (output, found) = if target == CompileTarget::Tree {
+            let found = embedded_problems(&registry, chosen, &name, source, &*parsed);
+            (parsed.outline(), found)
+        } else {
+            let size = pipeline::PART_SIZE;
+            let (rendered, found) =
+                pipeline::html_by_parts(&registry, chosen, &name, source, &*parsed, size)
+                    .with_context(|| format!("render {path}"))?;
+            (rendered.html, found)
+        };
+        diagnostics.extend(
+            liminal_dialect::in_source_order(parsed.diagnostics(), found)
+                .iter()
+                .map(|diagnostic| describe(path, &mut positions, diagnostic)),
+        );
+        return Ok(done(Output::Bytes(output.into_bytes()), diagnostics));
     }
     let holder = JurisdictionKey::Path(PathId(name.clone().into()));
     let pipeline::Lowered {

@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
 use liminal_cir::view::GraphView;
-use liminal_dialect::emit::{self, Loss, LossWhat};
-use liminal_dialect::{Registry, pipeline};
-use liminal_id::ContentHash;
+use liminal_dialect::emit::{self, Conversion, Emitter, Loss, LossWhat};
+use liminal_dialect::pipeline::{self, PipelineError};
+use liminal_dialect::{Part, Registry, in_source_order, whole_roots};
 
 use crate::compile::{
     Positions, choose_dialect, describe, dialect_named, dialects, fallback_diagnostic,
@@ -96,43 +96,67 @@ pub fn convert_in(
     let chosen = choose_dialect(registry, path, from)?;
     let source = crate::source::read(path)?;
     let source = source.as_str();
-    let bytes = source.as_bytes();
 
     let name = pipeline::source_name(workspace, path);
-    let lowered = pipeline::lower(registry, chosen, &name, source, None)
-        .with_context(|| format!("lower {path}"))?;
-    let mut positions = Positions::new(source);
+    let parsed = chosen.parse(source);
+    let mut conversion = Conversion::new(registry, target)?;
     // What the dialects of embedded regions found wrong is reported, but
     // it is not in `misread`: the region's text is carried as written, so it
     // is not a reason to doubt the file was read as written.
-    let own = lowered.parsed.diagnostics();
+    let mut embedded = Vec::new();
+    let mut resolving = Vec::new();
+    {
+        let parts = pipeline::Parts::new(registry, chosen, &name, source, &*parsed);
+        // A part at a time, so that the Human IR and the graph of a long
+        // file are never in memory whole, if the emitter can write so.
+        let list = if target.emitter().is_some_and(Emitter::by_parts) {
+            whole_roots(parsed.parts(pipeline::PART_SIZE))
+        } else {
+            vec![Part::whole()]
+        };
+        for part in &list {
+            let (resolved, found) = parts.graph(part).map_err(|error| {
+                let step = match &error {
+                    PipelineError::Lower(_) => "lower",
+                    PipelineError::Resolve(_) | PipelineError::View(_) => "resolve",
+                };
+                anyhow::Error::from(error).context(format!("{step} {path}"))
+            })?;
+            embedded.extend(found);
+            resolving.extend(
+                resolved
+                    .diagnostics
+                    .iter()
+                    .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
+            );
+            let view = GraphView::new(&resolved.graph).with_context(|| format!("view {path}"))?;
+            let Some(document) = view.documents().next() else {
+                bail!("{path}: the graph has no document node");
+            };
+            conversion.write(document);
+        }
+    }
+    let own = parsed.diagnostics();
+    drop(parsed);
+    let (text, losses) = conversion.finish();
+
+    let mut positions = Positions::new(source);
     let mut misread = Vec::with_capacity(own.len());
-    let mut shown = Vec::with_capacity(lowered.diagnostics.len());
-    let mut own = own.iter().peekable();
-    for diagnostic in &lowered.diagnostics {
-        let line = describe(path, &mut positions, diagnostic);
-        if own.next_if(|&ours| ours == diagnostic).is_some() {
+    let mut shown = Vec::with_capacity(own.len() + embedded.len());
+    let mut ours = own.clone().into_iter().peekable();
+    for diagnostic in in_source_order(own, embedded) {
+        let line = describe(path, &mut positions, &diagnostic);
+        if ours.next_if(|ours| *ours == diagnostic).is_some() {
             misread.push(line.clone());
         }
         shown.push(line);
     }
-    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(bytes))]);
-    let resolved = pipeline::resolve(chosen, &name, &lowered.hir, &basis)
-        .with_context(|| format!("resolve {path}"))?;
-    for diagnostic in &resolved.diagnostics {
-        let line = format!("{path}: {}", diagnostic.message);
-        misread.push(line.clone());
-        shown.push(line);
-    }
+    misread.extend(resolving.iter().cloned());
     let diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
         .into_iter()
         .chain(shown)
+        .chain(resolving)
         .collect();
-    let view = GraphView::new(&resolved.graph).with_context(|| format!("view {path}"))?;
-    let Some(document) = view.documents().next() else {
-        bail!("{path}: the graph has no document node");
-    };
-    let (text, losses) = emit::convert(registry, document, target)?;
 
     let to = target.id();
     let summary = summarize(path, &losses);
@@ -140,11 +164,12 @@ pub fn convert_in(
         .iter()
         .map(|loss| describe_loss(path, &mut positions, to, loss))
         .collect::<Vec<_>>();
+    let lossy = !losses.is_empty() || !misread.is_empty();
     let converted = Converted {
         from: chosen.id(),
         to,
         output: text.into_bytes(),
-        refused: !(losses.is_empty() && misread.is_empty()) && !accept_loss,
+        refused: !accept_loss && lossy,
         losses,
         summary,
         diagnostics,

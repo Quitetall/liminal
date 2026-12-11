@@ -784,6 +784,19 @@ pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGrap
     resolve_with(hir, basis, &ResolveOptions::default())
 }
 
+thread_local! {
+    /// The nodes of the largest graph resolved on this thread.
+    static LARGEST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many nodes the largest graph resolved on this thread has, since the
+/// last call. Tests read it to check that a long document is rendered from
+/// the graphs of its parts and not from one graph of all of it.
+#[must_use]
+pub fn take_largest_graph() -> usize {
+    LARGEST.with(std::cell::Cell::take)
+}
+
 /// As [`resolve`], with options. An item whose effective attributes have
 /// `liminal.shared` set to `true` and a unique string `id` gets
 /// [`shared_node_id`], the same in every document.
@@ -913,7 +926,10 @@ pub fn resolve_with(
         flags: NodeFlags::DERIVED,
     });
     let mut node_for = HashMap::<HirId, NodeId>::with_capacity(node_items);
-    let mut provenance = BTreeMap::from([(
+    // Collected and sorted once: the map is then built in one pass, with
+    // full nodes, rather than by a search and a split for each entry.
+    let mut provenance = Vec::with_capacity(2 * node_items + other_relations + 1);
+    provenance.push((
         ProvenanceSubject::Node(document_id),
         SourceProvenance {
             source: source.source,
@@ -930,7 +946,7 @@ pub fn resolve_with(
             },
             identity_grade: IdentityGrade::Anchored,
         },
-    )]);
+    ));
     for item in &hir.items {
         let Some(name) = node_kind_name(&item.kind) else {
             continue;
@@ -967,7 +983,7 @@ pub fn resolve_with(
             flags,
         });
         node_for.insert(item.id, id);
-        provenance.insert(
+        provenance.push((
             ProvenanceSubject::Node(id),
             SourceProvenance {
                 source: source.source,
@@ -975,7 +991,7 @@ pub fn resolve_with(
                 range: item.range,
                 identity_grade: grade,
             },
-        );
+        ));
     }
     let mut relations = Vec::with_capacity(node_items + other_relations);
     for item in &hir.items {
@@ -1103,25 +1119,27 @@ pub fn resolve_with(
     relations.sort_by_key(|relation| relation.id);
     nodes.shrink_to_fit();
     relations.shrink_to_fit();
+    LARGEST.with(|largest| largest.set(largest.get().max(nodes.len())));
     Ok(ResolvedGraph {
         graph: DerivedGraph {
             basis: basis.clone(),
             nodes,
             relations,
-            provenance,
+            // Of two entries for one subject, the later stays.
+            provenance: provenance.into_iter().collect(),
         },
         diagnostics,
     })
 }
 
 fn add_provenance(
-    provenance: &mut BTreeMap<ProvenanceSubject, SourceProvenance>,
+    provenance: &mut Vec<(ProvenanceSubject, SourceProvenance)>,
     id: RelationId,
     range: SourceRange,
     source: SourceId,
     content_hash: ContentHash,
 ) {
-    provenance.insert(
+    provenance.push((
         ProvenanceSubject::Relation(id),
         SourceProvenance {
             source,
@@ -1129,7 +1147,7 @@ fn add_provenance(
             range,
             identity_grade: IdentityGrade::Anchored,
         },
-    );
+    ));
 }
 
 fn unresolved(item: HirId, reference: &HirReference) -> ResolveDiagnostic {

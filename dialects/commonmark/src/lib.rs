@@ -267,6 +267,20 @@ impl liminal_dialect::Parsed for Document {
         lower_with(&self.root, basis, source_len, embed)
     }
 
+    fn parts(&self, size: usize) -> Vec<liminal_dialect::Part> {
+        liminal_dialect::parts_of(&self.root.children, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &liminal_dialect::Part,
+        basis: liminal_dialect::SourceBasis,
+        source_len: u64,
+        embed: &liminal_dialect::EmbedLower<'_>,
+    ) -> Result<liminal_dialect::HirDocument, liminal_dialect::HirError> {
+        liminal_dialect::lower_tree_part(&self.root.children, part, basis, source_len, embed)
+    }
+
     fn requests(
         &self,
         embed: &liminal_dialect::EmbedRequests<'_>,

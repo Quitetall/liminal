@@ -57,8 +57,8 @@ use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, Role, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
-    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed, Registry,
-    SourceBasis, SyntaxNode, lower_tree, pipeline,
+    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed, Part, Registry,
+    SourceBasis, SyntaxNode, lower_tree, lower_tree_part, parts_of, pipeline,
 };
 
 pub use emit::{CSV_EMITTER, CsvEmitter, JSON_EMITTER, JsonEmitter};
@@ -397,6 +397,20 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.nodes, basis, source_len, embed)
+    }
+
+    fn parts(&self, size: usize) -> Vec<Part> {
+        parts_of(&self.nodes, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree_part(&self.nodes, part, basis, source_len, embed)
     }
 
     fn canonical(&self) -> Option<String> {

@@ -7,7 +7,7 @@
 //! and values, any other array an `<ol>`. A scalar at the top of a document
 //! is a paragraph.
 
-use liminal_dialect::html::{HtmlBackend, Page};
+use liminal_dialect::html::{HtmlBackend, Page, Pieces, escape_html};
 use liminal_dialect::view::NodeRef;
 
 use crate::emit::columns;
@@ -43,21 +43,6 @@ fn flat_keys<'v>(page: &Page<'_>, object: NodeRef<'v>) -> Option<Vec<&'v str>> {
     Some(keys)
 }
 
-/// The column keys if `array` renders as a table.
-fn table_keys<'v>(page: &Page<'_>, array: NodeRef<'v>) -> Option<Vec<&'v str>> {
-    let mut keys = columns(array);
-    for row in page.content_children(array) {
-        for (index, key) in flat_keys(page, row)?.into_iter().enumerate() {
-            match keys.get(index) {
-                Some(column) if *column == key => {}
-                Some(_) => return None,
-                None => keys.push(key),
-            }
-        }
-    }
-    (!keys.is_empty()).then_some(keys)
-}
-
 /// Write a member's value, or nothing if it has none.
 fn member_value(page: &mut Page<'_>, member: NodeRef<'_>) {
     for value in page.content_children(member) {
@@ -65,52 +50,160 @@ fn member_value(page: &mut Page<'_>, member: NodeRef<'_>) {
     }
 }
 
-fn table(page: &mut Page<'_>, array: NodeRef<'_>, keys: &[&str]) {
-    page.out.push_str("<table>\n<thead>\n<tr>");
-    for key in keys {
-        page.out.push_str("<th>");
-        page.escape_text(key);
-        page.out.push_str("</th>");
-    }
-    page.out.push_str("</tr>\n</thead>\n<tbody>\n");
-    for row in page.content_children(array) {
-        page.out.push_str("<tr>");
-        let members = page.content_children(row);
-        for member in &members {
-            page.out.push_str("<td>");
-            member_value(page, *member);
-            page.out.push_str("</td>");
+/// Writes an array or an object from runs of its children, so that a long
+/// one is never in memory whole (see [`Pieces`]).
+///
+/// An array is written as a table until a row does not fit one; then it is
+/// taken off the page and written again as a list. The table's head and the
+/// empty cells of short rows need the keys of every row, so they are put in
+/// at the end.
+struct Writer {
+    form: Form,
+    /// Where the node starts in the page, once it has.
+    start: Option<usize>,
+    /// The column keys so far.
+    keys: Vec<String>,
+    /// For each row of a table, where its cells end in the page and how
+    /// many it has.
+    rows: Vec<(usize, usize)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Table,
+    List,
+    Object,
+}
+
+impl Writer {
+    fn new(node: NodeRef<'_>) -> Self {
+        Self {
+            form: if node.is(ARRAY) {
+                Form::Table
+            } else {
+                Form::Object
+            },
+            start: None,
+            keys: Vec::new(),
+            rows: Vec::new(),
         }
-        for _ in members.len()..keys.len() {
-            page.out.push_str("<td></td>");
-        }
-        page.out.push_str("</tr>\n");
     }
-    page.out.push_str("</tbody>\n</table>\n");
+
+    /// Take the table off the page, to be written as a list.
+    fn restart_as_list(&mut self, page: &mut Page<'_>) -> bool {
+        page.out.truncate(self.start.take().unwrap_or(0));
+        self.keys.clear();
+        self.rows.clear();
+        self.form = Form::List;
+        false
+    }
+
+    /// Whether a table row may have these keys: they and the column keys
+    /// agree, and any past the last column become columns.
+    fn fits(&mut self, row: Vec<&str>) -> bool {
+        for (index, key) in row.into_iter().enumerate() {
+            match self.keys.get(index) {
+                Some(column) if column == key => {}
+                Some(_) => return false,
+                None => self.keys.push(key.to_owned()),
+            }
+        }
+        true
+    }
+
+    /// The table's head, and the cells its short rows do not have.
+    fn finish_table(&mut self, page: &mut Page<'_>) {
+        let start = self.start.unwrap_or(0);
+        let width = self.keys.len();
+        let body = if self.rows.iter().any(|&(_, cells)| cells < width) {
+            let written = page.out.split_off(start);
+            let mut body = String::with_capacity(written.len());
+            let mut from = 0;
+            for &(end, cells) in &self.rows {
+                body.push_str(&written[from..end - start]);
+                for _ in cells..width {
+                    body.push_str("<td></td>");
+                }
+                from = end - start;
+            }
+            body.push_str(&written[from..]);
+            Some(body)
+        } else {
+            None
+        };
+        let mut head = String::from("<table>\n<thead>\n<tr>");
+        for key in &self.keys {
+            head.push_str("<th>");
+            escape_html(key, &mut head);
+            head.push_str("</th>");
+        }
+        head.push_str("</tr>\n</thead>\n<tbody>\n");
+        match body {
+            Some(body) => {
+                page.out.push_str(&head);
+                page.out.push_str(&body);
+            }
+            None => page.out.insert_str(start, &head),
+        }
+        page.out.push_str("</tbody>\n</table>\n");
+    }
+}
+
+impl Pieces for Writer {
+    fn piece(&mut self, node: NodeRef<'_>, page: &mut Page<'_>) -> bool {
+        if self.start.is_none() {
+            self.start = Some(page.out.len());
+            match self.form {
+                Form::Table => self.keys = columns(node).into_iter().map(str::to_owned).collect(),
+                Form::List => page.out.push_str("<ol>\n"),
+                Form::Object => page.out.push_str("<dl>\n"),
+            }
+        }
+        for item in page.content_children(node) {
+            match self.form {
+                Form::Table => {
+                    if !flat_keys(page, item).is_some_and(|keys| self.fits(keys)) {
+                        return self.restart_as_list(page);
+                    }
+                    page.out.push_str("<tr>");
+                    let members = page.content_children(item);
+                    for member in &members {
+                        page.out.push_str("<td>");
+                        member_value(page, *member);
+                        page.out.push_str("</td>");
+                    }
+                    self.rows.push((page.out.len(), members.len()));
+                    page.out.push_str("</tr>\n");
+                }
+                Form::List => {
+                    page.out.push_str("<li>");
+                    page.node(item);
+                    page.out.push_str("</li>\n");
+                }
+                Form::Object => page.node(item),
+            }
+        }
+        true
+    }
+
+    fn finish(&mut self, page: &mut Page<'_>) -> bool {
+        match self.form {
+            // Nothing to be columns: no rows, or only empty objects.
+            Form::Table if self.keys.is_empty() => return self.restart_as_list(page),
+            Form::Table => self.finish_table(page),
+            Form::List => page.out.push_str("</ol>\n"),
+            Form::Object => page.out.push_str("</dl>\n"),
+        }
+        true
+    }
 }
 
 impl HtmlBackend for DataHtml {
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
         match node.kind() {
-            ARRAY => {
-                if let Some(keys) = table_keys(page, node) {
-                    table(page, node, &keys);
-                    return;
-                }
-                page.out.push_str("<ol>\n");
-                for item in page.content_children(node) {
-                    page.out.push_str("<li>");
-                    page.node(item);
-                    page.out.push_str("</li>\n");
-                }
-                page.out.push_str("</ol>\n");
-            }
-            OBJECT => {
-                page.out.push_str("<dl>\n");
-                for member in page.content_children(node) {
-                    page.node(member);
-                }
-                page.out.push_str("</dl>\n");
+            ARRAY | OBJECT => {
+                let mut writer = Writer::new(node);
+                while !(writer.piece(node, page) && writer.finish(page)) {}
             }
             MEMBER => {
                 page.out.push_str("<dt>");
@@ -129,7 +222,7 @@ impl HtmlBackend for DataHtml {
         }
     }
 
-    fn region(&self, nodes: &[NodeRef<'_>], page: &mut Page<'_>) {
+    fn more(&self, nodes: &[NodeRef<'_>], page: &mut Page<'_>) {
         for node in nodes {
             if is_scalar(*node) {
                 page.out.push_str("<p>");
@@ -139,5 +232,9 @@ impl HtmlBackend for DataHtml {
                 page.node(*node);
             }
         }
+    }
+
+    fn pieces(&self, node: NodeRef<'_>) -> Option<Box<dyn Pieces>> {
+        (node.is(ARRAY) || node.is(OBJECT)).then(|| Box::new(Writer::new(node)) as Box<dyn Pieces>)
     }
 }

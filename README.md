@@ -84,6 +84,10 @@ Every command goes through the same steps, in
    by that dialect's emitter. `--to tree`, `hir` and `graph` show the
    intermediate steps.
 
+For HTML, and for a canonical PGN or FEN file, steps 2 to 4 run on one part of
+the file at a time, about 32 KiB of it, so that a long file does not need a
+graph of all of it in memory. The output is the same.
+
 HTML comes from the graph only; no dialect renders its syntax tree. A code
 block whose region was not lowered by another dialect renders as code.
 
@@ -185,6 +189,16 @@ and objects in JSON. Deeper openers are read as text, with one diagnostic:
 may nest 4 deep, and the graph may be at most 768 `contains` levels deep.
 `lim` runs its commands on a thread with an 8 MiB stack; the hostile-input
 tests run on 1 MiB.
+
+A file is read whole, and its syntax tree, about 30 times the size of a PGN or
+CSV file, stays in memory while it is compiled. So `lim compile` to HTML takes
+about 110 MB for a 3.4 MB PGN file and 840 MB for a 24 MB CSV file, and a
+database dump of many gigabytes has to be split first. The other outputs of a
+long file need more, some 200 to 400 times its size: `--to graph` and `--to
+hir`, `lim build`, HTML with `--receipts`, and text in any dialect but PGN and
+FEN. So does one very long list or block, or a JSON document whose values are
+nearly all under one key, since only top-level blocks and the children of a
+top-level JSON value or CSV table are taken apart.
 
 ## Dialects
 

@@ -65,7 +65,8 @@ use liminal_dialect::schema::{AttrDecl, AttrType, ExtensionDecl, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
     Diagnostic, Dialect, EmbedLower, EmbedRequests, Embedded, Form, HirDocument, HirError,
-    HirValue, Parsed, Registry, Request, SourceBasis, SyntaxNode, lower_tree, pipeline,
+    HirValue, Parsed, Part, Registry, Request, SourceBasis, SyntaxNode, lower_tree,
+    lower_tree_part, parts_of, pipeline,
 };
 use liminal_prose::kinds;
 use liminal_prose::{PROSE, PROSE_HTML};
@@ -404,6 +405,20 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.roots, basis, source_len, embed)
+    }
+
+    fn parts(&self, size: usize) -> Vec<Part> {
+        parts_of(&self.roots, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree_part(&self.roots, part, basis, source_len, embed)
     }
 
     /// The document written back by [`OrgEmitter`].

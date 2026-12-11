@@ -58,9 +58,7 @@ impl HtmlBackend for ChessHtml {
     /// style sheet, as the syntax-tree renderer did for each block.
     fn region(&self, nodes: &[NodeRef<'_>], page: &mut Page<'_>) {
         page.out.push_str(STYLE);
-        for node in nodes {
-            page.node(*node);
-        }
+        self.more(nodes, page);
     }
 }
 

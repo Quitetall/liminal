@@ -22,8 +22,8 @@ use std::ops::Range;
 use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::Schema;
 use liminal_dialect::{
-    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, Parsed, SourceBasis, SyntaxNode,
-    lower_tree,
+    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, Parsed, Part, SourceBasis,
+    SyntaxNode, lower_tree, lower_tree_part, parts_of,
 };
 use liminal_prose::PROSE;
 use liminal_prose::kinds::{PARAGRAPH, SOFT_BREAK};
@@ -275,6 +275,20 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.paragraphs, basis, source_len, embed)
+    }
+
+    fn parts(&self, size: usize) -> Vec<Part> {
+        parts_of(&self.paragraphs, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree_part(&self.paragraphs, part, basis, source_len, embed)
     }
 
     fn canonical(&self) -> Option<String> {
