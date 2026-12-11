@@ -3,7 +3,7 @@
 
 use camino::Utf8PathBuf;
 use liminal_cir::view::GraphView;
-use liminal_cli::{BuildOptions, build_site};
+use liminal_cli::{BuildOptions, Markdown, build_site};
 use liminal_hir::reserved;
 
 /// A fresh, empty scratch directory for one test.
@@ -33,6 +33,7 @@ fn org_file_links_are_local_links() {
         root: root.clone(),
         out: out.clone(),
         receipts: None,
+        markdown: Markdown::CommonMark,
     })
     .unwrap();
     assert_eq!(
@@ -55,8 +56,9 @@ fn org_file_links_are_local_links() {
         "{page}"
     );
     assert!(page.contains("<a href=\"nope.org\">missing</a>"), "{page}");
-    // A search is kept as written: resolving it needs heading ids. It is not
-    // called broken, since the heading may well be there.
+    // A search is kept as written: resolving it means finding the heading
+    // by its text, which `lim build` does not do yet, though headings have
+    // ids. It is not called broken, since the heading may well be there.
     assert!(page.contains("<a href=\"*Home\">heading</a>"), "{page}");
     assert!(
         page.contains("<a href=\"file:sub/page.org::*Page\">search</a>"),
@@ -87,6 +89,7 @@ fn searches_are_org_links_only() {
         root: root.clone(),
         out: scratch("md-out"),
         receipts: None,
+        markdown: Markdown::CommonMark,
     })
     .unwrap();
     assert_eq!(
