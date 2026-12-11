@@ -449,13 +449,11 @@ fn tag_filter() {
 }
 
 #[test]
-#[ignore = "track blocks"]
 fn tables() {
     run_section(&TABLES);
 }
 
 #[test]
-#[ignore = "track blocks"]
 fn task_lists() {
     run_section(&TASK_LISTS);
 }
