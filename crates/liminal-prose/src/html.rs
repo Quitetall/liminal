@@ -1,13 +1,16 @@
 //! The HTML backend of `prose@1`: the CommonMark dialect's syntax-tree
-//! renderer, ported to read the graph. It writes the same bytes.
+//! renderer, ported to read the graph. It writes the same bytes, and GFM's
+//! kinds as cmark-gfm 0.29.0.gfm.14 writes them.
 
 use liminal_dialect::html::{HtmlBackend, Page, escape_href, escape_html};
 use liminal_dialect::view::NodeRef;
 
 use crate::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM,
-    LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK,
+    HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, TABLE, TABLE_CELL,
+    TABLE_ROW, THEMATIC_BREAK, UNDERLINE,
 };
+use crate::tagfilter::{tagfilter_block, tagfilter_inline};
 
 /// Renders `prose@1` kinds as HTML.
 #[derive(Debug)]
@@ -77,6 +80,90 @@ fn tight(paragraph: NodeRef<'_>) -> bool {
     })
 }
 
+/// The HTML of a raw HTML node: its literal, through the tag filter if it
+/// is marked `tagfilter`.
+fn raw_html(node: NodeRef<'_>, page: &mut Page<'_>, block: bool) {
+    let html = node.own_literal().unwrap_or("");
+    if node.bool_attr("tagfilter") != Some(true) {
+        page.out.push_str(html);
+    } else if block {
+        page.out.push_str(&tagfilter_block(html));
+    } else {
+        page.out.push_str(&tagfilter_inline(html));
+    }
+}
+
+/// The opening tag of a table cell: `<th` or `<td`, with the column's
+/// alignment.
+fn cell_open(page: &mut Page<'_>, header: bool, align: &str) {
+    cr(page);
+    page.out.push_str(if header { "<th" } else { "<td" });
+    if matches!(align, "left" | "center" | "right") {
+        page.out.push_str(" align=\"");
+        page.out.push_str(align);
+        page.out.push('"');
+    }
+    page.out.push('>');
+}
+
+/// A table as cmark-gfm writes it: the header row in `<thead>`, the others
+/// in `<tbody>`, and every row with one cell per column of `align`, empty
+/// where the row has fewer.
+fn table(node: NodeRef<'_>, page: &mut Page<'_>) {
+    let align: Vec<&str> = match node.attr("align") {
+        Some(liminal_dialect::HirValue::List(values)) => values
+            .iter()
+            .map(|value| match value {
+                liminal_dialect::HirValue::String(name) => name.as_str(),
+                _ => "none",
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    cr(page);
+    page.out.push_str("<table>");
+    let mut body = false;
+    for row in page.content_children(node) {
+        if !row.is(TABLE_ROW) {
+            page.node(row);
+            continue;
+        }
+        let header = row.bool_attr("header") == Some(true);
+        cr(page);
+        if header {
+            page.out.push_str("<thead>");
+            cr(page);
+        } else if !body {
+            page.out.push_str("<tbody>");
+            cr(page);
+            body = true;
+        }
+        page.out.push_str("<tr>");
+        let cells = page.content_children(row);
+        for (column, align) in align.iter().enumerate() {
+            cell_open(page, header, align);
+            if let Some(cell) = cells.get(column) {
+                page.children(*cell);
+            }
+            page.out.push_str(if header { "</th>" } else { "</td>" });
+        }
+        cr(page);
+        page.out.push_str("</tr>");
+        if header {
+            cr(page);
+            page.out.push_str("</thead>");
+        }
+    }
+    if body {
+        cr(page);
+        page.out.push_str("</tbody>");
+        cr(page);
+    }
+    cr(page);
+    page.out.push_str("</table>");
+    cr(page);
+}
+
 impl HtmlBackend for ProseHtml {
     #[allow(clippy::too_many_lines)]
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
@@ -95,6 +182,16 @@ impl HtmlBackend for ProseHtml {
             }
             ITEM => {
                 page.out.push_str("<li>");
+                match node.str_attr("task") {
+                    Some("checked") => {
+                        page.out
+                            .push_str("<input type=\"checkbox\" checked=\"\" disabled=\"\" /> ");
+                    }
+                    Some(_) => page
+                        .out
+                        .push_str("<input type=\"checkbox\" disabled=\"\" /> "),
+                    None => {}
+                }
                 page.children(node);
                 page.out.push_str("</li>");
                 cr(page);
@@ -143,7 +240,7 @@ impl HtmlBackend for ProseHtml {
             }
             HTML_BLOCK => {
                 cr(page);
-                page.out.push_str(node.own_literal().unwrap_or(""));
+                raw_html(node, page, true);
                 cr(page);
             }
             SOFT_BREAK => page.out.push('\n'),
@@ -179,7 +276,26 @@ impl HtmlBackend for ProseHtml {
                 title(node, page);
                 page.out.push_str("\" />");
             }
-            HTML_INLINE => page.out.push_str(node.own_literal().unwrap_or("")),
+            HTML_INLINE => raw_html(node, page, false),
+            TABLE => table(node, page),
+            // Rows and cells outside a table, which only a hand-made graph
+            // has.
+            TABLE_ROW => {
+                cr(page);
+                page.out.push_str("<tr>");
+                page.children(node);
+                cr(page);
+                page.out.push_str("</tr>");
+                cr(page);
+            }
+            TABLE_CELL => {
+                cell_open(page, false, "none");
+                page.children(node);
+                page.out.push_str("</td>");
+            }
+            FRONT_MATTER => {}
+            // The footnote kinds render their children in place until the
+            // footnote HTML lands (track `render` of docs/build/gfm-plan.md).
             _ => page.children(node),
         }
     }
