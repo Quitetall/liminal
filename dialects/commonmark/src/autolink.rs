@@ -254,54 +254,94 @@ pub(crate) fn url(s: &str, colon: usize) -> Option<Range<usize>> {
 /// `postprocess_text` finds them: each a range of `text` and whether its
 /// destination needs `mailto:` (it does unless the text starts with
 /// `mailto:` or `xmpp:`).
+///
+/// It follows cmark-gfm's loop, quirks included. The address before an
+/// `@` reaches back no further than the text after the last `@` looked
+/// at; a failed address skips the text it read; and when the part after
+/// an `@` runs into another `@`, the search moves to that one but keeps
+/// what it learned so far: whether `mailto:` or `xmpp:` was seen, and how
+/// many dots (so in `x@y.co@www.` the dot before the second `@` counts,
+/// and `y.co@www` is a link). Every byte is read a bounded number of
+/// times.
 pub(crate) fn emails(text: &[u8]) -> Vec<(Range<usize>, bool)> {
     let mut found = Vec::new();
-    // Where to look for the next `@`. An address cannot reach back past
-    // it: not past an `@` already looked at, nor into a link found.
-    let mut offset = 0;
-    while let Some(at) = text[offset..]
+    // Where to look for the next `@`; no address reaches back past it.
+    let mut from = 0;
+    'search: while let Some(first) = text[from..]
         .iter()
         .position(|&c| c == b'@')
-        .map(|i| offset + i)
+        .map(|i| from + i)
     {
-        let max_rewind = at - offset;
-        let mut rewind = 0;
+        let mut at = first;
         let mut mailto = true;
         let mut xmpp = false;
-        while rewind < max_rewind {
-            let c = text[at - rewind - 1];
-            if c.is_ascii_alphanumeric() || b".+-_".contains(&c) {
-                rewind += 1;
-                continue;
-            }
-            if c == b':' {
-                if protocol(text, b"mailto:", at - rewind, at - offset - rewind) {
-                    mailto = false;
+        let mut dots = 0;
+        'at: loop {
+            let room = at - from;
+            let mut rewind = 0;
+            while rewind < room {
+                let c = text[at - rewind - 1];
+                if c.is_ascii_alphanumeric() || b".+-_".contains(&c) {
                     rewind += 1;
                     continue;
                 }
-                if protocol(text, b"xmpp:", at - rewind, at - offset - rewind) {
-                    mailto = false;
-                    xmpp = true;
-                    rewind += 1;
-                    continue;
+                if c == b':' {
+                    if protocol(text, b"mailto:", at - rewind, room - rewind) {
+                        mailto = false;
+                        rewind += 1;
+                        continue;
+                    }
+                    if protocol(text, b"xmpp:", at - rewind, room - rewind) {
+                        mailto = false;
+                        xmpp = true;
+                        rewind += 1;
+                        continue;
+                    }
                 }
+                break;
             }
-            break;
+            if rewind == 0 {
+                from = at + 1;
+                continue 'search;
+            }
+            let mut end = 1;
+            while at + end < text.len() {
+                let c = text[at + end];
+                if c == b'@' {
+                    // Look again from that `@`, after this one.
+                    from = at + 1;
+                    at += end;
+                    continue 'at;
+                }
+                if c == b'.'
+                    && text
+                        .get(at + end + 1)
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                {
+                    dots += 1;
+                } else if !(c.is_ascii_alphanumeric()
+                    || c == b'-'
+                    || c == b'_'
+                    || (c == b'/' && xmpp))
+                {
+                    break;
+                }
+                end += 1;
+            }
+            let last = text[at + end - 1];
+            if end < 2 || dots == 0 || !(last.is_ascii_alphabetic() || last == b'.') {
+                from = at + end;
+                continue 'search;
+            }
+            let end = delimit(&text[at..at + end]);
+            if end == 0 {
+                from = at + 1;
+                continue 'search;
+            }
+            found.push((at - rewind..at + end, mailto));
+            from = at + end;
+            continue 'search;
         }
-        offset = at + 1;
-        if rewind == 0 {
-            continue;
-        }
-        let Some(end) = email_end(&text[at..], xmpp) else {
-            continue;
-        };
-        let end = delimit(&text[at..at + end]);
-        if end == 0 {
-            continue;
-        }
-        found.push((at - rewind..at + end, mailto));
-        offset = at + end;
     }
     found
 }
@@ -316,34 +356,6 @@ fn protocol(text: &[u8], protocol: &[u8], at: usize, room: usize) -> bool {
         return false;
     }
     len == room || !text[at - len - 1].is_ascii_alphanumeric()
-}
-
-/// The length of the address part of an email autolink at the start of
-/// `rest` (which starts with its `@`), or `None` if it is not one: one `@`,
-/// at least one `.` followed by a letter or digit, and a last character
-/// that is a letter or a `.`.
-fn email_end(rest: &[u8], xmpp: bool) -> Option<usize> {
-    let mut end = 0;
-    let mut at_signs = 0;
-    let mut dots = 0;
-    while end < rest.len() {
-        let c = rest[end];
-        if c.is_ascii_alphanumeric() {
-        } else if c == b'@' {
-            at_signs += 1;
-            if at_signs > 1 {
-                // cmark-gfm reads on, but a second `@` fails the address.
-                return None;
-            }
-        } else if c == b'.' && rest.get(end + 1).is_some_and(u8::is_ascii_alphanumeric) {
-            dots += 1;
-        } else if !(c == b'/' && xmpp) && c != b'-' && c != b'_' {
-            break;
-        }
-        end += 1;
-    }
-    let last = rest[end.checked_sub(1)?];
-    (end >= 2 && dots > 0 && (last.is_ascii_alphabetic() || last == b'.')).then_some(end)
 }
 
 #[cfg(test)]
@@ -406,6 +418,15 @@ mod tests {
         assert_eq!(links("xmpp:a@b.c/"), []);
         assert!(links("a@b.c-").is_empty());
         assert!(links("@a.b.c@. x").is_empty());
+        // Quirks of cmark-gfm's loop: a failed address hides a protocol
+        // in the text it read, and an address that runs into another `@`
+        // keeps its dots and protocol.
+        assert_eq!(links("p@xmpp:a@b.c"), [("a@b.c".to_owned(), true)]);
+        assert_eq!(links("x@y.co@www."), [("y.co@www".to_owned(), true)]);
+        assert_eq!(
+            links("mailto:a@b.cx@y.co"),
+            [("b.cx@y.co".to_owned(), false)]
+        );
     }
 
     #[test]
