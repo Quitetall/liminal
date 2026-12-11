@@ -97,7 +97,12 @@ mod tests {
         ids("it's 1", 3, &mut out);
         assert_eq!(
             out,
-            ["fn-it's%201", "fnref-it's%201", "fnref-it's%201-2", "fnref-it's%201-3"]
+            [
+                "fn-it's%201",
+                "fnref-it's%201",
+                "fnref-it's%201-2",
+                "fnref-it's%201-3"
+            ]
         );
     }
 

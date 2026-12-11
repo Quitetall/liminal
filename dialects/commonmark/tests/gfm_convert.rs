@@ -491,12 +491,16 @@ fn an_html_block_written_as_text_says_what_shows() {
     );
     let notes = notes(&losses);
     assert!(
-        notes.iter().any(|note| note.contains("the HTML is written as text")
-            && note.contains("other tags and character references")),
+        notes
+            .iter()
+            .any(|note| note.contains("the HTML is written as text")
+                && note.contains("other tags and character references")),
         "{notes:?}"
     );
     assert!(
-        !notes.iter().any(|note| note.contains("shows the tags as GFM does")),
+        !notes
+            .iter()
+            .any(|note| note.contains("shows the tags as GFM does")),
         "{notes:?}"
     );
 }

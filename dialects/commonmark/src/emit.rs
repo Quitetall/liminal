@@ -332,10 +332,10 @@ struct Context {
     single_line: bool,
     /// The run is inside a link's text, where links cannot be written.
     in_link: bool,
-    /// The run is inside GFM strike-through written with `~~`, so
-    /// strike-through in it is written with `~`: a closer matches the
-    /// nearest opener of its own length.
-    in_strike: bool,
+    /// How many tildes GFM strike-through in the run is written with: 2,
+    /// or 1 inside strike-through written with 2 (and 2 again inside
+    /// that), since a closer matches the nearest opener of its own length.
+    tildes: usize,
     style: Style,
 }
 
@@ -1523,7 +1523,7 @@ impl Writer<'_, '_> {
                 block: true,
                 single_line,
                 in_link: false,
-                in_strike: false,
+                tildes: 2,
                 style,
             };
             let mut text = String::new();
@@ -1919,8 +1919,7 @@ impl Writer<'_, '_> {
         let (run, chars, open, close) = match node.kind() {
             EMPH => (1, STARS, "<em>", "</em>"),
             STRONG => (2, STARS, "<strong>", "</strong>"),
-            STRIKE if gfm && context.in_strike => (1, TILDES, "<del>", "</del>"),
-            STRIKE if gfm => (2, TILDES, "<del>", "</del>"),
+            STRIKE if gfm => (context.tildes, TILDES, "<del>", "</del>"),
             STRIKE => (0, TILDES, "<del>", "</del>"),
             _ => (0, TILDES, "<u>", "</u>"),
         };
@@ -1929,7 +1928,11 @@ impl Writer<'_, '_> {
             before: Edge::Punct,
             after: Edge::Punct,
             block: false,
-            in_strike: context.in_strike != (gfm && node.is(STRIKE)),
+            tildes: if gfm && node.is(STRIKE) {
+                3 - context.tildes
+            } else {
+                context.tildes
+            },
             ..context
         };
         let mut inner = String::new();

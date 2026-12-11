@@ -674,7 +674,11 @@ fn heading_ids_leave_footnote_ids_alone() {
         assert!(html.contains(part), "{part} in {html}");
     }
     for id in ["fn-1", "fnref-1", "fnref-1-2"] {
-        assert_eq!(html.matches(&format!(" id=\"{id}\"")).count(), 1, "{id} in {html}");
+        assert_eq!(
+            html.matches(&format!(" id=\"{id}\"")).count(),
+            1,
+            "{id} in {html}"
+        );
     }
 }
 
