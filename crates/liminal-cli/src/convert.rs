@@ -7,16 +7,17 @@
 //! `*` and `_`, are not reported.
 
 use std::collections::BTreeMap;
-use std::fs;
 
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
 use liminal_cir::view::GraphView;
-use liminal_dialect::emit::{self, Loss, LossWhat};
-use liminal_dialect::{Registry, pipeline};
-use liminal_id::ContentHash;
+use liminal_dialect::emit::{self, Conversion, Emitter, Loss, LossWhat};
+use liminal_dialect::pipeline::{self, PipelineError};
+use liminal_dialect::{Part, Registry, in_source_order, whole_roots};
 
-use crate::compile::{Positions, choose_dialect, describe, dialects, fallback_diagnostic};
+use crate::compile::{
+    Positions, choose_dialect, describe, dialect_named, dialects, fallback_diagnostic,
+};
 
 /// The result of converting one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,15 +39,23 @@ pub struct Converted {
     pub summary: Vec<String>,
     /// Problems the source dialect found, as `path:line:column: message`.
     pub diagnostics: Vec<String>,
-    /// Whether the conversion was refused because something would be lost
-    /// and loss was not accepted.
+    /// Those of the diagnostics that say the file was not read exactly as
+    /// written, so the graph, and any text written from it, is not exactly
+    /// what the file says: the problems its dialect and resolving it
+    /// reported. Not the note that the fallback dialect read it, nor what
+    /// the dialects of its embedded regions found, whose text is carried as
+    /// written.
+    pub misread: Vec<String>,
+    /// Whether the conversion was refused because something would be lost,
+    /// or was lost in reading the file, and loss was not accepted.
     pub refused: bool,
 }
 
 /// Convert the file at `path` to the dialect `to`. The source dialect is
 /// `from`, or else the one that claims the file's extension, or else the
 /// fallback dialect. Unless `accept_loss` is set, a conversion that loses
-/// anything is refused.
+/// anything is refused, and so is one of a file that was not read exactly
+/// as written (see [`Converted::misread`]).
 ///
 /// # Errors
 ///
@@ -77,9 +86,7 @@ pub fn convert_in(
     from: Option<&str>,
     accept_loss: bool,
 ) -> Result<Converted> {
-    let target = registry
-        .by_id(to)
-        .with_context(|| format!("no dialect is called {to:?}; see `lim dialects`"))?;
+    let target = dialect_named(registry, to)?;
     if target.emitter().is_none() {
         bail!(
             "{}; it cannot be converted to yet",
@@ -87,37 +94,69 @@ pub fn convert_in(
         );
     }
     let chosen = choose_dialect(registry, path, from)?;
-    let bytes = fs::read(path).with_context(|| format!("read {path}"))?;
-    let source =
-        std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
+    let source = crate::source::read(path)?;
+    let source = source.as_str();
 
     let name = pipeline::source_name(workspace, path);
-    let lowered = pipeline::lower(registry, chosen, &name, source, None)
-        .with_context(|| format!("lower {path}"))?;
-    let mut diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
-        .into_iter()
-        .collect();
+    let parsed = chosen.parse(source);
+    let mut conversion = Conversion::new(registry, target)?;
+    // What the dialects of embedded regions found wrong is reported, but
+    // it is not in `misread`: the region's text is carried as written, so it
+    // is not a reason to doubt the file was read as written.
+    let mut embedded = Vec::new();
+    let mut resolving = Vec::new();
+    {
+        let parts = pipeline::Parts::new(registry, chosen, &name, source, &*parsed);
+        // A part at a time, so that the Human IR and the graph of a long
+        // file are never in memory whole, if the emitter can write so.
+        let list = if target.emitter().is_some_and(Emitter::by_parts) {
+            whole_roots(parsed.parts(pipeline::PART_SIZE))
+        } else {
+            vec![Part::whole()]
+        };
+        for part in &list {
+            let (resolved, found) = parts.graph(part).map_err(|error| {
+                let step = match &error {
+                    PipelineError::Lower(_) => "lower",
+                    PipelineError::Resolve(_) | PipelineError::View(_) => "resolve",
+                };
+                anyhow::Error::from(error).context(format!("{step} {path}"))
+            })?;
+            embedded.extend(found);
+            resolving.extend(
+                resolved
+                    .diagnostics
+                    .iter()
+                    .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
+            );
+            let view = GraphView::new(&resolved.graph).with_context(|| format!("view {path}"))?;
+            let Some(document) = view.documents().next() else {
+                bail!("{path}: the graph has no document node");
+            };
+            conversion.write(document);
+        }
+    }
+    let own = parsed.diagnostics();
+    drop(parsed);
+    let (text, losses) = conversion.finish();
+
     let mut positions = Positions::new(source);
-    diagnostics.extend(
-        lowered
-            .diagnostics
-            .iter()
-            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
-    );
-    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(&bytes))]);
-    let resolved = pipeline::resolve(chosen, &name, &lowered.hir, &basis)
-        .with_context(|| format!("resolve {path}"))?;
-    diagnostics.extend(
-        resolved
-            .diagnostics
-            .iter()
-            .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
-    );
-    let view = GraphView::new(&resolved.graph).with_context(|| format!("view {path}"))?;
-    let Some(document) = view.documents().next() else {
-        bail!("{path}: the graph has no document node");
-    };
-    let (text, losses) = emit::convert(registry, document, target)?;
+    let mut misread = Vec::with_capacity(own.len());
+    let mut shown = Vec::with_capacity(own.len() + embedded.len());
+    let mut ours = own.clone().into_iter().peekable();
+    for diagnostic in in_source_order(own, embedded) {
+        let line = describe(path, &mut positions, &diagnostic);
+        if ours.next_if(|ours| *ours == diagnostic).is_some() {
+            misread.push(line.clone());
+        }
+        shown.push(line);
+    }
+    misread.extend(resolving.iter().cloned());
+    let diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
+        .into_iter()
+        .chain(shown)
+        .chain(resolving)
+        .collect();
 
     let to = target.id();
     let summary = summarize(path, &losses);
@@ -125,15 +164,18 @@ pub fn convert_in(
         .iter()
         .map(|loss| describe_loss(path, &mut positions, to, loss))
         .collect::<Vec<_>>();
-    Ok(Converted {
+    let lossy = !losses.is_empty() || !misread.is_empty();
+    let converted = Converted {
         from: chosen.id(),
         to,
         output: text.into_bytes(),
-        refused: !losses.is_empty() && !accept_loss,
+        refused: !accept_loss && lossy,
         losses,
         summary,
         diagnostics,
-    })
+        misread,
+    };
+    Ok(converted)
 }
 
 /// What is lost, without where: `kind`, `kind.attr`, `kind relation name`

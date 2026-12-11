@@ -5,9 +5,13 @@ mod compile;
 mod convert;
 mod effects;
 mod format;
+mod source;
 
 pub use build::{BuildOptions, Built, build_site};
-pub use compile::{CompileTarget, Compiled, compile_file, compile_file_with, compile_in, dialects};
+pub use compile::{
+    CompileTarget, Compiled, NoCanonicalForm, Output, Streamed, compile_file, compile_file_with,
+    compile_in, compile_streamed, dialects,
+};
 pub use convert::{Converted, convert_file, convert_in};
 pub use effects::{requests_for, run_directly};
 

@@ -231,6 +231,10 @@ impl Position {
             6 => {}
             _ => return None,
         }
+        // The engine would add the digits up, but FEN has no such board.
+        if crate::fen::has_adjacent_digits(fields[0]) {
+            return None;
+        }
         let castling = shredder_castling(fields[0], fields[2])?;
         fields[2] = &castling;
         Board::from_fen(&fields.join(" "), true)
@@ -277,27 +281,100 @@ impl Position {
         piece == Piece::King && self.board.color_on(mv.to) == Some(self.board.side_to_move())
     }
 
-    /// The position as FEN. The en passant square is given only when a
-    /// capture there is legal, so equal positions have equal FEN.
+    /// The position as FEN. Castling rights are written as X-FEN: `K` and
+    /// `Q` for the outermost rook on that side of the king, the rook's file
+    /// letter for any other rook, so a right for an inner rook is kept. The
+    /// en passant square is given only when a capture there is legal, so
+    /// equal positions have equal FEN.
     #[must_use]
     pub fn fen(&self) -> String {
-        let fen = self.board.to_string();
-        if self.board.en_passant().is_none() {
-            return fen;
+        // The engine writes rook files (Shredder FEN) in the alternate form.
+        let shredder = format!("{:#}", self.board);
+        let mut fields: Vec<String> = shredder.split(' ').map(str::to_owned).collect();
+        if fields.len() > 2 {
+            fields[2] = self.xfen_castling(&fields[2]);
         }
-        let capture_possible = self.legal_moves().iter().any(|&(piece, mv)| {
+        if self.board.en_passant().is_some()
+            && !self.en_passant_capture_possible()
+            && let Some(field) = fields.get_mut(3)
+        {
+            "-".clone_into(field);
+        }
+        fields.join(" ")
+    }
+
+    fn en_passant_capture_possible(&self) -> bool {
+        self.legal_moves().iter().any(|&(piece, mv)| {
             piece == Piece::Pawn
                 && mv.from.file() != mv.to.file()
                 && self.board.piece_on(mv.to).is_none()
-        });
-        if capture_possible {
-            return fen;
+        })
+    }
+
+    /// A Shredder castling field (`HAha`, `Bg`) as X-FEN: a rook file that
+    /// is the outermost rook on its side of the king becomes `K` or `Q`.
+    fn xfen_castling(&self, shredder: &str) -> String {
+        if shredder == "-" {
+            return shredder.to_owned();
         }
-        let mut fields: Vec<&str> = fen.split(' ').collect();
-        if let Some(field) = fields.get_mut(3) {
-            *field = "-";
+        let mut out = String::new();
+        for c in shredder.chars() {
+            let color = if c.is_ascii_uppercase() {
+                Color::White
+            } else {
+                Color::Black
+            };
+            let Some(file) = file_of(c.to_ascii_lowercase() as u8) else {
+                out.push(c);
+                continue;
+            };
+            let rank = Rank::First.relative_to(color);
+            let king = self.board.king(color).file();
+            let rook_on = |f: File| {
+                let square = Square::new(f, rank);
+                self.board.piece_on(square) == Some(Piece::Rook)
+                    && self.board.color_on(square) == Some(color)
+            };
+            let outermost = if file > king {
+                File::ALL
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&f| f > king && rook_on(f))
+            } else {
+                File::ALL.iter().copied().find(|&f| f < king && rook_on(f))
+            };
+            let letter = if outermost != Some(file) {
+                c
+            } else if file > king {
+                'K'
+            } else {
+                'Q'
+            };
+            out.push(if color == Color::White {
+                letter.to_ascii_uppercase()
+            } else {
+                letter.to_ascii_lowercase()
+            });
         }
-        fields.join(" ")
+        out
+    }
+
+    /// Whether the side to move is checkmated.
+    #[must_use]
+    pub fn is_checkmate(&self) -> bool {
+        self.board.status() == GameStatus::Won
+    }
+
+    /// Whether the move written in UCI is a legal en passant capture.
+    #[must_use]
+    pub fn is_en_passant(&self, uci: &str) -> bool {
+        self.legal_moves().iter().any(|&(piece, mv)| {
+            piece == Piece::Pawn
+                && mv.from.file() != mv.to.file()
+                && self.board.piece_on(mv.to).is_none()
+                && self.uci(piece, mv) == uci
+        })
     }
 
     fn uci(&self, piece: Piece, mv: Move) -> String {

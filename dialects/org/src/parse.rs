@@ -93,7 +93,7 @@ struct Bullet {
 fn split(source: &str) -> Vec<Line> {
     let bytes = source.as_bytes();
     let mut lines = Vec::new();
-    let mut at = 0;
+    let mut at = liminal_dialect::text_start(source);
     while at < bytes.len() {
         let start = at;
         while at < bytes.len() && bytes[at] != b'\n' && bytes[at] != b'\r' {

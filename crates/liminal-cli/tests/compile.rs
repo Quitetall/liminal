@@ -326,3 +326,400 @@ fn examples_render_from_the_graph() {
         assert!(rendered.iter().any(|done| done == name), "{name}");
     }
 }
+
+/// `lim ARGS`, run in `dir`.
+fn lim_in(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stderr(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// A fresh scratch directory holding `files`.
+fn scratch(name: &str, files: &[(&str, &[u8])]) -> std::path::PathBuf {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, bytes) in files {
+        std::fs::write(dir.join(file), bytes).unwrap();
+    }
+    dir
+}
+
+/// A file that was not read exactly as written has no canonical form: the
+/// diagnostics are listed, nothing is written, and the exit status is 2,
+/// as for a refused conversion. So is a file whose emitter cannot write
+/// what was read.
+#[test]
+fn canonical_output_is_refused_when_reading_lost_something() {
+    let deep = "[".repeat(130) + "1" + &"]".repeat(130) + "\n";
+    let dir = scratch(
+        "canonical-read-loss",
+        &[
+            ("d.json", deep.as_bytes()),
+            (
+                "deep.org",
+                b"* L1\n****** L6\n******* L7\n******** L8 child of L7\n",
+            ),
+            ("q.md", (">".repeat(130) + " x\n").as_bytes()),
+            ("a.org", b"a ~e\n+f~ g\n"),
+        ],
+    );
+    for (file, says) in [
+        ("d.json", "nesting deeper than 128 levels is read as text"),
+        (
+            "deep.org",
+            "a heading deeper than level 6 is read as level 6",
+        ),
+        ("q.md", "nesting deeper than 128 levels is read as text"),
+        ("a.org", "Org cannot write this code span"),
+    ] {
+        let output = lim_in(&dir, &["compile", file, "--to", "canonical"]);
+        assert_eq!(output.status.code(), Some(2), "{file}: {}", stderr(&output));
+        assert!(output.stdout.is_empty(), "{file}");
+        assert!(
+            stderr(&output).contains(says),
+            "{file}: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(&format!("{file}: no canonical form")),
+            "{file}: {}",
+            stderr(&output)
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// One leading byte order mark is not part of the text, in every dialect.
+#[test]
+fn a_byte_order_mark_is_not_part_of_the_text() {
+    let start = b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\n";
+    let with_bom = |bytes: &[u8]| [&b"\xef\xbb\xbf"[..], bytes].concat();
+    let dir = scratch(
+        "compile-bom",
+        &[
+            ("bom.md", &with_bom(b"# Hello\n")),
+            ("bom.org", &with_bom(b"* TODO Heading :tag:\nbody\n")),
+            ("bom.fen", &with_bom(start)),
+            ("plain.fen", start),
+        ],
+    );
+    let compile = |args: &[&str]| {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(compile(&["compile", "bom.md"]), "<h1>Hello</h1>\n");
+    assert!(compile(&["compile", "bom.org"]).starts_with("<h1>"));
+    assert!(!compile(&["compile", "bom.md", "--to", "canonical"]).contains('\u{FEFF}'));
+    let tree = compile(&["compile", "bom.fen", "--to", "tree"]);
+    assert!(tree.contains("legal=true"), "{tree}");
+    assert_eq!(
+        compile(&["effects", "requests", "bom.fen"]),
+        compile(&["effects", "requests", "plain.fen"])
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A byte order mark is skipped, not removed: source byte ranges are
+/// offsets into the file, and the graph's content hash is the file's.
+#[test]
+fn ranges_and_hashes_with_a_byte_order_mark_are_those_of_the_file() {
+    let samples: [(&str, &[u8]); 7] = [
+        ("a.md", b"# Hello\n\nworld *x*\n"),
+        ("a.org", b"* TODO H :t:\nbody ~c~\n"),
+        ("a.csv", b"a,b\n1,2\n3\n"),
+        ("a.json", b"{\"a\": [1, 2]}\n"),
+        (
+            "a.fen",
+            b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\nnot a position\n",
+        ),
+        ("a.pgn", b"[Event \"x\"]\n\n1. e4 e5 *\n"),
+        ("a.txt", b"one\n\ntwo\n"),
+    ];
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for (name, bytes) in samples {
+        files.push((name.to_owned(), bytes.to_vec()));
+        files.push((
+            format!("bom-{name}"),
+            [&b"\xef\xbb\xbf"[..], bytes].concat(),
+        ));
+    }
+    let borrowed: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let dir = scratch("compile-bom-ranges", &borrowed);
+    let run = |args: &[&str]| {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        let diagnostics = stderr(&output).replace("bom-", "");
+        (String::from_utf8(output.stdout).unwrap(), diagnostics)
+    };
+    // Each `start..end` in a tree line.
+    let ranges = |tree: &str| -> Vec<(usize, usize)> {
+        tree.split_whitespace()
+            .filter_map(|word| word.split_once(".."))
+            .filter_map(|(start, end)| Some((start.parse().ok()?, end.parse().ok()?)))
+            .collect()
+    };
+    for (name, _) in samples {
+        let bom = format!("bom-{name}");
+        let (plain_tree, plain_diagnostics) = run(&["compile", name, "--to", "tree"]);
+        let (bom_tree, bom_diagnostics) = run(&["compile", &bom, "--to", "tree"]);
+        assert_eq!(
+            bom_diagnostics, plain_diagnostics,
+            "{name}: same lines and columns"
+        );
+        let (plain, shifted) = (ranges(&plain_tree), ranges(&bom_tree));
+        assert!(!plain.is_empty(), "{name}: {plain_tree}");
+        assert_eq!(
+            plain.len(),
+            shifted.len(),
+            "{name}:\n{plain_tree}\n{bom_tree}"
+        );
+        for (&(start, end), &(bom_start, bom_end)) in plain.iter().zip(&shifted) {
+            assert_eq!(bom_end, end + 3, "{name}:\n{bom_tree}");
+            assert!(
+                bom_start == start + 3 || (start == 0 && bom_start == 0),
+                "{name}: {start}..{end} became {bom_start}..{bom_end}\n{bom_tree}"
+            );
+        }
+        assert_eq!(
+            run(&["compile", &bom]).0,
+            run(&["compile", name]).0,
+            "{name}"
+        );
+        let bytes = std::fs::read(dir.join(&bom)).unwrap();
+        let hash = liminal_id::ContentHash::of(&bytes).to_hex();
+        let graph = run(&["compile", &bom, "--to", "graph"]).0;
+        assert!(
+            graph.contains(&format!("\"content_hash\": \"{hash}\"")),
+            "{name}: the graph's content hash is the file's"
+        );
+    }
+    let (pgn, _) = run(&["compile", "bom-a.pgn", "--to", "tree"]);
+    assert!(
+        pgn.starts_with("chess.game 3..26\n  chess.tag 3..14 "),
+        "{pgn}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A U+FEFF that is text, not a byte order mark, survives canonical: when
+/// the written text would start with it, a byte order mark goes first, so
+/// the file reads back as the same text.
+#[test]
+fn a_leading_feff_that_is_text_is_kept_by_canonical() {
+    let bom = "\u{feff}";
+    let samples = [
+        ("a.md", "x\n\ny\n"),
+        ("a.org", "x\n\ny\n"),
+        ("a.txt", "x\n\ny\n"),
+        ("a.csv", "name,age\nx,1\n"),
+    ];
+    let files: Vec<(String, Vec<u8>)> = samples
+        .iter()
+        .map(|(name, text)| {
+            (
+                format!("in-{name}"),
+                format!("{bom}{bom}{text}").into_bytes(),
+            )
+        })
+        .collect();
+    let borrowed: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let dir = scratch("compile-feff-text", &borrowed);
+    let run = |args: &[&str]| {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for (name, _) in samples {
+        let input = format!("in-{name}");
+        let canonical = run(&["compile", &input, "--to", "canonical"]);
+        assert!(
+            canonical.starts_with(&format!("{bom}{bom}")),
+            "{name}: {canonical:?}"
+        );
+        std::fs::write(dir.join(name), &canonical).unwrap();
+        assert_eq!(
+            run(&["compile", name, "--to", "canonical"]),
+            canonical,
+            "{name}: canonical reads back as itself"
+        );
+        let tree = run(&["compile", name, "--to", "tree"]);
+        assert!(
+            tree.contains("\"\\u{feff}"),
+            "{name}: the U+FEFF is text\n{tree}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file that is not UTF-8 is refused with where, or with what it is.
+#[test]
+fn a_file_that_is_not_utf8_is_refused_plainly() {
+    let dir = scratch(
+        "compile-not-utf8",
+        &[
+            ("u.json", b"\xff\xfe[\x001\x00]\x00"),
+            ("b.json", b"\xfe\xff\x00[\x001\x00]"),
+            ("l.md", b"caf\xe9\n"),
+            ("a.md", b"# Title\n\nline two \xff here\n"),
+        ],
+    );
+    for (file, message) in [
+        (
+            "u.json",
+            "u.json is UTF-16; lim reads UTF-8 only, re-encode it\n",
+        ),
+        (
+            "b.json",
+            "b.json is UTF-16; lim reads UTF-8 only, re-encode it\n",
+        ),
+        (
+            "l.md",
+            "l.md:1:4: not UTF-8 (byte 0xE9); lim reads UTF-8 only\n",
+        ),
+        (
+            "a.md",
+            "a.md:3:10: not UTF-8 (byte 0xFF); lim reads UTF-8 only\n",
+        ),
+    ] {
+        for args in [
+            &["compile", file][..],
+            &["convert", file, "--to", "text"],
+            &["effects", "requests", file],
+        ] {
+            let output = lim_in(&dir, args);
+            assert_eq!(output.status.code(), Some(1), "{args:?}");
+            assert!(output.stdout.is_empty(), "{args:?}");
+            assert_eq!(stderr(&output), message, "{args:?}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Finding 53: what a guest dialect finds wrong in an embedded region is
+/// reported at the host file's line and column, by every output and by
+/// `lim convert`. The host carries the region's text as written, so a
+/// guest's diagnostic does not refuse the host's canonical form.
+#[test]
+fn diagnostics_of_an_embedded_region_are_reported_in_the_host() {
+    let game = "1. e4 e5 2. Ke3 *\n";
+    let org = format!("* Game\n#+BEGIN_SRC pgn\n{game}#+END_SRC\n");
+    let md = format!("# Game\n\n```pgn\n{game}```\n");
+    let dir = scratch(
+        "embedded-diagnostics",
+        &[
+            ("g.org", org.as_bytes()),
+            ("g.md", md.as_bytes()),
+            ("g.pgn", game.as_bytes()),
+        ],
+    );
+    let illegal = "`Ke3` is not legal in this position; \
+                   the moves after it in this line are not checked\n";
+    for (file, at) in [("g.org", "g.org:3:13"), ("g.md", "g.md:4:13")] {
+        for target in ["html", "tree", "hir", "graph", "canonical"] {
+            let output = lim_in(&dir, &["compile", file, "--to", target]);
+            assert_eq!(output.status.code(), Some(0), "{file} {target}");
+            assert!(!output.stdout.is_empty(), "{file} {target}");
+            assert_eq!(
+                stderr(&output),
+                format!("{at}: {illegal}"),
+                "{file} {target}"
+            );
+        }
+        for to in ["org", "commonmark"] {
+            let output = lim_in(&dir, &["convert", file, "--to", to]);
+            assert_eq!(output.status.code(), Some(0), "{file} {to}");
+            assert_eq!(stderr(&output), format!("{at}: {illegal}"), "{file} {to}");
+        }
+    }
+    let output = lim_in(&dir, &["compile", "g.pgn"]);
+    assert_eq!(stderr(&output), format!("g.pgn:1:13: {illegal}"));
+    let output = lim_in(&dir, &["compile", "g.pgn", "--to", "canonical"]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "the guest's own file is refused"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Two receipts that answer one request differently: the first is used, and
+/// the file says that the other is not. A repeat of the same receipt is
+/// nothing to report.
+#[test]
+fn a_second_receipt_for_a_request_is_reported() {
+    use liminal_cli::{BuildOptions, build_site, compile_file_with, requests_for};
+    let dir = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("conflicting-receipts");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let start = dir.join("src").join("start.fen");
+    std::fs::write(
+        &start,
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\n",
+    )
+    .unwrap();
+    let id = requests_for(&start, None).unwrap().requests[0].id.clone();
+    let receipt = |engine: &str, cp: i64, best: &str| {
+        serde_json::json!({
+            "request": id, "status": "ok", "runner": engine,
+            "output": {"score": {"cp": cp}, "pov": "side-to-move", "depth": 1,
+                       "best": best, "pv": [best], "engine": engine},
+        })
+    };
+    let (a, b) = (receipt("A", 10, "e2e4"), receipt("B", 20, "d2d4"));
+    let file = dir.join("receipts.json");
+    for (receipts, conflicts) in [(vec![a.clone(), b], true), (vec![a.clone(), a], false)] {
+        let receipts = serde_json::json!({"version": 1, "receipts": receipts});
+        std::fs::write(&file, receipts.to_string()).unwrap();
+        let expected: Vec<String> = conflicts
+            .then(|| {
+                format!(
+                    "{start}: receipts not used, because an earlier one answers the same \
+                     request differently: 1"
+                )
+            })
+            .into_iter()
+            .collect();
+        for target in [CompileTarget::Html, CompileTarget::Graph] {
+            let compiled = compile_file_with(&start, target, None, Some(&file)).unwrap();
+            assert_eq!(compiled.diagnostics, expected, "{target:?}");
+        }
+        let built = build_site(&BuildOptions {
+            root: dir.join("src"),
+            out: dir.join("site"),
+            receipts: Some(file.clone()),
+        })
+        .unwrap();
+        assert_eq!(built.diagnostics, expected);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

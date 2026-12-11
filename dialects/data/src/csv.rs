@@ -8,8 +8,13 @@
 //! Empty lines are skipped.
 //!
 //! The first record is the header. The rest become rows: objects whose
-//! members are keyed by the header.
+//! members are keyed by the header. A cell past the header is keyed
+//! `column N`, N its place counting from 1, or the next such name that no
+//! header cell or earlier extra cell has. When no row has a cell for every
+//! header column, the array keeps the header as its columns.
 
+use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::ops::Range;
 
 use liminal_dialect::Diagnostic;
@@ -26,6 +31,83 @@ struct Record {
     cells: Vec<Cell>,
 }
 
+/// `count` with `cell` or `cells`.
+fn cells(count: usize) -> String {
+    if count == 1 {
+        "1 cell".to_owned()
+    } else {
+        format!("{count} cells")
+    }
+}
+
+/// The keys of the header, and of the cells past it once a row has them.
+struct Keys {
+    names: Vec<String>,
+    used: HashSet<String>,
+    /// The `N` of the next `column N` to try.
+    next: usize,
+}
+
+impl Keys {
+    fn new(header: Vec<String>) -> Self {
+        Self {
+            used: header.iter().cloned().collect(),
+            next: header.len() + 1,
+            names: header,
+        }
+    }
+
+    /// Make sure there is a key for each of `count` cells.
+    fn extend_to(&mut self, count: usize) {
+        while self.names.len() < count {
+            self.next = self.next.max(self.names.len() + 1);
+            let name = loop {
+                let name = format!("column {}", self.next);
+                self.next += 1;
+                if !self.used.contains(&name) {
+                    break name;
+                }
+            };
+            self.used.insert(name.clone());
+            self.names.push(name);
+        }
+    }
+}
+
+/// The diagnostic for a row of `count` cells under a header of `header`
+/// cells, whose extra cells are keyed `extra`.
+fn ragged(count: usize, header: usize, extra: &[String]) -> String {
+    let mut message = format!(
+        "this row has {} and the header has {}",
+        cells(count),
+        if header == 1 {
+            cells(1)
+        } else {
+            header.to_string()
+        }
+    );
+    if !extra.is_empty() {
+        const LISTED: usize = 3;
+        let quoted: Vec<String> = extra
+            .iter()
+            .take(LISTED)
+            .map(|name| format!("\"{name}\""))
+            .collect();
+        let listed = match (quoted.as_slice(), extra.len()) {
+            ([one], 1) => one.clone(),
+            ([first @ .., last], n) if n <= LISTED => format!("{} and {last}", first.join(", ")),
+            (all, n) => format!("{} and {} more", all.join(", "), n - LISTED),
+        };
+        let cells = if extra.len() == 1 {
+            "the extra cell is"
+        } else {
+            "the extra cells are"
+        };
+        let _ = write!(message, "; {cells} keyed {listed}");
+    }
+    message
+}
+
 /// Parse a CSV document into one array of row objects, and diagnostics.
 pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
     let mut diagnostics = Diagnostics::default();
@@ -35,32 +117,26 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
         .next()
         .map(|record| record.cells.into_iter().map(|cell| cell.value).collect())
         .unwrap_or_default();
+    let width = header.len();
+    let mut keys = Keys::new(header);
+    let mut filled = false;
     let mut rows = Vec::new();
     for record in records {
         let count = record.cells.len();
-        if count != header.len() {
-            diagnostics.push(
-                record.span.clone(),
-                format!(
-                    "this row has {count} cells and the header has {}",
-                    header.len()
-                ),
-            );
+        filled |= count >= width;
+        keys.extend_to(count);
+        if count != width {
+            let extra = keys.names.get(width..count).unwrap_or_default();
+            diagnostics.push(record.span.clone(), ragged(count, width, extra));
         }
         let members = record
             .cells
             .into_iter()
-            .enumerate()
-            .map(|(index, cell)| {
-                let key = header
-                    .get(index)
-                    .cloned()
-                    .unwrap_or_else(|| format!("column {}", index + 1));
-                Node {
-                    kind: Kind::Member { key },
-                    span: cell.span.clone(),
-                    children: vec![Node::leaf(Kind::String(cell.value), cell.span)],
-                }
+            .zip(&keys.names)
+            .map(|(cell, key)| Node {
+                kind: Kind::Member { key: key.clone() },
+                span: cell.span.clone(),
+                children: vec![Node::leaf(Kind::String(cell.value), cell.span)],
             })
             .collect();
         rows.push(Node {
@@ -69,8 +145,10 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
             children: members,
         });
     }
+    let mut columns = keys.names;
+    columns.truncate(if filled { 0 } else { width });
     let array = Node {
-        kind: Kind::Array,
+        kind: Kind::Array { columns },
         span: 0..source.len(),
         children: rows,
     };
@@ -88,7 +166,7 @@ fn line_break(b: &[u8], at: usize) -> Option<usize> {
 
 fn records(source: &str, diagnostics: &mut Diagnostics) -> Vec<Record> {
     let b = source.as_bytes();
-    let mut pos = 0;
+    let mut pos = liminal_dialect::text_start(source);
     let mut records = Vec::new();
     while pos < b.len() {
         if let Some(len) = line_break(b, pos) {
@@ -244,8 +322,8 @@ mod tests {
         assert_eq!(
             messages,
             [
-                "this row has 3 cells and the header has 2",
-                "this row has 1 cells and the header has 2"
+                "this row has 3 cells and the header has 2; the extra cell is keyed \"column 3\"",
+                "this row has 1 cell and the header has 2"
             ]
         );
         assert_eq!(

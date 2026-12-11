@@ -67,7 +67,22 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
         }
         games.push(parser.game());
     }
-    (games, parser.diagnostics)
+    (games, cap(parser.diagnostics))
+}
+
+/// The first [`fen::MAX_DIAGNOSTICS`](crate::fen::MAX_DIAGNOSTICS)
+/// diagnostics in source order, then, if there were more, a note at the
+/// first one left out.
+fn cap(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    use crate::fen::{MAX_DIAGNOSTICS, MORE};
+    if diagnostics.len() > MAX_DIAGNOSTICS {
+        diagnostics.sort_by_key(|d| d.range.start);
+        diagnostics.truncate(MAX_DIAGNOSTICS + 1);
+        if let Some(first_left_out) = diagnostics.last_mut() {
+            MORE.clone_into(&mut first_left_out.message);
+        }
+    }
+    diagnostics
 }
 
 fn is_word_end(byte: u8) -> bool {
@@ -237,8 +252,11 @@ impl Parser<'_> {
             if position.is_none() {
                 self.report(
                     span,
-                    "the FEN tag is not a legal position, so this game's moves are not checked"
-                        .to_owned(),
+                    format!(
+                        "the FEN tag is not a legal position ({}), so this game's moves are \
+                         not checked",
+                        crate::fen::problem(&fen)
+                    ),
                 );
             }
         }
@@ -396,11 +414,75 @@ impl Parser<'_> {
             });
         }
         children.extend(result);
+        self.check_result(&children);
         let end = children.last().map_or(end, |n| n.span.end).max(start);
         Node {
             kind: Kind::Game { start: start_fen },
             span: start..end,
             children,
+        }
+    }
+
+    /// Report a result that disagrees with the game: a `Result` tag that
+    /// is not the result written after the moves, or either one that is
+    /// not the result of a checkmate at the end of the main line.
+    fn check_result(&mut self, children: &[Node]) {
+        let normal = |value: &str| {
+            if value == "\u{bd}-\u{bd}" {
+                "1/2-1/2".to_owned()
+            } else {
+                value.to_owned()
+            }
+        };
+        let tag = children.iter().find_map(|node| match &node.kind {
+            Kind::Tag { name, value } if name == "Result" => {
+                Some((normal(value), node.span.clone()))
+            }
+            _ => None,
+        });
+        let written = children.iter().find_map(|node| match &node.kind {
+            Kind::Result(value) => Some((normal(value), node.span.clone())),
+            _ => None,
+        });
+        let mut found = Vec::new();
+        if let (Some((tag, _)), Some((value, span))) = (&tag, &written)
+            && tag != value
+        {
+            found.push((
+                span.clone(),
+                format!("the game ends `{value}`, but its Result tag says `{tag}`"),
+            ));
+        }
+        let last = children
+            .iter()
+            .filter(|node| matches!(node.kind, Kind::Line { variation: false }))
+            .flat_map(|line| line.children.iter().rev())
+            .find_map(|item| match &item.kind {
+                Kind::Move(data) => Some(data),
+                _ => None,
+            });
+        if let Some(winner) = last.and_then(|data| {
+            let played = data.played.as_ref()?;
+            played
+                .san
+                .ends_with('#')
+                .then_some(if data.white { "1-0" } else { "0-1" })
+        }) {
+            for (claim, span) in [tag, written].into_iter().flatten() {
+                if claim != "*" && claim != winner {
+                    found.push((
+                        span,
+                        format!(
+                            "the game ends in checkmate, so its result is `{winner}`, not \
+                             `{claim}`"
+                        ),
+                    ));
+                }
+            }
+        }
+        found.sort_by_key(|(span, _)| span.start);
+        for (span, message) in found {
+            self.report(span, message);
         }
     }
 
@@ -465,6 +547,25 @@ impl Parser<'_> {
         let suffix = &self.source[san_end..end];
         if written.is_empty() {
             // A suffix on its own, as in `Nc6 ?!`, annotates the move before.
+            if !suffix.is_empty() {
+                frame.items.push(Self::suffix(suffix, san_end..end));
+            }
+            return;
+        }
+
+        // `e.p.` written after an en passant capture, as in hand-typed and
+        // older PGN, says only what the capture already is.
+        if written == "e.p."
+            && let Some(Node {
+                kind:
+                    Kind::Move(MoveData {
+                        played: Some(last), ..
+                    }),
+                ..
+            }) = frame.items.last()
+            && let Some((Some(before), ..)) = &frame.before
+            && before.is_en_passant(&last.uci)
+        {
             if !suffix.is_empty() {
                 frame.items.push(Self::suffix(suffix, san_end..end));
             }

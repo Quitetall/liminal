@@ -186,6 +186,9 @@ pub struct Attached {
     pub failed: usize,
     /// Requests that have no receipt yet.
     pub missing: usize,
+    /// Receipts for a request that already had a different receipt; the
+    /// first one for each request is used and these are not.
+    pub conflicting: usize,
 }
 
 fn flatten(prefix: &str, value: &Value, out: &mut BTreeMap<String, HirValue>) {
@@ -220,7 +223,9 @@ fn flatten(prefix: &str, value: &Value, out: &mut BTreeMap<String, HirValue>) {
 }
 
 /// The requests that have a usable receipt (`ok` or `gap`), with it, and the
-/// counts of the rest. Receipts for work not in `requests` are stale.
+/// counts of the rest. Receipts for work not in `requests` are stale. Of
+/// several receipts for one request the first is used; each later one that
+/// says something else is counted as conflicting.
 fn usable<'a>(
     requests: &'a [Request],
     receipts: &'a [Receipt],
@@ -229,10 +234,19 @@ fn usable<'a>(
     let wanted: HashMap<&str, &Request> = requests.iter().map(|r| (r.id.as_str(), r)).collect();
     let mut by_request: HashMap<&str, &Receipt> = HashMap::new();
     for receipt in receipts {
-        if wanted.contains_key(receipt.request.as_str()) {
-            by_request.insert(&receipt.request, receipt);
-        } else {
+        if !wanted.contains_key(receipt.request.as_str()) {
             outcome.stale += 1;
+            continue;
+        }
+        match by_request.entry(&receipt.request) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(receipt);
+            }
+            std::collections::hash_map::Entry::Occupied(entry) => {
+                if *entry.get() != receipt {
+                    outcome.conflicting += 1;
+                }
+            }
         }
     }
     let mut found = Vec::new();

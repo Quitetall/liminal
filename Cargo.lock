@@ -628,6 +628,7 @@ dependencies = [
  "liminal-dialect",
  "liminal-hir",
  "liminal-id",
+ "liminal-org",
  "liminal-prose",
  "proptest",
  "serde",
@@ -836,6 +837,7 @@ name = "liminal-plaintext"
 version = "0.0.0"
 dependencies = [
  "liminal-commonmark",
+ "liminal-data",
  "liminal-dialect",
  "liminal-id",
  "liminal-prose",

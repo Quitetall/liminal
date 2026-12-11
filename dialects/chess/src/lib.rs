@@ -18,8 +18,8 @@ pub mod rules;
 use std::ops::Range;
 
 use liminal_dialect::{
-    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Link, Parsed, Request,
-    SourceBasis, SyntaxNode, lower_tree,
+    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Link, Parsed, Part,
+    Request, SourceBasis, SyntaxNode, lower_tree, lower_tree_part, parts_of,
 };
 
 pub use emit::{FEN_EMITTER, FenEmitter, PGN_EMITTER, PgnEmitter};
@@ -205,7 +205,9 @@ pub enum Kind {
     Unknown(String),
     /// A position from a FEN or EPD line.
     Position {
-        /// The position as FEN, normalized when it is legal.
+        /// The position as FEN, normalized when it is legal. An EPD record
+        /// that gives no move counters (`hmvc`, `fmvn`) has only the four
+        /// position fields. A record that is not legal is kept as written.
         fen: String,
         /// Whether it is a legal position.
         legal: bool,
@@ -363,12 +365,26 @@ impl Parsed for Document {
         lower_tree(&self.nodes, basis, source_len, embed)
     }
 
+    fn parts(&self, size: usize) -> Vec<Part> {
+        parts_of(&self.nodes, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree_part(&self.nodes, part, basis, source_len, embed)
+    }
+
     fn canonical(&self) -> Option<String> {
         Some(render::canonical(&self.nodes))
     }
 
-    /// One evaluation per distinct position the document shows: where each
-    /// game's main line ends, and each legal FEN record.
+    /// One evaluation per distinct position and move counters the document
+    /// shows: where each game's main line ends, and each legal FEN record.
     fn requests(&self, _embed: &liminal_dialect::EmbedRequests<'_>) -> Vec<Request> {
         let mut positions = Vec::new();
         for node in &self.nodes {
@@ -396,27 +412,43 @@ impl Parsed for Document {
                 _ => {}
             }
         }
+        // The halfmove clock decides the fifty-move rule, so the same
+        // position at another clock is another request.
         let mut seen = std::collections::HashSet::new();
         positions
             .iter()
-            .map(|fen| position_key(fen))
-            .filter(|key| seen.insert(key.clone()))
-            .map(|key| evaluation_request(&key))
+            .map(|fen| full_fen(fen))
+            .filter(|fen| seen.insert(fen.clone()))
+            .map(|fen| evaluation_request(&fen))
             .collect()
+    }
+}
+
+/// `fen` with its move counters; a position written without them (EPD)
+/// gets `0 1`.
+fn full_fen(fen: &str) -> String {
+    if fen.split(' ').count() >= 6 {
+        fen.to_owned()
+    } else {
+        format!("{} 0 1", position_key(fen))
     }
 }
 
 /// Search depth of a position evaluation.
 pub const EVALUATION_DEPTH: u32 = 12;
 
-/// The request to evaluate one position with a UCI engine: one thread, a
-/// fixed depth, a fresh hash table, so the same engine gives the same answer.
+/// The request to evaluate the position `fen` with a UCI engine: one
+/// thread, a fixed depth, a fresh hash table, so the same engine gives the
+/// same answer. The engine is given the whole FEN, move counters included,
+/// since the halfmove clock decides the fifty-move rule. The result is
+/// about the shared position node, which has no counters.
 #[must_use]
-pub fn evaluation_request(position: &str) -> Request {
+pub fn evaluation_request(fen: &str) -> Request {
+    let fen = full_fen(fen);
     Request::new(
         "chess.eval",
-        format!("chess.position:{position}"),
-        serde_json::json!({ "fen": format!("{position} 0 1"), "depth": EVALUATION_DEPTH }),
+        format!("chess.position:{}", position_key(&fen)),
+        serde_json::json!({ "fen": fen, "depth": EVALUATION_DEPTH }),
         liminal_effect::Declared {
             determinism: "BitExact".to_owned(),
             effect: "Pure".to_owned(),

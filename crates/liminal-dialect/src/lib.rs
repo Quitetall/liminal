@@ -42,10 +42,26 @@ pub struct Diagnostic {
 }
 
 /// Lowers a region written in another dialect. It is given the region's
-/// name, its text and the host document's basis, and returns Human IR whose
-/// ranges are offsets into that text, or `None` when no dialect claims the
-/// name.
-pub type EmbedLower<'a> = dyn Fn(&str, &str, &SourceBasis) -> Option<HirDocument> + 'a;
+/// name, its text, the host document's basis and a map from a range of
+/// that text to the host's source, and returns Human IR whose ranges are
+/// offsets into that text, or `None` when no dialect claims the name. What
+/// the guest dialect finds wrong in the region it reports at host ranges,
+/// through the map (see [`Registry::lower_embedded`]).
+pub type EmbedLower<'a> = dyn Fn(&str, &str, &SourceBasis, &ToHost<'_>) -> Option<HirDocument> + 'a;
+
+/// Maps a byte range of an embedded region's text to the host's source.
+pub type ToHost<'a> = dyn Fn(Range<usize>) -> Range<usize> + 'a;
+
+/// An embedded region lowered by its guest dialect.
+#[derive(Debug)]
+pub struct Guest {
+    /// The region's Human IR, with ranges into its text, unless lowering
+    /// failed.
+    pub hir: Option<HirDocument>,
+    /// What the guest dialect found wrong in the region and in the regions
+    /// nested in it, at ranges into the region's text, in that order.
+    pub diagnostics: Vec<Diagnostic>,
+}
 
 /// Collects the effect requests of a region written in another dialect,
 /// given its name and its text.
@@ -53,8 +69,38 @@ pub type EmbedRequests<'a> = dyn Fn(&str, &str) -> Vec<Request> + 'a;
 
 /// An embedder that knows no other dialect.
 #[must_use]
-pub fn no_embed(_name: &str, _text: &str, _basis: &SourceBasis) -> Option<HirDocument> {
+pub fn no_embed(
+    _name: &str,
+    _text: &str,
+    _basis: &SourceBasis,
+    _to_host: &ToHost<'_>,
+) -> Option<HirDocument> {
     None
+}
+
+/// Where the text of `source` starts: after one leading byte order mark
+/// (U+FEFF), which marks the encoding and is not text. A dialect reads from
+/// there, so a file saved with a byte order mark reads as the same file
+/// without one, and every range stays a byte offset into the file.
+#[must_use]
+pub fn text_start(source: &str) -> usize {
+    if source.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    }
+}
+
+/// `text` as written to a file that a dialect will read back: a text whose
+/// first character is U+FEFF gets a byte order mark before it, since a
+/// reader skips one leading U+FEFF (see [`text_start`]) and would otherwise
+/// take that character for the mark.
+#[must_use]
+pub fn marked(mut text: String) -> String {
+    if text.starts_with('\u{feff}') {
+        text.insert(0, '\u{feff}');
+    }
+    text
 }
 
 /// One format Liminal can read.
@@ -74,7 +120,8 @@ pub trait Dialect: Sync {
     }
 
     /// Parse source text. Every input is accepted; problems become
-    /// [`Diagnostic`]s on the result.
+    /// [`Diagnostic`]s on the result. A leading byte order mark is not
+    /// text (see [`text_start`]); ranges are offsets into all of `source`.
     fn parse(&self, source: &str) -> Box<dyn Parsed>;
 
     /// The schemas of what the dialect writes into the graph. The first is
@@ -90,6 +137,103 @@ pub trait Dialect: Sync {
     fn emitter(&self) -> Option<&'static dyn Emitter> {
         None
     }
+}
+
+/// A run of a document's content that is lowered on its own: some of its
+/// top-level nodes, or some of the children of one of them. A document
+/// rendered or written a part at a time needs the Human IR and the graph of
+/// one part in memory, not of all of it (see [`pipeline::html_by_parts`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    /// The top-level nodes in the part.
+    pub roots: Range<usize>,
+    /// Set when the part is one top-level node, `roots.start`, with only
+    /// these of its children.
+    pub children: Option<Range<usize>>,
+}
+
+impl Part {
+    /// The whole document.
+    #[must_use]
+    pub fn whole() -> Self {
+        Self {
+            roots: 0..usize::MAX,
+            children: None,
+        }
+    }
+}
+
+/// Split a document's top-level nodes into parts of about `size` source
+/// bytes, in order and without gaps. A top-level node longer than that is a
+/// part by itself or, if it has no more than its attributes and children to
+/// lower, one part for each run of its children. There is always at least
+/// one part, so an empty document has an empty one.
+#[must_use]
+pub fn parts_of<N: SyntaxNode>(roots: &[N], size: usize) -> Vec<Part> {
+    /// Ranges of `nodes`, each long enough to span `size` bytes.
+    fn runs<N: SyntaxNode>(nodes: &[N], size: usize) -> Vec<Range<usize>> {
+        let mut runs = Vec::new();
+        let (mut start, mut length) = (0, 0);
+        for (index, node) in nodes.iter().enumerate() {
+            let own = node.span().len();
+            // A long node starts a run, so that it is a run by itself.
+            if own > size && start < index {
+                runs.push(start..index);
+                (start, length) = (index, 0);
+            }
+            length += own;
+            if length >= size {
+                runs.push(start..index + 1);
+                (start, length) = (index + 1, 0);
+            }
+        }
+        if start < nodes.len() || runs.is_empty() {
+            runs.push(start..nodes.len());
+        }
+        runs
+    }
+    let mut parts = Vec::new();
+    for run in runs(roots, size) {
+        if let [root] = &roots[run.clone()]
+            && root.span().len() > size
+            && root.children().len() > 1
+            && matches!(root.form(), Form::Node { literal: None, .. })
+            && root.embedded().is_none()
+            && root.links().is_empty()
+        {
+            parts.extend(
+                runs(root.children(), size)
+                    .into_iter()
+                    .map(|children| Part {
+                        roots: run.clone(),
+                        children: Some(children),
+                    }),
+            );
+        } else {
+            parts.push(Part {
+                roots: run,
+                children: None,
+            });
+        }
+    }
+    parts
+}
+
+/// `parts` with the parts of each split top-level node joined again, for a
+/// reader that needs top-level nodes whole.
+#[must_use]
+pub fn whole_roots(parts: Vec<Part>) -> Vec<Part> {
+    let mut whole: Vec<Part> = Vec::with_capacity(parts.len());
+    for part in parts {
+        if part.children.is_some() && whole.last().is_some_and(|last| last.roots == part.roots) {
+            continue;
+        }
+        whole.push(Part {
+            roots: part.roots,
+            children: None,
+        });
+    }
+    whole
 }
 
 /// A parsed document of some dialect.
@@ -114,6 +258,31 @@ pub trait Parsed {
         source_len: u64,
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError>;
+
+    /// The document in parts of about `size` source bytes (see
+    /// [`parts_of`]), each lowered by [`Parsed::lower_part`]. A dialect that
+    /// does not say otherwise gives the whole document as one part.
+    fn parts(&self, size: usize) -> Vec<Part> {
+        let _ = size;
+        vec![Part::whole()]
+    }
+
+    /// As [`Parsed::lower`], for one of [`Parsed::parts`]. A shared node is
+    /// in every part that reaches it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Parsed::lower`].
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        let _ = part;
+        self.lower(basis, source_len, embed)
+    }
 
     /// Write the document back in its own dialect's canonical form, if the
     /// dialect has one.
@@ -287,16 +456,45 @@ impl Registry {
         })
     }
 
-    /// Lower an embedded region with the dialect that claims `name`. The
-    /// result's ranges are offsets into `text`. Regions nested deeper than
-    /// [`MAX_EMBED_DEPTH`] are not lowered.
-    #[must_use]
-    pub fn lower_embedded(
+    /// Lower a parsed document of the host source, with its embedded
+    /// regions lowered by the dialects that claim them. Returns the Human
+    /// IR and the diagnostics the dialects of the regions found, at ranges
+    /// of the host source, in source order.
+    ///
+    /// # Errors
+    ///
+    /// As [`Parsed::lower`].
+    pub fn lower_document(
         &self,
-        name: &str,
-        text: &str,
-        basis: &SourceBasis,
-    ) -> Option<HirDocument> {
+        parsed: &dyn Parsed,
+        basis: SourceBasis,
+        source_len: u64,
+    ) -> Result<(HirDocument, Vec<Diagnostic>), HirError> {
+        self.lower_part(parsed, &Part::whole(), basis, source_len)
+    }
+
+    /// As [`Registry::lower_document`], for one part of the document.
+    ///
+    /// # Errors
+    ///
+    /// As [`Parsed::lower_part`].
+    pub fn lower_part(
+        &self,
+        parsed: &dyn Parsed,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+    ) -> Result<(HirDocument, Vec<Diagnostic>), HirError> {
+        let (hir, diagnostics) = self.lower_at(parsed, part, basis, source_len, 1);
+        Ok((hir?, diagnostics))
+    }
+
+    /// Lower an embedded region with the dialect that claims `name`. The
+    /// result's ranges, and those of its diagnostics, are offsets into
+    /// `text`. `None` when no dialect claims `name`. Regions nested deeper
+    /// than [`MAX_EMBED_DEPTH`] are not lowered and report nothing.
+    #[must_use]
+    pub fn lower_embedded(&self, name: &str, text: &str, basis: &SourceBasis) -> Option<Guest> {
         self.lower_embedded_at(name, text, basis, 1)
     }
 
@@ -306,18 +504,68 @@ impl Registry {
         text: &str,
         basis: &SourceBasis,
         depth: usize,
-    ) -> Option<HirDocument> {
+    ) -> Option<Guest> {
         if depth > MAX_EMBED_DEPTH {
             return None;
         }
-        let dialect = self.for_embed_name(name)?;
-        dialect
-            .parse(text)
-            .lower(basis.clone(), text.len() as u64, &|inner, body, basis| {
-                self.lower_embedded_at(inner, body, basis, depth + 1)
-            })
-            .ok()
+        let parsed = self.for_embed_name(name)?.parse(text);
+        let (hir, nested) = self.lower_at(
+            &*parsed,
+            &Part::whole(),
+            basis.clone(),
+            text.len() as u64,
+            depth + 1,
+        );
+        Some(Guest {
+            hir: hir.ok(),
+            diagnostics: in_source_order(parsed.diagnostics(), nested),
+        })
     }
+
+    /// Lower a part of `parsed`, whose embedded regions are at `depth`, and collect
+    /// those regions' diagnostics at ranges of `parsed`'s source.
+    fn lower_at(
+        &self,
+        parsed: &dyn Parsed,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        depth: usize,
+    ) -> (Result<HirDocument, HirError>, Vec<Diagnostic>) {
+        let embedded = std::cell::RefCell::new(Vec::new());
+        let hir = parsed.lower_part(part, basis, source_len, &|name, text, basis, to_host| {
+            let guest = self.lower_embedded_at(name, text, basis, depth)?;
+            embedded
+                .borrow_mut()
+                .extend(guest.diagnostics.into_iter().map(|diagnostic| Diagnostic {
+                    range: to_host(diagnostic.range),
+                    message: diagnostic.message,
+                }));
+            guest.hir
+        });
+        (hir, embedded.into_inner())
+    }
+}
+
+/// A document's own diagnostics merged with those of its embedded regions:
+/// each embedded one goes before the first of the document's own that
+/// starts after it. Each list keeps its order.
+#[must_use]
+pub fn in_source_order(own: Vec<Diagnostic>, embedded: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    if embedded.is_empty() {
+        return own;
+    }
+    let mut all = Vec::with_capacity(own.len() + embedded.len());
+    let mut embedded = embedded.into_iter().peekable();
+    for diagnostic in own {
+        while let Some(guest) = embedded.next_if(|guest| guest.range.start < diagnostic.range.start)
+        {
+            all.push(guest);
+        }
+        all.push(diagnostic);
+    }
+    all.extend(embedded);
+    all
 }
 
 /// How one syntax node appears in Human IR: this is a dialect's schema.
@@ -384,6 +632,7 @@ pub trait SyntaxNode: Sized {
 
 mod lowering {
     use std::collections::{BTreeMap, HashMap, HashSet};
+    use std::ops::Range;
 
     use liminal_hir::{
         Annotation, AnnotationKind, HirDocument, HirError, HirId, HirItem, HirItemKind,
@@ -409,6 +658,28 @@ mod lowering {
         embed: &'a EmbedLower<'a>,
         /// How many nodes [`Lowering::node`] is inside.
         depth: usize,
+    }
+
+    /// A range of an embedded region's text as a range of the host's
+    /// source: mapped through the region's lines and kept inside `host`,
+    /// the range of the node that holds the region.
+    fn to_host(embedded: &Embedded<'_>, host: SourceRange, range: SourceRange) -> SourceRange {
+        let at = |position: u64| -> u64 {
+            let position = usize::try_from(position).unwrap_or(usize::MAX);
+            let after = embedded.lines.partition_point(|line| line.0 <= position);
+            let mapped = match after.checked_sub(1).and_then(|i| embedded.lines.get(i)) {
+                Some(&(text_at, source_at)) => source_at + (position - text_at),
+                None => position,
+            };
+            (mapped as u64).clamp(host.start, host.end)
+        };
+        let start = at(range.start);
+        let end = if range.end > range.start {
+            (at(range.end - 1) + 1).clamp(start, host.end)
+        } else {
+            start
+        };
+        SourceRange { start, end }
     }
 
     fn next_id(items: &[HirItem]) -> HirId {
@@ -482,6 +753,12 @@ mod lowering {
         }
 
         pub(super) fn node<N: SyntaxNode>(&mut self, node: &N) -> HirId {
+            self.node_with(node, node.children())
+        }
+
+        /// As [`Lowering::node`], with `below`, some of the node's children,
+        /// in place of them all.
+        pub(super) fn node_with<N: SyntaxNode>(&mut self, node: &N, below: &[N]) -> HirId {
             let span = node.span();
             let range = SourceRange {
                 start: span.start as u64,
@@ -510,14 +787,30 @@ mod lowering {
             }
             self.depth += 1;
             if self.depth <= MAX_LOWERING_DEPTH {
-                for child in node.children() {
+                for child in below {
                     children.push(self.node(child));
                 }
             }
             self.depth -= 1;
             let mut embedded_as = None;
             if let Some(embedded) = node.embedded()
-                && let Some(guest) = (self.embed)(embedded.name, embedded.text, self.basis)
+                && let Some(guest) = (self.embed)(
+                    embedded.name,
+                    embedded.text,
+                    self.basis,
+                    &|guest: Range<usize>| {
+                        let mapped = to_host(
+                            &embedded,
+                            range,
+                            SourceRange {
+                                start: guest.start as u64,
+                                end: guest.end as u64,
+                            },
+                        );
+                        usize::try_from(mapped.start).unwrap_or(usize::MAX)
+                            ..usize::try_from(mapped.end).unwrap_or(usize::MAX)
+                    },
+                )
             {
                 embedded_as = Some(embedded.name.to_owned());
                 children.extend(self.graft(guest, &embedded, range));
@@ -558,24 +851,7 @@ mod lowering {
             embedded: &Embedded<'_>,
             host: SourceRange,
         ) -> Vec<HirId> {
-            let at = |position: u64| -> u64 {
-                let position = usize::try_from(position).unwrap_or(usize::MAX);
-                let after = embedded.lines.partition_point(|line| line.0 <= position);
-                let mapped = match after.checked_sub(1).and_then(|i| embedded.lines.get(i)) {
-                    Some(&(text_at, source_at)) => source_at + (position - text_at),
-                    None => position,
-                };
-                (mapped as u64).clamp(host.start, host.end)
-            };
-            let map_range = |range: SourceRange| -> SourceRange {
-                let start = at(range.start);
-                let end = if range.end > range.start {
-                    (at(range.end - 1) + 1).clamp(start, host.end)
-                } else {
-                    start
-                };
-                SourceRange { start, end }
-            };
+            let map_range = |range: SourceRange| to_host(embedded, host, range);
 
             // First pass: decide each guest item's id in the host.
             let guest_root_set: HashSet<HirId> = guest.roots.iter().copied().collect();
@@ -708,12 +984,16 @@ mod lowering {
 
         pub(super) fn finish(self, source_len: u64) -> Result<HirDocument, HirError> {
             let Lowering {
-                items,
+                mut items,
                 mut annotations,
                 roots,
                 basis,
                 ..
             } = self;
+            // The document is held whole from here on, without the slack of
+            // the growing vectors.
+            items.shrink_to_fit();
+            annotations.shrink_to_fit();
             annotations.sort_by_key(|a| (a.range.start, a.range.end, a.kind, a.hir));
             let source_map = SourceMap {
                 basis: basis.clone(),
@@ -745,10 +1025,51 @@ pub fn lower_tree<N: SyntaxNode>(
     source_len: u64,
     embed: &EmbedLower<'_>,
 ) -> Result<HirDocument, HirError> {
+    lower_tree_part(roots, &Part::whole(), basis, source_len, embed)
+}
+
+/// As [`lower_tree`], for one of the parts [`parts_of`] makes of `roots`.
+///
+/// # Errors
+///
+/// As [`lower_tree`].
+#[allow(clippy::needless_pass_by_value)] // as `lower_tree`
+pub fn lower_tree_part<N: SyntaxNode>(
+    roots: &[N],
+    part: &Part,
+    basis: SourceBasis,
+    source_len: u64,
+    embed: &EmbedLower<'_>,
+) -> Result<HirDocument, HirError> {
+    fn within<T>(list: &[T], range: &Range<usize>) -> Range<usize> {
+        let end = range.end.min(list.len());
+        range.start.min(end)..end
+    }
     let mut lowering = lowering::Lowering::new(&basis, embed);
-    for root in roots {
-        let id = lowering.node(root);
+    for root in &roots[within(roots, &part.roots)] {
+        let below = root.children();
+        let below = match &part.children {
+            Some(children) => &below[within(below, children)],
+            None => below,
+        };
+        let id = lowering.node_with(root, below);
         lowering.roots.push(id);
     }
     lowering.finish(source_len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{marked, text_start};
+
+    #[test]
+    fn one_leading_byte_order_mark_is_skipped_and_written_back() {
+        assert_eq!(text_start("\u{feff}a"), 3);
+        assert_eq!(text_start("\u{feff}\u{feff}a"), 3, "only one");
+        assert_eq!(text_start("a\u{feff}"), 0, "only leading");
+        assert_eq!(marked("a".into()), "a");
+        assert_eq!(marked("\u{feff}a".into()), "\u{feff}\u{feff}a");
+        let text = marked("\u{feff}a".into());
+        assert_eq!(&text[text_start(&text)..], "\u{feff}a", "reads back");
+    }
 }

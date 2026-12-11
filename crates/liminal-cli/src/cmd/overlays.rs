@@ -19,6 +19,9 @@ use liminal_jurisdiction::{Overlay, OverlayState};
 /// List reconciliation debt. Zero debt → zero output (Law 3E). Exit 0
 /// normally, 2 on error.
 pub(crate) fn run(workspace: &Utf8Path, all: bool) -> ExitCode {
+    if let Err(code) = super::require_workspace(workspace) {
+        return code;
+    }
     match run_inner(workspace, all) {
         Ok(code) => code,
         Err(e) => {
@@ -64,8 +67,9 @@ fn run_inner(workspace: &Utf8Path, all: bool) -> anyhow::Result<ExitCode> {
         let age = format_age(now.0 - overlay.created_at.0);
         let _ = writeln!(out, "{status}  {path}  {age}");
     }
-    print!("{out}");
-    Ok(ExitCode::SUCCESS)
+    Ok(crate::print::result(|stdout| {
+        stdout.write_all(out.as_bytes())
+    }))
 }
 
 /// Everyday status label (Algorithm C; R4 §3 — never "Overlay"/"RepairProposed").

@@ -17,8 +17,8 @@ use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId, TransactionId};
 use liminal_revision::{BasisComponent, BasisPerspective, WorkspaceBasis};
 use uuid::Uuid;
 
-use crate::html::{Links, Rendered, render_document};
-use crate::{Diagnostic, Dialect, Parsed, Registry};
+use crate::html::{HtmlBackend, Links, Page, Pieces, Rendered, render_document};
+use crate::{Diagnostic, Dialect, Parsed, Part, Registry};
 
 /// A path split into an optional prefix (`/` or a drive such as `C:`) and
 /// its components, with `.` dropped and `name/..` folded. A Windows
@@ -141,7 +141,9 @@ pub struct Lowered {
     pub parsed: Box<dyn Parsed>,
     /// Its Human IR.
     pub hir: HirDocument,
-    /// Problems the dialect found while parsing.
+    /// Problems found while parsing, in source order: the dialect's own
+    /// and those the dialects of its embedded regions found there, at host
+    /// ranges. `parsed.diagnostics()` gives the dialect's own alone.
     pub diagnostics: Vec<Diagnostic>,
     /// What was done with the receipts, if receipts were given.
     pub effects: Option<Attached>,
@@ -182,12 +184,20 @@ pub fn lower(
     text: &str,
     receipts: Option<(&[Request], &[Receipt])>,
 ) -> Result<Lowered, HirError> {
-    let parsed = dialect.parse(text);
-    let diagnostics = parsed.diagnostics();
+    lower_parsed(registry, dialect.parse(text), name, text, receipts)
+}
+
+/// As [`lower`], for `text` already parsed as `parsed`.
+pub fn lower_parsed(
+    registry: &Registry,
+    parsed: Box<dyn Parsed>,
+    name: &str,
+    text: &str,
+    receipts: Option<(&[Request], &[Receipt])>,
+) -> Result<Lowered, HirError> {
     let basis = source_basis(name, text.as_bytes());
-    let mut hir = parsed.lower(basis, text.len() as u64, &|inner, body, basis| {
-        registry.lower_embedded(inner, body, basis)
-    })?;
+    let (mut hir, embedded) = registry.lower_document(&*parsed, basis, text.len() as u64)?;
+    let diagnostics = crate::in_source_order(parsed.diagnostics(), embedded);
     let effects =
         receipts.map(|(requests, receipts)| liminal_effect::attach(&mut hir, requests, receipts));
     Ok(Lowered {
@@ -250,15 +260,212 @@ pub fn html_with(
     text: &str,
     receipts: Option<(&[Request], &[Receipt])>,
 ) -> Result<Rendered, PipelineError> {
-    let lowered = lower(registry, dialect, name, text, receipts).map_err(PipelineError::Lower)?;
+    let Lowered { parsed, hir, .. } =
+        lower(registry, dialect, name, text, receipts).map_err(PipelineError::Lower)?;
+    drop(parsed);
+    html_of(registry, dialect, name, text, hir)
+}
+
+/// HTML for `hir`, the Human IR of the source `text` called `name`, through
+/// its graph, with link destinations as written. The Human IR is dropped
+/// once the graph is made.
+pub fn html_of(
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    name: &str,
+    text: &str,
+    hir: HirDocument,
+) -> Result<Rendered, PipelineError> {
     let basis = workspace_basis([(name, ContentHash::of(text.as_bytes()))]);
-    let resolved = resolve(dialect, name, &lowered.hir, &basis).map_err(PipelineError::Resolve)?;
+    let resolved = resolve(dialect, name, &hir, &basis).map_err(PipelineError::Resolve)?;
+    drop(hir);
     let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
     let rendered = view.documents().next().map_or_else(
-        || crate::html::Page::new(registry, Links::Verbatim).finish(),
+        || Page::new(registry, Links::Verbatim).finish(),
         |document| render_document(registry, document, Links::Verbatim),
     );
     Ok(rendered)
+}
+
+/// How many source bytes a part of a document spans, about, when it is
+/// rendered or written in parts: enough that setting up a graph for each
+/// costs little.
+pub const PART_SIZE: usize = 32 << 10;
+
+/// The graphs of the parts of one source, made one at a time.
+pub struct Parts<'a> {
+    registry: &'a Registry,
+    dialect: &'static dyn Dialect,
+    name: &'a str,
+    parsed: &'a dyn Parsed,
+    source_len: u64,
+    source_basis: SourceBasis,
+    basis: WorkspaceBasis,
+}
+
+impl std::fmt::Debug for Parts<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Parts")
+            .field("dialect", &self.dialect.id())
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Parts<'a> {
+    /// For `text`, the source called `name`, parsed as `parsed` by
+    /// `dialect`.
+    #[must_use]
+    pub fn new(
+        registry: &'a Registry,
+        dialect: &'static dyn Dialect,
+        name: &'a str,
+        text: &str,
+        parsed: &'a dyn Parsed,
+    ) -> Self {
+        let source_basis = source_basis(name, text.as_bytes());
+        Self {
+            registry,
+            dialect,
+            name,
+            parsed,
+            source_len: text.len() as u64,
+            basis: workspace_basis([(name, source_basis.content_hash)]),
+            source_basis,
+        }
+    }
+
+    /// Lower one part. Returns its Human IR and what the dialects of its
+    /// embedded regions found.
+    pub fn lower(&self, part: &Part) -> Result<(HirDocument, Vec<Diagnostic>), HirError> {
+        self.registry.lower_part(
+            self.parsed,
+            part,
+            self.source_basis.clone(),
+            self.source_len,
+        )
+    }
+
+    /// Resolve one part to its graph. Returns it and what the dialects of
+    /// its embedded regions found.
+    pub fn graph(&self, part: &Part) -> Result<(ResolvedGraph, Vec<Diagnostic>), PipelineError> {
+        let (hir, embedded) = self.lower(part).map_err(PipelineError::Lower)?;
+        let resolved =
+            resolve(self.dialect, self.name, &hir, &self.basis).map_err(PipelineError::Resolve)?;
+        Ok((resolved, embedded))
+    }
+}
+
+/// As [`html`], for `text` already parsed as `parsed`, with the graph made
+/// and rendered one part of about `size` source bytes at a time. Only one
+/// part's Human IR and graph are in memory at once, beside the syntax tree
+/// and the HTML. Returns the HTML, the same as [`html`]'s, and what the
+/// dialects of embedded regions found, in source order.
+///
+/// A long node at the top of the document, such as a CSV file's table, is
+/// split when its backend can write it from pieces (see
+/// [`HtmlBackend::pieces`]).
+pub fn html_by_parts(
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    name: &str,
+    text: &str,
+    parsed: &dyn Parsed,
+    size: usize,
+) -> Result<(Rendered, Vec<Diagnostic>), PipelineError> {
+    let source = Parts::new(registry, dialect, name, text, parsed);
+    let backend = registry.primary_schema(dialect).map(|schema| schema.html);
+    let mut page = Page::new(registry, Links::Verbatim);
+    let mut diagnostics = Vec::new();
+    let parts = parsed.parts(size);
+    let mut at = 0;
+    while let Some(part) = parts.get(at) {
+        // The parts of one split node go together.
+        let mut group = &parts[at..=at];
+        if part.children.is_some() {
+            let rest = &parts[at..];
+            let length = rest.iter().take_while(|p| p.roots == part.roots).count();
+            group = &rest[..length];
+        }
+        let found = match backend {
+            Some(backend) if group.len() > 1 => {
+                in_pieces(&source, backend, group, at == 0, &mut page)?
+            }
+            _ => None,
+        };
+        if let Some(found) = found {
+            diagnostics.extend(found);
+        } else {
+            let whole = Part {
+                roots: part.roots.clone(),
+                children: None,
+            };
+            let (resolved, embedded) = source.graph(&whole)?;
+            diagnostics.extend(embedded);
+            let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
+            if let Some(document) = view.documents().next() {
+                let nodes = page.content_children(document);
+                match backend {
+                    Some(backend) if at == 0 => backend.region(&nodes, &mut page),
+                    Some(backend) => backend.more(&nodes, &mut page),
+                    None => nodes.into_iter().for_each(|node| page.node(node)),
+                }
+            }
+        }
+        at += group.len();
+    }
+    Ok((page.finish(), diagnostics))
+}
+
+/// Render one top-level node from `pieces`, the parts it is split into.
+/// Returns what its embedded regions' dialects found, or `None`, with
+/// nothing written, if `backend` cannot write the node from pieces.
+fn in_pieces(
+    source: &Parts<'_>,
+    backend: &dyn HtmlBackend,
+    pieces: &[Part],
+    first: bool,
+    page: &mut Page<'_>,
+) -> Result<Option<Vec<Diagnostic>>, PipelineError> {
+    let mut writer: Option<Box<dyn Pieces>> = None;
+    loop {
+        let mut diagnostics = Vec::new();
+        let mut stands = true;
+        for piece in pieces {
+            let (resolved, embedded) = source.graph(piece)?;
+            diagnostics.extend(embedded);
+            let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
+            let Some(node) = view
+                .documents()
+                .next()
+                .and_then(|document| page.content_children(document).into_iter().next())
+            else {
+                return Ok(None);
+            };
+            let writer = match &mut writer {
+                Some(writer) => writer,
+                unset => {
+                    let Some(new) = backend.pieces(node) else {
+                        return Ok(None);
+                    };
+                    if first {
+                        backend.region(&[], page);
+                    }
+                    unset.insert(new)
+                }
+            };
+            stands = writer.piece(node, page);
+            if !stands {
+                break;
+            }
+        }
+        let Some(writer) = &mut writer else {
+            return Ok(None);
+        };
+        if stands && writer.finish(page) {
+            return Ok(Some(diagnostics));
+        }
+    }
 }
 
 #[cfg(test)]

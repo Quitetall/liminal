@@ -90,7 +90,6 @@ struct Bracket {
     prev_delim: Option<usize>,
     index: usize,
     image: bool,
-    active: bool,
     bracket_after: bool,
 }
 
@@ -106,6 +105,11 @@ struct Parser<'a> {
     /// starts. Built on first use. An opener at or after that position has
     /// no closer, which keeps code spans linear.
     last_backtick_run: Option<HashMap<usize, usize>>,
+    /// Link openers in `brackets` below this index are inactive: a link
+    /// was matched after them, and a link cannot hold a link. Keeping the
+    /// boundary, not a flag on each opener, spares each matched link a walk
+    /// over the image openers left open below it.
+    link_floor: usize,
 }
 
 /// Parse the inline content `subject` of one leaf block. Emphasis, links
@@ -126,6 +130,7 @@ pub(crate) fn parse(
         brackets: Vec::new(),
         refmap,
         last_backtick_run: None,
+        link_floor: 0,
     };
     parser.new_node(IKind::Root, String::new(), 0, subject.len());
     while parser.pos < subject.len() {
@@ -546,12 +551,15 @@ impl Parser<'_> {
         if let Some(last) = self.brackets.last_mut() {
             last.bracket_after = true;
         }
+        // Openers taken off since the floor was set can leave it above the
+        // stack. Lower it, so the new opener is active; every opener below
+        // it was below the floor already.
+        self.link_floor = self.link_floor.min(self.brackets.len());
         self.brackets.push(Bracket {
             node,
             prev_delim: self.top,
             index,
             image,
-            active: true,
             bracket_after: false,
         });
     }
@@ -564,7 +572,7 @@ impl Parser<'_> {
             self.push_text(close_at, start);
             return true;
         };
-        if !opener.active {
+        if !opener.image && self.brackets.len() - 1 < self.link_floor {
             self.brackets.pop();
             self.push_text(close_at, start);
             return true;
@@ -643,15 +651,7 @@ impl Parser<'_> {
         self.unlink(opener_node);
         if !image {
             // No links inside links: earlier link openers become inactive.
-            // Below an inactive link opener all are inactive already.
-            for bracket in self.brackets.iter_mut().rev() {
-                if !bracket.image {
-                    if !bracket.active {
-                        break;
-                    }
-                    bracket.active = false;
-                }
-            }
+            self.link_floor = self.brackets.len();
         }
         true
     }

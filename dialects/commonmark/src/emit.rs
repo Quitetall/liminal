@@ -109,6 +109,16 @@ static COVERAGE: Coverage = Coverage {
             kind: HTML_INLINE,
             attributes: &[],
         },
+        // CommonMark has no strike-through or underline. They are written
+        // as raw HTML, and the emitter reports each as lost in those words.
+        Covered {
+            kind: STRIKE,
+            attributes: &[],
+        },
+        Covered {
+            kind: UNDERLINE,
+            attributes: &[],
+        },
     ],
 };
 
@@ -948,6 +958,7 @@ impl Writer<'_, '_> {
                 }
                 LINK => self.link(node, context, out),
                 IMAGE => {
+                    self.lose_marks_in_alt(node);
                     out.push_str("![");
                     escape_text(&alt_text(node), false, false, out);
                     out.push(']');
@@ -968,6 +979,19 @@ impl Writer<'_, '_> {
                     self.inlines(&children, inner, out);
                 }
             }
+        }
+    }
+
+    /// Report the strike-through and underline in an image's description,
+    /// which is written as plain text, as lost.
+    fn lose_marks_in_alt(&mut self, image: NodeRef<'_>) {
+        let mut stack: Vec<NodeRef<'_>> = image.children().collect();
+        while let Some(node) = stack.pop() {
+            if node.is(STRIKE) || node.is(UNDERLINE) {
+                self.emission
+                    .lose(node, "written as plain text in an image's description");
+            }
+            stack.extend(node.children());
         }
     }
 
@@ -1023,6 +1047,12 @@ impl Writer<'_, '_> {
             STRIKE => (0, "<del>", "</del>"),
             _ => (0, "<u>", "</u>"),
         };
+        if run == 0 {
+            self.emission.lose(
+                node,
+                format!("written as raw HTML {open}…{close}, which reads back as html-inline"),
+            );
+        }
         let children = self.emission.content_children(node);
         let inner_context = Context {
             before: Edge::Punct,

@@ -233,43 +233,106 @@ pub fn to_debug_v1(
     holder: JurisdictionKey,
     source: SourceBasis,
 ) -> DebugGraphV1 {
-    let mut provenance: Vec<_> = graph
-        .provenance
-        .iter()
-        .map(|(subject, value)| DebugProvenanceV1 {
-            subject: *subject,
-            source: value.source,
-            content_hash: value.content_hash,
-            range: value.range,
-            identity_grade: value.identity_grade,
-        })
-        .collect();
-    provenance.sort_by_key(|item| item.subject);
-    DebugGraphV1 {
-        schema_version: 1,
-        basis: graph.basis.clone(),
+    let mut debug = into_debug_v1(
+        DerivedGraph {
+            basis: graph.basis.clone(),
+            nodes: graph.nodes.clone(),
+            relations: graph.relations.clone(),
+            provenance: BTreeMap::new(),
+        },
         holder,
         source,
-        nodes: sorted_nodes(&graph.nodes),
-        relations: sorted_relations(&graph.relations),
+    );
+    // In subject order, as the map holds them.
+    debug.provenance = graph
+        .provenance
+        .iter()
+        .map(|(subject, value)| debug_provenance(*subject, value))
+        .collect();
+    debug
+}
+
+/// As [`to_debug_v1`], taking the graph: nothing is copied, and the
+/// graph's provenance is freed as it is converted.
+#[must_use]
+pub fn into_debug_v1(
+    graph: DerivedGraph,
+    holder: JurisdictionKey,
+    source: SourceBasis,
+) -> DebugGraphV1 {
+    let DerivedGraph {
+        basis,
+        mut nodes,
+        mut relations,
         provenance,
+    } = graph;
+    nodes.sort_by_key(|node| node.id);
+    relations.sort_by_key(|relation| relation.id);
+    // In subject order, as the map holds them.
+    let provenance = provenance
+        .into_iter()
+        .map(|(subject, value)| debug_provenance(subject, &value))
+        .collect();
+    DebugGraphV1 {
+        schema_version: 1,
+        basis,
+        holder,
+        source,
+        nodes,
+        relations,
+        provenance,
+    }
+}
+
+fn debug_provenance(subject: ProvenanceSubject, value: &SourceProvenance) -> DebugProvenanceV1 {
+    DebugProvenanceV1 {
+        subject,
+        source: value.source,
+        content_hash: value.content_hash,
+        range: value.range,
+        identity_grade: value.identity_grade,
     }
 }
 
 /// Serialize debug JSON with fixed pretty-printing and one trailing LF.
 pub fn serialize_debug_v1(value: &DebugGraphV1) -> Result<Vec<u8>, DebugJsonError> {
+    check_debug_v1(value)?;
+    let mut bytes = Vec::new();
+    write_debug_v1(value, &mut bytes).map_err(|err| DebugJsonError::Syntax(err.to_string()))?;
+    Ok(bytes)
+}
+
+/// Check that `value` is a debug graph [`serialize_debug_v1`] writes: the
+/// checks it makes before writing.
+pub fn check_debug_v1(value: &DebugGraphV1) -> Result<(), DebugJsonError> {
     validate_debug_graph(value)?;
     if value.schema_version != 1 {
         return Err(DebugJsonError::Version(value.schema_version));
     }
-    let mut canonical = value.clone();
-    canonical.nodes = sorted_nodes(&canonical.nodes);
-    canonical.relations = sorted_relations(&canonical.relations);
-    canonical.provenance.sort_by_key(|entry| entry.subject);
-    let mut bytes = serde_json::to_vec_pretty(&canonical)
-        .map_err(|err| DebugJsonError::Syntax(err.to_string()))?;
-    bytes.push(b'\n');
-    Ok(bytes)
+    Ok(())
+}
+
+/// Write the bytes [`serialize_debug_v1`] returns to `out` as they are
+/// made, without holding them. `value` is not checked; see
+/// [`check_debug_v1`].
+///
+/// # Errors
+///
+/// Fails if `out` does.
+pub fn write_debug_v1(value: &DebugGraphV1, mut out: impl std::io::Write) -> std::io::Result<()> {
+    let sorted = value.nodes.is_sorted_by_key(|node| node.id)
+        && value.relations.is_sorted_by_key(|relation| relation.id)
+        && value.provenance.is_sorted_by_key(|entry| entry.subject);
+    if sorted {
+        serde_json::to_writer_pretty(&mut out, value)?;
+    } else {
+        let mut canonical = value.clone();
+        canonical.nodes.sort_by_key(|node| node.id);
+        canonical.relations.sort_by_key(|relation| relation.id);
+        canonical.provenance.sort_by_key(|entry| entry.subject);
+        serde_json::to_writer_pretty(&mut out, &canonical)?;
+    }
+    out.write_all(b"\n")
 }
 
 /// Deserialize strict debug JSON v1, rejecting unknown/missing fields and shape drift.
@@ -300,22 +363,32 @@ pub fn deserialize_debug_v1(bytes: &[u8]) -> Result<DebugGraphV1, DebugJsonError
     Ok(value)
 }
 
-fn sorted_nodes(nodes: &[Node]) -> Vec<Node> {
+/// `nodes` sorted by id, copied only if they are not.
+fn sorted_nodes(nodes: &[Node]) -> std::borrow::Cow<'_, [Node]> {
+    if nodes.is_sorted_by_key(|node| node.id) {
+        return std::borrow::Cow::Borrowed(nodes);
+    }
     let mut out = nodes.to_vec();
     out.sort_by_key(|node| node.id);
-    out
+    std::borrow::Cow::Owned(out)
 }
 
-fn sorted_relations(relations: &[Relation]) -> Vec<Relation> {
+/// `relations` sorted by id, copied only if they are not.
+fn sorted_relations(relations: &[Relation]) -> std::borrow::Cow<'_, [Relation]> {
+    if relations.is_sorted_by_key(|relation| relation.id) {
+        return std::borrow::Cow::Borrowed(relations);
+    }
     let mut out = relations.to_vec();
     out.sort_by_key(|relation| relation.id);
-    out
+    std::borrow::Cow::Owned(out)
 }
 
 fn validate_debug_graph(value: &DebugGraphV1) -> Result<(), DebugJsonError> {
+    // In id order, so the first problem found is the same however the
+    // lists are ordered; sorted lists are not copied.
     let nodes = sorted_nodes(&value.nodes);
     let mut node_ids = BTreeSet::new();
-    for node in &nodes {
+    for node in nodes.iter() {
         if !node.flags.contains(NodeFlags::DERIVED) {
             return Err(DebugJsonError::Invalid(format!(
                 "node {} is not derived",
@@ -331,7 +404,7 @@ fn validate_debug_graph(value: &DebugGraphV1) -> Result<(), DebugJsonError> {
     }
     let relations = sorted_relations(&value.relations);
     let mut relation_ids = BTreeSet::new();
-    for relation in &relations {
+    for relation in relations.iter() {
         if !relation_ids.insert(relation.id) {
             return Err(DebugJsonError::Invalid(format!(
                 "duplicate relation {}",
@@ -356,7 +429,7 @@ fn validate_debug_graph(value: &DebugGraphV1) -> Result<(), DebugJsonError> {
             "provenance contains unknown subject".to_owned(),
         ));
     }
-    for node in &nodes {
+    for node in nodes.iter() {
         if !provenance_subjects.contains(&ProvenanceSubject::Node(node.id)) {
             return Err(DebugJsonError::Invalid(format!(
                 "missing provenance for {}",
@@ -364,7 +437,7 @@ fn validate_debug_graph(value: &DebugGraphV1) -> Result<(), DebugJsonError> {
             )));
         }
     }
-    for relation in &relations {
+    for relation in relations.iter() {
         if !provenance_subjects.contains(&ProvenanceSubject::Relation(relation.id)) {
             return Err(DebugJsonError::Invalid(format!(
                 "missing provenance for {}",
@@ -514,6 +587,8 @@ const FULL_PATH: usize = view::MAX_DEPTH;
 struct Paths {
     slots: Vec<(u32, u32, u32)>,
     at: HashMap<HirId, u32>,
+    /// The digest of each slot's path, once worked out. Empty until a path
+    /// longer than `FULL_PATH` asks for one.
     digests: Vec<Option<[u8; 32]>>,
 }
 
@@ -538,6 +613,9 @@ impl Paths {
     }
 
     fn digest(&mut self, slot: u32) -> [u8; 32] {
+        if self.digests.is_empty() {
+            self.digests = vec![None; self.slots.len()];
+        }
         let mut chain = Vec::new();
         let mut cursor = slot;
         let mut base = loop {
@@ -674,9 +752,7 @@ fn walk(hir: &HirDocument) -> Result<(Paths, HashMap<HirId, HirId>), ResolveErro
             }
         }
     }
-    let mut paths = state.paths;
-    paths.digests = vec![None; paths.slots.len()];
-    Ok((paths, parents))
+    Ok((state.paths, parents))
 }
 
 /// The item with this id. Items are dense and sorted by id, so the id is
@@ -706,6 +782,19 @@ pub struct ResolveOptions {
 /// Resolve one HIR document into a deterministic, Basis-bound derived graph.
 pub fn resolve(hir: &HirDocument, basis: &WorkspaceBasis) -> Result<ResolvedGraph, ResolveError> {
     resolve_with(hir, basis, &ResolveOptions::default())
+}
+
+thread_local! {
+    /// The nodes of the largest graph resolved on this thread.
+    static LARGEST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many nodes the largest graph resolved on this thread has, since the
+/// last call. Tests read it to check that a long document is rendered from
+/// the graphs of its parts and not from one graph of all of it.
+#[must_use]
+pub fn take_largest_graph() -> usize {
+    LARGEST.with(std::cell::Cell::take)
 }
 
 /// As [`resolve`], with options. An item whose effective attributes have
@@ -759,28 +848,12 @@ pub fn resolve_with(
     for duplicate in &duplicates {
         symbols.remove(duplicate);
     }
-    let mut effective_attributes = BTreeMap::<HirId, BTreeMap<String, HirValue>>::new();
-    for item in &hir.items {
-        effective_attributes.insert(item.id, item.attributes.clone());
-    }
-    for item in &hir.items {
-        if let HirItemKind::AttributeAssignment {
-            owner: Some(owner),
-            name,
-            value,
-        } = &item.kind
-            && let Some(attributes) = effective_attributes.get_mut(owner)
-        {
-            attributes
-                .entry(name.clone())
-                .or_insert_with(|| value.clone());
-        }
-    }
+    let effective_attributes = EffectiveAttributes::new(hir);
     symbols.clear();
     duplicates.clear();
-    for (item_id, attributes) in &effective_attributes {
+    for (item_id, attributes) in effective_attributes.iter() {
         if let Some(HirValue::String(id)) = attributes.get("id")
-            && symbols.insert(id.clone(), *item_id).is_some()
+            && symbols.insert(id.clone(), item_id).is_some()
         {
             duplicates.insert(id.clone());
         }
@@ -793,7 +866,7 @@ pub fn resolve_with(
         .iter()
         .filter_map(|item| {
             match effective_attributes
-                .get(&item.id)
+                .get(item.id)
                 .and_then(|attrs| attrs.get("id"))
             {
                 Some(HirValue::String(id)) if duplicates.contains(id) => Some(ResolveDiagnostic {
@@ -808,31 +881,55 @@ pub fn resolve_with(
     let mut kind_names = BTreeMap::<KindId, String>::new();
     let mut ensure_kind = |name: &str| -> Result<KindId, ResolveError> {
         let id = kind_id(name);
-        if let Some(existing) = kind_names.get(&id)
-            && existing != name
-        {
-            return Err(ResolveError::KindCollision {
-                id,
-                first: existing.clone(),
-                second: name.to_owned(),
-            });
+        match kind_names.get(&id) {
+            Some(existing) if existing != name => {
+                return Err(ResolveError::KindCollision {
+                    id,
+                    first: existing.clone(),
+                    second: name.to_owned(),
+                });
+            }
+            Some(_) => {}
+            None => {
+                kind_names.insert(id, name.to_owned());
+            }
         }
-        kind_names.insert(id, name.to_owned());
         Ok(id)
     };
     let document_kind = HirItemKind::NodeConstruction {
         name: "document".to_owned(),
     };
     let document_payload = payload_for(&document_kind, &options.document_attributes)?;
-    let mut nodes = vec![Node {
+    // Sized up front: a graph is held whole, so the slack of growing
+    // vectors would be held with it.
+    let node_items = hir
+        .items
+        .iter()
+        .filter(|item| node_kind_name(&item.kind).is_some())
+        .count();
+    let other_relations = hir
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item.kind,
+                HirItemKind::RelationConstruction { .. } | HirItemKind::Reference { .. }
+            )
+        })
+        .count();
+    let mut nodes = Vec::with_capacity(node_items + 1);
+    nodes.push(Node {
         id: document_id,
         kind: ensure_kind("document")?,
         payload: PayloadRef::Text(document_payload),
         revision: RevisionId(0),
         flags: NodeFlags::DERIVED,
-    }];
-    let mut node_for = BTreeMap::<HirId, NodeId>::new();
-    let mut provenance = BTreeMap::from([(
+    });
+    let mut node_for = HashMap::<HirId, NodeId>::with_capacity(node_items);
+    // Collected and sorted once: the map is then built in one pass, with
+    // full nodes, rather than by a search and a split for each entry.
+    let mut provenance = Vec::with_capacity(2 * node_items + other_relations + 1);
+    provenance.push((
         ProvenanceSubject::Node(document_id),
         SourceProvenance {
             source: source.source,
@@ -849,15 +946,12 @@ pub fn resolve_with(
             },
             identity_grade: IdentityGrade::Anchored,
         },
-    )]);
+    ));
     for item in &hir.items {
         let Some(name) = node_kind_name(&item.kind) else {
             continue;
         };
-        let attributes = effective_attributes
-            .get(&item.id)
-            .cloned()
-            .unwrap_or_default();
+        let attributes = effective_attributes.get(item.id).unwrap_or(&NO_ATTRIBUTES);
         let explicit = match attributes.get("id") {
             Some(HirValue::String(id)) if !duplicates.contains(id) => Some(id.as_str()),
             _ => None,
@@ -884,12 +978,12 @@ pub fn resolve_with(
         nodes.push(Node {
             id,
             kind: ensure_kind(name)?,
-            payload: PayloadRef::Text(payload_for(&item.kind, &attributes)?),
+            payload: PayloadRef::Text(payload_for(&item.kind, attributes)?),
             revision: RevisionId(0),
             flags,
         });
         node_for.insert(item.id, id);
-        provenance.insert(
+        provenance.push((
             ProvenanceSubject::Node(id),
             SourceProvenance {
                 source: source.source,
@@ -897,9 +991,9 @@ pub fn resolve_with(
                 range: item.range,
                 identity_grade: grade,
             },
-        );
+        ));
     }
-    let mut relations = Vec::new();
+    let mut relations = Vec::with_capacity(node_items + other_relations);
     for item in &hir.items {
         if let Some(&child) = node_for.get(&item.id) {
             let parent = parents
@@ -971,10 +1065,7 @@ pub fn resolve_with(
                 kind: ensure_kind(kind)?,
                 payload: PayloadRef::Text(payload_for(
                     &item.kind,
-                    &effective_attributes
-                        .get(&item.id)
-                        .cloned()
-                        .unwrap_or_default(),
+                    effective_attributes.get(item.id).unwrap_or(&NO_ATTRIBUTES),
                 )?),
                 revision: RevisionId(0),
                 flags: RelationFlags::default(),
@@ -1021,27 +1112,34 @@ pub fn resolve_with(
             relations.push(relation);
         }
     }
+    // The indexes are freed before the sorts take their buffers.
+    drop((paths, parents, child_position, root_position, node_for));
+    drop((effective_attributes, symbols, duplicates));
     nodes.sort_by_key(|node| node.id);
     relations.sort_by_key(|relation| relation.id);
+    nodes.shrink_to_fit();
+    relations.shrink_to_fit();
+    LARGEST.with(|largest| largest.set(largest.get().max(nodes.len())));
     Ok(ResolvedGraph {
         graph: DerivedGraph {
             basis: basis.clone(),
             nodes,
             relations,
-            provenance,
+            // Of two entries for one subject, the later stays.
+            provenance: provenance.into_iter().collect(),
         },
         diagnostics,
     })
 }
 
 fn add_provenance(
-    provenance: &mut BTreeMap<ProvenanceSubject, SourceProvenance>,
+    provenance: &mut Vec<(ProvenanceSubject, SourceProvenance)>,
     id: RelationId,
     range: SourceRange,
     source: SourceId,
     content_hash: ContentHash,
 ) {
-    provenance.insert(
+    provenance.push((
         ProvenanceSubject::Relation(id),
         SourceProvenance {
             source,
@@ -1049,7 +1147,7 @@ fn add_provenance(
             range,
             identity_grade: IdentityGrade::Anchored,
         },
-    );
+    ));
 }
 
 fn unresolved(item: HirId, reference: &HirReference) -> ResolveDiagnostic {
@@ -1062,7 +1160,7 @@ fn unresolved(item: HirId, reference: &HirReference) -> ResolveDiagnostic {
 
 fn resolve_reference(
     reference: &HirReference,
-    node_for: &BTreeMap<HirId, NodeId>,
+    node_for: &HashMap<HirId, NodeId>,
     symbols: &BTreeMap<String, HirId>,
 ) -> Option<NodeId> {
     match reference {
@@ -1076,7 +1174,7 @@ fn resolve_reference(
 fn nearest_owner(
     item: HirId,
     parents: &HashMap<HirId, HirId>,
-    node_for: &BTreeMap<HirId, NodeId>,
+    node_for: &HashMap<HirId, NodeId>,
 ) -> Option<NodeId> {
     let mut cursor = item;
     while let Some(parent) = parents.get(&cursor).copied() {
@@ -1112,16 +1210,104 @@ fn form_name(kind: &HirItemKind) -> &'static str {
     }
 }
 
+/// [`DerivedPayloadV1`], borrowed: it serializes to the same JSON.
+#[derive(Serialize)]
+struct PayloadOf<'a> {
+    schema_version: u32,
+    kind: &'a HirItemKind,
+    attributes: &'a BTreeMap<String, HirValue>,
+}
+
 fn payload_for(
     kind: &HirItemKind,
     attributes: &BTreeMap<String, HirValue>,
 ) -> Result<String, ResolveError> {
-    serde_json::to_string(&DerivedPayloadV1 {
+    serde_json::to_string(&PayloadOf {
         schema_version: 1,
-        kind: kind.clone(),
-        attributes: attributes.clone(),
+        kind,
+        attributes,
     })
     .map_err(|error| ResolveError::Payload(error.to_string()))
+}
+
+/// No attributes.
+static NO_ATTRIBUTES: BTreeMap<String, HirValue> = BTreeMap::new();
+
+/// The effective attributes of each item: its own, and for a name it does
+/// not have, the value the first `AttributeAssignment` to it gives. An id
+/// several items share has those of the last of them. Only items that are
+/// assigned to get a copy of their attributes; the rest are borrowed.
+struct EffectiveAttributes<'h> {
+    /// The index of the last item with each id, unless each item's id is
+    /// its index, as lowering makes them.
+    last: Option<HashMap<HirId, usize>>,
+    assigned: HashMap<HirId, BTreeMap<String, HirValue>>,
+    items: &'h [HirItem],
+}
+
+impl<'h> EffectiveAttributes<'h> {
+    fn new(hir: &'h HirDocument) -> Self {
+        let dense = hir
+            .items
+            .iter()
+            .enumerate()
+            .all(|(index, item)| usize::try_from(item.id.0).is_ok_and(|id| id == index));
+        let last = (!dense).then(|| {
+            let mut last = HashMap::with_capacity(hir.items.len());
+            for (index, item) in hir.items.iter().enumerate() {
+                last.insert(item.id, index);
+            }
+            last
+        });
+        let mut effective = Self {
+            last,
+            assigned: HashMap::new(),
+            items: &hir.items,
+        };
+        let mut assigned = HashMap::<HirId, BTreeMap<String, HirValue>>::new();
+        for item in &hir.items {
+            if let HirItemKind::AttributeAssignment {
+                owner: Some(owner),
+                name,
+                value,
+            } = &item.kind
+                && let Some(index) = effective.index(*owner)
+            {
+                assigned
+                    .entry(*owner)
+                    .or_insert_with(|| hir.items[index].attributes.clone())
+                    .entry(name.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+        effective.assigned = assigned;
+        effective
+    }
+
+    /// The index of the last item with this id.
+    fn index(&self, id: HirId) -> Option<usize> {
+        match &self.last {
+            Some(last) => last.get(&id).copied(),
+            None => usize::try_from(id.0)
+                .ok()
+                .filter(|&index| index < self.items.len()),
+        }
+    }
+
+    fn get(&self, id: HirId) -> Option<&BTreeMap<String, HirValue>> {
+        self.assigned
+            .get(&id)
+            .or_else(|| Some(&self.items[self.index(id)?].attributes))
+    }
+
+    /// Every item id once, with its effective attributes, in no order.
+    fn iter(&self) -> impl Iterator<Item = (HirId, &BTreeMap<String, HirValue>)> {
+        let ids: Box<dyn Iterator<Item = HirId>> = match &self.last {
+            Some(last) => Box::new(last.keys().copied()),
+            None => Box::new(self.items.iter().map(|item| item.id)),
+        };
+        ids.filter_map(|id| Some((id, self.get(id)?)))
+    }
 }
 
 /// The 31-bit kind id of a kind or relation name.
@@ -2093,7 +2279,7 @@ mod mutation_kills {
         let source = SourceId::from_name("owner-walk");
         let owner_node = derived_node_id(source, "node-construction", &[0]);
         let parents = HashMap::from([(HirId(2), HirId(1)), (HirId(1), HirId(0))]);
-        let node_for = BTreeMap::from([(HirId(0), owner_node)]);
+        let node_for = HashMap::from([(HirId(0), owner_node)]);
         assert_eq!(
             nearest_owner(HirId(2), &parents, &node_for),
             Some(owner_node),

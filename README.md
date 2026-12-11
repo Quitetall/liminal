@@ -20,34 +20,51 @@ You need Rust (the version is pinned in `rust-toolchain.toml`).
 
 ```sh
 cargo build --release -p liminal-cli
-alias lim=target/release/lim
+alias lim="$PWD/target/release/lim"
+mkdir -p /tmp/lim-try                                # outputs go here, not in the checkout
 
 lim dialects                                         # what it can read
 lim compile examples/commonmark/hello.md             # Markdown to HTML
 lim compile examples/chess/opera.pgn --to tree       # a game, move by move
 lim compile examples/chess/opera.pgn --to canonical  # the game, tidied
-lim compile examples/mixed/chess-note.md > note.html # Markdown with chess in it
+lim compile examples/mixed/chess-note.md             # Markdown with chess in it
 lim compile examples/mixed/chess-note.md --to graph  # the graph, as JSON
 lim convert examples/data/people.csv --to json       # CSV as JSON
 lim convert examples/org/notes.org --to commonmark --accept-loss
-lim build examples/site --out site                   # a directory as a site
+lim build examples/site --out /tmp/lim-try/site      # a directory as a site
 ```
+
+`lim compile` writes an HTML *fragment*: the body of a page, with no
+doctype and no `<meta charset>`. Saved as a file and opened in a browser, it
+may be read in the wrong encoding. `lim build` writes whole pages, with a
+charset; use it for anything you want to open.
 
 `lim compile FILE` picks the dialect from the file extension. `--dialect NAME`
 overrides it. `--to` chooses the output:
 
 | `--to` | What you get |
 |---|---|
-| `html` (default) | HTML. Chess games and positions get a board diagram |
+| `html` (default) | An HTML fragment rendered from the graph. Chess games and positions get a board diagram, CSV a table |
 | `tree` | The syntax tree, one line per node, with source byte ranges |
 | `hir` | The intermediate form the graph is built from, as JSON |
 | `graph` | The graph: nodes, relations and where each came from, as JSON |
 | `canonical` | The file converted to its own dialect through the graph: its standard form. Refused if anything would be lost |
 
-Problems in a file are printed as `path:line:column: message`. A file is never
-rejected: an illegal chess move is reported and the rest of the game is still
-read. A file whose extension no dialect claims is read as plain text, with a
-diagnostic that says so.
+`--dialect` and `lim convert --to` take a dialect's name, with or without its
+version (`commonmark`, `chess.pgn@1`), or a file extension it claims (`md`,
+`pgn`, `fen`, `txt`).
+
+Input must be UTF-8. One leading byte order mark is ignored, by `compile`,
+`convert`, `effects` and `build` alike; source byte ranges still count it,
+so they are offsets into the file. Output that would start with U+FEFF as
+text gets a byte order mark before it, so it reads back the same. A file in
+UTF-16, or with a byte that is not UTF-8, is refused with a message that
+says which, or where (`path:line:column`).
+
+Problems in a UTF-8 file are printed as `path:line:column: message`. Such a
+file is never rejected: an illegal chess move is reported and the rest of the
+game is still read. A file whose extension no dialect claims is read as plain
+text, with a diagnostic that says so.
 
 ## The pipeline
 
@@ -67,6 +84,10 @@ Every command goes through the same steps, in
    by that dialect's emitter. `--to tree`, `hir` and `graph` show the
    intermediate steps.
 
+For HTML, and for a canonical PGN or FEN file, steps 2 to 4 run on one part of
+the file at a time, about 32 KiB of it, so that a long file does not need a
+graph of all of it in memory. The output is the same.
+
 HTML comes from the graph only; no dialect renders its syntax tree. A code
 block whose region was not lowered by another dialect renders as code.
 
@@ -82,24 +103,39 @@ target dialect's emitter. Anything in the graph the target cannot carry is a
 `path:line:col: <kind>[.<attribute>] is not carried by <dialect>`, or
 `path:line:col: <kind>: <note>` when the emitter explains, followed by a count
 of each kind of loss. If anything is lost, the conversion is refused with exit
-status 2 and nothing is written, unless `--accept-loss` is given. The output
+status 2 and nothing is written, unless `--accept-loss` is given. So is the
+conversion of a file that was not read exactly as written, because something
+may be lost already: JSON Lines, where everything after the first value is
+ignored, an illegal chess move, a ragged CSV row, or nesting past the limit
+below. Those problems are the diagnostics on standard error; problems inside
+an embedded block, whose text is carried as written, do not count. The output
 goes to standard output, or to `-o PATH` through a temporary file that is then
-renamed.
+renamed. `-o` may not name the source file, however it is spelled or linked;
+`lim` refuses before writing anything. If `PATH` is a symbolic link, the file
+it names is replaced and the link kept. An existing file keeps its
+permissions, and one that may not be written is refused, not replaced.
 
 Loss is measured against the graph, so spellings that never reach the graph are
 not reported. From CommonMark these are: reference definitions (links are
 stored with their destination), ATX versus setext headings, the fence
 character, `*` versus `_`, entities and backslash escapes, autolinks versus
-inline links, and the form of a hard break. The emitters write one standard
-spelling for each.
+inline links, and the form of a hard break. In every dialect: line endings
+(CRLF and CR become LF) and a leading byte order mark. From plain text
+(`text@1`): trailing spaces and runs of blank lines (one blank line separates
+paragraphs). From Org: `=verbatim=` and `~code~` (both are written
+`~code~`), and the indentation of text under a heading. The emitters write
+one standard spelling for each.
 
 `lim compile --to canonical` is a conversion to the file's own dialect that is
-refused if anything would be lost.
+refused, with exit status 2, if anything would be lost: if the emitter cannot
+carry something, or if reading the file reported any problem (such as nesting
+past the limit below, or an Org heading deeper than level 6), since then the
+graph is not exactly what the file says.
 
 Some round trips are tested as laws (`crates/liminal-cli/tests/laws.rs` and
 each dialect's tests): CommonMark → graph → CommonMark renders the same HTML
 on all 652 specification examples; PGN and FEN are written back as their
-canonical text; CommonMark → Org → CommonMark keeps the HTML on the 458
+canonical text; CommonMark → Org → CommonMark keeps the HTML on the 464
 examples that lose nothing; CSV → JSON → CSV gives the canonical CSV; any
 plain text written as CommonMark renders the same.
 
@@ -116,12 +152,16 @@ lim build DIR --out SITE [--receipts FILE]
   links are not followed. A UTF-8 file is a page; any other file is copied as
   an asset.
 - Each page is written to `SITE/<path>.html` (the extension replaced). Links
-  between pages, such as `[notes](notes/opening.md)`, become
-  `liminal.links-to` relations and point at the target's `.html`. A link to a
-  missing local file is a diagnostic.
+  between pages, such as `[notes](notes/opening.md)` or, in Org,
+  `[[file:notes/opening.org][notes]]`, become `liminal.links-to` relations
+  and point at the target's `.html`. A link to a missing local file is a
+  diagnostic. Org heading links (`[[*Heading]]`, `file:PATH::search`) are
+  not resolved yet: they are left as written, with a diagnostic that says so.
+  See `dialects/org/README.md`.
 - A node shared across files, such as a chess position reached by a game in
   one file and a FEN record in another, is one node in the graph. Each page
-  lists the other pages it shares nodes with, and its backlinks.
+  lists the other pages it shares nodes with, at most 20 for each node (the
+  index lists them all), and its backlinks.
 - `index.html` lists every page and every node shared by two or more files.
   `graph.json` holds the merged graph.
 - `lim build` refuses to write into a directory that is not empty unless an
@@ -149,6 +189,16 @@ and objects in JSON. Deeper openers are read as text, with one diagnostic:
 may nest 4 deep, and the graph may be at most 768 `contains` levels deep.
 `lim` runs its commands on a thread with an 8 MiB stack; the hostile-input
 tests run on 1 MiB.
+
+A file is read whole, and its syntax tree, about 30 times the size of a PGN or
+CSV file, stays in memory while it is compiled. So `lim compile` to HTML takes
+about 110 MB for a 3.4 MB PGN file and 840 MB for a 24 MB CSV file, and a
+database dump of many gigabytes has to be split first. The other outputs of a
+long file need more, some 200 to 400 times its size: `--to graph` and `--to
+hir`, `lim build`, HTML with `--receipts`, and text in any dialect but PGN and
+FEN. So does one very long list or block, or a JSON document whose values are
+nearly all under one key, since only top-level blocks and the children of a
+top-level JSON value or CSV table are taken apart.
 
 ## Dialects
 
@@ -203,10 +253,10 @@ work, such as evaluating a chess position with an engine, Liminal writes a
 Liminal records the results in the graph.
 
 ```sh
-lim effects requests examples/chess/positions.fen > requests.json
-lim effects run requests.json > receipts.json        # needs `stockfish`
-lim compile examples/chess/positions.fen --receipts receipts.json > positions.html
-lim compile examples/chess/positions.fen --to graph --receipts receipts.json
+lim effects requests examples/chess/positions.fen > /tmp/lim-try/requests.json
+lim effects run /tmp/lim-try/requests.json > /tmp/lim-try/receipts.json  # needs `stockfish`
+lim compile examples/chess/positions.fen --receipts /tmp/lim-try/receipts.json
+lim compile examples/chess/positions.fen --to graph --receipts /tmp/lim-try/receipts.json
 ```
 
 In the HTML, each board gets the engine's verdict under it, from White's
@@ -214,14 +264,16 @@ side: `Stockfish 19, depth 12: +0.32. Best move e4. Line: 1. e4 c5 2. Nf3 …`.
 In the graph, each result is a `chess.evaluation` node linked to its position.
 
 `lim effects run` is a small built-in runner for trying this out: one request at
-a time, no cache. For real use, run the same work with
-[BLUT](https://github.com/Quitetall/blut), a separate project that schedules,
-caches and contains it, through the cookbook in
+a time, no cache. An engine that does not answer within a minute is stopped and
+the run fails. On Unix, the processes the engine started are stopped with it, and
+all of them are stopped when `lim` itself is interrupted or killed. For real use,
+run the same work with [BLUT](https://github.com/Quitetall/blut), a separate
+project that schedules, caches and contains it, through the cookbook in
 [`integrations/blut-cookbook`](integrations/blut-cookbook):
 
 ```sh
-lim effects plan examples/chess/positions.fen > plan.json
-blut-liminal run-liminal plan.json > receipts.json
+lim effects plan examples/chess/positions.fen > /tmp/lim-try/plan.json
+blut-liminal run-liminal /tmp/lim-try/plan.json > /tmp/lim-try/receipts.json
 ```
 
 Running it again comes from BLUT's cache and gives the same receipts. The two
@@ -229,6 +281,8 @@ projects only exchange these files; Liminal never links BLUT.
 
 A receipt is used only while the document still asks for exactly that work. If
 the position changes, the old result is ignored and reported as out of date.
+Of several receipts for one request, the first is used; a later one that says
+something else is reported and not used.
 
 ## Adding a dialect
 
@@ -285,10 +339,9 @@ A dialect can also say that a document calls for outside work (`requests`).
 
 ## What is not done
 
-- Windows is not tested. Source names are normalized with `/` and the
-  hostile-input tests use a 1 MiB stack, the size of a Windows main thread,
-  but no Windows CI runs yet. If it shows CRLF differences in the examples
-  or test data, a `.gitattributes` with `eol=lf` for them is the fix.
+- Windows is tested only in CI, and without the suites that need Unix. Source
+  names are normalized with `/`, and the hostile-input tests use a 1 MiB stack,
+  the size of a Windows main thread.
 - The repository's CI gate (`just ci`) has not been run on the compiler work;
   it covers the larger design's suites. The files pinned by its HAQ checks are
   untouched.

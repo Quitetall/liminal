@@ -160,7 +160,7 @@ fn pages_link_to_pages_and_back() {
 
     let opening = read(&out, "notes/opening.html");
     assert!(opening.contains("<a href=\"../index.html\">Index</a></nav>"));
-    assert!(opening.contains("<a href=\"../positions/mate.html#board\">position page</a>"));
+    assert!(opening.contains("<a href=\"../positions/mate.html\">position page</a>"));
     assert!(opening.contains("<a href=\"../index.html\">index</a>"));
     assert!(!opening.contains(".md\""));
     assert!(!opening.contains(".fen#"));
@@ -251,6 +251,28 @@ fn a_broken_local_link_is_a_diagnostic() {
     assert!(a.contains("<a href=\"b.html\">b</a>"));
     assert!(a.contains("<a href=\"gone.md#x\">gone</a>"));
     assert!(a.contains("<a href=\"https://example.com/\">web</a>"));
+}
+
+/// A page saved with a byte order mark reads as one saved without: its
+/// heading is a heading and titles the page, and link positions do not
+/// count the mark as a column.
+#[test]
+fn a_byte_order_mark_is_not_part_of_a_page() {
+    let root = scratch("bom-src");
+    std::fs::write(root.join("index.md"), "\u{feff}# Hello\n\n[x](gone.md)\n").unwrap();
+    let out = scratch("bom-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:3:1: broken local link to gone.md",
+            root.join("index.md")
+        )]
+    );
+    let index = read(&out, "index.html");
+    assert!(index.contains("<title>Hello</title>"), "{index}");
+    assert!(index.contains("<h1>Hello</h1>"), "{index}");
+    assert!(!index.contains('\u{feff}'), "{index}");
 }
 
 /// Run `lim build DIR --out OUT` in `cwd`.
@@ -355,4 +377,311 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
         })
         .is_err()
     );
+}
+
+fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
+    let error = build_site(&BuildOptions {
+        root: root.to_owned(),
+        out: out.to_owned(),
+        receipts: None,
+    })
+    .unwrap_err();
+    format!("{error:#}")
+}
+
+/// Every `href="…"` of a page, in order.
+fn hrefs(html: &str) -> Vec<&str> {
+    html.split("href=\"")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .collect()
+}
+
+/// Findings 1, 33, 57 and 86: page links are percent-encoded per path
+/// segment, a source link written encoded stays encoded, and a link keeps
+/// its query. Windows has no file names with a `?`, so that page is left out
+/// there.
+#[test]
+fn generated_hrefs_are_percent_encoded() {
+    let question = cfg!(not(windows));
+    let root = scratch("encode-src");
+    std::fs::create_dir_all(root.join("with space")).unwrap();
+    std::fs::write(root.join("c#1.md"), "# Issue 1\n").unwrap();
+    if question {
+        std::fs::write(root.join("what?.md"), "# Q\n").unwrap();
+    }
+    std::fs::write(root.join("100%.md"), "# P\n").unwrap();
+    std::fs::write(root.join("café.md"), "# C\n").unwrap();
+    std::fs::write(root.join("with space/s p.md"), "# S\n\n[a](../a.md)\n").unwrap();
+    std::fs::write(root.join("b.md"), "# B\n").unwrap();
+    let mut links = "[issue](c%231.md) [q](b.md?x=1) [s](with%20space/s%20p.md)".to_owned();
+    if question {
+        links.push_str(" [w](what%3F.md)");
+    }
+    std::fs::write(root.join("a.md"), format!("{links}\n")).unwrap();
+    let out = scratch("encode-out");
+    let built = build(&root, &out);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert!(out.join("c#1.html").is_file());
+    assert!(out.join("with space/s p.html").is_file());
+    let index = read(&out, "index.html");
+    let index_hrefs = hrefs(&index);
+    let mut expected = vec![
+        "c%231.html",
+        "100%25.html",
+        "with%20space/s%20p.html",
+        "caf%C3%A9.html",
+    ];
+    expected.extend(question.then_some("what%3F.html"));
+    for href in expected {
+        assert!(index_hrefs.contains(&href), "{href} in {index_hrefs:?}");
+    }
+    let a = read(&out, "a.html");
+    let mut expected = vec![
+        "index.html",
+        "c%231.html",
+        "b.html?x=1",
+        "with%20space/s%20p.html",
+    ];
+    expected.extend(question.then_some("what%3F.html"));
+    expected.push("with%20space/s%20p.html");
+    assert_eq!(hrefs(&a), expected);
+    let c = read(&out, "c#1.html");
+    assert!(c.contains("<li><a href=\"a.html\">a.md</a></li>"), "{c}");
+    let s = read(&out, "with space/s p.html");
+    assert!(s.contains("<a href=\"../a.html\">a</a>"), "{s}");
+}
+
+/// Findings 4, 55 and 7: a title is the heading's text, with line breaks as
+/// spaces and raw HTML tags left out.
+#[test]
+fn titles_are_the_heading_text() {
+    let root = scratch("titles-src");
+    std::fs::write(root.join("a.md"), "Foo\nbar\n===\n").unwrap();
+    std::fs::write(root.join("h.md"), "Foo\\\nbar  \nbaz\n===\n").unwrap();
+    std::fs::write(root.join("t.md"), "# Title with <b>bold</b> & more\n").unwrap();
+    std::fs::write(
+        root.join("fm.md"),
+        "---\ntitle: T\ntags: [a]\n---\n\n# Real\n",
+    )
+    .unwrap();
+    let out = scratch("titles-out");
+    build(&root, &out);
+    for (page, title) in [
+        ("a.html", "Foo bar"),
+        ("h.html", "Foo bar baz"),
+        ("t.html", "Title with bold &amp; more"),
+        ("fm.html", "title: T tags: [a]"),
+    ] {
+        let html = read(&out, page);
+        assert!(
+            html.contains(&format!("<title>{title}</title>")),
+            "{page}: {html}"
+        );
+    }
+    let index = read(&out, "index.html");
+    assert!(index.contains("<td>title: T tags: [a]</td>"), "{index}");
+    assert!(
+        index.contains("<td>Title with bold &amp; more</td>"),
+        "{index}"
+    );
+}
+
+/// Finding 88: the output inside the root is skipped however the root is
+/// spelled, here through a symbolic link.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_root_does_not_read_its_own_site() {
+    let dir = scratch("symlink-root");
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.md"), "a\n").unwrap();
+    std::os::unix::fs::symlink(&src, dir.join("link")).unwrap();
+    let out = src.join("site");
+    assert_eq!(build(&src, &out).diagnostics, Vec::<String>::new());
+    for _ in 0..2 {
+        let built = build(&dir.join("link"), &out);
+        assert_eq!(built.diagnostics, Vec::<String>::new());
+        assert_eq!(built.pages.len(), 1);
+    }
+    assert!(!out.join("site").exists());
+    // A directory holding the marker of an earlier build is skipped too.
+    let other = src.join("old");
+    build(&src, &other);
+    let built = build(&src, &out);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(built.pages.len(), 1);
+}
+
+/// Findings 2, 6 and 56: a fragment that matches no id of its page is a
+/// diagnostic.
+#[test]
+fn an_unmatched_fragment_is_a_diagnostic() {
+    let root = scratch("fragment-src");
+    std::fs::write(
+        root.join("a.md"),
+        "See [top](#top-section) and [b](b.md#part).\n\n## Top section\n\n\
+         [here](b.md#here) [t](#top) [i](#in-a) <span id=\"in-a\"></span>\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("b.md"), "# B\n\n## Part\n\n<a id=\"here\"></a>\n").unwrap();
+    let out = scratch("fragment-out");
+    let built = build(&root, &out);
+    let a = root.join("a.md");
+    assert_eq!(
+        built.diagnostics,
+        [
+            format!("{a}:1:5: link fragment #top-section matches nothing in a.html"),
+            format!("{a}:1:29: link fragment #part matches nothing in b.html"),
+        ]
+    );
+}
+
+/// Findings 8 and 38: every collision is listed at once, with a hint.
+#[test]
+fn every_collision_is_listed() {
+    let root = scratch("collide-src");
+    for dir in ["x", "y"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("report.md"), "# R\n").unwrap();
+        std::fs::write(root.join(dir).join("report.json"), "{\"r\":1}\n").unwrap();
+    }
+    let out = scratch("collide-out");
+    let error = build_err(&root, &out);
+    assert!(
+        error.contains("x/report.json and x/report.md would both be written to x/report.html"),
+        "{error}"
+    );
+    assert!(
+        error.contains("y/report.json and y/report.md would both be written to y/report.html"),
+        "{error}"
+    );
+    assert!(error.contains("rename"), "{error}");
+    assert!(!out.join("index.html").exists());
+}
+
+/// Finding 9: a file a dialect claims that is not UTF-8 gets a note.
+#[test]
+fn a_non_utf8_page_is_noted() {
+    let root = scratch("latin1-src");
+    std::fs::write(root.join("latin1.md"), b"# Caf\xe9\n").unwrap();
+    let out = scratch("latin1-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}: not UTF-8; copied as an asset, not rendered",
+            root.join("latin1.md")
+        )]
+    );
+    assert!(out.join("latin1.md").is_file());
+}
+
+/// Findings 43 and 61: the messages for a symbolic link as the output and
+/// a missing directory.
+#[cfg(unix)]
+#[test]
+fn messages_for_a_linked_out_and_a_missing_root() {
+    let dir = scratch("messages");
+    std::fs::create_dir_all(dir.join("s")).unwrap();
+    std::fs::write(dir.join("s/a.md"), "# a\n").unwrap();
+    std::fs::create_dir_all(dir.join("real")).unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("out")).unwrap();
+    let error = build_err(&dir.join("s"), &dir.join("out"));
+    assert!(
+        error.contains("is a symbolic link; give the real directory"),
+        "{error}"
+    );
+    let error = build_err(&dir.join("missing"), &dir.join("o"));
+    assert!(error.ends_with("missing does not exist"), "{error}");
+    let error = build_err(&dir.join("s/a.md"), &dir.join("o"));
+    assert!(error.ends_with("a.md is not a directory"), "{error}");
+}
+
+/// Finding 53: a guest dialect's diagnostic for an embedded region is
+/// listed at the host page's line and column.
+#[test]
+fn diagnostics_of_an_embedded_region_are_listed() {
+    let root = scratch("embedded-src");
+    std::fs::write(
+        root.join("g.md"),
+        "# Game\n\n```pgn\n1. e4 e5 2. Ke3 *\n```\n",
+    )
+    .unwrap();
+    let out = scratch("embedded-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:4:13: `Ke3` is not legal in this position; \
+             the moves after it in this line are not checked",
+            root.join("g.md")
+        )]
+    );
+}
+
+/// Finding 80: `lim build` adds its links in one pass. It used to add each
+/// with `add_relation`, which moves every relation after the new one, so n
+/// links cost O(n m). This counts those moves rather than timing the build,
+/// which a busy machine makes unreliable.
+#[test]
+fn links_are_added_without_moving_the_other_relations() {
+    const LINKS: usize = 500;
+    let root = scratch("many-links");
+    std::fs::write(root.join("g.md"), "# G\n").unwrap();
+    std::fs::write(
+        root.join("f.md"),
+        format!("# T\n\n{}", "word *x* [l](g.md) ".repeat(LINKS)),
+    )
+    .unwrap();
+    let before = liminal_cir::workspace::relations_moved();
+    let built = build(&root, &root.with_extension("out"));
+    let moved = liminal_cir::workspace::relations_moved() - before;
+    let view = GraphView::new(&built.graph).unwrap();
+    let links = view
+        .relations()
+        .filter(|relation| relation.kind() == reserved::LINKS_TO)
+        .count();
+    assert_eq!(links, LINKS);
+    assert!(
+        moved < LINKS as u64,
+        "{moved} relations moved for {LINKS} links"
+    );
+}
+
+/// Pages that share a node list at most 20 of the others, and the index
+/// lists them all, so the size of a site of N such pages grows with N, not
+/// N².
+#[test]
+fn pages_that_share_a_node_list_some_of_the_others() {
+    let root = scratch("many-shared-src");
+    let position = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2\n";
+    for n in 0..30 {
+        std::fs::write(root.join(format!("p{n:02}.fen")), position).unwrap();
+    }
+    let out = scratch("many-shared-out");
+    build(&root, &out);
+    let listed = |page: &str| {
+        let html = read(&out, page);
+        let item = html
+            .lines()
+            .find(|line| line.starts_with("<li><code>chess.position:"))
+            .unwrap()
+            .to_owned();
+        hrefs(&item)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let page = listed("p05.html");
+    assert_eq!(page.len(), 21, "20 pages and the index: {page:?}");
+    assert_eq!(
+        page[..6],
+        [
+            "p00.html", "p01.html", "p02.html", "p03.html", "p04.html", "p06.html"
+        ]
+    );
+    assert_eq!(page[20], "index.html");
+    assert!(read(&out, "p05.html").contains(" and <a href=\"index.html\">9 more</a></li>"));
+    assert_eq!(listed("index.html").len(), 30, "the index lists every page");
 }

@@ -5,7 +5,9 @@
 //! - `data.object` holds `data.member` nodes in source order. Duplicate keys
 //!   are kept, in order.
 //! - `data.member` has a `key` attribute and one value child.
-//! - `data.array` holds values.
+//! - `data.array` holds values. An array read from CSV may carry a
+//!   `columns` attribute: the header row, when no row below it has a cell
+//!   for every header column (so the rows' keys alone would lose some).
 //! - `data.string` carries its decoded text as a literal.
 //! - `data.number` carries its lexeme as a literal, because Human IR has no
 //!   floating-point value.
@@ -18,21 +20,27 @@
 //!
 //! A CSV file (RFC 4180) becomes one `data.array` of `data.object` rows. The
 //! first record is the header and gives the member keys; every cell is a
-//! `data.string`. A row with more cells than the header gets a diagnostic,
-//! and its extra cells the keys `column N` (N counts from 1). A row with
+//! `data.string`. A row with more cells than the header gets a diagnostic
+//! naming the keys its extra cells get: `column N` (N counts from 1), or
+//! the next `column N` no header cell or other extra cell uses. A row with
 //! fewer cells gets a diagnostic and fewer members. Records may end in CRLF,
-//! LF or a lone CR; empty lines are skipped. A header with no rows below it
-//! does not reach the graph.
+//! LF or a lone CR; empty lines are skipped. The header is content: when no
+//! row has a cell for every header column (a header with no rows below it,
+//! say), the array keeps it in its `columns` attribute.
 //!
-//! Both dialects render through [`DATA_HTML`]: an array of objects that all
-//! have the same keys and only scalar values is a `<table>`; other objects
-//! are `<dl>` lists, other arrays `<ol>` lists.
+//! Both dialects render through [`DATA_HTML`]: an array of objects with
+//! only scalar values, whose keys are each a prefix of one column list, is
+//! a `<table>`, with empty cells where a row is short; other objects are
+//! `<dl>` lists, other arrays `<ol>` lists.
 //!
-//! The JSON emitter ([`JSON_EMITTER`]) carries every data kind. The CSV
-//! emitter ([`CSV_EMITTER`]) carries arrays, objects, members and strings;
-//! numbers, booleans and null are written as their text and reported as
-//! lost, and a shape that is not a table is written as well as it can be
-//! and reported with a note. CSV is written with LF line endings.
+//! The JSON emitter ([`JSON_EMITTER`]) carries every data kind. It writes
+//! only RFC 8259 JSON: a number whose lexeme JSON cannot write is written
+//! as a string and reported as lost, and so is a header kept in `columns`.
+//! The CSV emitter ([`CSV_EMITTER`]) carries arrays (with their columns),
+//! objects, members and strings; numbers, booleans and null are written as
+//! their text and reported as lost, and a shape that is not a table is
+//! written as well as it can be and reported with a note. CSV is written
+//! with LF line endings.
 //!
 //! [`MAX_NESTING`]: liminal_dialect::limits::MAX_NESTING
 
@@ -41,6 +49,7 @@ mod emit;
 mod html;
 mod json;
 
+use std::collections::BinaryHeap;
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -48,8 +57,8 @@ use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, Role, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
-    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed, Registry,
-    SourceBasis, SyntaxNode, lower_tree, pipeline,
+    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed, Part, Registry,
+    SourceBasis, SyntaxNode, lower_tree, lower_tree_part, parts_of, pipeline,
 };
 
 pub use emit::{CSV_EMITTER, CsvEmitter, JSON_EMITTER, JsonEmitter};
@@ -97,7 +106,15 @@ pub static DATA: Schema = Schema {
             }],
             false,
         ),
-        kind(kinds::ARRAY, &[], false),
+        kind(
+            kinds::ARRAY,
+            &[AttrDecl {
+                name: "columns",
+                ty: AttrType::StringList,
+                required: false,
+            }],
+            false,
+        ),
         kind(kinds::STRING, &[], true),
         kind(kinds::NUMBER, &[], true),
         kind(
@@ -122,36 +139,48 @@ static SCHEMAS: [&Schema; 1] = [&DATA];
 /// left out.
 const MAX_DIAGNOSTICS: usize = 100;
 
-/// Diagnostics, at most [`MAX_DIAGNOSTICS`] of them.
+/// Diagnostics: the first [`MAX_DIAGNOSTICS`] in source order, whatever
+/// order they are found in, and where the first one past them is.
 #[derive(Debug, Default)]
 struct Diagnostics {
-    list: Vec<Diagnostic>,
-    /// Where the first problem past the limit was found.
-    more: Option<Range<usize>>,
+    /// The earliest problems found so far, one more than are reported:
+    /// (start, end, order found, message), the latest on top.
+    kept: BinaryHeap<(usize, usize, usize, String)>,
+    /// How many problems were found.
+    found: usize,
 }
 
 impl Diagnostics {
     fn push(&mut self, range: Range<usize>, message: impl Into<String>) {
-        if self.list.len() < MAX_DIAGNOSTICS {
-            self.list.push(Diagnostic {
-                range,
-                message: message.into(),
-            });
-        } else if self.more.is_none() {
-            self.more = Some(range);
+        let entry = (range.start, range.end, self.found, message.into());
+        self.found += 1;
+        if self.kept.len() <= MAX_DIAGNOSTICS {
+            self.kept.push(entry);
+        } else if let Some(mut latest) = self.kept.peek_mut()
+            && entry < *latest
+        {
+            *latest = entry;
         }
     }
 
-    /// The diagnostics in source order, then one saying more were found
-    /// if there were.
+    /// The first [`MAX_DIAGNOSTICS`] diagnostics in source order, then, if
+    /// there were more, one saying so at the first left out.
     fn finish(self) -> Vec<Diagnostic> {
-        let mut list = self.list;
-        list.sort_by_key(|d| (d.range.start, d.range.end));
-        if let Some(range) = self.more {
-            list.push(Diagnostic {
-                range,
-                message: "more problems follow; they are not reported".to_owned(),
-            });
+        let mut list: Vec<Diagnostic> = self
+            .kept
+            .into_sorted_vec()
+            .into_iter()
+            .map(|(start, end, _, message)| Diagnostic {
+                range: start..end,
+                message,
+            })
+            .collect();
+        if list.len() > MAX_DIAGNOSTICS {
+            list.truncate(MAX_DIAGNOSTICS + 1);
+            if let Some(first_left_out) = list.last_mut() {
+                "more problems follow; they are not reported"
+                    .clone_into(&mut first_left_out.message);
+            }
         }
         list
     }
@@ -167,8 +196,12 @@ pub enum Kind {
         /// The decoded key.
         key: String,
     },
-    /// An array.
-    Array,
+    /// An array, with the CSV header it keeps (see [`DATA`]); empty for
+    /// JSON and for CSV whose rows carry the header.
+    Array {
+        /// The header row, if the array keeps it.
+        columns: Vec<String>,
+    },
     /// A string, decoded.
     String(String),
     /// A number, as written.
@@ -186,7 +219,7 @@ impl Kind {
         match self {
             Kind::Object => kinds::OBJECT,
             Kind::Member { .. } => kinds::MEMBER,
-            Kind::Array => kinds::ARRAY,
+            Kind::Array { .. } => kinds::ARRAY,
             Kind::String(_) => kinds::STRING,
             Kind::Number(_) => kinds::NUMBER,
             Kind::Bool(_) => kinds::BOOL,
@@ -231,7 +264,14 @@ impl SyntaxNode for Node {
             Kind::Member { key } => (vec![("key", HirValue::String(key.clone()))], None),
             Kind::String(text) | Kind::Number(text) => (Vec::new(), Some(text.as_str())),
             Kind::Bool(value) => (vec![("value", HirValue::Bool(*value))], None),
-            Kind::Object | Kind::Array | Kind::Null => (Vec::new(), None),
+            Kind::Array { columns } if !columns.is_empty() => (
+                vec![(
+                    "columns",
+                    HirValue::List(columns.iter().cloned().map(HirValue::String).collect()),
+                )],
+                None,
+            ),
+            Kind::Object | Kind::Array { .. } | Kind::Null => (Vec::new(), None),
         };
         Form::Node {
             name: self.kind.name(),
@@ -298,7 +338,8 @@ fn outline(node: &Node, depth: usize, out: &mut String) {
         Kind::String(text) => write!(out, " {text:?}"),
         Kind::Number(lexeme) => write!(out, " {lexeme}"),
         Kind::Bool(value) => write!(out, " {value}"),
-        Kind::Object | Kind::Array | Kind::Null => Ok(()),
+        Kind::Array { columns } if !columns.is_empty() => write!(out, " columns={columns:?}"),
+        Kind::Object | Kind::Array { .. } | Kind::Null => Ok(()),
     };
     out.push('\n');
     for child in &node.children {
@@ -356,6 +397,20 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.nodes, basis, source_len, embed)
+    }
+
+    fn parts(&self, size: usize) -> Vec<Part> {
+        parts_of(&self.nodes, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree_part(&self.nodes, part, basis, source_len, embed)
     }
 
     fn canonical(&self) -> Option<String> {

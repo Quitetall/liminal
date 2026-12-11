@@ -4,26 +4,31 @@
 //! The steps, in order:
 //!
 //! 1. Walk the directory in sorted path order. Dot-directories and
-//!    dot-files, directories named `target` and the output directory are
-//!    skipped. Symbolic links are not followed.
+//!    dot-files, directories named `target`, the output directory (however
+//!    the two are spelled, symbolic links resolved) and any directory
+//!    holding the marker of an earlier build are skipped. Symbolic links
+//!    inside the directory are not followed.
 //! 2. A UTF-8 file is a page, read by the dialect that claims its extension
 //!    or else by the fallback dialect. Any other file is an asset, copied as
-//!    it is.
-//! 3. Every page is lowered and resolved against one workspace basis, and
-//!    the per-page graphs are merged. A shared node, such as a chess
-//!    position, is one node with a `contains` parent in each page that
-//!    reaches it.
+//!    it is, with a note when a dialect claims its extension.
+//! 3. Every page is lowered and resolved against the basis of its own
+//!    source, and the per-page graphs are merged at the workspace basis of
+//!    every source. A shared node, such as a chess position, is one node
+//!    with a `contains` parent in each page that reaches it.
 //! 4. A link to another page becomes a `liminal.links-to` relation to that
-//!    page's document node. A link to a missing file is a diagnostic.
+//!    page's document node. A link to a missing file is a diagnostic, and
+//!    so is a `#fragment` that matches no `id` of the page it names.
 //! 5. Each page is rendered with its links pointing at the target pages'
-//!    `.html`, with backlinks and the shared nodes it has in common with
-//!    other pages. `index.html` lists every page and every node shared
-//!    across files, and `graph.json` holds the merged graph.
+//!    `.html` (percent-encoded), with backlinks and the shared nodes it has
+//!    in common with other pages (at most 20 pages per node; the index has
+//!    them all). `index.html` lists every page and every
+//!    node shared across files, and `graph.json` holds the merged graph.
 //!
 //! The output depends only on the directory's relative paths and contents:
 //! no time stamps, and no ordering that depends on hashing.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Component;
 
@@ -32,12 +37,12 @@ use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::workspace::{self, DebugSourceV2, MergeConflict};
 use liminal_cir::{DerivedGraph, SourceProvenance};
-use liminal_dialect::html::{Links, escape_html, page_path, render_document};
+use liminal_dialect::html::{Links, encode_path, escape_html, page_path, render_document};
 use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, NodeId, PathId, SourceId};
 
-use crate::compile::dialects;
+use crate::compile::{CONFLICTING, Positions, describe, dialects};
 
 /// The file that marks a directory as one `lim build` wrote, and so one it
 /// may clear.
@@ -115,16 +120,31 @@ fn lexical(path: &Utf8Path) -> Result<Vec<String>> {
 }
 
 /// The output directory's name relative to the root, when it is inside
-/// it. Fails when the two are the same directory, or the root is inside
-/// the output directory, because clearing the output would delete sources.
+/// it, as spelled or with symbolic links resolved. Fails when the two are
+/// the same directory, or the root is inside the output directory, because
+/// clearing the output would delete sources.
 fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<String>> {
+    let canonical = fs::canonicalize(root).ok().zip(fs::canonicalize(out).ok());
     let root_parts = lexical(root)?;
     let out_parts = lexical(out)?;
-    if root_parts.starts_with(&out_parts) {
+    if root_parts.starts_with(&out_parts)
+        || canonical
+            .as_ref()
+            .is_some_and(|(root, out)| root.starts_with(out))
+    {
         bail!("the output directory {out} holds the directory being built, {root}");
     }
     if out_parts.starts_with(&root_parts) {
         return Ok(Some(out_parts[root_parts.len()..].join("/")));
+    }
+    if let Some((root, out)) = &canonical
+        && let Ok(inside) = out.strip_prefix(root)
+    {
+        let parts: Option<Vec<&str>> = inside
+            .components()
+            .map(|c| c.as_os_str().to_str())
+            .collect();
+        return Ok(parts.map(|parts| parts.join("/")));
     }
     Ok(None)
 }
@@ -161,7 +181,10 @@ fn walk(root: &Utf8Path, skip: Option<&str>, diagnostics: &mut Vec<String>) -> R
                 .file_type()
                 .with_context(|| format!("read {path}/{file_name}"))?;
             if kind.is_dir() {
-                if file_name != "target" && Some(name.as_str()) != skip {
+                if file_name != "target"
+                    && Some(name.as_str()) != skip
+                    && !root.join(&name).join(MARKER).is_file()
+                {
                     stack.push(name);
                 }
             } else if kind.is_file() {
@@ -176,21 +199,34 @@ fn walk(root: &Utf8Path, skip: Option<&str>, diagnostics: &mut Vec<String>) -> R
     Ok(files)
 }
 
-/// `path:line:column` for byte `at` of `text`.
-#[allow(clippy::naive_bytecount)]
-fn position(path: &Utf8Path, text: &str, at: usize) -> String {
-    let at = at.min(text.len());
-    let before = &text.as_bytes()[..at];
-    let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
-    let line_start = before
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(0, |n| n + 1);
-    let column = String::from_utf8_lossy(&before[line_start..])
-        .chars()
-        .count()
-        + 1;
-    format!("{path}:{line}:{column}")
+/// `path:line:column` of byte offsets in the sources, under `root`. A
+/// leading byte order mark is not a column. A source is read once for a
+/// run of its offsets in order, not once per offset.
+struct Places<'s> {
+    root: &'s Utf8Path,
+    sources: &'s [Source],
+    current: Option<(usize, Positions<'s>)>,
+}
+
+impl<'s> Places<'s> {
+    fn new(root: &'s Utf8Path, sources: &'s [Source]) -> Self {
+        Self {
+            root,
+            sources,
+            current: None,
+        }
+    }
+
+    /// Where byte `at` of the source at index `page` is.
+    fn of(&mut self, page: usize, at: usize) -> String {
+        let source = &self.sources[page];
+        let positions = match &mut self.current {
+            Some((current, positions)) if *current == page => positions,
+            current => &mut current.insert((page, Positions::new(&source.text))).1,
+        };
+        let (line, column) = positions.of(at);
+        format!("{}:{line}:{column}", self.root.join(&source.name))
+    }
 }
 
 /// Whether a link destination starts with a URI scheme, such as `https:`.
@@ -240,6 +276,18 @@ enum Local {
     File(String),
     /// A local path that cannot name a file of the site.
     Outside,
+}
+
+/// Whether `destination`, written in an Org file, is Org's search for a
+/// heading or other text: `*Heading`, or `file:PATH::search`. It names no
+/// file as it stands, and headings have no ids to point at yet, so the site
+/// cannot resolve it.
+fn is_org_search(source: &Source, destination: &str) -> bool {
+    let org = source.dialect.id().split('@').next() == Some("org");
+    org && (destination.starts_with('*')
+        || destination
+            .strip_prefix("file:")
+            .is_some_and(|path| path.contains("::")))
 }
 
 /// Resolve `destination`, written on the page at `from` (a root-relative
@@ -315,6 +363,28 @@ fn href_attribute(registry: &Registry, node: NodeRef<'_>) -> Option<&'static str
         .href
 }
 
+/// The text of a heading: its literals in order, a soft or hard line break
+/// as a space and raw inline HTML left out (the text between tags is
+/// kept), with runs of white space collapsed to one space.
+fn heading_text(heading: NodeRef<'_>) -> String {
+    let mut text = String::new();
+    let mut stack = vec![heading];
+    while let Some(node) = stack.pop() {
+        if node.is("html-inline") {
+            continue;
+        }
+        if node.is("soft-break") || node.is("hard-break") {
+            text.push(' ');
+            continue;
+        }
+        if let Some(literal) = node.literal() {
+            text.push_str(literal);
+        }
+        stack.extend(node.children().rev());
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The text of the first heading of a document, in reading order.
 fn first_heading(document: NodeRef<'_>) -> Option<String> {
     let mut stack: Vec<NodeRef<'_>> = document.children().rev().collect();
@@ -323,10 +393,9 @@ fn first_heading(document: NodeRef<'_>) -> Option<String> {
             continue;
         }
         if node.is("heading") {
-            let text = node.text();
-            let text = text.trim();
+            let text = heading_text(node);
             if !text.is_empty() {
-                return Some(text.to_owned());
+                return Some(text);
             }
         }
         stack.extend(node.children().rev());
@@ -346,10 +415,9 @@ struct PageInfo {
 
 /// The documents, other than `except`, that are parents of the shared node
 /// `node`.
-fn other_documents(node: NodeRef<'_>, except: Option<NodeId>) -> Vec<NodeRef<'_>> {
+fn other_documents(node: NodeRef<'_>, except: Option<NodeId>) -> impl Iterator<Item = NodeRef<'_>> {
     node.parents()
-        .filter(|parent| parent.is(reserved::DOCUMENT) && Some(parent.id()) != except)
-        .collect()
+        .filter(move |parent| parent.is(reserved::DOCUMENT) && Some(parent.id()) != except)
 }
 
 /// Write `<a href="…">title</a>` for the page of `document`, relative to
@@ -365,18 +433,36 @@ fn page_link(
         (info.page.clone(), info.title.as_str())
     });
     out.push_str("<a href=\"");
-    escape_html(&relative_url(from, &target), out);
+    escape_html(&encode_path(&relative_url(from, &target)), out);
     out.push_str("\">");
     escape_html(title, out);
     out.push_str("</a>");
 }
 
-/// A list item naming a shared node and the pages it appears in.
+/// How many of the other pages that have a shared node a page lists under
+/// it. The index lists them all, once; if every page did, N pages sharing a
+/// node would hold N² links.
+const LISTED_PAGES: usize = 20;
+
+/// The number of documents each shared node is in, if more than one.
+type SharedCounts = HashMap<NodeId, usize>;
+
+fn shared_counts(view: &GraphView<'_>) -> SharedCounts {
+    view.nodes()
+        .filter(|node| node.is_shared())
+        .map(|node| (node.id(), other_documents(node, None).count()))
+        .filter(|&(_, count)| count > 1)
+        .collect()
+}
+
+/// A list item naming a shared node and the pages it appears in; `more`
+/// counts those left out, which the index lists.
 fn shared_item(
     out: &mut String,
     from: &str,
     node: NodeRef<'_>,
     documents: &[NodeRef<'_>],
+    more: usize,
     pages: &BTreeMap<String, PageInfo>,
 ) {
     out.push_str("<li><code>");
@@ -388,6 +474,11 @@ fn shared_item(
         }
         page_link(out, from, *document, pages);
     }
+    if more > 0 {
+        out.push_str(" and <a href=\"");
+        escape_html(&encode_path(&relative_url(from, "index.html")), out);
+        let _ = write!(out, "\">{more} more</a>");
+    }
     out.push_str("</li>\n");
 }
 
@@ -396,7 +487,7 @@ fn frame_start(out: &mut String, page: &str, title: &str) {
     out.push_str("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>");
     escape_html(title, out);
     out.push_str("</title>\n</head>\n<body>\n<nav class=\"liminal-nav\"><a href=\"");
-    escape_html(&relative_url(page, "index.html"), out);
+    escape_html(&encode_path(&relative_url(page, "index.html")), out);
     out.push_str("\">Index</a></nav>\n<main>\n");
 }
 
@@ -406,7 +497,7 @@ fn index_section(out: &mut String, view: &GraphView<'_>, pages: &BTreeMap<String
     out.push_str("<thead><tr><th>Path</th><th>Dialect</th><th>Title</th></tr></thead>\n<tbody>\n");
     for info in pages.values() {
         out.push_str("<tr><td><a href=\"");
-        escape_html(&relative_url("index.html", &info.page), out);
+        escape_html(&encode_path(&relative_url("index.html", &info.page)), out);
         out.push_str("\">");
         escape_html(&info.name, out);
         out.push_str("</a></td><td>");
@@ -420,7 +511,7 @@ fn index_section(out: &mut String, view: &GraphView<'_>, pages: &BTreeMap<String
         .nodes()
         .filter(|node| node.is_shared())
         .filter_map(|node| {
-            let documents = other_documents(node, None);
+            let documents: Vec<_> = other_documents(node, None).collect();
             (documents.len() >= 2).then(|| (node.str_attr("id").unwrap_or(""), node, documents))
         })
         .collect();
@@ -428,7 +519,7 @@ fn index_section(out: &mut String, view: &GraphView<'_>, pages: &BTreeMap<String
     if !shared.is_empty() {
         out.push_str("<h2>Shared across files</h2>\n<ul>\n");
         for (_, node, documents) in &shared {
-            shared_item(out, "index.html", *node, documents, pages);
+            shared_item(out, "index.html", *node, documents, 0, pages);
         }
         out.push_str("</ul>\n");
     }
@@ -440,6 +531,7 @@ fn page_sections(
     out: &mut String,
     document: NodeRef<'_>,
     info: &PageInfo,
+    counts: &SharedCounts,
     pages: &BTreeMap<String, PageInfo>,
 ) {
     let mut from: Vec<NodeRef<'_>> = document
@@ -460,39 +552,71 @@ fn page_sections(
         }
         out.push_str("</ul>\n</nav>\n");
     }
-    let shared: Vec<(NodeRef<'_>, Vec<NodeRef<'_>>)> = document
+    let shared: Vec<(NodeRef<'_>, usize)> = document
         .children()
-        .filter(|child| child.is_shared())
-        .filter_map(|node| {
-            let others = other_documents(node, Some(document.id()));
-            (!others.is_empty()).then_some((node, others))
-        })
+        .filter_map(|node| Some((node, counts.get(&node.id())? - 1)))
         .collect();
     if !shared.is_empty() {
         out.push_str(
             "<section class=\"liminal-shared\">\n<h2>Shared with other pages</h2>\n<ul>\n",
         );
-        for (node, others) in &shared {
-            shared_item(out, &info.page, *node, others, pages);
+        for &(node, count) in &shared {
+            let others: Vec<_> = other_documents(node, Some(document.id()))
+                .take(LISTED_PAGES)
+                .collect();
+            let more = count - others.len();
+            shared_item(out, &info.page, node, &others, more, pages);
         }
         out.push_str("</ul>\n</section>\n");
     }
 }
 
 /// The site's files, by output path: their bytes and the source each came
-/// from, to name both when two sources write the same file.
+/// from, to name every source when two or more write the same file.
 #[derive(Default)]
 struct Outputs {
     files: BTreeMap<String, (Vec<u8>, String)>,
+    /// Output paths more than one source would write, with every source.
+    collisions: BTreeMap<String, Vec<String>>,
 }
 
 impl Outputs {
-    fn add(&mut self, path: String, bytes: Vec<u8>, from: &str) -> Result<()> {
-        if let Some((_, other)) = self.files.get(&path) {
-            bail!("{other} and {from} would both be written to {path}");
+    fn add(&mut self, path: String, bytes: Vec<u8>, from: &str) {
+        if let Some((_, first)) = self.files.get(&path) {
+            let first = first.clone();
+            self.collisions
+                .entry(path)
+                .or_insert_with(|| vec![first])
+                .push(from.to_owned());
+            return;
         }
         self.files.insert(path, (bytes, from.to_owned()));
-        Ok(())
+    }
+
+    /// Fail, naming every collision, if two sources write one file.
+    fn check(&self) -> Result<()> {
+        if self.collisions.is_empty() {
+            return Ok(());
+        }
+        let mut lines = Vec::new();
+        for (path, sources) in &self.collisions {
+            let mut sources = sources.clone();
+            sources.sort();
+            let Some((last, rest)) = sources.split_last() else {
+                continue;
+            };
+            let both = if rest.len() == 1 { "both" } else { "all" };
+            lines.push(format!(
+                "{} and {last} would {both} be written to {path}",
+                rest.join(", ")
+            ));
+        }
+        lines.push(
+            "hint: rename one of the files that collide, or move it to another directory, \
+             so that each writes a page of its own"
+                .to_owned(),
+        );
+        bail!("{}", lines.join("\n"))
     }
 }
 
@@ -504,6 +628,9 @@ fn prepare_out(out: &Utf8Path) -> Result<()> {
             return fs::create_dir_all(out).with_context(|| format!("create {out}"));
         }
         Err(error) => return Err(error).with_context(|| format!("read {out}")),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            bail!("{out} is a symbolic link; give the real directory")
+        }
         Ok(meta) if !meta.is_dir() => bail!("{out} exists and is not a directory"),
         Ok(_) => {}
     }
@@ -543,12 +670,14 @@ fn read_receipts(path: Option<&Utf8Path>) -> Result<Option<Vec<liminal_effect::R
     Ok(Some(receipts.receipts))
 }
 
-/// Lower and resolve one page against `basis`.
+/// Lower and resolve one page against the basis of its own source. The
+/// merge puts the workspace basis of every source on the merged graph, so
+/// a page's graph need not carry it: with N pages, that would be N² basis
+/// entries held until the merge.
 fn resolve_page(
     registry: &Registry,
     root: &Utf8Path,
     source: &Source,
-    basis: &liminal_revision::WorkspaceBasis,
     receipts: Option<&[liminal_effect::Receipt]>,
     asked: &mut BTreeSet<String>,
     diagnostics: &mut Vec<String>,
@@ -575,24 +704,26 @@ fn resolve_page(
         answered,
     )
     .with_context(|| format!("lower {display}"))?;
+    let mut positions = Positions::new(&source.text);
     for diagnostic in &lowered.diagnostics {
-        diagnostics.push(format!(
-            "{}: {}",
-            position(&display, &source.text, diagnostic.range.start),
-            diagnostic.message
-        ));
+        diagnostics.push(describe(&display, &mut positions, diagnostic));
     }
     if let Some(outcome) = lowered.effects {
         for (count, what) in [
             (outcome.missing, "requests with no receipt yet"),
             (outcome.failed, "receipts that report a failure"),
+            (outcome.conflicting, CONFLICTING),
         ] {
             if count > 0 {
                 diagnostics.push(format!("{display}: {what}: {count}"));
             }
         }
     }
-    let resolved = pipeline::resolve(source.dialect, &source.name, &lowered.hir, basis)
+    let basis = pipeline::workspace_basis([(
+        source.name.as_str(),
+        ContentHash::of(source.text.as_bytes()),
+    )]);
+    let resolved = pipeline::resolve(source.dialect, &source.name, &lowered.hir, &basis)
         .with_context(|| format!("resolve {display}"))?;
     diagnostics.extend(
         resolved
@@ -603,7 +734,8 @@ fn resolve_page(
     Ok(resolved.graph)
 }
 
-/// A `liminal.links-to` relation to add, or a broken link to report.
+/// A `liminal.links-to` relation to add, a broken link to report, or a
+/// `#fragment` to look for among the ids of a page.
 enum LinkOutcome {
     To {
         link: NodeId,
@@ -615,10 +747,105 @@ enum LinkOutcome {
         at: usize,
         destination: String,
     },
+    /// An Org heading link or other search, left as written (see
+    /// [`is_org_search`]).
+    Search {
+        page: usize,
+        at: usize,
+        destination: String,
+    },
+    Fragment {
+        /// The page the link is on.
+        page: usize,
+        at: usize,
+        /// The page the fragment is looked for in.
+        target: usize,
+        /// The fragment as written, without its `#`.
+        fragment: String,
+    },
 }
 
-/// Find every link from one page to another, and every local link that
-/// names no file of the site.
+/// Whether a link's fragment needs no element to match: it is empty, or
+/// `top`, which a browser takes as the top of the page.
+fn needs_no_match(fragment: &str) -> bool {
+    fragment.is_empty() || fragment.eq_ignore_ascii_case("top")
+}
+
+/// `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#x27;` or `&#39;` decoded.
+fn unescape_attribute(value: &str) -> String {
+    value
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// The values of every `id` and `name` attribute of the tags of `html`: the
+/// fragments a link to the page can name.
+fn html_ids(html: &str) -> BTreeSet<String> {
+    let b = html.as_bytes();
+    let skip_space = |mut i: usize| {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    };
+    let mut ids = BTreeSet::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'<' || !b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'>' | b'/') {
+            i += 1;
+        }
+        loop {
+            while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'/') {
+                i += 1;
+            }
+            if i >= b.len() || b[i] == b'>' {
+                break;
+            }
+            let start = i;
+            while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/')
+            {
+                i += 1;
+            }
+            let name = &html[start..i];
+            let mut j = skip_space(i);
+            if j >= b.len() || b[j] != b'=' {
+                i = j;
+                continue;
+            }
+            j = skip_space(j + 1);
+            let value = if j < b.len() && matches!(b[j], b'"' | b'\'') {
+                let quote = char::from(b[j]);
+                let from = j + 1;
+                let end = html[from..].find(quote).map_or(b.len(), |n| from + n);
+                i = (end + 1).min(b.len());
+                &html[from..end]
+            } else {
+                let from = j;
+                while j < b.len() && !b[j].is_ascii_whitespace() && b[j] != b'>' {
+                    j += 1;
+                }
+                i = j;
+                &html[from..j]
+            };
+            if name.eq_ignore_ascii_case("id") || name.eq_ignore_ascii_case("name") {
+                ids.insert(unescape_attribute(value));
+            }
+        }
+    }
+    ids
+}
+
+/// Find every link from one page to another, every local link that names no
+/// file of the site, and every Org search.
 fn find_links(
     registry: &Registry,
     view: &GraphView<'_>,
@@ -646,10 +873,41 @@ fn find_links(
         let at = node
             .provenance()
             .map_or(0, |p| usize::try_from(p.range.start).unwrap_or(usize::MAX));
+        if is_org_search(&sources[page], destination) {
+            found.push(LinkOutcome::Search {
+                page,
+                at,
+                destination: destination.to_owned(),
+            });
+            continue;
+        }
+        let fragment = destination
+            .split_once('#')
+            .map(|(_, fragment)| fragment)
+            .filter(|fragment| !needs_no_match(fragment));
         match local_target(&sources[page].name, destination) {
-            Local::Elsewhere => {}
+            Local::Elsewhere => {
+                if destination.starts_with('#')
+                    && let Some(fragment) = fragment
+                {
+                    found.push(LinkOutcome::Fragment {
+                        page,
+                        at,
+                        target: page,
+                        fragment: fragment.to_owned(),
+                    });
+                }
+            }
             Local::File(name) if assets.contains(name.as_str()) => {}
             Local::File(name) if by_name.contains_key(name.as_str()) => {
+                if let Some(fragment) = fragment {
+                    found.push(LinkOutcome::Fragment {
+                        page,
+                        at,
+                        target: by_name[name.as_str()],
+                        fragment: fragment.to_owned(),
+                    });
+                }
                 let target = liminal_cir::document_node_id(SourceId::from_name(&name));
                 let provenance = node.provenance().or_else(|| document.provenance()).cloned();
                 if let Some(provenance) = provenance {
@@ -684,8 +942,13 @@ fn find_links(
 #[allow(clippy::too_many_lines)]
 pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let root = &options.root;
-    if !root.is_dir() {
-        bail!("{root} is not a directory");
+    match fs::metadata(root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            bail!("{root} does not exist");
+        }
+        Err(error) => return Err(error).with_context(|| format!("read {root}")),
+        Ok(meta) if !meta.is_dir() => bail!("{root} is not a directory"),
+        Ok(_) => {}
     }
     let skip = out_within_root(root, &options.out)?;
     let registry = dialects();
@@ -716,7 +979,15 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                     dialect,
                 });
             }
-            Err(error) => asset_files.push((file.name, error.into_bytes())),
+            Err(error) => {
+                if registry.for_file_name(&file.name).is_some() {
+                    diagnostics.push(format!(
+                        "{}: not UTF-8; copied as an asset, not rendered",
+                        file.path
+                    ));
+                }
+                asset_files.push((file.name, error.into_bytes()));
+            }
         }
     }
 
@@ -733,7 +1004,6 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             &registry,
             root,
             source,
-            &basis,
             receipts.as_deref(),
             &mut asked,
             &mut diagnostics,
@@ -776,27 +1046,43 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         find_links(&registry, &view, &sources, &by_name, &assets)
     };
     let mut broken = Vec::new();
+    let mut fragments = Vec::new();
+    let mut links_to = Vec::new();
     for outcome in links {
         match outcome {
             LinkOutcome::To {
                 link,
                 target,
                 provenance,
-            } => workspace::add_relation(&mut graph, reserved::LINKS_TO, link, target, provenance),
+            } => links_to.push((link, target, provenance)),
             LinkOutcome::Broken {
                 page,
                 at,
                 destination,
-            } => broken.push((page, at, destination)),
+            } => broken.push((page, at, destination, "broken local link to ")),
+            LinkOutcome::Search {
+                page,
+                at,
+                destination,
+            } => broken.push((
+                page,
+                at,
+                destination,
+                "Org heading and search links are not resolved; left as written: ",
+            )),
+            LinkOutcome::Fragment {
+                page,
+                at,
+                target,
+                fragment,
+            } => fragments.push((page, at, target, fragment)),
         }
     }
+    workspace::add_relations(&mut graph, reserved::LINKS_TO, links_to);
     broken.sort();
-    for (page, at, destination) in broken {
-        let source = &sources[page];
-        diagnostics.push(format!(
-            "{}: broken local link to {destination}",
-            position(&root.join(&source.name), &source.text, at)
-        ));
+    let mut places = Places::new(root, &sources);
+    for (page, at, destination, problem) in broken {
+        diagnostics.push(format!("{}: {problem}{destination}", places.of(page, at)));
     }
 
     let view = GraphView::new(&graph).context("view the merged graph")?;
@@ -817,7 +1103,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         );
     }
 
+    let counts = shared_counts(&view);
     let mut outputs = Outputs::default();
+    let mut ids = Vec::with_capacity(sources.len());
     let mut written_pages = Vec::new();
     let mut has_index = false;
     for source in &sources {
@@ -833,13 +1121,14 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             html.push('\n');
         }
         html.push_str("</main>\n");
-        page_sections(&mut html, document, info, &pages);
+        page_sections(&mut html, document, info, &counts, &pages);
         if source.page == "index.html" {
             index_section(&mut html, &view, &pages);
             has_index = true;
         }
         html.push_str("</body>\n</html>\n");
-        outputs.add(source.page.clone(), html.into_bytes(), &source.name)?;
+        ids.push(html_ids(&html));
+        outputs.add(source.page.clone(), html.into_bytes(), &source.name);
         written_pages.push(Utf8PathBuf::from(&source.page));
     }
     if !has_index {
@@ -848,11 +1137,11 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         html.push_str("<h1>Index</h1>\n</main>\n");
         index_section(&mut html, &view, &pages);
         html.push_str("</body>\n</html>\n");
-        outputs.add("index.html".to_owned(), html.into_bytes(), "the site index")?;
+        outputs.add("index.html".to_owned(), html.into_bytes(), "the site index");
     }
     let mut written_assets = Vec::new();
     for (name, bytes) in asset_files {
-        outputs.add(name.clone(), bytes, &name)?;
+        outputs.add(name.clone(), bytes, &name);
         written_assets.push(Utf8PathBuf::from(name));
     }
     let debug_sources = sources
@@ -864,8 +1153,23 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         .collect();
     let json = workspace::serialize_debug_v2(&workspace::to_debug_v2(&graph, debug_sources))
         .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
-    outputs.add("graph.json".to_owned(), json, "the merged graph")?;
+    outputs.add("graph.json".to_owned(), json, "the merged graph");
     drop(view);
+    outputs.check()?;
+
+    fragments.sort();
+    fragments.dedup();
+    for (page, at, target, fragment) in fragments {
+        let decoded = percent_decode(&fragment).unwrap_or_else(|| fragment.clone());
+        if ids[target].contains(&decoded) || ids[target].contains(&fragment) {
+            continue;
+        }
+        diagnostics.push(format!(
+            "{}: link fragment #{fragment} matches nothing in {}",
+            places.of(page, at),
+            sources[target].page
+        ));
+    }
 
     let out = &options.out;
     prepare_out(out)?;
@@ -941,6 +1245,45 @@ mod tests {
         assert_eq!(relative_url("index.html", "notes/a.html"), "notes/a.html");
         assert_eq!(relative_url("notes/a.html", "index.html"), "../index.html");
         assert_eq!(relative_url("a/b/c.html", "a/d/e.html"), "../d/e.html");
+    }
+
+    #[test]
+    fn ids_are_read_from_tags_only() {
+        let ids = html_ids(
+            "<h2 id=\"a&amp;b\">x</h2><a name='n' href=\"#q\">id=\"no\"</a>\
+             <p>id=&quot;no&quot;</p><span\nID=bare>",
+        );
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        assert_eq!(ids, ["a&b", "bare", "n"]);
+        assert!(html_ids("<p id=\"open").contains("open"));
+        assert!(html_ids("<").is_empty());
+    }
+
+    /// Finding 95: a page's graph carries the basis of its own source, not
+    /// of every source of the site, so N pages hold N basis entries before
+    /// the merge and not N².
+    #[test]
+    fn a_page_graph_holds_only_its_own_basis() {
+        let registry = dialects();
+        let sources: Vec<Source> = ["a.md", "b.md", "c.md"]
+            .into_iter()
+            .map(|name| Source {
+                name: name.to_owned(),
+                text: format!("# {name}\n"),
+                dialect: registry.for_file_name(name).unwrap(),
+                page: page_path(name),
+            })
+            .collect();
+        let graph = resolve_page(
+            &registry,
+            Utf8Path::new("/w"),
+            &sources[1],
+            None,
+            &mut BTreeSet::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(graph.basis.components.len(), 1);
     }
 
     #[test]

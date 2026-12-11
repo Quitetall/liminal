@@ -9,6 +9,9 @@ use camino::Utf8Path;
 /// List repair records and pending intents. Nothing pending → zero output
 /// (Law 3E). Exit 0 normally, 2 on error.
 pub(crate) fn run(workspace: &Utf8Path) -> ExitCode {
+    if let Err(code) = super::require_workspace(workspace) {
+        return code;
+    }
     match liminal_daemon::runner::repairs_lines(workspace) {
         Ok(lines) => {
             let mut stdout = std::io::stdout().lock();

@@ -29,9 +29,13 @@
 //! - **Markup**: `*bold*`, `/italic/`, `_underline_`, `+strike+`,
 //!   `=verbatim=` and `~code~`, under Org's rules for the characters that
 //!   may come before and after a marker.
-//! - **Links**: `[[target][description]]` and `[[target]]`. Every target is
-//!   read as a URI. `\[`, `\]` and `\\` in a target stand for `[`, `]` and
-//!   `\`.
+//! - **Links**: `[[target][description]]` and `[[target]]`. A target
+//!   `file:PATH`, Org's file link, is read as the local path `PATH` when
+//!   `PATH` is relative (it does not start with `/`, `~`, `#` or `*` and
+//!   has no scheme) and holds no `::` search. Every other target is read
+//!   as a URI, as it is written: `[[*Heading]]`, `file:PATH::search` and
+//!   `file:/abs` stay as they are. `\[`, `\]` and `\\` in a target stand
+//!   for `[`, `]` and `\`.
 //! - **Line breaks**: `\\` at the end of a line.
 //! - **Escapes.** Org has no backslash escape. The subset reads the Org
 //!   entities in [`ESCAPES`], such as `\star{}` for `*`, as the characters
@@ -61,7 +65,8 @@ use liminal_dialect::schema::{AttrDecl, AttrType, ExtensionDecl, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
     Diagnostic, Dialect, EmbedLower, EmbedRequests, Embedded, Form, HirDocument, HirError,
-    HirValue, Parsed, Registry, Request, SourceBasis, SyntaxNode, lower_tree, pipeline,
+    HirValue, Parsed, Part, Registry, Request, SourceBasis, SyntaxNode, lower_tree,
+    lower_tree_part, parts_of, pipeline,
 };
 use liminal_prose::kinds;
 use liminal_prose::{PROSE, PROSE_HTML};
@@ -400,6 +405,20 @@ impl Parsed for Document {
         embed: &EmbedLower<'_>,
     ) -> Result<HirDocument, HirError> {
         lower_tree(&self.roots, basis, source_len, embed)
+    }
+
+    fn parts(&self, size: usize) -> Vec<Part> {
+        parts_of(&self.roots, size)
+    }
+
+    fn lower_part(
+        &self,
+        part: &Part,
+        basis: SourceBasis,
+        source_len: u64,
+        embed: &EmbedLower<'_>,
+    ) -> Result<HirDocument, HirError> {
+        lower_tree_part(&self.roots, part, basis, source_len, embed)
     }
 
     /// The document written back by [`OrgEmitter`].

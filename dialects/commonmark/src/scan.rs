@@ -178,6 +178,11 @@ pub(crate) fn scan_link_label(s: &str, pos: usize) -> usize {
     0
 }
 
+/// How deep parentheses may nest in a link destination, as in cmark. A
+/// deeper destination is not one. This bounds the scan at each `](`, so a
+/// paragraph of destinations that never close is read in linear time.
+const MAX_DESTINATION_PARENS: u32 = 32;
+
 /// Parse a link destination at `pos`. Returns the decoded destination and the
 /// position after it.
 pub(crate) fn scan_link_destination(s: &str, pos: usize) -> Option<(String, usize)> {
@@ -202,6 +207,9 @@ pub(crate) fn scan_link_destination(s: &str, pos: usize) -> Option<(String, usiz
             i += 2;
         } else if c == b'(' {
             parens += 1;
+            if parens > MAX_DESTINATION_PARENS {
+                return None;
+            }
             i += 1;
         } else if c == b')' {
             if parens == 0 {

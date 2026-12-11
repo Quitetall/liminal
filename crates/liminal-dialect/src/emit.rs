@@ -85,6 +85,15 @@ pub trait Emitter: Sync {
     /// cannot write is skipped or written as text, and reported with
     /// [`Emission::lose`] if [`coverage_loss`] would not report it already.
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>);
+
+    /// Whether a document may be written a part at a time: emitting the
+    /// parts [`crate::Parsed::parts`] makes, each with its top-level nodes
+    /// whole, in order into one [`Emission`] writes what emitting the whole
+    /// document does. So it is when nothing written for a top-level node
+    /// depends on the ones beside it.
+    fn by_parts(&self) -> bool {
+        false
+    }
 }
 
 /// Text being emitted for one document.
@@ -212,27 +221,74 @@ pub fn coverage_loss(registry: &Registry, document: NodeRef<'_>, coverage: &Cove
 #[error("{0} has no emitter")]
 pub struct NoEmitter(pub &'static str);
 
+/// A document being written in a dialect, whole or a part at a time.
+#[derive(Debug)]
+pub struct Conversion<'a> {
+    emitter: &'static dyn Emitter,
+    emission: Emission<'a>,
+    losses: Vec<Loss>,
+}
+
+impl std::fmt::Debug for dyn Emitter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Emitter")
+            .field(&self.coverage().dialect)
+            .finish()
+    }
+}
+
+impl<'a> Conversion<'a> {
+    /// Start writing a document in the `target` dialect.
+    pub fn new(registry: &'a Registry, target: &dyn Dialect) -> Result<Self, NoEmitter> {
+        Ok(Self {
+            emitter: target.emitter().ok_or(NoEmitter(target.id()))?,
+            emission: Emission::new(registry),
+            losses: Vec::new(),
+        })
+    }
+
+    /// Write `document`: all of it, or its next part if the emitter writes
+    /// parts (see [`Emitter::by_parts`]).
+    pub fn write(&mut self, document: NodeRef<'_>) {
+        self.losses.extend(coverage_loss(
+            self.emission.registry,
+            document,
+            self.emitter.coverage(),
+        ));
+        self.emitter.emit(document, &mut self.emission);
+    }
+
+    /// The text, [`marked`](crate::marked) so that it reads back as written,
+    /// and every loss: [`coverage_loss`] and the emitter's own, without
+    /// duplicates, sorted by source position, an outer node before the nodes
+    /// in it, and then by what is lost. The order does not depend on node
+    /// ids, which differ between a document written whole and in parts.
+    #[must_use]
+    pub fn finish(self) -> (String, Vec<Loss>) {
+        let Self {
+            emission,
+            mut losses,
+            ..
+        } = self;
+        let (text, reported) = emission.into_parts();
+        losses.extend(reported);
+        losses.sort_by(|a, b| {
+            let place = |loss: &Loss| loss.range.map(|r| (r.start, std::cmp::Reverse(r.end)));
+            (place(a), &a.kind, &a.what, a.node).cmp(&(place(b), &b.kind, &b.what, b.node))
+        });
+        losses.dedup();
+        (crate::marked(text), losses)
+    }
+}
+
 /// Write `document` in the `target` dialect. Returns the text and every
-/// loss: [`coverage_loss`] and the emitter's own, without duplicates,
-/// sorted by source position, node and what is lost.
+/// loss, as [`Conversion::finish`] does.
 pub fn convert(
     registry: &Registry,
     document: NodeRef<'_>,
     target: &dyn Dialect,
 ) -> Result<(String, Vec<Loss>), NoEmitter> {
-    let emitter = target.emitter().ok_or(NoEmitter(target.id()))?;
-    let mut losses = coverage_loss(registry, document, emitter.coverage());
-    let mut emission = Emission::new(registry);
-    emitter.emit(document, &mut emission);
-    let (text, reported) = emission.into_parts();
-    losses.extend(reported);
-    losses.sort_by(|a, b| {
-        (a.range.map(|r| r.start), a.node, &a.what).cmp(&(
-            b.range.map(|r| r.start),
-            b.node,
-            &b.what,
-        ))
-    });
-    losses.dedup();
-    Ok((text, losses))
+    let mut conversion = Conversion::new(registry, target)?;
+    conversion.write(document);
+    Ok(conversion.finish())
 }

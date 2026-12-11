@@ -36,6 +36,75 @@ pub struct Compiled {
     pub diagnostics: Vec<String>,
 }
 
+/// What `lim compile` writes, before it is written. A graph is serialized
+/// as it is written, so its JSON is never held whole.
+#[derive(Debug)]
+pub enum Output {
+    /// The bytes themselves.
+    Bytes(Vec<u8>),
+    /// A graph, checked, to be written as debug JSON v1.
+    Graph(Box<liminal_cir::DebugGraphV1>),
+}
+
+impl Output {
+    /// Write the output to `out`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `out` does.
+    pub fn write_to(&self, out: &mut dyn std::io::Write) -> std::io::Result<()> {
+        match self {
+            Self::Bytes(bytes) => out.write_all(bytes),
+            Self::Graph(graph) => liminal_cir::write_debug_v1(graph, out),
+        }
+    }
+
+    /// The output's bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a graph cannot be serialized.
+    pub fn into_bytes(self) -> Result<Vec<u8>> {
+        match self {
+            Self::Bytes(bytes) => Ok(bytes),
+            Self::Graph(graph) => {
+                let mut bytes = Vec::new();
+                liminal_cir::write_debug_v1(&graph, &mut bytes)?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+
+/// The result of compiling one file, with its output not yet written.
+#[derive(Debug)]
+pub struct Streamed {
+    /// The id of the dialect that read the file.
+    pub dialect: &'static str,
+    /// The requested output.
+    pub output: Output,
+    /// Problems the dialect found, as `path:line:column: message`.
+    pub diagnostics: Vec<String>,
+}
+
+/// Why `lim compile --to canonical` wrote nothing: reading the file
+/// reported problems, so the text was not read exactly as written, or the
+/// dialect's emitter cannot carry everything that was read. `lim` exits 2
+/// for it, as for a conversion refused for loss.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoCanonicalForm {
+    /// What the refusal says, one line each.
+    pub lines: Vec<String>,
+}
+
+impl std::fmt::Display for NoCanonicalForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.lines.join("\n"))
+    }
+}
+
+impl std::error::Error for NoCanonicalForm {}
+
 /// Every dialect `lim` knows.
 #[must_use]
 pub fn dialects() -> Registry {
@@ -51,10 +120,11 @@ pub fn dialects() -> Registry {
     registry
 }
 
-/// Lines and columns of byte offsets in one source. A lookup goes on from
-/// the previous one when the offset is not before it, so a run of lookups
-/// in source order, such as sorted diagnostics or losses, reads the source
-/// once instead of once per lookup.
+/// Lines and columns of byte offsets in one source. A leading byte order
+/// mark is not a column. A lookup goes on from the previous one when the
+/// offset is not before it, so a run of lookups in source order, such as
+/// sorted diagnostics or losses, reads the source once instead of once per
+/// lookup.
 pub(crate) struct Positions<'s> {
     source: &'s str,
     at: usize,
@@ -66,7 +136,7 @@ impl<'s> Positions<'s> {
     pub(crate) fn new(source: &'s str) -> Self {
         Self {
             source,
-            at: 0,
+            at: liminal_dialect::text_start(source),
             line: 1,
             column: 1,
         }
@@ -75,7 +145,9 @@ impl<'s> Positions<'s> {
     /// The line and column, both from 1, of byte offset `at`. The column
     /// counts characters.
     pub(crate) fn of(&mut self, at: usize) -> (usize, usize) {
-        let at = at.min(self.source.len());
+        let at = at
+            .min(self.source.len())
+            .max(liminal_dialect::text_start(self.source));
         if at < self.at {
             *self = Self::new(self.source);
         }
@@ -102,6 +174,11 @@ pub(crate) fn describe(
     format!("{path}:{line}:{column}: {}", diagnostic.message)
 }
 
+/// What is said of receipts that answer a request differently from the
+/// receipt before them.
+pub(crate) const CONFLICTING: &str =
+    "receipts not used, because an earlier one answers the same request differently";
+
 /// Count the receipts that could not be used as diagnostics.
 fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut Vec<String>) {
     for (count, what) in [
@@ -111,11 +188,37 @@ fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut 
             outcome.stale,
             "receipts for work this file no longer asks for",
         ),
+        (outcome.conflicting, CONFLICTING),
     ] {
         if count > 0 {
             diagnostics.push(format!("{path}: {what}: {count}"));
         }
     }
+}
+
+/// The dialect called `name`: its id, with or without the version, or else
+/// a file extension it claims, with or without the dot (`md`, `pgn`).
+///
+/// # Errors
+///
+/// Fails, listing the dialects, if none is called `name`.
+pub(crate) fn dialect_named(registry: &Registry, name: &str) -> Result<&'static dyn Dialect> {
+    let extension = name.strip_prefix('.').unwrap_or(name);
+    registry
+        .by_id(name)
+        .or_else(|| {
+            (!extension.is_empty() && !extension.contains(['.', '/', '\\']))
+                .then(|| registry.for_file_name(&format!("file.{extension}")))
+                .flatten()
+        })
+        .with_context(|| {
+            let ids: Vec<&str> = registry.all().iter().map(|dialect| dialect.id()).collect();
+            format!(
+                "no dialect is called {name:?}; the dialects are {} \
+                 (or a file extension one of them claims; see `lim dialects`)",
+                ids.join(", ")
+            )
+        })
 }
 
 /// The dialect named by `dialect`, or else the one that claims the file's
@@ -126,9 +229,7 @@ pub(crate) fn choose_dialect(
     dialect: Option<&str>,
 ) -> Result<&'static dyn Dialect> {
     match dialect {
-        Some(id) => registry
-            .by_id(id)
-            .with_context(|| format!("no dialect is called {id:?}; see `lim dialects`")),
+        Some(name) => dialect_named(registry, name),
         None => registry
             .for_file_name_or_fallback(path.as_str())
             .map(|(dialect, _)| dialect)
@@ -154,40 +255,32 @@ pub(crate) fn fallback_diagnostic(
     })
 }
 
-/// The receipts that answer the work a file asks for now: its requests and
-/// the receipts read from the receipts file.
-type Answered = (Vec<liminal_effect::Request>, Vec<liminal_effect::Receipt>);
+/// The receipts in the file at `path`.
+fn read_receipts(path: &Utf8Path) -> Result<Vec<liminal_effect::Receipt>> {
+    let text = fs::read_to_string(path).with_context(|| format!("read {path}"))?;
+    let receipts: liminal_effect::Receipts =
+        serde_json::from_str(&text).with_context(|| format!("parse {path}"))?;
+    Ok(receipts.receipts)
+}
 
-/// HTML for one file, rendered from its graph with the receipts recorded
-/// in it. The receipt counts come from `Results::new`, as `diagnostics`.
-fn html(
+/// The work a file asks for now: its requests, without duplicates.
+fn requests(
     registry: &Registry,
-    workspace: &Utf8Path,
-    path: &Utf8Path,
-    chosen: &'static dyn Dialect,
-    source: &str,
-    answered: Option<&Answered>,
-    diagnostics: &mut Vec<String>,
-) -> Result<String> {
-    if let Some((requests, receipts)) = answered {
-        let (_, outcome) = liminal_effect::Results::new(requests, receipts);
-        report(path, outcome, diagnostics);
-    }
-    let name = pipeline::source_name(workspace, path);
-    let rendered = pipeline::html_with(
-        registry,
-        chosen,
-        &name,
-        source,
-        answered.map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
-    )
-    .with_context(|| format!("render {path}"))?;
-    Ok(rendered.html)
+    parsed: &dyn liminal_dialect::Parsed,
+) -> Vec<liminal_effect::Request> {
+    let mut seen = std::collections::HashSet::new();
+    parsed
+        .requests(&|name, text| registry.requests_embedded(name, text))
+        .into_iter()
+        .filter(|request| seen.insert(request.id.clone()))
+        .collect()
 }
 
 /// The file converted to its own dialect, through the graph. It is refused
-/// when the dialect has no emitter, or when the emitter cannot carry
-/// everything in the graph.
+/// when the dialect has no emitter, when reading the file reported any
+/// problem (then the graph is not what the file says, and its canonical
+/// form would not be faithful), or when the emitter cannot carry everything
+/// in the graph. The last two are a [`NoCanonicalForm`].
 fn canonical(
     registry: &Registry,
     workspace: &Utf8Path,
@@ -200,18 +293,44 @@ fn canonical(
     }
     let converted =
         crate::convert::convert_in(registry, workspace, path, chosen.id(), dialect, false)?;
+    if !converted.misread.is_empty() {
+        let mut lines = vec![format!(
+            "{path}: no canonical form: it was not read exactly as written, \
+             so its canonical form would not be faithful:"
+        )];
+        lines.extend(converted.misread);
+        return Err(NoCanonicalForm { lines }.into());
+    }
     if converted.refused {
-        bail!(
-            "{path}: no canonical form: {} cannot carry everything in it:\n{}",
-            chosen.id(),
-            converted.losses.join("\n")
-        );
+        let mut lines = vec![format!(
+            "{path}: no canonical form: {} cannot carry everything in it:",
+            chosen.id()
+        )];
+        lines.extend(converted.losses);
+        return Err(NoCanonicalForm { lines }.into());
     }
     Ok(Compiled {
         dialect: chosen.id(),
         output: converted.output,
         diagnostics: converted.diagnostics,
     })
+}
+
+/// What the dialects of a document's embedded regions find wrong in them.
+/// The regions are lowered only for that, a part of the document at a time.
+fn embedded_problems(
+    registry: &Registry,
+    chosen: &'static dyn Dialect,
+    name: &str,
+    source: &str,
+    parsed: &dyn liminal_dialect::Parsed,
+) -> Vec<Diagnostic> {
+    let parts = pipeline::Parts::new(registry, chosen, name, source, parsed);
+    liminal_dialect::whole_roots(parsed.parts(pipeline::PART_SIZE))
+        .iter()
+        .filter_map(|part| parts.lower(part).ok())
+        .flat_map(|(_, found)| found)
+        .collect()
 }
 
 /// Compile the file at `path` to `target`. The dialect is the one named by
@@ -259,67 +378,81 @@ pub fn compile_in(
     dialect: Option<&str>,
     receipts: Option<&Utf8Path>,
 ) -> Result<Compiled> {
+    let streamed = compile_streamed(workspace, path, target, dialect, receipts)?;
+    Ok(Compiled {
+        dialect: streamed.dialect,
+        output: streamed.output.into_bytes()?,
+        diagnostics: streamed.diagnostics,
+    })
+}
+
+/// As [`compile_in`], with the output not yet written: a graph is
+/// written as it is serialized (see [`Output::write_to`]). HTML without
+/// receipts is made a part of the file at a time (see
+/// [`pipeline::html_by_parts`]). For the other outputs each stage's data is
+/// dropped once the next is made, so the syntax tree, the Human IR and the
+/// graph are not all held at once.
+///
+/// # Errors
+///
+/// As [`compile_in`].
+pub fn compile_streamed(
+    workspace: &Utf8Path,
+    path: &Utf8Path,
+    target: CompileTarget,
+    dialect: Option<&str>,
+    receipts: Option<&Utf8Path>,
+) -> Result<Streamed> {
     let registry = dialects();
     let chosen = choose_dialect(&registry, path, dialect)?;
-    let bytes = fs::read(path).with_context(|| format!("read {path}"))?;
-    let source =
-        std::str::from_utf8(&bytes).with_context(|| format!("{path}: source must be UTF-8"))?;
-    let parsed = chosen.parse(source);
-    let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
-        .into_iter()
-        .collect();
-    let mut positions = Positions::new(source);
-    diagnostics.extend(
-        parsed
-            .diagnostics()
-            .iter()
-            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
-    );
-    // The receipts that answer the work this file asks for now.
-    let answered = match receipts {
-        None => None,
-        Some(receipts_path) => {
-            let text = fs::read_to_string(receipts_path)
-                .with_context(|| format!("read {receipts_path}"))?;
-            let receipts: liminal_effect::Receipts =
-                serde_json::from_str(&text).with_context(|| format!("parse {receipts_path}"))?;
-            let mut seen = std::collections::HashSet::new();
-            let requests: Vec<_> = parsed
-                .requests(&|name, text| registry.requests_embedded(name, text))
-                .into_iter()
-                .filter(|request| seen.insert(request.id.clone()))
-                .collect();
-            Some((requests, receipts.receipts))
-        }
-    };
+    let receipts = receipts.map(read_receipts).transpose()?;
     let dialect_id = chosen.id();
-    let done = |output: Vec<u8>, diagnostics: Vec<String>| Compiled {
+    let done = |output: Output, diagnostics: Vec<String>| Streamed {
         dialect: dialect_id,
         output,
         diagnostics,
     };
-    match target {
-        CompileTarget::Html => {
-            let html = html(
-                &registry,
-                workspace,
-                path,
-                chosen,
-                source,
-                answered.as_ref(),
-                &mut diagnostics,
-            )?;
-            return Ok(done(html.into_bytes(), diagnostics));
-        }
-        CompileTarget::Tree => return Ok(done(parsed.outline().into_bytes(), diagnostics)),
-        CompileTarget::Canonical => return canonical(&registry, workspace, path, chosen, dialect),
-        CompileTarget::Hir | CompileTarget::Graph => {}
+    if target == CompileTarget::Canonical {
+        let compiled = canonical(&registry, workspace, path, chosen, dialect)?;
+        return Ok(done(Output::Bytes(compiled.output), compiled.diagnostics));
     }
+    let source = crate::source::read(path)?;
+    let source = source.as_str();
+    let bytes = source.as_bytes();
+    let parsed = chosen.parse(source);
+    let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
+        .into_iter()
+        .collect();
+    let answered = receipts.map(|receipts| (requests(&registry, &*parsed), receipts));
     let name = pipeline::source_name(workspace, path);
+    let mut positions = Positions::new(source);
+    if target == CompileTarget::Tree || (target == CompileTarget::Html && answered.is_none()) {
+        let (output, found) = if target == CompileTarget::Tree {
+            let found = embedded_problems(&registry, chosen, &name, source, &*parsed);
+            (parsed.outline(), found)
+        } else {
+            let size = pipeline::PART_SIZE;
+            let (rendered, found) =
+                pipeline::html_by_parts(&registry, chosen, &name, source, &*parsed, size)
+                    .with_context(|| format!("render {path}"))?;
+            (rendered.html, found)
+        };
+        diagnostics.extend(
+            liminal_dialect::in_source_order(parsed.diagnostics(), found)
+                .iter()
+                .map(|diagnostic| describe(path, &mut positions, diagnostic)),
+        );
+        return Ok(done(Output::Bytes(output.into_bytes()), diagnostics));
+    }
     let holder = JurisdictionKey::Path(PathId(name.clone().into()));
-    let lowered = pipeline::lower(
+    let pipeline::Lowered {
+        parsed,
+        hir,
+        diagnostics: read,
+        effects,
+    } = pipeline::lower_parsed(
         &registry,
-        chosen,
+        parsed,
         &name,
         source,
         answered
@@ -327,28 +460,43 @@ pub fn compile_in(
             .map(|(requests, receipts)| (requests.as_slice(), receipts.as_slice())),
     )
     .with_context(|| format!("lower {path}"))?;
-    if let Some(outcome) = lowered.effects {
+    drop(parsed);
+    diagnostics.extend(
+        read.iter()
+            .map(|diagnostic| describe(path, &mut positions, diagnostic)),
+    );
+    if target == CompileTarget::Html {
+        // The receipt counts come from `Results::new`.
+        if let Some((requests, receipts)) = &answered {
+            let (_, outcome) = liminal_effect::Results::new(requests, receipts);
+            report(path, outcome, &mut diagnostics);
+        }
+        let rendered = pipeline::html_of(&registry, chosen, &name, source, hir)
+            .with_context(|| format!("render {path}"))?;
+        return Ok(done(Output::Bytes(rendered.html.into_bytes()), diagnostics));
+    }
+    if let Some(outcome) = effects {
         report(path, outcome, &mut diagnostics);
     }
-    let hir = lowered.hir;
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;
         json.push(b'\n');
-        return Ok(done(json, diagnostics));
+        return Ok(done(Output::Bytes(json), diagnostics));
     }
-    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(&bytes))]);
+    let basis = pipeline::workspace_basis([(name.as_str(), ContentHash::of(bytes))]);
     let resolved = pipeline::resolve(chosen, &name, &hir, &basis)
         .with_context(|| format!("resolve {path}"))?;
-    let source_basis = pipeline::source_basis(&name, &bytes);
-    let graph = liminal_cir::to_debug_v1(&resolved.graph, holder, source_basis);
-    let json = liminal_cir::serialize_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
+    drop(hir);
+    let source_basis = pipeline::source_basis(&name, bytes);
     diagnostics.extend(
         resolved
             .diagnostics
             .iter()
             .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
     );
-    Ok(done(json, diagnostics))
+    let graph = liminal_cir::into_debug_v1(resolved.graph, holder, source_basis);
+    liminal_cir::check_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
+    Ok(done(Output::Graph(Box::new(graph)), diagnostics))
 }
 
 #[cfg(test)]
@@ -420,6 +568,11 @@ mod tests {
         assert_eq!(positions.of(1), (1, 2), "backwards");
         assert_eq!(positions.of(8), (4, 1));
         assert_eq!(positions.of(99), (4, 4), "past the end");
+        let mut positions = Positions::new("\u{feff}ab\nc");
+        assert_eq!(positions.of(3), (1, 1), "a byte order mark is not a column");
+        assert_eq!(positions.of(4), (1, 2));
+        assert_eq!(positions.of(0), (1, 1), "inside the byte order mark");
+        assert_eq!(positions.of(6), (2, 1));
     }
 
     #[test]

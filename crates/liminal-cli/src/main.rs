@@ -8,17 +8,22 @@
 //!   Holder / Overlay / Promotion may appear (R4 §3).
 
 mod cmd;
+mod print;
 
 use std::process::ExitCode;
 
 use camino::Utf8PathBuf;
 use clap::{Parser, Subcommand};
 
+use print::note;
+
 #[derive(Parser)]
 #[command(
     name = "lim",
     version,
-    about = "Liminal workspace tool (Phase -1 toy surface)"
+    about = "A compiler for documents: reads Markdown, Org, chess (PGN, FEN), \
+             JSON, CSV and plain text into a graph, and writes HTML, a site, \
+             or text in another format"
 )]
 struct Lim {
     /// Workspace root.
@@ -31,21 +36,6 @@ struct Lim {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Interpretive Jurisdiction checker. Sound workspace: exit 0, no output.
-    Check,
-    /// Reconciliation debt: count, age, affected subjects, blockers.
-    Overlays {
-        /// Include archived (searchable) overlays.
-        #[arg(long)]
-        all: bool,
-    },
-    /// Repair records and nonterminal ILRP intents.
-    Repairs,
-    /// Format governed Markdown source files atomically through the Phase 1
-    /// formatter.
-    Fmt,
-    /// Emit one canonical Phase 1 stable debug-JSON document.
-    Expand,
     /// Compile one file through its dialect: to HTML, or show its tree,
     /// Human IR or graph, or rewrite it in its own dialect through the
     /// graph.
@@ -55,7 +45,8 @@ enum Cmd {
         /// What to write to standard output.
         #[arg(long, value_enum, default_value = "html")]
         to: Target,
-        /// Read the file as this dialect instead (see `lim dialects`).
+        /// Read the file as this dialect instead (a name or file extension
+        /// from `lim dialects`).
         #[arg(long)]
         dialect: Option<String>,
         /// Record the results in this receipts file (from an effect runner)
@@ -69,7 +60,8 @@ enum Cmd {
     Convert {
         /// The source file. Its extension picks its dialect.
         file: Utf8PathBuf,
-        /// The dialect to write (see `lim dialects`).
+        /// The dialect to write: a name or file extension from
+        /// `lim dialects`, such as `commonmark`, `md` or `pgn`.
         #[arg(long)]
         to: String,
         /// Read the file as this dialect instead.
@@ -78,7 +70,9 @@ enum Cmd {
         /// Write the output even if something is lost.
         #[arg(long)]
         accept_loss: bool,
-        /// Write the output to this file instead of standard output.
+        /// Write the output to this file instead of standard output. It may
+        /// not be the source file. An existing file keeps its permissions,
+        /// and a symbolic link is written through.
         #[arg(short = 'o', long = "output")]
         output: Option<Utf8PathBuf>,
     },
@@ -102,12 +96,39 @@ enum Cmd {
         #[command(subcommand)]
         cmd: EffectsCmd,
     },
+    /// Interpretive Jurisdiction checker. Sound workspace: exit 0, no output.
+    #[command(hide = true)]
+    Check,
+    /// Reconciliation debt: count, age, affected subjects, blockers.
+    #[command(hide = true)]
+    Overlays {
+        /// Include archived (searchable) overlays.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Repair records and nonterminal ILRP intents.
+    #[command(hide = true)]
+    Repairs,
+    /// Rewrite every .md file under the workspace into the
+    /// `#!liminal-explicit-v1` node syntax, which is no longer Markdown.
+    /// Does nothing without --write.
+    #[command(hide = true)]
+    Fmt {
+        /// Rewrite the files.
+        #[arg(long)]
+        write: bool,
+    },
+    /// Emit one canonical Phase 1 stable debug-JSON document.
+    #[command(hide = true)]
+    Expand,
     /// Repair operations.
+    #[command(hide = true)]
     Repair {
         #[command(subcommand)]
         cmd: RepairCmd,
     },
     /// Advanced Jurisdiction inspection (the internal-vocabulary ceiling).
+    #[command(hide = true)]
     Jurisdiction {
         #[command(subcommand)]
         cmd: JurisdictionCmd,
@@ -116,7 +137,9 @@ enum Cmd {
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum Target {
-    /// HTML, as the CommonMark specification renders it.
+    /// HTML rendered from the graph: a fragment, without a page around it
+    /// (`lim build` writes whole pages). Chess gets board diagrams, CSV a
+    /// table.
     Html,
     /// The syntax tree, with source byte ranges.
     Tree,
@@ -192,7 +215,7 @@ fn main() -> ExitCode {
     {
         Ok(handle) => handle.join().unwrap_or(ExitCode::from(101)),
         Err(error) => {
-            eprintln!("cannot start: {error}");
+            note(format_args!("cannot start: {error}"));
             ExitCode::from(1)
         }
     }
@@ -206,7 +229,7 @@ fn run(args: Lim) -> ExitCode {
                 match liminal_cli::check_workspace(&args.workspace) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => {
-                        eprintln!("{error}");
+                        note(error);
                         ExitCode::from(1)
                     }
                 }
@@ -218,24 +241,29 @@ fn run(args: Lim) -> ExitCode {
             cmd: JurisdictionCmd::Explain { subject },
         } => cmd::jurisdiction::explain(&args.workspace, &subject),
         Cmd::Repairs => cmd::repairs::run(&args.workspace),
-        Cmd::Fmt => match liminal_cli::format_workspace(&args.workspace) {
+        Cmd::Fmt { write: false } => {
+            note(format_args!(
+                "lim fmt rewrites every .md file under {} into the #!liminal-explicit-v1 \
+                 node syntax, which is no longer Markdown; nothing was changed. \
+                 Pass --write to rewrite them.",
+                args.workspace
+            ));
+            ExitCode::from(2)
+        }
+        Cmd::Fmt { write: true } => match liminal_cli::format_workspace(&args.workspace) {
             Ok(_) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("{error}");
+                note(error);
                 ExitCode::from(1)
             }
         },
         Cmd::Expand => match liminal_cli::expand_workspace(&args.workspace) {
             Ok(bytes) => {
                 use std::io::Write as _;
-                if std::io::stdout().write_all(&bytes).is_ok() {
-                    ExitCode::SUCCESS
-                } else {
-                    ExitCode::from(1)
-                }
+                print::result(|out| out.write_all(&bytes))
             }
             Err(error) => {
-                eprintln!("{error}");
+                note(error);
                 ExitCode::from(1)
             }
         },
@@ -252,7 +280,7 @@ fn run(args: Lim) -> ExitCode {
                 Target::Graph => liminal_cli::CompileTarget::Graph,
                 Target::Canonical => liminal_cli::CompileTarget::Canonical,
             };
-            match liminal_cli::compile_in(
+            match liminal_cli::compile_streamed(
                 &args.workspace,
                 &file,
                 target,
@@ -260,19 +288,23 @@ fn run(args: Lim) -> ExitCode {
                 receipts.as_deref(),
             ) {
                 Ok(compiled) => {
-                    use std::io::Write as _;
                     for diagnostic in &compiled.diagnostics {
-                        eprintln!("{diagnostic}");
+                        note(diagnostic);
                     }
-                    if std::io::stdout().write_all(&compiled.output).is_ok() {
-                        ExitCode::SUCCESS
+                    print::result(|out| compiled.output.write_to(out))
+                }
+                Err(error) => {
+                    note(format_args!("{error:#}"));
+                    // A canonical form refused for loss exits as a refused
+                    // conversion does.
+                    if error
+                        .downcast_ref::<liminal_cli::NoCanonicalForm>()
+                        .is_some()
+                    {
+                        ExitCode::from(2)
                     } else {
                         ExitCode::from(1)
                     }
-                }
-                Err(error) => {
-                    eprintln!("{error:#}");
-                    ExitCode::from(1)
                 }
             }
         }
@@ -299,36 +331,40 @@ fn run(args: Lim) -> ExitCode {
             match liminal_cli::build_site(&options) {
                 Ok(built) => {
                     for diagnostic in &built.diagnostics {
-                        eprintln!("{diagnostic}");
+                        note(diagnostic);
                     }
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("{error:#}");
+                    note(format_args!("{error:#}"));
                     ExitCode::from(1)
                 }
             }
         }
         Cmd::Effects { cmd } => match effects(cmd) {
             Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
+                use std::io::Write as _;
+                print::result(|out| writeln!(out, "{json}"))
             }
             Err(error) => {
-                eprintln!("{error:#}");
+                note(format_args!("{error:#}"));
                 ExitCode::from(1)
             }
         },
         Cmd::Dialects => {
-            for dialect in liminal_cli::dialects().all() {
-                println!(
-                    "{:<20} .{:<14} {}",
-                    dialect.id(),
-                    dialect.extensions().join(" ."),
-                    dialect.summary()
-                );
-            }
-            ExitCode::SUCCESS
+            use std::io::Write as _;
+            print::result(|out| {
+                for dialect in liminal_cli::dialects().all() {
+                    writeln!(
+                        out,
+                        "{:<20} .{:<14} {}",
+                        dialect.id(),
+                        dialect.extensions().join(" ."),
+                        dialect.summary()
+                    )?;
+                }
+                Ok(())
+            })
         }
         Cmd::Repair {
             cmd: RepairCmd::Undo { repair_id },
@@ -338,9 +374,10 @@ fn run(args: Lim) -> ExitCode {
 }
 
 /// `lim convert`: diagnostics, losses and the count of each kind of loss
-/// to standard error, the text to standard output or to `output` (written
-/// to a temporary file beside it, then renamed). Exit 2 when the conversion
-/// is refused for loss; nothing is written then.
+/// to standard error, the text to standard output or to `output` (see
+/// [`Output`]). Exit 2 when the conversion is refused for loss, in writing
+/// the text or already in reading the file; nothing is
+/// written then. `output` is checked before anything is read or written.
 fn convert(
     workspace: &camino::Utf8Path,
     file: &camino::Utf8Path,
@@ -350,12 +387,19 @@ fn convert(
     output: Option<&camino::Utf8Path>,
 ) -> ExitCode {
     use std::io::Write as _;
+    let target = match output.map(|path| Output::check(file, path)).transpose() {
+        Ok(target) => target,
+        Err(message) => {
+            note(message);
+            return ExitCode::from(1);
+        }
+    };
     let registry = liminal_cli::dialects();
     let converted =
         match liminal_cli::convert_in(&registry, workspace, file, to, dialect, accept_loss) {
             Ok(converted) => converted,
             Err(error) => {
-                eprintln!("{error:#}");
+                note(format_args!("{error:#}"));
                 return ExitCode::from(1);
             }
         };
@@ -365,34 +409,139 @@ fn convert(
         .chain(&converted.losses)
         .chain(&converted.summary)
     {
-        eprintln!("{line}");
+        note(line);
     }
     if converted.refused {
-        eprintln!(
-            "{file}: not converted: {} cannot carry everything in it; \
-             pass --accept-loss to convert anyway",
-            converted.to
-        );
+        let mut why = Vec::new();
+        if !converted.misread.is_empty() {
+            why.push("it was not read exactly as written".to_owned());
+        }
+        if !converted.losses.is_empty() {
+            why.push(format!("{} cannot carry everything in it", converted.to));
+        }
+        note(format_args!(
+            "{file}: not converted: {}; pass --accept-loss to convert anyway",
+            why.join(", and ")
+        ));
         return ExitCode::from(2);
     }
-    let written = match output {
-        None => std::io::stdout().write_all(&converted.output),
-        Some(path) => {
-            let temporary = Utf8PathBuf::from(format!("{path}.lim-tmp"));
-            let written = std::fs::write(&temporary, &converted.output)
-                .and_then(|()| std::fs::rename(&temporary, path));
-            if written.is_err() {
-                let _ = std::fs::remove_file(&temporary);
-            }
-            written.map_err(|error| std::io::Error::new(error.kind(), format!("{path}: {error}")))
-        }
+    let Some(target) = target else {
+        return print::result(|out| out.write_all(&converted.output));
     };
-    match written {
+    match target.write(&converted.output) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            note(error);
             ExitCode::from(1)
         }
+    }
+}
+
+/// Where `lim convert -o PATH` writes: the file `PATH` names, through any
+/// symbolic links, so a link is kept and the file it names is replaced. The
+/// text is written to a temporary file beside that file, given its
+/// permissions, then renamed onto it.
+struct Output {
+    /// `-o` as given, for messages.
+    given: Utf8PathBuf,
+    /// The file it names, links followed.
+    file: std::path::PathBuf,
+    /// The permissions of the file, if it exists.
+    permissions: Option<std::fs::Permissions>,
+}
+
+impl Output {
+    /// The output `path` for the source `source`, refused with a message if
+    /// it is the source file, however spelled or linked, if it exists and
+    /// is not a regular file, or if it may not be written.
+    fn check(source: &camino::Utf8Path, path: &camino::Utf8Path) -> Result<Self, String> {
+        let file = follow_links(path.as_std_path()).map_err(|error| format!("{path}: {error}"))?;
+        let permissions = match std::fs::metadata(&file) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("{path}: {error}")),
+            Ok(metadata) => {
+                if same_file(source.as_std_path(), &file) {
+                    return Err(format!(
+                        "{source}: -o names the input file; write the output elsewhere"
+                    ));
+                }
+                if !metadata.is_file() {
+                    return Err(format!(
+                        "{path}: not a regular file; -o replaces only a regular file"
+                    ));
+                }
+                // Opening for writing, without truncating, changes nothing.
+                if let Err(error) = std::fs::OpenOptions::new().write(true).open(&file) {
+                    return Err(if error.kind() == std::io::ErrorKind::PermissionDenied {
+                        format!("{path}: not writable; lim will not replace it")
+                    } else {
+                        format!("{path}: {error}")
+                    });
+                }
+                Some(metadata.permissions())
+            }
+        };
+        Ok(Self {
+            given: path.to_owned(),
+            file,
+            permissions,
+        })
+    }
+
+    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+        let mut name = self.file.file_name().unwrap_or_default().to_os_string();
+        name.push(".lim-tmp");
+        let temporary = self.file.with_file_name(name);
+        let written = std::fs::write(&temporary, bytes)
+            .and_then(|()| match &self.permissions {
+                Some(permissions) => std::fs::set_permissions(&temporary, permissions.clone()),
+                None => Ok(()),
+            })
+            .and_then(|()| std::fs::rename(&temporary, &self.file));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        written.map_err(|error| format!("{}: {error}", self.given))
+    }
+}
+
+/// `path` with symbolic links followed until it names something that is not
+/// a link, or does not exist. A relative link is relative to its directory.
+fn follow_links(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let mut path = path.to_path_buf();
+    // As many links as Linux follows.
+    for _ in 0..40 {
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                let target = std::fs::read_link(&path)?;
+                path = match path.parent() {
+                    Some(parent) if target.is_relative() => parent.join(target),
+                    _ => target,
+                };
+            }
+            _ => return Ok(path),
+        }
+    }
+    Err(std::io::Error::other("too many levels of symbolic links"))
+}
+
+/// Whether `a` and `b` are the same file: the same device and inode, so a
+/// hard link or a symbolic link to the file counts.
+#[cfg(unix)]
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+/// Whether `a` and `b` are the same file, by their canonical paths.
+#[cfg(not(unix))]
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
     }
 }
 
