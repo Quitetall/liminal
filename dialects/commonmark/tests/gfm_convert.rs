@@ -8,8 +8,8 @@
 //!   loss, the CommonMark text reads back, as CommonMark, to the HTML the
 //!   example renders as GFM.
 //!
-//! The number of lossless conversions each way is measured and pinned, and
-//! may never decrease.
+//! The number of lossless conversions each way was measured with the
+//! parser tracks merged and is pinned; it may never decrease.
 //!
 //! CommonMark has none of GFM's kinds, so its emitter writes tables and
 //! footnotes as raw HTML, a task's box as a raw `<input>` tag, and raw HTML
@@ -105,16 +105,16 @@ fn lossless(
 }
 
 /// Lossless CommonMark-to-GFM conversions of the 652 CommonMark examples,
-/// as measured. Those that lose something hold raw HTML that GFM's tag
-/// filter disables.
-const COMMONMARK_TO_GFM_LOSSLESS: usize = 646;
+/// measured with the parser tracks of `docs/build/gfm-plan.md` merged.
+/// The rest hold raw HTML that GFM's tag filter disables (170, 171, 172,
+/// 173, 176 and 178), or an email address GFM would link (606 and 612).
+/// Without the parser tracks, 646 convert with no loss.
+const COMMONMARK_TO_GFM_LOSSLESS: usize = 644;
 
 /// Lossless GFM-to-CommonMark conversions of the 702 GFM spec and
-/// extension examples. To be measured and pinned once the parser reads
-/// tables, task items, strike-through, autolinks and footnotes (tracks
-/// `blocks` and `inlines` of `docs/build/gfm-plan.md`); before that, 694
-/// convert losslessly, because the examples read as CommonMark does.
-const GFM_TO_COMMONMARK_LOSSLESS: usize = 694;
+/// extension examples, measured with the parser tracks merged. Without
+/// them, 694 convert with no loss, as the examples read as CommonMark does.
+const GFM_TO_COMMONMARK_LOSSLESS: usize = 660;
 
 fn commonmark_to_gfm() -> Vec<u32> {
     let examples = examples(include_str!("data/spec-0.31.2.json"));
@@ -156,12 +156,6 @@ fn commonmark_written_as_gfm_reads_back_where_nothing_is_lost() {
 fn gfm_written_as_commonmark_reads_back_where_nothing_is_lost() {
     let lossless = gfm_to_commonmark();
     eprintln!("GFM to CommonMark: {} lossless", lossless.len());
-}
-
-#[test]
-#[ignore = "needs tracks blocks, inlines and render: measure the count and pin it"]
-fn gfm_to_commonmark_lossless_count_is_pinned() {
-    let lossless = gfm_to_commonmark();
     assert!(
         lossless.len() >= GFM_TO_COMMONMARK_LOSSLESS,
         "{} lossless, fewer than {GFM_TO_COMMONMARK_LOSSLESS}",
