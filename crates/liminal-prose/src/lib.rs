@@ -10,9 +10,12 @@
 //! strikethrough, footnotes, the tag filter) as cmark-gfm 0.29.0.gfm.14
 //! renders them.
 
+pub mod footnotes;
+mod front_matter;
 mod html;
 mod tagfilter;
 
+pub use front_matter::front_matter_title;
 pub use html::{PROSE_HTML, ProseHtml};
 pub use liminal_dialect::html::{encode_uri, escape_href, escape_html};
 pub use tagfilter::{mark_tagfilter, tagfilter_block, tagfilter_inline};

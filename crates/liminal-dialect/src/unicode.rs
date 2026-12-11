@@ -60,6 +60,15 @@ pub fn is_connector_punctuation(c: char) -> bool {
     within(&tables::CONNECTOR, c)
 }
 
+/// Whether `c` is Alphabetic or in general category M, Nd or Pc: a
+/// letter, a letter number, a mark, a decimal digit or connector
+/// punctuation. These, with space and `-`, are the characters
+/// github-slugger keeps when it makes a heading's slug.
+#[must_use]
+pub fn is_word(c: char) -> bool {
+    within(&tables::WORD, c)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +93,49 @@ mod tests {
         assert!(is_connector_punctuation('_'));
         assert!(is_connector_punctuation('\u{203f}'));
         assert!(!is_connector_punctuation('-'));
+    }
+
+    #[test]
+    fn words() {
+        // Letters, letter numbers, marks, decimal digits, connector
+        // punctuation, and the circled letters that are Alphabetic.
+        for c in [
+            'a',
+            'Z',
+            '0',
+            '9',
+            '_',
+            '\u{aa}',
+            '\u{b5}',
+            '\u{e9}',
+            '\u{301}',
+            '\u{4e00}',
+            '\u{2160}',
+            '\u{24b6}',
+            '\u{1f130}',
+            '\u{203f}',
+            '\u{660}',
+        ] {
+            assert!(is_word(c), "{c:?}");
+        }
+        // Space, `-`, other punctuation, symbols, other numbers, controls.
+        for c in [
+            ' ',
+            '-',
+            '!',
+            '.',
+            '$',
+            '\u{a0}',
+            '\u{b2}',
+            '\u{bc}',
+            '\u{d7}',
+            '\u{2014}',
+            '\u{1f600}',
+            '\n',
+            '\u{200d}',
+        ] {
+            assert!(!is_word(c), "{c:?}");
+        }
     }
 
     #[test]

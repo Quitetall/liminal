@@ -4,9 +4,12 @@
 //! the schema that declares its kind. Text is escaped by the page itself.
 //! A region written in another dialect, such as a `pgn` block in Markdown,
 //! is rendered by the guest dialect's own backend.
+//!
+//! A page made [`Page::with_heading_ids`] gives its headings ids, as GitHub
+//! does: each heading's [`slug`], made unique on the page.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use liminal_cir::view::NodeRef;
 use liminal_hir::reserved;
@@ -91,6 +94,9 @@ pub struct Page<'a> {
     once: BTreeSet<&'static str>,
     depth: usize,
     unrendered: BTreeSet<String>,
+    /// With heading ids on, every id given so far, each with the number of
+    /// times a heading has asked for it as its slug and found it taken.
+    heading_ids: Option<BTreeMap<String, u32>>,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -99,6 +105,7 @@ impl std::fmt::Debug for Page<'_> {
             .field("out", &self.out.len())
             .field("links", &self.links)
             .field("depth", &self.depth)
+            .field("heading_ids", &self.heading_ids.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -179,6 +186,24 @@ pub fn encode_path(path: &str) -> String {
     out
 }
 
+/// The slug of a heading whose text is `text`, as github-slugger makes it:
+/// the text in lower case, with every character dropped but letters,
+/// marks, decimal digits, connector punctuation (such as `_`), spaces and
+/// `-`, and each space then made a `-`. So `Hello, World!` is
+/// `hello-world`, `A  b` is `a--b`, and `!!!` is empty. "Letters" are
+/// Unicode's Alphabetic characters (see [`crate::unicode::is_word`]).
+#[must_use]
+pub fn slug(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' | '-' => Some('-'),
+            c if crate::unicode::is_word(c) => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The role of a node's kind in the schema that declares it. Kinds no
 /// schema declares are content.
 pub(crate) fn role(registry: &Registry, node: NodeRef<'_>) -> Role {
@@ -249,7 +274,44 @@ impl<'a> Page<'a> {
             once: BTreeSet::new(),
             depth: 0,
             unrendered: BTreeSet::new(),
+            heading_ids: None,
         }
+    }
+
+    /// This page, with ids for its headings (see [`Page::heading_id`]).
+    #[must_use]
+    pub fn with_heading_ids(mut self) -> Self {
+        self.heading_ids = Some(BTreeMap::new());
+        self
+    }
+
+    /// Whether this page gives its headings ids.
+    #[must_use]
+    pub fn heading_ids(&self) -> bool {
+        self.heading_ids.is_some()
+    }
+
+    /// The id of the next heading of this page, whose text is `text`, or
+    /// `None` if the page gives no heading ids or the heading's [`slug`] is
+    /// empty. Ids are unique on the page, as github-slugger makes them: the
+    /// first heading with a slug gets the slug, and a later one whose slug
+    /// is taken gets `-1`, `-2` and so on after it, the first number that
+    /// gives an id not yet given. So headings `a`, `a` and `a-1` get `a`,
+    /// `a-1` and `a-1-1`.
+    pub fn heading_id(&mut self, text: &str) -> Option<String> {
+        let given = self.heading_ids.as_mut()?;
+        let slug = slug(text);
+        if slug.is_empty() {
+            return None;
+        }
+        let mut id = slug.clone();
+        while given.contains_key(&id) {
+            let count = given.entry(slug.clone()).or_insert(0);
+            *count += 1;
+            id = format!("{slug}-{count}");
+        }
+        given.insert(id.clone(), 0);
+        Some(id)
     }
 
     /// The dialects this page renders with.
@@ -391,16 +453,23 @@ fn document_schema(registry: &Registry, document: NodeRef<'_>) -> Option<&'stati
 #[must_use]
 pub fn render_document(registry: &Registry, document: NodeRef<'_>, links: Links<'_>) -> Rendered {
     let mut page = Page::new(registry, links);
+    render_into(document, &mut page);
+    page.finish()
+}
+
+/// Render a document node onto `page`, as [`render_document`] does onto a
+/// new page: for a page made in some other way, such as
+/// [`Page::with_heading_ids`].
+pub fn render_into(document: NodeRef<'_>, page: &mut Page<'_>) {
     let nodes = page.content_children(document);
-    match document_schema(registry, document) {
-        Some(schema) => schema.html.region(&nodes, &mut page),
+    match document_schema(page.registry, document) {
+        Some(schema) => schema.html.region(&nodes, page),
         None => {
             for node in nodes {
                 page.node(node);
             }
         }
     }
-    page.finish()
 }
 
 #[cfg(test)]
@@ -444,6 +513,55 @@ mod tests {
         out.clear();
         escape_href("it's", &mut out);
         assert_eq!(out, "it&#x27;s");
+    }
+
+    #[test]
+    fn slugs_are_github_sluggers() {
+        for (text, expected) in [
+            ("Hello, World!", "hello-world"),
+            ("Top section", "top-section"),
+            ("A  b", "a--b"),
+            (" a ", "-a-"),
+            ("foo-bar_baz", "foo-bar_baz"),
+            ("C++ & Rust: 2024", "c--rust-2024"),
+            ("Caf\u{e9} \u{c9}t\u{e9}", "caf\u{e9}-\u{e9}t\u{e9}"),
+            ("\u{4e2d}\u{6587} title", "\u{4e2d}\u{6587}-title"),
+            ("x\u{301}y", "x\u{301}y"),
+            ("\u{2160} \u{24b6} \u{b2} \u{bd}", "\u{2170}-\u{24d0}--"),
+            ("tab\there\nnewline", "tabherenewline"),
+            ("emoji \u{1f600} here", "emoji--here"),
+            ("\u{3a3}\u{391}\u{3a3}", "\u{3c3}\u{3b1}\u{3c2}"),
+            ("!!!", ""),
+            ("", ""),
+        ] {
+            assert_eq!(slug(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn heading_ids_are_unique_on_a_page() {
+        let registry = Registry::new();
+        let mut page = Page::new(&registry, Links::Verbatim);
+        assert!(!page.heading_ids());
+        assert_eq!(page.heading_id("A"), None);
+        let mut page = page.with_heading_ids();
+        assert!(page.heading_ids());
+        let ids: Vec<Option<String>> = ["a", "A", "a-1", "a", "!", "", "b", "a-2", "a"]
+            .into_iter()
+            .map(|text| page.heading_id(text))
+            .collect();
+        let expected = [
+            Some("a"),
+            Some("a-1"),
+            Some("a-1-1"),
+            Some("a-2"),
+            None,
+            None,
+            Some("b"),
+            Some("a-2-1"),
+            Some("a-3"),
+        ];
+        assert_eq!(ids, expected.map(|id| id.map(str::to_owned)));
     }
 
     #[test]
