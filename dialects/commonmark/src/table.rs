@@ -30,9 +30,10 @@ fn is_spacechar(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | 0x0b | 0x0c)
 }
 
-/// Whitespace that a cell's text is trimmed of.
+/// Whitespace that a cell's text is trimmed of: cmark's, which leaves out
+/// vertical tabs and form feeds.
 fn is_trimmed(b: u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+    matches!(b, b' ' | b'\t' | b'\n' | b'\r')
 }
 
 /// The end of a `|` at `at` and the space characters after it, or `at` if
@@ -252,7 +253,8 @@ mod tests {
         assert_eq!(cells("a \\| b | c"), ["a \\| b", "c"]);
         assert_eq!(cells("a \\\\| b"), ["a \\\\| b"]);
         assert_eq!(cells("`\\|` | x"), ["`\\|`", "x"]);
-        assert_eq!(cells("a\t|\x0bb\x0c|"), ["a", "b"]);
+        assert_eq!(cells("a\t|\x0bb\x0c|"), ["a", "b\x0c"]);
+        assert_eq!(cells("\x0ba \t| b\x0b"), ["\x0ba", "b\x0b"]);
         assert!(cells("").is_empty());
         assert!(cells("|").is_empty());
         assert!(cells("|  \t").is_empty());

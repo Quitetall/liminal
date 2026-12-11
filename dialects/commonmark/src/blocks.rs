@@ -158,6 +158,17 @@ struct Parser<'a> {
 /// Parse a whole document. Also returns the source offset of the first
 /// opener that was read as text because it was nested too deeply, if any.
 pub(crate) fn parse(source: &str, flavor: Flavor) -> (Node, Option<usize>) {
+    let parser = block_phase(source, flavor);
+    let mut deep = parser.deep;
+    let mut root = parser.build(0, &mut deep);
+    if parser.flavor.gfm() {
+        crate::footnote::collect(&mut root);
+    }
+    (root, deep)
+}
+
+/// Read every line of `source` into finished blocks.
+fn block_phase(source: &str, flavor: Flavor) -> Parser<'_> {
     let mut parser = Parser {
         blocks: Vec::new(),
         tip: 0,
@@ -215,12 +226,7 @@ pub(crate) fn parse(source: &str, flavor: Flavor) -> (Node, Option<usize>) {
         parser.finalize(parser.tip, parser.prev_line_end);
     }
     parser.finalize(0, source.len());
-    let mut deep = parser.deep;
-    let mut root = parser.build(0, &mut deep);
-    if parser.flavor.gfm() {
-        crate::footnote::collect(&mut root);
-    }
-    (root, deep)
+    parser
 }
 
 impl<'a> Parser<'a> {
@@ -1196,11 +1202,17 @@ impl<'a> Parser<'a> {
             BKind::FrontMatter => Kind::FrontMatter(clean(&block.content)),
             BKind::Paragraph | BKind::Heading | BKind::TableCell => {
                 // ASCII whitespace is trimmed, as cmark does; other
-                // Unicode whitespace, such as U+00A0, is content.
+                // Unicode whitespace, such as U+00A0, is content. A table
+                // cell's text is already trimmed as cmark-gfm trims it.
+                let trim: &[char] = if block.kind == BKind::TableCell {
+                    &[]
+                } else {
+                    &INLINE_TRIM
+                };
                 let raw = &block.content[block.content_start..];
-                let subject = raw.trim_start_matches(INLINE_TRIM);
+                let subject = raw.trim_start_matches(trim);
                 let lead = raw.len() - subject.len();
-                let subject = subject.trim_end_matches(INLINE_TRIM);
+                let subject = subject.trim_end_matches(trim);
                 let map = SourceMap {
                     segs: &block.segs,
                     base: block.content_start + lead,
@@ -1492,4 +1504,74 @@ fn parse_reference(text: &str, refmap: &mut RefMap) -> usize {
     }
     refmap.entry(label).or_insert((destination, title));
     end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The footnote definitions the block phase finds.
+    fn footnotes(source: &str) -> Vec<(String, String)> {
+        let mut map: Vec<(String, String)> = block_phase(source, Flavor::Gfm)
+            .footnotes
+            .into_iter()
+            .collect();
+        map.sort();
+        map
+    }
+
+    #[test]
+    fn footnote_definitions_fill_the_map_as_they_end() {
+        assert_eq!(
+            footnotes("[^Foo]: a\n[^foo]: b\n\n- [^x y]: c\n- [^\u{b}]: d\n> [^Bar]: e\n"),
+            [
+                ("BAR".to_owned(), "Bar".to_owned()),
+                ("FOO".to_owned(), "Foo".to_owned()),
+            ]
+        );
+        // The inner definition ends first, so its label is the one kept.
+        assert_eq!(
+            footnotes("[^a]: x\n    [^A]: y\n"),
+            [("A".to_owned(), "A".to_owned())]
+        );
+        assert_eq!(footnotes("[^a]: x").len(), 1);
+        assert!(
+            block_phase("[^a]: x", Flavor::CommonMark)
+                .footnotes
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn task_lines() {
+        for yes in [
+            "- [ ] a",
+            "* [x] a",
+            "+ [X] a",
+            "  - [ ]\t",
+            "1. [ ] a",
+            "1) [x] a",
+            "12 [ ] a",
+            "1\u{e9} [ ] a",
+            "-\t[ ]\x0ba",
+            "1  [ ] a",
+        ] {
+            assert!(is_task_line(yes), "{yes:?}");
+        }
+        for no in [
+            "- [ ]",
+            "-[ ] a",
+            "- [y] a",
+            "- [  ] a",
+            "> - [ ] a",
+            "- - [ ] a",
+            "1 [ ] a",
+            "1.[ ] a",
+            "a [ ] b",
+            "",
+            "1",
+        ] {
+            assert!(!is_task_line(no), "{no:?}");
+        }
+    }
 }
