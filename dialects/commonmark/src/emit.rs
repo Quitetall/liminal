@@ -264,13 +264,7 @@ fn flanking(before: Edge, after: Edge) -> (bool, bool) {
 /// close when right-flanking. Runs never touch another run of the same
 /// character. The first pass also wants an opener that cannot close and a
 /// closer that cannot open; only that pass is tried when `strict`.
-fn delimiter(
-    chars: &[char],
-    before: Edge,
-    inner: &str,
-    after: Edge,
-    strict: bool,
-) -> Option<char> {
+fn delimiter(chars: &[char], before: Edge, inner: &str, after: Edge, strict: bool) -> Option<char> {
     let first = Edge::Char(inner.chars().next()?);
     let last = Edge::Char(inner.chars().next_back()?);
     let passes: &[bool] = if strict { &[true] } else { &[true, false] };
@@ -791,8 +785,10 @@ impl Writer<'_, '_> {
             }
             FOOTNOTE_DEFINITION if gfm => self.footnote_definition(node),
             TABLE_ROW | TABLE_CELL if gfm => {
-                self.emission
-                    .lose(node, "a table row or cell outside a table is written as its text");
+                self.emission.lose(
+                    node,
+                    "a table row or cell outside a table is written as its text",
+                );
                 let children = self.emission.content_children(node);
                 self.blocks(&children, tight)
             }
@@ -1035,8 +1031,10 @@ impl Writer<'_, '_> {
             return Vec::new();
         }
         if text.len() != node.own_literal().unwrap_or("").len() {
-            self.emission
-                .lose(node, "front matter that does not end a line gains a line end");
+            self.emission.lose(
+                node,
+                "front matter that does not end a line gains a line end",
+            );
         }
         let mut lines = vec!["---".to_owned()];
         lines.extend(text.split_terminator('\n').map(str::to_owned));
@@ -1061,8 +1059,10 @@ impl Writer<'_, '_> {
         if let Some(row) = header {
             lines.push(self.row(row, columns, true));
         } else {
-            self.emission
-                .lose(node, "a table with no header row is written with an empty one");
+            self.emission.lose(
+                node,
+                "a table with no header row is written with an empty one",
+            );
             lines.push(format!("|{}", "  |".repeat(columns)));
         }
         let mut delimiters = String::from("|");
@@ -1097,8 +1097,10 @@ impl Writer<'_, '_> {
         let cells = if row.is(TABLE_ROW) {
             self.emission.content_children(row)
         } else {
-            self.emission
-                .lose(row, "a table holds something other than rows; it is written as a row");
+            self.emission.lose(
+                row,
+                "a table holds something other than rows; it is written as a row",
+            );
             vec![row]
         };
         if cells.len() > columns {
@@ -1130,8 +1132,10 @@ impl Writer<'_, '_> {
         let children = if cell.is(TABLE_CELL) {
             self.emission.content_children(cell)
         } else {
-            self.emission
-                .lose(cell, "a table row holds something other than cells; it is written as one");
+            self.emission.lose(
+                cell,
+                "a table row holds something other than cells; it is written as one",
+            );
             vec![cell]
         };
         if children.iter().any(|child| has_break(*child)) {
@@ -1335,14 +1339,15 @@ impl Writer<'_, '_> {
                 .filter(|c| matches!(c, '-' | '*' | '+'))
                 .find(|&c| {
                     previous != Some((false, c))
-                        && bodies.iter().zip(&boxes).all(|(body, task_box)| {
-                            match body.first() {
+                        && bodies
+                            .iter()
+                            .zip(&boxes)
+                            .all(|(body, task_box)| match body.first() {
                                 Some(first) if task_box.is_none() && !starts_with_space(body) => {
                                     !is_thematic(&format!("{c}{first}"))
                                 }
                                 _ => true,
-                            }
-                        })
+                            })
                 })
                 .unwrap_or('-')
         };
@@ -1444,7 +1449,10 @@ impl Writer<'_, '_> {
                 format!("a task that is `{task}` is written as unchecked"),
             );
         }
-        if self.flavor.gfm() && item.parents().any(|parent| parent.is(BLOCK_QUOTE)) {
+        if self.flavor.gfm()
+            && std::iter::successors(item.parent(), |node| node.parent())
+                .any(|ancestor| ancestor.is(BLOCK_QUOTE))
+        {
             self.emission.lose(
                 item,
                 "GFM does not read a task list item inside a block quote as a task",
@@ -1502,8 +1510,10 @@ impl Writer<'_, '_> {
     /// or for CommonMark, inline HTML that GFM's tag filter disables.
     fn as_text<'v>(&self, node: NodeRef<'v>) -> Option<&'v str> {
         node.literal().or_else(|| {
-            (!self.flavor.gfm() && node.is(HTML_INLINE) && node.bool_attr("tagfilter") == Some(true))
-                .then(|| node.own_literal().unwrap_or(""))
+            (!self.flavor.gfm()
+                && node.is(HTML_INLINE)
+                && node.bool_attr("tagfilter") == Some(true))
+            .then(|| node.own_literal().unwrap_or(""))
         })
     }
 
@@ -1614,7 +1624,8 @@ impl Writer<'_, '_> {
         let mut parsed = inlines::parse(subject, &map, &cx, &mut None);
         unnumber(&mut expected);
         unnumber(&mut parsed);
-        if paragraph_html(expected.clone(), self.flavor) == paragraph_html(parsed.clone(), self.flavor)
+        if paragraph_html(expected.clone(), self.flavor)
+            == paragraph_html(parsed.clone(), self.flavor)
         {
             return ReadBack::Same;
         }
