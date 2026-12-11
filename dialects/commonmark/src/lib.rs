@@ -26,6 +26,7 @@
 //! it always has. The bar for GFM is the vendored GFM spec and extension
 //! examples (`tests/gfm_spec.rs`); `docs/build/gfm-plan.md` is the plan.
 
+mod autolink;
 mod blocks;
 mod emit;
 mod entities;
