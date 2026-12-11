@@ -350,8 +350,8 @@ A dialect can also say that a document calls for outside work (`requests`).
   directory, and reads the GFM emitter's text back. Of the 198 Markdown files
   in this repository's `docs/`, `examples/`, `README.md` and `dialects/` (72
   of them with front matter), 196 render as cmark-gfm renders them and all
-  198 read back; the other two hold a `pgn` code block, which `lim` draws as
-  a chess board. Of the 10,766 `.md` files in a local cargo registry, 10,762
+  198 read back; the other two hold `pgn` and `fen` code blocks, which `lim`
+  draws as chess boards. Of the 10,766 `.md` files in a local cargo registry, 10,762
   render as cmark-gfm renders them and all read back. The other four are
   where `lim` follows CommonMark 0.31.2 or the specification: three have a
   raw HTML line that continues a paragraph lazily, which 0.29 does not
