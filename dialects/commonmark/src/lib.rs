@@ -35,6 +35,7 @@ mod html;
 mod inlines;
 mod lower;
 mod scan;
+mod table;
 
 use std::ops::Range;
 
