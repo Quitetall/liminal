@@ -8,8 +8,9 @@ crate. They contain material taken
 from other projects and remain under those projects' licenses. This repository
 does not relicense them under Apache-2.0.
 
-1. Three files in the CommonMark dialect: the specification's examples, and
-   two tables generated from published data.
+1. Six files in the CommonMark dialect: the CommonMark and GitHub Flavored
+   Markdown specifications' examples, and two tables generated from
+   published data.
 2. Eight corpus files used by the conformance suite.
 
 ## The CommonMark dialect (`dialects/commonmark`)
@@ -26,6 +27,33 @@ does not relicense them under Apache-2.0.
 **This file is itself licensed under CC BY-SA 4.0.** It is test data read by
 `tests/spec.rs` and is not compiled into the crate. The rest of the repository
 is unaffected.
+
+### `tests/data/gfm-spec-0.29.json`, `tests/data/gfm-extensions-0.29.json` and `tests/data/gfm-on-commonmark-0.31.2.json`
+
+- **Work:** the examples of the *GitHub Flavored Markdown Spec*, version
+  0.29-gfm (2019-04-06), by John MacFarlane and GitHub, Inc.
+  (`test/spec.txt`), and of cmark-gfm's *Extensions test* by Yuki Izumi
+  (`test/extensions.txt`); and, for the third file, the CommonMark 0.31.2
+  examples above.
+- **Source:** <https://github.com/github/cmark-gfm>, tag `0.29.0.gfm.14`,
+  commit `7fe8904ee31fa24b772ae565c4908b1394850de6`:
+  - <https://raw.githubusercontent.com/github/cmark-gfm/0.29.0.gfm.14/test/spec.txt>
+    (SHA-256 `7d8e5814befec287ac116786d81ff14e0adc9b13295b4494649e995408fd871c`)
+  - <https://raw.githubusercontent.com/github/cmark-gfm/0.29.0.gfm.14/test/extensions.txt>
+    (SHA-256 `a2a45e98be9fca95f564f927265a0f63beea6cae5369d1cf4bde44caa51b2a3a`)
+- **License:** [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/)
+  (CC BY-SA 4.0), as stated in the front matter of both files and in
+  cmark-gfm's `COPYING`.
+- **Changes:** `dialects/commonmark/tools/gfm-spec.py` extracted the
+  examples into JSON, the way upstream's `test/spec_tests.py` does (`→`
+  becomes a tab), and added to each example the extensions it needs and,
+  where it differs from the spec's text, the HTML that cmark-gfm
+  0.29.0.gfm.14 writes for it. The third file holds, for the eleven
+  CommonMark 0.31.2 examples that the GFM extensions change, cmark-gfm's
+  HTML. No example's Markdown or HTML was edited.
+
+**These files are themselves licensed under CC BY-SA 4.0.** They are test
+data read by `tests/gfm_spec.rs` and are not compiled into the crate.
 
 ### `src/entities.rs`
 
@@ -50,7 +78,8 @@ is unaffected.
 - **Changes:** the non-ASCII code points in categories P and S were collected
   into ranges by a script.
 
-These three were checked against upstream on 2026-12-03.
+The CommonMark examples and the two tables were checked against upstream on
+2026-12-03, and the GFM files on 2026-12-10.
 
 ## The BLUT cookbook (`integrations/blut-cookbook`)
 

@@ -388,6 +388,8 @@ listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
 - `dialects/commonmark/tests/data/spec-0.31.2.json`: the CommonMark
   specification's examples, by John MacFarlane, CC BY-SA 4.0.
+- `dialects/commonmark/tests/data/gfm-*.json`: the GitHub Flavored Markdown
+  specification's examples and cmark-gfm's extension examples, CC BY-SA 4.0.
 - `dialects/commonmark/src/entities.rs`: the WHATWG list of HTML entities,
   BSD 3-Clause.
 - `dialects/commonmark/src/punct.rs`: Unicode character data, Unicode License v3.
