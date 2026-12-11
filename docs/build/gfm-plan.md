@@ -33,9 +33,9 @@ Where the designs disagreed, the choice and the reason:
 2. **Footnotes are collected into a trailing `footnotes` root.** After the inline phase the parser numbers every reference in document order (counting references inside definitions where they stand, as cmark-gfm's `process_footnotes` does), moves the referenced definitions, in number order, into one `Kind::Footnotes` node appended as the last root, and drops unreferenced and duplicate definitions (as link reference definitions are dropped). The HTML backend has no end-of-document hook and no state across parts, so this is what lets a page render in parts. The cost: in a gfm tree with footnotes, the last root and its children are not in source order; the gfm span test exempts that root (its span is the hull of its children).
 3. **Numbers are attributes set at parse time**: a reference carries `label` (the definition's label as written), `number` and `occurrence`; a definition carries `label`, `number` and `references`. Rendering needs no global pass.
 4. **Tasks** are `Kind::TaskItem { checked }` in the tree, so `Kind::Item` and every CommonMark match on it stay untouched. In the graph a task is a prose `item` with `task = "checked" | "unchecked"`. A string, not a bool, because loss reporting treats `false` as absent, so an unchecked box would vanish silently; a string also leaves room for Org's `[-]`.
-5. **The tag filter is a graph attribute.** `html-block` and `html-inline` get `tagfilter = true` only where filtering changes the literal. A gfm-only pass over the Human IR sets it after lowering (the `SyntaxNode` contract gives `form()` no context, and changing `Kind::HtmlBlock` would touch every CommonMark match). `to_html_gfm` filters raw HTML in the tree renderer. `liminal_prose::tagfilter` is the one filter.
+5. **The tag filter is a graph attribute.** `html-block` and `html-inline` get `tagfilter = true` only where filtering changes the literal. A gfm-only pass over the Human IR sets it after lowering (the `SyntaxNode` contract gives `form()` no context, and changing `Kind::HtmlBlock` would touch every CommonMark match). `to_html_gfm` filters raw HTML in the tree renderer. `liminal_prose::{tagfilter_block, tagfilter_inline}` are the one filter.
 6. **Tables**: `Kind::Table { alignments }`, `Kind::TableRow { header }`, `Kind::TableCell`. Alignment lives on the table only. Rows keep the cells written; cells past the header's count are dropped and missing cells are not materialized: the renderer pads to the column count. The parser still counts padded cells to stop a table where cmark-gfm does (`0x80000`).
-7. **Front matter**: `Kind::FrontMatter(text)` as the document's first child, prose `front-matter` with `format = "yaml"` and the text between the fences (each line with its `\n`) as its literal. It is content (so emitters that cannot write it report it), renders nothing, and its `title:` is the `lim build` page title. Rule: the first line is `---` plus optional spaces or tabs; the second line exists and is not blank; a later line `---` or `...` (plus spaces or tabs) closes it; no closing line means no front matter.
+7. **Front matter**: `Kind::FrontMatter(text)` as the document's first child, prose `front-matter` with `format = "yaml"` and the text between the fences (each line with its `\n`) as its literal. It is content (so emitters that cannot write it report it), renders nothing, and its `title:` is the `lim build` page title. Rule: the first line is `---` plus optional spaces or tabs; the second line starts a YAML mapping (`key:` then a space, a tab or the line's end, the key not starting with a space, tab, `#` or `-`); a later line `---` or `...` (plus spaces or tabs) closes it; otherwise there is no front matter. The mapping rule keeps CommonMark example 96 (`---\nFoo\n---\nBar\n---`) a heading; the two designs' looser rule (any non-blank second line) broke it. All 72 front matter blocks in this repository start with `schema:` or `id:`.
 8. **Strikethrough** lowers to the existing `strike` kind. `~` flanking uses 0.31.2's classes (P and S); `~£~a` is a listed deviation from cmark-gfm.
 9. **Autolink hosts** use cmark-gfm's punctuation class (P only, Unicode 16). `liminal_dialect::unicode` holds the P, S, Cf and Pc tables, generated once; CommonMark's flanking class is P ∪ S as before.
 10. **Heading ids** only in `lim build` pages, for headings of every dialect: github-slugger's rule and duplicate handling (`a`, `a-1`, `a-1-1` stay unique); no `id` when the slug is empty. `lim compile --to html` stays without ids.
@@ -64,7 +64,7 @@ New optional attributes: `item.task` (String) and `html-block.tagfilter`, `html-
 - **Task item**: `<li><input type="checkbox" disabled="" /> ` or `<li><input type="checkbox" checked="" disabled="" /> `, then the children as for an item. In a loose item the paragraph's `cr` gives `/> \n<p>`.
 - **Strike**: `<del>…</del>`.
 - **Footnotes** (track `render`): a reference is `<sup class="footnote-ref"><a href="#fn-L" id="fnref-L[-k]" data-footnote-ref>N</a></sup>`; the section is `<section class="footnotes" data-footnotes>\n<ol>\n` … `</ol>\n</section>\n`; each definition `<li id="fn-L">\n` … `</li>\n` with back-references appended to its last paragraph, or on their own line when the last block is not a paragraph. `L` is the label through `encode_uri` and `escape_href`.
-- **Tag filter**: each `<` that starts `title textarea style xmp iframe noembed noframes script plaintext` (any case, optional `/`) followed by whitespace, `>` or `/>` becomes `&lt;`, in every raw HTML node.
+- **Tag filter**: a `<` that starts `title textarea style xmp iframe noembed noframes script plaintext` (any case, optional `/`) followed by whitespace, `>` or `/>` becomes `&lt;`. In an HTML block every such `<` is filtered, comments included; in inline HTML only the leading `<` (cmark-gfm checks an inline node as one tag), so inline `<!-- <script> -->` stays live. The round-trip design assumed comments are always filtered; track `emit`'s law L8 must use the same two rules.
 - **Front matter**: nothing.
 
 ## 6. Tracks
@@ -73,19 +73,19 @@ The foundation (`F`, this PR's first commits) lands first. Then four tracks work
 
 ### F: foundation (done in this PR)
 
-- `Flavor`, `Context`, `parse_gfm`, `to_html_gfm`, `lower_gfm`, the `Gfm` dialect (id `gfm@0.29`, no extensions, schema `prose@1`, emitter `GFM_EMITTER`) registered after CommonMark in `crates/liminal-cli/src/compile.rs`.
+- `Flavor`, the inline `Context`, `parse_gfm`, `to_html_gfm`, `lower_gfm`, and the `Gfm` dialect (id `gfm@0.29`, no extensions, schema `prose@1`, emitter `GFM_EMITTER`), registered after CommonMark in `crates/liminal-cli/src/compile.rs`. `lim dialects` shows `-` for a dialect without extensions.
 - The new `Kind` variants with doc comments, their names, outline, lowering and tree rendering; the `prose@1` kinds and attributes; `PROSE_HTML` arms. Tables, task items, strikethrough, front matter and the tag filter render completely; the footnote kinds render their children until track `render` replaces them.
-- `liminal_prose::tagfilter` and the Human IR pass that sets `tagfilter`; complete, so the tag filter examples pass now.
-- `liminal_dialect::unicode` (P, S, Cf, Pc tables, Unicode 16.0.0) replacing `dialects/commonmark/src/punct.rs`; `liminal_dialect::html::encode_uri` replacing `scan::normalize_uri`. No behaviour change.
-- Stubs with final signatures: `src/footnote.rs` (`FootnoteMap`, `footnote_key`, `collect`), `src/table.rs` (`split_row`, `unescape_pipes`), `src/front_matter.rs` (`front_matter`).
-- The gfm emitter writes as the CommonMark emitter does, under its own coverage, so every new kind and attribute is reported lost until track `emit` teaches it. The CommonMark, Org and plain-text emitters skip `front-matter`.
-- `tests/gfm_spec.rs`: the harness of section 7.
+- Complete: the tag filter (`liminal_prose::{tagfilter_block, tagfilter_inline, mark_tagfilter}`, applied by gfm lowering and `to_html_gfm`), so its examples pass now; front matter (`src/front_matter.rs`, read by `blocks::parse` for gfm).
+- `liminal_dialect::unicode` (P, S, Cf and Pc tables, Unicode 16.0.0, generated by `crates/liminal-dialect/tools/unicode-tables.py`) replaces `dialects/commonmark/src/punct.rs`; `liminal_dialect::html::encode_uri` replaces `scan::normalize_uri`. No behaviour change.
+- Stubs with final signatures: `src/footnote.rs` (`FootnoteMap`, filled by the block phase and passed to the inline phase in `Context`; `collect`, called after the inline phase). `Context.footnotes` and `Context.flavor` carry `#[expect(dead_code)]`, which fails the build once track `inlines` reads them, so it must delete them.
+- The gfm emitter writes as the CommonMark emitter does, under its own coverage, so every new kind and attribute is reported lost until track `emit` teaches it. The CommonMark, Org and plain-text emitters leave `front-matter` out.
+- `tests/gfm_spec.rs` (section 7), classified in `verification/assurance/catalog.json`. Every new test file a track adds must be classified there too, or CI's assurance check fails.
 
-### A `blocks`: tables, task items, footnote definitions, front matter
+### A `blocks`: tables, task items, footnote definitions
 
-- Owns `dialects/commonmark/src/blocks.rs`, `src/table.rs`, `src/footnote.rs`, `src/front_matter.rs`, and new test files `tests/gfm_blocks.rs`, `tests/gfm_hostile_blocks.rs`.
-- Tables (header = the paragraph's last line, `table_visited`, rows, the 65535-column and `0x80000` cell caps, `raw_pipes`), task items (placement after list item start, `[x]` anywhere), footnote definitions (start after thematic break, continuation rule, `FootnoteMap` filled at finalize), front matter, and `footnote::collect` (numbering, the trailing `footnotes` root, dropping unreferenced and duplicate definitions). References inside definitions count where they stand.
-- Must pass: `gfm_spec.rs` tests `tables`, `task_lists`; its own front matter and quirk tests; hostile inputs of the parser design (§6) for its features, at 1 MiB stack with the linear-time check of `tests/hostile.rs`.
+- Owns `dialects/commonmark/src/blocks.rs`, new `src/table.rs` (`split_row`, `unescape_pipes`, which track `emit` also uses), `src/footnote.rs`, and new test files `tests/gfm_blocks.rs`, `tests/gfm_hostile_blocks.rs`.
+- Tables (header = the paragraph's last line, `table_visited`, rows, the 65535-column and `0x80000` cell caps, `raw_pipes`), task items (placement after list item start, `[x]` anywhere), footnote definitions (start after thematic break, continuation rule, `FootnoteMap` filled at finalize, with `footnote_key` the shared label normalization), and `footnote::collect` (numbering, the trailing `footnotes` root, dropping unreferenced and duplicate definitions). References inside definitions count where they stand.
+- Must pass: `gfm_spec.rs` tests `tables`, `task_lists`; its own quirk tests; hostile inputs of the parser design (§6) for its features, at 1 MiB stack with the linear-time check of `tests/hostile.rs`.
 
 ### B `inlines`: strikethrough, autolinks, footnote references
 
@@ -96,19 +96,19 @@ The foundation (`F`, this PR's first commits) lands first. Then four tracks work
 ### C `render`: footnote HTML, heading ids, titles, CLI
 
 - Owns `dialects/commonmark/src/html.rs`, `crates/liminal-prose/src/html.rs`, new `crates/liminal-prose/src/footnotes.rs`, `crates/liminal-dialect/src/html.rs`, `crates/liminal-dialect/src/unicode.rs`, `crates/liminal-cli/src/{build.rs,main.rs,lib.rs}`, `README.md` and `dialects/org/README.md`.
-- Footnote rendering in both renderers (with `pieces` writers for `table` and `footnotes` so long ones render in parts), `Page::with_heading_ids` and `slug`, `render_into`, `front_matter_title`, `lim build --markdown commonmark|gfm`, the `lim dialects` column.
+- Footnote rendering in both renderers (with `pieces` writers for `table` and `footnotes` so long ones render in parts), `Page::with_heading_ids` and `slug`, `render_into`, `front_matter_title`, `lim build --markdown commonmark|gfm`. Front matter is already parsed, so titles need no other track.
 - Must pass: `footnotes` (needs A and B), the build tests of the graph design §10, `tests/parts.rs` with gfm sources. Existing build tests that change (`<h1 id="hello">`, `#top-section` now resolving) are rewritten here.
 
 ### D `emit`: emitters and laws
 
-- Owns `dialects/commonmark/src/emit.rs`, `dialects/org/src/emit.rs`, `dialects/plaintext/src/emit.rs`, and test files `tests/gfm_roundtrip.rs`, `tests/gfm_convert.rs`, `tests/gfm_safety.rs`, `dialects/org/tests/gfm.rs`, `dialects/plaintext/tests/gfm.rs`.
+- Owns `dialects/commonmark/src/emit.rs`, `dialects/org/src/emit.rs`, `dialects/plaintext/src/emit.rs`, `crates/liminal-dialect/src/emit.rs` (for `Emission::render_html`), and test files `tests/gfm_roundtrip.rs`, `tests/gfm_convert.rs`, `tests/gfm_safety.rs`, `dialects/org/tests/gfm.rs`, `dialects/plaintext/tests/gfm.rs`.
 - The gfm emitter (tables, tasks, `~~`, footnotes, front matter, the email and tag-filter notes, a read-back check parsed as gfm), the CommonMark fallbacks (raw HTML with notes; never a live disallowed tag), Org and plain-text handling.
 - Must pass: laws L6 (gfm round trip over every vendored example and proptests), L7 (CommonMark ↔ gfm, pinned lossless counts), L8 (no live disallowed tag through any emitter), as in the round-trip design §5.
 
 ### Order and shared edits
 
 - Merge order: F, then A and B (either order), then C, then D. Run `tools/gfm-diff.sh` (C or D adds it: cmark-gfm against `lim compile --dialect gfm` with front matter stripped, plus the round-trip and CommonMark columns) over `docs/`, `examples/`, `README.md` and `dialects/`, pin the counts, then update the docs.
-- `tests/gfm_spec.rs` is shared: each track only deletes the `#[ignore]` lines of its own tests and the matching entries of `CORE_NEEDS`.
+- `tests/gfm_spec.rs` is shared: each track only deletes the `#[ignore]` lines of its own tests. `CORE_NEEDS` and `CORE_0_31_2` change only with the vendored data.
 - A change to a `Kind` shape, `lower.rs` or `prose@1` goes in a small PR into `agent/gfm`, merged into every open track.
 - `liminal-cli` gains a dependency on `liminal-prose` in track C, for `front_matter_title`.
 
@@ -127,6 +127,7 @@ Every vendored example runs through `to_html_gfm(&parse_gfm(md))` and through th
 | `autolinks` | spec 621–631, extensions 19–21, core 610 614 616 619 620, CommonMark 602 606 608 611 612 | `track inlines` |
 | `interop` | extensions 26 27 | `track inlines` (and blocks) |
 | `footnotes` | extensions 23–25 | `track render` |
-| `spans`, `truncated_and_spliced` | all gfm examples | now |
+| `sections_match_the_data` | the section lists above against the vendored files | now |
+| `every_span_is_inside_its_parent_and_in_order`, `truncated_and_spliced_examples_parse_lower_and_render` | every example of all three files, cut and spliced (four splices per third character; the graph must render what the tree renders) | now |
 
 `core_examples` asserts that the examples where gfm and cmark-gfm differ are exactly `CORE_0_31_2`, and that each renders 0.31.2's HTML instead, so the list cannot grow silently. The section lists are asserted against the vendored data, so a regenerated file that moves an example fails loudly.
