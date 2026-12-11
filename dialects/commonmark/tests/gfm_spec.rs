@@ -461,13 +461,11 @@ fn task_lists() {
 }
 
 #[test]
-#[ignore = "track inlines"]
 fn strikethrough() {
     run_section(&STRIKETHROUGH);
 }
 
 #[test]
-#[ignore = "track inlines"]
 fn autolinks() {
     run_section(&AUTOLINKS);
 }
