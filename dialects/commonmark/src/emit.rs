@@ -409,13 +409,19 @@ fn is_thematic(line: &str) -> bool {
 
 /// Whether a paragraph line that is not its first could start a block, so
 /// it must be indented to read as a continuation. Text never can, because
-/// its punctuation is escaped; raw HTML and delimiters might.
-fn needs_indent(line: &str) -> bool {
+/// its punctuation is escaped; raw HTML and delimiters might. In GFM, a
+/// line starting with `|` or `:` might be a table's delimiter row, which
+/// would make the line before it a header, and one starting with `[^` a
+/// footnote definition, which can interrupt a paragraph. An indented line
+/// is neither.
+fn needs_indent(line: &str, flavor: Flavor) -> bool {
     let bytes = line.as_bytes();
     match bytes.first() {
         Some(
             b' ' | b'\t' | b'#' | b'>' | b'`' | b'~' | b'<' | b'=' | b'-' | b'+' | b'*' | b'_',
         ) => true,
+        Some(b'|' | b':') => flavor.gfm(),
+        Some(b'[') => flavor.gfm() && line.starts_with("[^"),
         Some(c) if c.is_ascii_digit() => {
             let digits = bytes.iter().take_while(|c| c.is_ascii_digit()).count();
             matches!(bytes.get(digits), Some(b'.' | b')'))
@@ -833,7 +839,7 @@ impl Writer<'_, '_> {
             // form feed away.
             return vec!["\u{c}".to_owned()];
         }
-        Self::continuation_lines(&text)
+        Self::continuation_lines(&text, self.flavor)
     }
 
     /// Split a paragraph's inline text into lines, indenting continuation
@@ -844,7 +850,7 @@ impl Writer<'_, '_> {
     /// it is a paragraph continuation instead. Every link is written inline
     /// and every bracket in text is escaped, so the definition is never
     /// used.
-    fn continuation_lines(text: &str) -> Vec<String> {
+    fn continuation_lines(text: &str, flavor: Flavor) -> Vec<String> {
         let mut lines = Vec::new();
         if text.starts_with('<') {
             let first = text.split('\n').next().unwrap_or("");
@@ -854,7 +860,7 @@ impl Writer<'_, '_> {
         }
         let after_definition = !lines.is_empty();
         lines.extend(text.split('\n').enumerate().map(|(index, line)| {
-            if (index > 0 || after_definition) && needs_indent(line) {
+            if (index > 0 || after_definition) && needs_indent(line, flavor) {
                 format!("    {line}")
             } else {
                 line.to_owned()
@@ -883,7 +889,7 @@ impl Writer<'_, '_> {
             };
         }
         if clamped <= 2 {
-            let mut lines = Self::continuation_lines(&text);
+            let mut lines = Self::continuation_lines(&text, self.flavor);
             lines.push(if clamped == 1 { "===" } else { "---" }.to_owned());
             return lines;
         }

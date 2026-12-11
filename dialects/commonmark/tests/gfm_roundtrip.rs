@@ -890,3 +890,19 @@ proptest! {
         }
     }
 }
+
+/// A line of raw HTML that could be a table's delimiter row stays in its
+/// paragraph when written back, even where the source held it as a lazy
+/// line or kept it from being one with a header of another width.
+#[test]
+fn raw_html_lines_that_could_be_a_delimiter_row_stay_in_their_paragraph() {
+    let registry = registry();
+    for source in [
+        "x | y <!--\n:--\n-->\n",
+        "> Note <!-- draft\n|---|\n-->\n",
+        "> a <!--\n| b |\n|---|\n-->\n",
+    ] {
+        let found = problems(&registry, source);
+        assert!(found.is_empty(), "{source:?}\n{}", found.join("\n"));
+    }
+}

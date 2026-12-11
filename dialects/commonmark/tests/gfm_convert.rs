@@ -488,3 +488,27 @@ fn front_matter_is_left_out_of_commonmark() {
         notes(&losses)
     );
 }
+
+/// Raw HTML can hold a line that GFM would read as a block of its own: a
+/// table's delimiter row, which makes the line before it a header, or a
+/// footnote definition, which can interrupt a paragraph. CommonMark has
+/// neither, so such a line, written to GFM, must stay in its paragraph.
+#[test]
+fn raw_html_lines_that_gfm_reads_as_blocks_stay_in_their_paragraph() {
+    let registry = registry();
+    for source in [
+        "Totals are below. <!-- old table:\n| a | b |\n|---|---|\n| 1 | 2 |\n-->\n",
+        "See the notes. <!--\n[^1]: TODO cite this\n-->\n",
+        "x | y <!--\n:--\n-->\n",
+        "> Note <!-- draft\n|---|\n-->\n",
+        "- a <!--\n  [^n]: x\n  :-: | --\n  -->\n",
+    ] {
+        let (text, losses) = convert_text(&registry, &CommonMark, &Gfm, source);
+        assert!(losses.is_empty(), "{source:?}: {:?}", notes(&losses));
+        assert_eq!(
+            html(&registry, &Gfm, &text),
+            html(&registry, &CommonMark, source),
+            "{source:?} written as {text:?}"
+        );
+    }
+}
