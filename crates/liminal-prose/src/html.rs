@@ -154,7 +154,7 @@ impl TableWriter {
 impl Pieces for TableWriter {
     fn piece(&mut self, node: NodeRef<'_>, page: &mut Page<'_>) -> bool {
         self.start(node, page);
-        let align = self.align.take().unwrap_or_default();
+        let align = self.align.as_deref().unwrap_or_default();
         for row in page.content_children(node) {
             if !row.is(TABLE_ROW) {
                 page.node(row);
@@ -186,7 +186,6 @@ impl Pieces for TableWriter {
                 page.out.push_str("</thead>");
             }
         }
-        self.align = Some(align);
         true
     }
 
