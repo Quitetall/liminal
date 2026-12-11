@@ -32,9 +32,9 @@ use std::fmt::Write as _;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK,
-    HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK,
-    UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HEADING,
+    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG,
+    THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::inline::{
@@ -200,7 +200,18 @@ fn is_inline(node: NodeRef<'_>) -> bool {
                 | HTML_INLINE
                 | STRIKE
                 | UNDERLINE
+                | FOOTNOTE_REFERENCE
         )
+}
+
+/// The text a footnote reference is written as: its number in brackets,
+/// as HTML shows it. Org's own footnotes are text in this subset, so the
+/// coverage check reports the reference lost.
+fn footnote_mark(node: NodeRef<'_>) -> String {
+    match node.int_attr("number") {
+        Some(number) => format!("[{number}]"),
+        None => format!("[{}]", node.str_attr("label").unwrap_or("")),
+    }
 }
 
 fn ascii(c: char) -> Option<u8> {
@@ -896,6 +907,7 @@ impl<'v> Writer<'_, '_> {
                 }
                 IMAGE => text(toks, &alt_text(node)),
                 HTML_INLINE => text(toks, node.own_literal().unwrap_or("")),
+                FOOTNOTE_REFERENCE => text(toks, &footnote_mark(node)),
                 _ => {
                     let children = self.out.content_children(node);
                     self.inline(&children, link, heading, toks, lost);
@@ -935,6 +947,7 @@ impl<'v> Writer<'_, '_> {
                 }
                 IMAGE => push_text(out, &alt_text(node)),
                 HTML_INLINE => push_text(out, node.own_literal().unwrap_or("")),
+                FOOTNOTE_REFERENCE => push_text(out, &footnote_mark(node)),
                 _ => self.events(&children(), out),
             }
         }
