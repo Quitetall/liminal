@@ -7,7 +7,7 @@
 //!
 //! References to defined labels are tested in `src/inlines.rs` against a
 //! hand-filled footnote map, and through whole documents in `gfm_spec.rs`
-//! (`footnotes`).
+//! (`footnotes`) and here, for labels that hold NUL.
 
 use liminal_commonmark::{Gfm, Kind, Node};
 use liminal_dialect::schema::check;
@@ -48,6 +48,30 @@ const STRIKETHROUGH: &[(&str, &str)] = &[
 ];
 
 const WWW: &[(&str, &str)] = &[
+    // An underscore in the last two labels keeps a host from linking,
+    // unless it has more than 10 dots: cmark-gfm then skips the rule, its
+    // fix for advisory GHSA-29g3-96g3-jg6c. The scan stops before the
+    // subject's last byte, so a dot there does not count.
+    (
+        "www.a.a.a.a.a.a.a.a.a.b_c.d_e\n",
+        "<p><a href=\"http://www.a.a.a.a.a.a.a.a.a.b_c.d_e\">www.a.a.a.a.a.a.a.a.a.b_c.d_e</a></p>\n",
+    ),
+    (
+        "www.1.2.3.4.5.6.7.8.9.0_.com\n",
+        "<p><a href=\"http://www.1.2.3.4.5.6.7.8.9.0_.com\">www.1.2.3.4.5.6.7.8.9.0_.com</a></p>\n",
+    ),
+    (
+        "x www.a.a.a.a.a.a.a.a.a._._ y\n",
+        "<p>x <a href=\"http://www.a.a.a.a.a.a.a.a.a\">www.a.a.a.a.a.a.a.a.a</a>.<em>.</em> y</p>\n",
+    ),
+    (
+        "www.a.a.a.a.a.a.a.a.b_c.d_e\n",
+        "<p>www.a.a.a.a.a.a.a.a.b_c.d_e</p>\n",
+    ),
+    (
+        "www.a.a.a.a.a.a.a.a.a.a_.\n",
+        "<p>www.a.a.a.a.a.a.a.a.a.a_.</p>\n",
+    ),
     ("www..\n", "<p><a href=\"http://www\">www</a>..</p>\n"),
     ("www.x\n", "<p><a href=\"http://www.x\">www.x</a></p>\n"),
     (
@@ -117,6 +141,15 @@ const WWW: &[(&str, &str)] = &[
 ];
 
 const URLS: &[(&str, &str)] = &[
+    ("http://a.b_c.d_e\n", "<p>http://a.b_c.d_e</p>\n"),
+    (
+        "http://a.a.a.a.a.a.a.a.a.b_c.d_e\n",
+        "<p>http://a.a.a.a.a.a.a.a.a.b_c.d_e</p>\n",
+    ),
+    (
+        "http://a.a.a.a.a.a.a.a.a.a.b_c.d_e\n",
+        "<p><a href=\"http://a.a.a.a.a.a.a.a.a.a.b_c.d_e\">http://a.a.a.a.a.a.a.a.a.a.b_c.d_e</a></p>\n",
+    ),
     (
         "HTTP://X.COM\n",
         "<p><a href=\"HTTP://X.COM\">HTTP://X.COM</a></p>\n",
@@ -272,6 +305,25 @@ const UNKNOWN_FOOTNOTES: &[(&str, &str)] = &[
     ("~~[^a~~]\n", "<p>~~[^a~~]</p>\n"),
 ];
 
+/// References to labels the document defines, where cmark-gfm reads NUL
+/// as U+FFFD on both sides, so that they match.
+const DEFINED_FOOTNOTES: &[(&str, &str)] = &[
+    (
+        "x[^a\0b]\n\n[^a\0b]: long hidden note\n",
+        "<p>x<sup class=\"footnote-ref\"><a href=\"#fn-a%EF%BF%BDb\" id=\"fnref-a%EF%BF%BDb\" data-footnote-ref>1</a></sup></p>\n\
+         <section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a%EF%BF%BDb\">\n\
+         <p>long hidden note <a href=\"#fnref-a%EF%BF%BDb\" class=\"footnote-backref\" data-footnote-backref \
+         data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">\u{21a9}</a></p>\n</li>\n</ol>\n</section>\n",
+    ),
+    (
+        "x[^\u{fffd}]\n\n[^\0]: y\n",
+        "<p>x<sup class=\"footnote-ref\"><a href=\"#fn-%EF%BF%BD\" id=\"fnref-%EF%BF%BD\" data-footnote-ref>1</a></sup></p>\n\
+         <section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-%EF%BF%BD\">\n\
+         <p>y <a href=\"#fnref-%EF%BF%BD\" class=\"footnote-backref\" data-footnote-backref \
+         data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">\u{21a9}</a></p>\n</li>\n</ol>\n</section>\n",
+    ),
+];
+
 /// Brackets as cmark-gfm reads them: one flag marks link openers
 /// inactive after a link, and any new link opener clears it, so a link can
 /// hold a link, and a `[^` before a link can close as a reference (an
@@ -358,6 +410,11 @@ fn email_autolinks() {
 #[test]
 fn unknown_footnote_references() {
     run("footnote reference", UNKNOWN_FOOTNOTES);
+}
+
+#[test]
+fn defined_footnote_references() {
+    run("footnote reference", DEFINED_FOOTNOTES);
 }
 
 #[test]

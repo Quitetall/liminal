@@ -826,7 +826,9 @@ impl Parser<'_> {
         let label = if bracket_after {
             None
         } else {
-            footnote_key(&self.s[start + 2..close_at])
+            // The block phase reads a definition's NUL as U+FFFD, and so
+            // does cmark-gfm on both sides.
+            footnote_key(&without_nul(&self.s[start + 2..close_at]))
                 .and_then(|key| self.footnotes.get(&key))
                 .cloned()
         };

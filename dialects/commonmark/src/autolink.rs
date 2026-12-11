@@ -52,6 +52,10 @@ fn is_host_char(s: &str, at: usize) -> bool {
     }
 }
 
+/// The most dots a host name may have for an underscore in its last two
+/// labels to keep it from linking.
+const MAX_UNDERSCORE_DOTS: usize = 10;
+
 /// One scan of a host name, as cmark-gfm's `check_domain` reads it: from
 /// the byte after `start` up to `stop`, where it ended, with the dots and
 /// underscores it passed.
@@ -112,7 +116,9 @@ impl DomainScan {
 
     /// What `check_domain` returns for a host name starting at `from`,
     /// which this scan passed: its length, or 0 if an underscore is in one
-    /// of its last two labels, or (unless `allow_short`) it has no dot.
+    /// of its last two labels and it has at most 10 dots, or (unless
+    /// `allow_short`) it has no dot. Past 10 dots cmark-gfm skips the
+    /// underscore rule, its fix for advisory GHSA-29g3-96g3-jg6c.
     fn length_from(&self, from: usize, allow_short: bool) -> usize {
         let first = self.dots.partition_point(|&d| d <= from);
         let dots = &self.dots[first..];
@@ -131,7 +137,8 @@ impl DomainScan {
                 underscores_in(*last..self.stop),
             ),
         };
-        if last_two > 0 || after > 0 || (!allow_short && dots.is_empty()) {
+        let underscore = (last_two > 0 || after > 0) && dots.len() <= MAX_UNDERSCORE_DOTS;
+        if underscore || (!allow_short && dots.is_empty()) {
             0
         } else {
             self.stop - from
