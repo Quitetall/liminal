@@ -988,7 +988,8 @@ impl Writer<'_, '_> {
         self.emission.lose(
             node,
             "GFM's tag filter disables the tag this HTML starts with; CommonMark has none, \
-             so the HTML is written as text, which shows the tags as GFM does",
+             so the HTML is written as text, which shows the disabled tags as GFM does, \
+             but its other tags and character references as written too",
         );
         let mut line = String::new();
         escape_text(html.trim_end_matches('\n'), true, true, &mut line);
@@ -1000,16 +1001,16 @@ impl Writer<'_, '_> {
     /// GFM's tag filter so that no disallowed tag is live in it.
     fn raw_block(&mut self, node: NodeRef<'_>) -> Vec<String> {
         let what = match node.kind() {
-            TABLE => "a table",
-            TABLE_ROW => "a table row",
-            TABLE_CELL => "a table cell",
-            FOOTNOTES => "the footnotes",
-            _ => "a footnote",
+            TABLE => "a table is",
+            TABLE_ROW => "a table row is",
+            TABLE_CELL => "a table cell is",
+            FOOTNOTES => "the footnotes are",
+            _ => "a footnote is",
         };
         let html = self.emission.render_html(node);
         let filtered = tagfilter_block(&html);
         let (lines, changed) = raw_lines(&filtered);
-        let mut message = format!("{what} is written as raw HTML, which reads back as html-block");
+        let mut message = format!("{what} written as raw HTML, which reads back as html-block");
         if matches!(filtered, Cow::Owned(_)) {
             message.push_str("; tags GFM's tag filter disables are written starting with `&lt;`");
         }

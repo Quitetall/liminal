@@ -407,8 +407,7 @@ fn footnotes_are_written_to_commonmark_as_raw_html() {
         notes(&losses)
     );
     assert!(
-        has_note(&losses, "the footnotes is written as raw HTML")
-            || has_note(&losses, "the footnotes are written as raw HTML"),
+        has_note(&losses, "the footnotes are written as raw HTML"),
         "{:?}",
         notes(&losses)
     );
@@ -473,6 +472,33 @@ fn html_the_tag_filter_disables_stays_disabled_in_commonmark() {
             assert!(has_note(&losses, note), "{source:?}: {:?}", notes(&losses));
         }
     }
+}
+
+/// An HTML block GFM's tag filter would no longer open is written to
+/// CommonMark as text, all of it: the note says so, for the tags GFM keeps
+/// and the character references it renders show as written too.
+#[test]
+fn an_html_block_written_as_text_says_what_shows() {
+    let registry = registry();
+    let source = "<script>\n<b>bold</b> &amp; more\n</script>\n";
+    let (text, losses) = convert_text(&registry, &Gfm, &CommonMark, source);
+    // GFM shows `<b>` as bold and `&amp;` as `&`; CommonMark shows both
+    // as written.
+    let page = html(&registry, &CommonMark, &text);
+    assert!(
+        page.contains("&lt;b&gt;bold&lt;/b&gt; &amp;amp; more"),
+        "{text:?} renders {page:?}"
+    );
+    let notes = notes(&losses);
+    assert!(
+        notes.iter().any(|note| note.contains("the HTML is written as text")
+            && note.contains("other tags and character references")),
+        "{notes:?}"
+    );
+    assert!(
+        !notes.iter().any(|note| note.contains("shows the tags as GFM does")),
+        "{notes:?}"
+    );
 }
 
 #[test]
