@@ -594,3 +594,54 @@ fn messages_for_a_linked_out_and_a_missing_root() {
     let error = build_err(&dir.join("s/a.md"), &dir.join("o"));
     assert!(error.ends_with("a.md is not a directory"), "{error}");
 }
+
+/// Finding 53: a guest dialect's diagnostic for an embedded region is
+/// listed at the host page's line and column.
+#[test]
+fn diagnostics_of_an_embedded_region_are_listed() {
+    let root = scratch("embedded-src");
+    std::fs::write(
+        root.join("g.md"),
+        "# Game\n\n```pgn\n1. e4 e5 2. Ke3 *\n```\n",
+    )
+    .unwrap();
+    let out = scratch("embedded-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:4:13: `Ke3` is not legal in this position; \
+             the moves after it in this line are not checked",
+            root.join("g.md")
+        )]
+    );
+}
+
+/// Finding 80: `lim build` adds its links in one pass. It used to add each
+/// with `add_relation`, which moves every relation after the new one, so n
+/// links cost O(n m). This counts those moves rather than timing the build,
+/// which a busy machine makes unreliable.
+#[test]
+fn links_are_added_without_moving_the_other_relations() {
+    const LINKS: usize = 500;
+    let root = scratch("many-links");
+    std::fs::write(root.join("g.md"), "# G\n").unwrap();
+    std::fs::write(
+        root.join("f.md"),
+        format!("# T\n\n{}", "word *x* [l](g.md) ".repeat(LINKS)),
+    )
+    .unwrap();
+    let before = liminal_cir::workspace::relations_moved();
+    let built = build(&root, &root.with_extension("out"));
+    let moved = liminal_cir::workspace::relations_moved() - before;
+    let view = GraphView::new(&built.graph).unwrap();
+    let links = view
+        .relations()
+        .filter(|relation| relation.kind() == reserved::LINKS_TO)
+        .count();
+    assert_eq!(links, LINKS);
+    assert!(
+        moved < LINKS as u64,
+        "{moved} relations moved for {LINKS} links"
+    );
+}

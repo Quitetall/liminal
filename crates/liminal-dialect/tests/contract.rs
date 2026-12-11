@@ -21,6 +21,8 @@ struct Block {
     text: String,
     embed: Option<String>,
     link: Option<String>,
+    /// Where the text starts in the source: `(0, offset)`.
+    lines: Vec<(usize, usize)>,
 }
 
 impl SyntaxNode for Block {
@@ -59,7 +61,7 @@ impl SyntaxNode for Block {
         Some(Embedded {
             name: self.embed.as_deref()?,
             text: &self.text,
-            lines: &[],
+            lines: &self.lines,
         })
     }
 }
@@ -71,8 +73,19 @@ impl Parsed for ToyDocument {
         String::new()
     }
 
+    /// A block whose text starts with `!` is wrong.
     fn diagnostics(&self) -> Vec<Diagnostic> {
-        Vec::new()
+        self.0
+            .iter()
+            .filter(|block| block.text.starts_with('!') && block.embed.is_none())
+            .map(|block| {
+                let start = block.lines[0].1;
+                Diagnostic {
+                    range: start..start + block.text.len(),
+                    message: format!("{} is wrong", block.text),
+                }
+            })
+            .collect()
     }
 
     fn lower(
@@ -99,11 +112,13 @@ fn parse_toy(source: &str) -> Vec<Block> {
         } else {
             (None, None, text)
         };
+        let starts = at + (line.trim_end().len() - text.len());
         blocks.push(Block {
             span: at..at + line.len(),
             text: text.to_owned(),
             embed,
             link,
+            lines: vec![(0, starts)],
         });
         at += line.len();
     }
@@ -267,6 +282,7 @@ impl Dialect for Nest {
             text: source.to_owned(),
             embed: Some("nest".to_owned()),
             link: None,
+            lines: vec![(0, 0)],
         }]))
     }
 }
@@ -331,6 +347,29 @@ fn embedding_stops_at_the_depth_limit() {
         items_named(&lowered.hir, "toy.block").len(),
         1 + liminal_dialect::limits::MAX_EMBED_DEPTH
     );
+}
+
+/// A guest's diagnostics are the host's, at host offsets, however deep the
+/// region is nested; regions past the depth limit report nothing.
+#[test]
+fn guest_diagnostics_are_mapped_to_the_host() {
+    let registry = registry();
+    let text = "one\n>toy !bad\n>toy >toy !deep\n!host\n";
+    let lowered = pipeline::lower(&registry, &Toy, "a.toy", text, None).unwrap();
+    let found: Vec<(&str, &str)> = lowered
+        .diagnostics
+        .iter()
+        .map(|d| (&text[d.range.clone()], d.message.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("!bad", "!bad is wrong"),
+            ("!deep", "!deep is wrong"),
+            ("!host", "!host is wrong"),
+        ]
+    );
+    assert_eq!(lowered.parsed.diagnostics().len(), 1, "the host's own");
 }
 
 #[test]

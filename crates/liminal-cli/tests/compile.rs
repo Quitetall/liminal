@@ -624,3 +624,50 @@ fn a_file_that_is_not_utf8_is_refused_plainly() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Finding 53: what a guest dialect finds wrong in an embedded region is
+/// reported at the host file's line and column, by every output and by
+/// `lim convert`. The host carries the region's text as written, so a
+/// guest's diagnostic does not refuse the host's canonical form.
+#[test]
+fn diagnostics_of_an_embedded_region_are_reported_in_the_host() {
+    let game = "1. e4 e5 2. Ke3 *\n";
+    let org = format!("* Game\n#+BEGIN_SRC pgn\n{game}#+END_SRC\n");
+    let md = format!("# Game\n\n```pgn\n{game}```\n");
+    let dir = scratch(
+        "embedded-diagnostics",
+        &[
+            ("g.org", org.as_bytes()),
+            ("g.md", md.as_bytes()),
+            ("g.pgn", game.as_bytes()),
+        ],
+    );
+    let illegal = "`Ke3` is not legal in this position; \
+                   the moves after it in this line are not checked\n";
+    for (file, at) in [("g.org", "g.org:3:13"), ("g.md", "g.md:4:13")] {
+        for target in ["html", "tree", "hir", "graph", "canonical"] {
+            let output = lim_in(&dir, &["compile", file, "--to", target]);
+            assert_eq!(output.status.code(), Some(0), "{file} {target}");
+            assert!(!output.stdout.is_empty(), "{file} {target}");
+            assert_eq!(
+                stderr(&output),
+                format!("{at}: {illegal}"),
+                "{file} {target}"
+            );
+        }
+        for to in ["org", "commonmark"] {
+            let output = lim_in(&dir, &["convert", file, "--to", to]);
+            assert_eq!(output.status.code(), Some(0), "{file} {to}");
+            assert_eq!(stderr(&output), format!("{at}: {illegal}"), "{file} {to}");
+        }
+    }
+    let output = lim_in(&dir, &["compile", "g.pgn"]);
+    assert_eq!(stderr(&output), format!("g.pgn:1:13: {illegal}"));
+    let output = lim_in(&dir, &["compile", "g.pgn", "--to", "canonical"]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "the guest's own file is refused"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

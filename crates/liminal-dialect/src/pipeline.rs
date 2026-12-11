@@ -141,7 +141,9 @@ pub struct Lowered {
     pub parsed: Box<dyn Parsed>,
     /// Its Human IR.
     pub hir: HirDocument,
-    /// Problems the dialect found while parsing.
+    /// Problems found while parsing, in source order: the dialect's own
+    /// and those the dialects of its embedded regions found there, at host
+    /// ranges. `parsed.diagnostics()` gives the dialect's own alone.
     pub diagnostics: Vec<Diagnostic>,
     /// What was done with the receipts, if receipts were given.
     pub effects: Option<Attached>,
@@ -182,12 +184,20 @@ pub fn lower(
     text: &str,
     receipts: Option<(&[Request], &[Receipt])>,
 ) -> Result<Lowered, HirError> {
-    let parsed = dialect.parse(text);
-    let diagnostics = parsed.diagnostics();
+    lower_parsed(registry, dialect.parse(text), name, text, receipts)
+}
+
+/// As [`lower`], for `text` already parsed as `parsed`.
+pub fn lower_parsed(
+    registry: &Registry,
+    parsed: Box<dyn Parsed>,
+    name: &str,
+    text: &str,
+    receipts: Option<(&[Request], &[Receipt])>,
+) -> Result<Lowered, HirError> {
     let basis = source_basis(name, text.as_bytes());
-    let mut hir = parsed.lower(basis, text.len() as u64, &|inner, body, basis| {
-        registry.lower_embedded(inner, body, basis)
-    })?;
+    let (mut hir, embedded) = registry.lower_document(&*parsed, basis, text.len() as u64)?;
+    let diagnostics = crate::in_source_order(parsed.diagnostics(), embedded);
     let effects =
         receipts.map(|(requests, receipts)| liminal_effect::attach(&mut hir, requests, receipts));
     Ok(Lowered {
@@ -250,9 +260,25 @@ pub fn html_with(
     text: &str,
     receipts: Option<(&[Request], &[Receipt])>,
 ) -> Result<Rendered, PipelineError> {
-    let lowered = lower(registry, dialect, name, text, receipts).map_err(PipelineError::Lower)?;
+    let Lowered { parsed, hir, .. } =
+        lower(registry, dialect, name, text, receipts).map_err(PipelineError::Lower)?;
+    drop(parsed);
+    html_of(registry, dialect, name, text, hir)
+}
+
+/// HTML for `hir`, the Human IR of the source `text` called `name`, through
+/// its graph, with link destinations as written. The Human IR is dropped
+/// once the graph is made.
+pub fn html_of(
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    name: &str,
+    text: &str,
+    hir: HirDocument,
+) -> Result<Rendered, PipelineError> {
     let basis = workspace_basis([(name, ContentHash::of(text.as_bytes()))]);
-    let resolved = resolve(dialect, name, &lowered.hir, &basis).map_err(PipelineError::Resolve)?;
+    let resolved = resolve(dialect, name, &hir, &basis).map_err(PipelineError::Resolve)?;
+    drop(hir);
     let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
     let rendered = view.documents().next().map_or_else(
         || crate::html::Page::new(registry, Links::Verbatim).finish(),

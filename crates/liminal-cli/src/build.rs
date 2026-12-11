@@ -40,7 +40,7 @@ use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, NodeId, PathId, SourceId};
 
-use crate::compile::dialects;
+use crate::compile::{Positions, describe, dialects};
 
 /// The file that marks a directory as one `lim build` wrote, and so one it
 /// may clear.
@@ -197,23 +197,34 @@ fn walk(root: &Utf8Path, skip: Option<&str>, diagnostics: &mut Vec<String>) -> R
     Ok(files)
 }
 
-/// `path:line:column` for byte `at` of `text`. A leading byte order mark is
-/// not a column.
-#[allow(clippy::naive_bytecount)]
-fn position(path: &Utf8Path, text: &str, at: usize) -> String {
-    let start = liminal_dialect::text_start(text);
-    let at = at.min(text.len()).max(start);
-    let before = &text.as_bytes()[start..at];
-    let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
-    let line_start = before
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(0, |n| n + 1);
-    let column = String::from_utf8_lossy(&before[line_start..])
-        .chars()
-        .count()
-        + 1;
-    format!("{path}:{line}:{column}")
+/// `path:line:column` of byte offsets in the sources, under `root`. A
+/// leading byte order mark is not a column. A source is read once for a
+/// run of its offsets in order, not once per offset.
+struct Places<'s> {
+    root: &'s Utf8Path,
+    sources: &'s [Source],
+    current: Option<(usize, Positions<'s>)>,
+}
+
+impl<'s> Places<'s> {
+    fn new(root: &'s Utf8Path, sources: &'s [Source]) -> Self {
+        Self {
+            root,
+            sources,
+            current: None,
+        }
+    }
+
+    /// Where byte `at` of the source at index `page` is.
+    fn of(&mut self, page: usize, at: usize) -> String {
+        let source = &self.sources[page];
+        let positions = match &mut self.current {
+            Some((current, positions)) if *current == page => positions,
+            current => &mut current.insert((page, Positions::new(&source.text))).1,
+        };
+        let (line, column) = positions.of(at);
+        format!("{}:{line}:{column}", self.root.join(&source.name))
+    }
 }
 
 /// Whether a link destination starts with a URI scheme, such as `https:`.
@@ -656,12 +667,9 @@ fn resolve_page(
         answered,
     )
     .with_context(|| format!("lower {display}"))?;
+    let mut positions = Positions::new(&source.text);
     for diagnostic in &lowered.diagnostics {
-        diagnostics.push(format!(
-            "{}: {}",
-            position(&display, &source.text, diagnostic.range.start),
-            diagnostic.message
-        ));
+        diagnostics.push(describe(&display, &mut positions, diagnostic));
     }
     if let Some(outcome) = lowered.effects {
         for (count, what) in [
@@ -986,13 +994,14 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     };
     let mut broken = Vec::new();
     let mut fragments = Vec::new();
+    let mut links_to = Vec::new();
     for outcome in links {
         match outcome {
             LinkOutcome::To {
                 link,
                 target,
                 provenance,
-            } => workspace::add_relation(&mut graph, reserved::LINKS_TO, link, target, provenance),
+            } => links_to.push((link, target, provenance)),
             LinkOutcome::Broken {
                 page,
                 at,
@@ -1006,12 +1015,13 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             } => fragments.push((page, at, target, fragment)),
         }
     }
+    workspace::add_relations(&mut graph, reserved::LINKS_TO, links_to);
     broken.sort();
+    let mut places = Places::new(root, &sources);
     for (page, at, destination) in broken {
-        let source = &sources[page];
         diagnostics.push(format!(
             "{}: broken local link to {destination}",
-            position(&root.join(&source.name), &source.text, at)
+            places.of(page, at)
         ));
     }
 
@@ -1093,10 +1103,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         if ids[target].contains(&decoded) || ids[target].contains(&fragment) {
             continue;
         }
-        let source = &sources[page];
         diagnostics.push(format!(
             "{}: link fragment #{fragment} matches nothing in {}",
-            position(&root.join(&source.name), &source.text, at),
+            places.of(page, at),
             sources[target].page
         ));
     }

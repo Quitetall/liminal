@@ -9,7 +9,8 @@ mod source;
 
 pub use build::{BuildOptions, Built, build_site};
 pub use compile::{
-    CompileTarget, Compiled, NoCanonicalForm, compile_file, compile_file_with, compile_in, dialects,
+    CompileTarget, Compiled, NoCanonicalForm, Output, Streamed, compile_file, compile_file_with,
+    compile_in, compile_streamed, dialects,
 };
 pub use convert::{Converted, convert_file, convert_in};
 pub use effects::{requests_for, run_directly};
