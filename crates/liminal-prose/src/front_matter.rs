@@ -3,7 +3,8 @@
 //! Front matter is YAML, and Liminal reads no YAML beyond this: the value
 //! of a `title` key at the top level of the mapping, when it is a string
 //! written plain, in quotes or as a block scalar. Anything else, such as a
-//! list, a mapping, an alias or a tagged value, is not a title.
+//! list, a mapping, an alias, a tagged value or null (`~` or `null`), is
+//! not a title.
 
 use liminal_dialect::view::NodeRef;
 
@@ -58,6 +59,10 @@ fn yaml_title(yaml: &str) -> Option<String> {
             {
                 text.push(' ');
                 text.push_str(strip_comment(line).trim());
+            }
+            // YAML's null, written plain, is no title.
+            if matches!(text.trim(), "~" | "null" | "Null" | "NULL") {
+                return None;
             }
             text
         }
@@ -180,6 +185,16 @@ mod tests {
             ("title: \"over\n  two lines\"\n", Some("over two lines")),
             ("\"title\": Q\n", Some("Q")),
             ("title:\n", None),
+            // YAML's null is no title; a quoted one is the string.
+            ("title: ~\n", None),
+            ("title: null\n", None),
+            ("title: Null # a comment\n", None),
+            ("title: NULL\n", None),
+            ("title: \"null\"\n", Some("null")),
+            ("title: '~'\n", Some("~")),
+            ("title: ~ x\n", Some("~ x")),
+            ("title: nullable\n", Some("nullable")),
+            ("title: null\n  more\n", Some("null more")),
             ("title: ''\n", None),
             ("title: [a, b]\n", None),
             ("title: {a: b}\n", None),
