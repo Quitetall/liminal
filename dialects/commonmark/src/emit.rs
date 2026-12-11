@@ -1,4 +1,5 @@
-//! The CommonMark emitter: writes a `prose@1` graph as CommonMark text.
+//! The CommonMark and GFM emitters: write a `prose@1` graph as
+//! `commonmark@0.31.2` or `gfm@0.29` text.
 //!
 //! The text is written so that it reads back to the same HTML, not to
 //! resemble any source it came from. Every ASCII punctuation character in
@@ -9,19 +10,45 @@
 //! Text that is lost on the way through the graph (reference definitions,
 //! the choice between `*` and `_`, entities and escapes, and the like) is
 //! not written back, because the graph never held it.
+//!
+//! GFM text also carries GFM's kinds. Front matter comes first. A table is
+//! written with a pipe at each end of every row and a delimiter row after
+//! the header; a `|` in a cell is written `\|`. A task item has `[ ]` or
+//! `[x]` after its marker, strike-through is `~~`, a footnote reference is
+//! `[^label]`, and the footnote definitions come at the end, where the
+//! graph has them. Each paragraph, heading and table cell is read back as
+//! GFM. Escaped punctuation keeps text from reading as a `www.` or URL
+//! autolink, but GFM finds email addresses in text whatever is escaped, so
+//! such text is reported. So is raw HTML that GFM's tag filter would
+//! change, and footnotes that would read back with other numbers.
+//!
+//! CommonMark has none of GFM's kinds. Its emitter writes a table, the
+//! footnotes and each footnote reference as the raw HTML the prose backend
+//! renders, and a task item's box as a raw `<input>` tag, and reports each
+//! as lost in those words, as it does strike-through. Raw HTML that GFM's
+//! tag filter disables is never written live: an HTML block keeps the
+//! filter's `&lt;`, or is written as text, and inline HTML is written as
+//! text.
 
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap};
+
+use liminal_dialect::HirValue;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK,
-    HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK,
-    UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES,
+    FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH,
+    SOFT_BREAK, STRIKE, STRONG, TABLE, TABLE_CELL, TABLE_ROW, THEMATIC_BREAK, UNDERLINE,
 };
+use liminal_prose::{tagfilter_block, tagfilter_inline};
 
 use crate::blocks::{html_block_closes, html_block_opens};
 use crate::footnote::FootnoteMap;
 use crate::inlines::{self, RefMap, SourceMap};
-use crate::scan::{escape_href, escape_html, is_punct, is_unicode_ws, normalize_uri};
+use crate::scan::{
+    escape_href, escape_html, is_punct, is_unicode_ws, normalize_label, normalize_uri,
+};
 use crate::{Flavor, Kind, Node};
 
 /// The text kind of the pipeline.
@@ -38,12 +65,8 @@ pub struct CommonMarkEmitter;
 /// it.
 pub static EMITTER: CommonMarkEmitter = CommonMarkEmitter;
 
-/// Writes `prose@1` documents as `gfm@0.29` text.
-///
-/// For now it writes what [`CommonMarkEmitter`] writes, which GFM reads
-/// back the same in almost every case, and carries no more than it: GFM's
-/// tables, task items, footnotes, front matter and tag filter are reported
-/// lost. Track `emit` of `docs/build/gfm-plan.md` teaches it GFM.
+/// Writes `prose@1` documents as `gfm@0.29` text: CommonMark, with GFM's
+/// tables, task items, strike-through, footnotes and front matter.
 #[derive(Debug)]
 pub struct GfmEmitter;
 
@@ -59,97 +82,111 @@ static COVERAGE: Coverage = Coverage {
 
 static GFM_COVERAGE: Coverage = Coverage {
     dialect: "gfm@0.29",
-    kinds: COVERED,
+    kinds: GFM_COVERED,
 };
 
-/// What CommonMark text carries.
-const COVERED: &[Covered] = &[
-    Covered {
-        kind: LITERAL,
-        attributes: &[],
-    },
-    Covered {
-        kind: HEADING,
-        attributes: &["level"],
-    },
-    Covered {
-        kind: PARAGRAPH,
-        attributes: &[],
-    },
-    Covered {
-        kind: LIST,
-        attributes: &["ordered", "tight", "start", "marker"],
-    },
-    Covered {
-        kind: ITEM,
-        attributes: &[],
-    },
-    Covered {
-        kind: BLOCK_QUOTE,
-        attributes: &[],
-    },
-    Covered {
-        kind: THEMATIC_BREAK,
-        attributes: &[],
-    },
-    Covered {
-        kind: CODE_BLOCK,
-        attributes: &["info", "fenced"],
-    },
-    Covered {
-        kind: HTML_BLOCK,
-        attributes: &[],
-    },
-    Covered {
-        kind: SOFT_BREAK,
-        attributes: &[],
-    },
-    Covered {
-        kind: HARD_BREAK,
-        attributes: &[],
-    },
-    Covered {
-        kind: CODE,
-        attributes: &[],
-    },
-    Covered {
-        kind: EMPH,
-        attributes: &[],
-    },
-    Covered {
-        kind: STRONG,
-        attributes: &[],
-    },
-    Covered {
-        kind: LINK,
-        attributes: LINK_ATTRIBUTES,
-    },
-    Covered {
-        kind: IMAGE,
-        attributes: LINK_ATTRIBUTES,
-    },
-    Covered {
-        kind: HTML_INLINE,
-        attributes: &[],
-    },
-    // CommonMark has no strike-through or underline. They are written
-    // as raw HTML, and the emitter reports each as lost in those words.
-    Covered {
-        kind: STRIKE,
-        attributes: &[],
-    },
-    Covered {
-        kind: UNDERLINE,
-        attributes: &[],
-    },
+const fn covered(kind: &'static str, attributes: &'static [&'static str]) -> Covered {
+    Covered { kind, attributes }
+}
+
+/// What GFM text carries. Front matter is last, so that [`COVERED`] can
+/// leave it out.
+const GFM_COVERED: &[Covered] = &[
+    covered(LITERAL, &[]),
+    covered(HEADING, &["level"]),
+    covered(PARAGRAPH, &[]),
+    covered(LIST, &["ordered", "tight", "start", "marker"]),
+    covered(ITEM, &["task"]),
+    covered(BLOCK_QUOTE, &[]),
+    covered(THEMATIC_BREAK, &[]),
+    covered(CODE_BLOCK, &["info", "fenced"]),
+    covered(HTML_BLOCK, &["tagfilter"]),
+    covered(SOFT_BREAK, &[]),
+    covered(HARD_BREAK, &[]),
+    covered(CODE, &[]),
+    covered(EMPH, &[]),
+    covered(STRONG, &[]),
+    covered(LINK, LINK_ATTRIBUTES),
+    covered(IMAGE, LINK_ATTRIBUTES),
+    covered(HTML_INLINE, &["tagfilter"]),
+    covered(STRIKE, &[]),
+    // Neither dialect has underline, and CommonMark has none of the kinds
+    // after it. The emitters write them as raw HTML and report each as
+    // lost in those words; CommonMark does so for strike-through, a task
+    // item's box and GFM's tag filter too.
+    covered(UNDERLINE, &[]),
+    covered(TABLE, &["align"]),
+    covered(TABLE_ROW, &["header"]),
+    covered(TABLE_CELL, &[]),
+    covered(FOOTNOTE_REFERENCE, &["label", "number", "occurrence"]),
+    covered(FOOTNOTE_DEFINITION, &["label", "number", "references"]),
+    covered(FOOTNOTES, &[]),
+    covered(FRONT_MATTER, &["format"]),
 ];
 
-/// Write `document` as CommonMark. Front matter, which only GFM reads, is
-/// left out; coverage reports it.
-fn emit_commonmark(document: NodeRef<'_>, out: &mut Emission<'_>) {
+/// What CommonMark text carries: as GFM, less front matter, which it
+/// leaves out.
+const COVERED: &[Covered] = match GFM_COVERED.split_last() {
+    Some((_, rest)) => rest,
+    None => &[],
+};
+
+/// A task item's box as cmark-gfm renders it, for CommonMark.
+const UNCHECKED_BOX: &str = "<input type=\"checkbox\" disabled=\"\" />";
+const CHECKED_BOX: &str = "<input type=\"checkbox\" checked=\"\" disabled=\"\" />";
+
+const TAG_FILTER_NOTE: &str =
+    "GFM's tag filter disables a tag in this HTML, so it reads back shown as text";
+
+const EMAIL_NOTE: &str = "GFM reads an email address in this text as a link, \
+                          whatever is escaped, so it reads back as one";
+
+const LABEL_NOTE: &str = "GFM cannot write this footnote label: it must not be empty, \
+                          hold spaces, controls or brackets, or end with `\\`";
+
+/// Write `document` as CommonMark or GFM. CommonMark leaves front matter
+/// out; coverage reports it. GFM writes the first front matter first.
+fn emit_markdown(document: NodeRef<'_>, out: &mut Emission<'_>, flavor: Flavor) {
     let mut children = out.content_children(document);
+    let mut writer = Writer {
+        emission: &mut *out,
+        flavor,
+        task_box: None,
+    };
+    let mut lines = Vec::new();
+    if flavor.gfm() {
+        let mut front = children.iter().filter(|node| node.is(FRONT_MATTER));
+        if let Some(first) = front.next() {
+            lines = writer.front_matter(*first);
+        }
+        for extra in front {
+            writer.emission.lose(
+                *extra,
+                "GFM reads front matter only at the start of the text; only the first is written",
+            );
+        }
+    }
     children.retain(|node| !node.is(FRONT_MATTER));
-    let lines = Writer { emission: out }.blocks(&children, false);
+    // GFM numbers footnotes by their references and renders them at the
+    // end wherever they are defined. So the definitions, written at the
+    // end, can go before an HTML block that has no end and would read
+    // them in.
+    if flavor.gfm()
+        && let [.., html, footnotes] = children.as_mut_slice()
+        && footnotes.is(FOOTNOTES)
+        && html.is(HTML_BLOCK)
+        && writer.ends_open(*html)
+    {
+        std::mem::swap(html, footnotes);
+    }
+    let body = writer.blocks(&children, false);
+    if flavor.gfm() {
+        writer.check_footnotes(&children);
+    }
+    if !lines.is_empty() && !body.is_empty() {
+        lines.push(String::new());
+    }
+    lines.extend(body);
     for line in lines {
         out.text.push_str(&line);
         out.text.push('\n');
@@ -162,7 +199,7 @@ impl Emitter for CommonMarkEmitter {
     }
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
-        emit_commonmark(document, out);
+        emit_markdown(document, out, Flavor::CommonMark);
     }
 }
 
@@ -172,7 +209,7 @@ impl Emitter for GfmEmitter {
     }
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
-        emit_commonmark(document, out);
+        emit_markdown(document, out, Flavor::Gfm);
     }
 }
 
@@ -191,7 +228,13 @@ fn is_inline(node: NodeRef<'_>) -> bool {
                 | HTML_INLINE
                 | STRIKE
                 | UNDERLINE
+                | FOOTNOTE_REFERENCE
         )
+}
+
+/// Whether `node` starts with a paragraph: it is inline, or a paragraph.
+fn is_paragraph(node: NodeRef<'_>) -> bool {
+    is_inline(node) || node.is(PARAGRAPH)
 }
 
 /// One side of an inline construct: a known character, or punctuation that
@@ -226,30 +269,32 @@ fn flanking(before: Edge, after: Edge) -> (bool, bool) {
     (left, right)
 }
 
-/// A delimiter character for emphasis around `inner`, between `before` and
-/// `after`, `*` before `_`, such that the opener can open and the closer can
-/// close. Runs never touch another run of the same character. The first pass
-/// also wants an opener that cannot close and a closer that cannot open; only
-/// that pass is tried when `strict`.
-fn delimiter(before: Edge, inner: &str, after: Edge, strict: bool) -> Option<char> {
+/// A delimiter character from `chars` for emphasis or strike-through
+/// around `inner`, between `before` and `after`, in that order of
+/// preference, such that the opener can open and the closer can close.
+/// `_` has its own rule; `*` and GFM's `~` open when left-flanking and
+/// close when right-flanking. Runs never touch another run of the same
+/// character. The first pass also wants an opener that cannot close and a
+/// closer that cannot open; only that pass is tried when `strict`.
+fn delimiter(chars: &[char], before: Edge, inner: &str, after: Edge, strict: bool) -> Option<char> {
     let first = Edge::Char(inner.chars().next()?);
     let last = Edge::Char(inner.chars().next_back()?);
     let passes: &[bool] = if strict { &[true] } else { &[true, false] };
     for &strict in passes {
-        for c in ['*', '_'] {
+        for &c in chars {
             let same = Edge::Char(c);
             if [before, first, last, after].contains(&same) {
                 continue;
             }
             let (open_left, open_right) = flanking(before, first);
             let (close_left, close_right) = flanking(last, after);
-            let (can_open, can_close) = if c == '*' {
-                (open_left, close_right)
-            } else {
+            let (can_open, can_close) = if c == '_' {
                 (
                     open_left && (!open_right || before.is_punct()),
                     close_right && (!close_left || after.is_punct()),
                 )
+            } else {
+                (open_left, close_right)
             };
             let unambiguous = !open_right && !close_left;
             if can_open && can_close && (unambiguous || !strict) {
@@ -271,7 +316,8 @@ enum Style {
     /// As `Stars`, but only delimiters that can do one thing (open or
     /// close); emphasis that would need others is written as raw tags.
     Strict,
-    /// Raw `<em>` and `<strong>` tags throughout.
+    /// Raw `<em>` and `<strong>` tags throughout. GFM's strike-through
+    /// keeps `~~` where it can do one thing.
     Raw,
 }
 
@@ -284,11 +330,22 @@ struct Context {
     after: Edge,
     /// The run is a whole paragraph or heading, so it starts and ends lines.
     block: bool,
-    /// Line breaks are written as spaces (an ATX heading).
+    /// Line breaks are written as spaces (an ATX heading, a table cell).
     single_line: bool,
     /// The run is inside a link's text, where links cannot be written.
     in_link: bool,
     style: Style,
+}
+
+/// How text written for a paragraph reads back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadBack {
+    /// As the same inline content.
+    Same,
+    /// The same but for email addresses GFM makes links of.
+    Emails,
+    /// Otherwise.
+    Different,
 }
 
 /// Escape `text` for CommonMark: ASCII punctuation is backslash-escaped,
@@ -369,6 +426,55 @@ fn needs_indent(line: &str) -> bool {
     }
 }
 
+/// Whether `line`, written as the first line of a list item's content,
+/// starts a GFM task item of a list nested in it. Text never writes `[`
+/// unescaped, so a box after a list marker is one the emitter wrote.
+fn starts_task(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let marker = match bytes.first() {
+        Some(b'-' | b'+' | b'*') => 1,
+        Some(c) if c.is_ascii_digit() => {
+            let digits = bytes.iter().take_while(|c| c.is_ascii_digit()).count();
+            if !matches!(bytes.get(digits), Some(b'.' | b')')) {
+                return false;
+            }
+            digits + 1
+        }
+        _ => return false,
+    };
+    let rest = &line[marker..];
+    let after = rest.trim_start_matches([' ', '\t']);
+    after.len() < rest.len() && ["[ ]", "[x]", "[X]"].iter().any(|b| after.starts_with(b))
+}
+
+/// Whether `line`, written right after a GFM table in a tight list item,
+/// starts a block of its own. Any other line is read as a row of the
+/// table.
+fn starts_block(line: &str) -> bool {
+    crate::parse(line)
+        .children
+        .first()
+        .is_some_and(|block| block.kind != Kind::Paragraph)
+}
+
+/// Whether GFM can write `label` as a footnote's: written raw between `[^`
+/// and `]`, it must not be empty, hold whitespace, controls or brackets, or
+/// end with a backslash that would escape the closing bracket.
+fn footnote_label_ok(label: &str) -> bool {
+    !label.is_empty()
+        && label.len() < 1000
+        && !label.ends_with('\\')
+        && !label
+            .chars()
+            .any(|c| c.is_ascii_whitespace() || c.is_control() || matches!(c, '[' | ']'))
+}
+
+/// The key footnote labels are matched by: case-folded, with whitespace
+/// collapsed, as link labels are.
+fn footnote_key(label: &str) -> String {
+    normalize_label(&format!("[{label}]"))
+}
+
 /// The longest run of `c` in `text`.
 fn longest_run(text: &str, c: char) -> usize {
     let mut longest = 0;
@@ -384,110 +490,130 @@ fn longest_run(text: &str, c: char) -> usize {
     longest
 }
 
-/// A graph's inline nodes as a syntax tree, so that the HTML they render to
-/// can be compared with that of the text written for them.
-fn tree(nodes: &[NodeRef<'_>], out: &mut Vec<Node>) {
-    let leaf = |kind: Kind| Node {
-        kind,
-        span: 0..0,
-        children: Vec::new(),
+/// The lines of raw HTML written as one HTML block. A blank line would end
+/// the block, so a blank line's line ending is written into the next line
+/// as `&#10;`, and a carriage return, which would end a line, as `&#13;`;
+/// a browser shows both as before. Returns whether either was needed.
+fn raw_lines(html: &str) -> (Vec<String>, bool) {
+    let mut lines = Vec::new();
+    let mut changed = false;
+    let mut pending = String::new();
+    let html = html.trim_end_matches('\n');
+    let html = if html.contains('\r') {
+        changed = true;
+        Cow::Owned(html.replace('\r', "&#13;"))
+    } else {
+        Cow::Borrowed(html)
     };
-    for &node in nodes {
-        if let Some(text) = node.literal() {
-            if let Some(Node {
-                kind: Kind::Text(previous),
-                ..
-            }) = out.last_mut()
-            {
-                previous.push_str(text);
-            } else {
-                out.push(leaf(Kind::Text(text.to_owned())));
-            }
-            continue;
+    for line in html.split('\n') {
+        if line.trim_matches([' ', '\t']).is_empty() {
+            pending.push_str(line);
+            pending.push_str("&#10;");
+            changed = true;
+        } else {
+            lines.push(format!("{pending}{line}"));
+            pending.clear();
         }
-        let children: Vec<NodeRef<'_>> = node.children().collect();
-        let literal = || node.own_literal().unwrap_or("").to_owned();
-        let link = |name: &str| node.str_attr(name).unwrap_or("").to_owned();
-        let kind = match node.kind() {
-            SOFT_BREAK => Kind::SoftBreak,
-            HARD_BREAK => Kind::HardBreak,
-            CODE => Kind::Code(literal()),
-            HTML_INLINE => Kind::HtmlInline(literal()),
-            EMPH => Kind::Emph,
-            STRONG => Kind::Strong,
-            LINK => Kind::Link {
-                destination: link("destination"),
-                title: link("title"),
-            },
-            IMAGE => Kind::Image {
-                destination: link("destination"),
-                title: link("title"),
-            },
-            STRIKE | UNDERLINE => {
-                let tag = if node.is(STRIKE) { "del" } else { "u" };
-                out.push(leaf(Kind::HtmlInline(format!("<{tag}>"))));
-                tree(&children, out);
-                out.push(leaf(Kind::HtmlInline(format!("</{tag}>"))));
-                continue;
-            }
-            _ => {
-                tree(&children, out);
-                continue;
-            }
-        };
-        let mut inner = Vec::new();
-        if !matches!(kind, Kind::Code(_) | Kind::HtmlInline(_)) {
-            tree(&children, &mut inner);
+    }
+    if !pending.is_empty() {
+        lines.push(pending);
+    }
+    (lines, changed)
+}
+
+/// Set the numbers of footnote references to 0: the inline phase does not
+/// number them, so text read back is compared without them.
+fn unnumber(nodes: &mut [Node]) {
+    for node in nodes {
+        if let Kind::FootnoteReference {
+            number, occurrence, ..
+        } = &mut node.kind
+        {
+            *number = 0;
+            *occurrence = 0;
         }
-        out.push(Node {
-            kind,
-            span: 0..0,
-            children: inner,
-        });
+        unnumber(&mut node.children);
     }
 }
 
-/// The HTML of a paragraph holding `inlines`.
-fn paragraph_html(inlines: Vec<Node>) -> String {
+/// The labels of the footnote references in `nodes`, in a map for the
+/// inline phase.
+fn footnote_labels(nodes: &[Node], map: &mut FootnoteMap) {
+    for node in nodes {
+        if let Kind::FootnoteReference { label, .. } = &node.kind {
+            map.insert(footnote_key(label), label.clone());
+        }
+        footnote_labels(&node.children, map);
+    }
+}
+
+/// `nodes` with every `mailto:` link replaced by its text.
+fn without_mailto(nodes: Vec<Node>) -> Vec<Node> {
+    let mut out = Vec::with_capacity(nodes.len());
+    for mut node in nodes {
+        node.children = without_mailto(std::mem::take(&mut node.children));
+        if matches!(&node.kind, Kind::Link { destination, .. } if destination.starts_with("mailto:"))
+        {
+            out.extend(node.children);
+        } else {
+            out.push(node);
+        }
+    }
+    out
+}
+
+/// The HTML of a paragraph holding `inlines`, as `flavor` renders it.
+fn paragraph_html(inlines: Vec<Node>, flavor: Flavor) -> String {
     let paragraph = Node {
         kind: Kind::Paragraph,
         span: 0..0,
         children: inlines,
     };
-    crate::to_html(&Node {
+    let document = Node {
         kind: Kind::Document,
         span: 0..0,
         children: vec![paragraph],
-    })
+    };
+    if flavor.gfm() {
+        crate::to_html_gfm(&document)
+    } else {
+        crate::to_html(&document)
+    }
 }
 
-/// Whether `written`, read back as a paragraph's text, renders as `nodes`
-/// do. The block phase strips each line's leading spaces and tabs and the
-/// ends of the whole text before the inline phase sees it.
-fn reads_back(nodes: &[NodeRef<'_>], written: &str) -> bool {
-    let mut expected = Vec::new();
-    tree(nodes, &mut expected);
-    let subject: Vec<&str> = written
-        .split('\n')
-        .map(|line| line.trim_start_matches([' ', '\t']))
-        .collect();
-    let subject = subject.join("\n");
-    let subject = subject.trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
-    let map = SourceMap {
-        segs: &[(0, 0)],
-        base: 0,
-    };
-    let cx = inlines::Context {
-        refmap: &RefMap::new(),
-        footnotes: &FootnoteMap::new(),
-        flavor: Flavor::CommonMark,
-    };
-    let parsed = inlines::parse(subject, &map, &cx, &mut None);
-    paragraph_html(expected) == paragraph_html(parsed)
+/// The values of a table's `align` attribute, `none` where a value is not
+/// a string.
+fn alignments(table: NodeRef<'_>) -> Vec<&str> {
+    match table.attr("align") {
+        Some(HirValue::List(values)) => values
+            .iter()
+            .map(|value| match value {
+                HirValue::String(name) => name.as_str(),
+                _ => "none",
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `node` or anything in it is a line break.
+fn has_break(node: NodeRef<'_>) -> bool {
+    let mut stack = vec![node];
+    while let Some(node) = stack.pop() {
+        if node.is(SOFT_BREAK) || node.is(HARD_BREAK) {
+            return true;
+        }
+        stack.extend(node.children());
+    }
+    false
 }
 
 struct Writer<'e, 'a> {
     emission: &'e mut Emission<'a>,
+    flavor: Flavor,
+    /// A task item's box, written by CommonMark as raw HTML at the start of
+    /// the next paragraph: the item's first.
+    task_box: Option<&'static str>,
 }
 
 impl Writer<'_, '_> {
@@ -498,6 +624,10 @@ impl Writer<'_, '_> {
     /// A block whose first line is indented (raw HTML can be) must not be
     /// read as a continuation of a list just before it, so that list's items
     /// are indented further than the block.
+    ///
+    /// In a tight list, a block right after a GFM table that would be read
+    /// as a row of it, or anything right after raw HTML written for a
+    /// table or footnotes, has a blank line before it.
     fn blocks(&mut self, nodes: &[NodeRef<'_>], tight: bool) -> Vec<String> {
         // Each block, or run of inline nodes, as a range of `nodes`.
         let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
@@ -519,6 +649,8 @@ impl Writer<'_, '_> {
         let mut previous_list = None;
         let mut previous_open = false;
         let mut previous_paragraph = false;
+        let mut previous_absorbs = None;
+        let mut previous_unclosed = None;
         for index in 0..groups.len() {
             let group = groups[index].clone();
             let lines = if is_list(&group) {
@@ -551,14 +683,47 @@ impl Writer<'_, '_> {
             if lines.is_empty() {
                 continue;
             }
+            if let Some(html) = previous_unclosed.take() {
+                self.emission.lose(
+                    html,
+                    "this HTML block has no end, so what is written after it reads back inside it",
+                );
+            }
             if !out.is_empty() && !tight && !previous_open {
+                out.push(String::new());
+            } else if let Some(absorber) = previous_absorbs
+                && !(self.flavor.gfm() && starts_block(&lines[0]))
+            {
+                self.emission.lose(
+                    absorber,
+                    "a blank line is written after this in its tight list item, \
+                     so that what follows is not read into it, which makes the list loose",
+                );
                 out.push(String::new());
             }
             out.extend(lines);
-            previous_open = group.len() == 1 && self.ends_open(nodes[group.start]);
-            previous_paragraph = is_inline(nodes[group.start]) || nodes[group.start].is(PARAGRAPH);
+            let node = nodes[group.start];
+            previous_open = group.len() == 1 && self.ends_open(node);
+            previous_paragraph = is_inline(node) || node.is(PARAGRAPH);
+            previous_absorbs = (tight && group.len() == 1 && self.absorbs(node)).then_some(node);
+            previous_unclosed =
+                (group.len() == 1 && node.is(HTML_BLOCK) && self.ends_open(node)).then_some(node);
         }
         out
+    }
+
+    /// Whether lines written right after `node` are read into it: a GFM
+    /// table reads a paragraph as a row, and the HTML block CommonMark
+    /// writes for a table or footnotes reads everything up to a blank line.
+    fn absorbs(&self, node: NodeRef<'_>) -> bool {
+        if self.flavor.gfm() {
+            node.is(TABLE)
+        } else {
+            matches!(
+                node.kind(),
+                TABLE | TABLE_ROW | TABLE_CELL | FOOTNOTES | FOOTNOTE_DEFINITION
+            )
+        }
     }
 
     /// Whether `node` ends inside an HTML block that only its container's
@@ -598,6 +763,7 @@ impl Writer<'_, '_> {
         if is_inline(node) {
             return self.paragraph(node, &nodes[group]);
         }
+        let gfm = self.flavor.gfm();
         match node.kind() {
             PARAGRAPH => {
                 let children = self.emission.content_children(node);
@@ -626,6 +792,30 @@ impl Writer<'_, '_> {
                 }
             }
             LIST => self.list(node, None, 0, false).0,
+            TABLE if gfm => self.table(node),
+            FOOTNOTES if gfm => {
+                let mut lines = Vec::new();
+                for definition in self.emission.content_children(node) {
+                    let written = self.footnote_definition(definition);
+                    if !lines.is_empty() && !written.is_empty() {
+                        lines.push(String::new());
+                    }
+                    lines.extend(written);
+                }
+                lines
+            }
+            FOOTNOTE_DEFINITION if gfm => self.footnote_definition(node),
+            TABLE_ROW | TABLE_CELL if gfm => {
+                self.emission.lose(
+                    node,
+                    "a table row or cell outside a table is written as its text",
+                );
+                let children = self.emission.content_children(node);
+                self.blocks(&children, tight)
+            }
+            TABLE | TABLE_ROW | TABLE_CELL | FOOTNOTES | FOOTNOTE_DEFINITION => {
+                self.raw_block(node)
+            }
             _ => {
                 let children = self.emission.content_children(node);
                 self.blocks(&children, tight)
@@ -633,9 +823,16 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Write inline nodes as a paragraph.
+    /// Write inline nodes as a paragraph, after the box of the task item
+    /// it starts, if CommonMark writes one.
     fn paragraph(&mut self, owner: NodeRef<'_>, nodes: &[NodeRef<'_>]) -> Vec<String> {
-        let text = self.inline_text(owner, nodes, false);
+        let mut text = self.inline_text(owner, nodes, false, true);
+        if let Some(task_box) = self.task_box.take() {
+            // GFM writes a space after the box; at the end of the line, a
+            // space would be trimmed, so it is written as a reference.
+            let space = if text.is_empty() { "&#32;" } else { " " };
+            text = format!("{task_box}{space}{text}");
+        }
         if text.is_empty() {
             // A paragraph with no text: a line holding only a form feed is
             // not blank, so it opens a paragraph, and the reader trims the
@@ -682,7 +879,7 @@ impl Writer<'_, '_> {
             );
         }
         let children = self.emission.content_children(node);
-        let text = self.inline_text(node, &children, false);
+        let text = self.inline_text(node, &children, false, true);
         if !text.contains('\n') {
             let hashes = "#".repeat(usize::try_from(clamped).unwrap_or(1));
             return if text.is_empty() {
@@ -700,7 +897,7 @@ impl Writer<'_, '_> {
             node,
             "a line break in a heading of level 3 to 6 is written as a space",
         );
-        let text = self.inline_text(node, &children, true);
+        let text = self.inline_text(node, &children, true, false);
         let hashes = "#".repeat(usize::try_from(clamped).unwrap_or(1));
         vec![format!("{hashes} {}", text.replace('\n', " "))]
     }
@@ -743,6 +940,13 @@ impl Writer<'_, '_> {
                 .lose(node, "an empty HTML block cannot be written");
             return Vec::new();
         }
+        let filtered = node.bool_attr("tagfilter") == Some(true);
+        if filtered && !self.flavor.gfm() {
+            return self.disabled_html_block(node, html);
+        }
+        if self.flavor.gfm() && !filtered && matches!(tagfilter_block(html), Cow::Owned(_)) {
+            self.emission.lose(node, TAG_FILTER_NOTE);
+        }
         if html.trim_start_matches(' ').starts_with('\t') {
             // A tab's width depends on its column, which the containers
             // written before it need not keep.
@@ -754,11 +958,338 @@ impl Writer<'_, '_> {
         html.split('\n').map(str::to_owned).collect()
     }
 
+    /// Write, for CommonMark, an HTML block that GFM's tag filter changes.
+    /// CommonMark has no tag filter, so the block is written as the filter
+    /// leaves it, with `&lt;` for each disallowed tag, if that still reads
+    /// back as the same HTML block, ended where it was; otherwise it is
+    /// written as text. Either way the tags show as text, as in GFM.
+    fn disabled_html_block(&mut self, node: NodeRef<'_>, html: &str) -> Vec<String> {
+        let filtered = tagfilter_block(html);
+        let probe = crate::parse(&format!("{filtered}\n\nx\n"));
+        if let [
+            Node {
+                kind: Kind::HtmlBlock(read),
+                ..
+            },
+            Node {
+                kind: Kind::Paragraph,
+                ..
+            },
+        ] = probe.children.as_slice()
+            && *read == *filtered
+        {
+            self.emission.lose(
+                node,
+                "GFM's tag filter disables tags in this HTML; CommonMark has none, \
+                 so each is written starting with `&lt;`, which shows it as GFM does",
+            );
+            return filtered.split('\n').map(str::to_owned).collect();
+        }
+        self.emission.lose(
+            node,
+            "GFM's tag filter disables the tag this HTML starts with; CommonMark has none, \
+             so the HTML is written as text, which shows the tags as GFM does",
+        );
+        let mut line = String::new();
+        escape_text(html.trim_end_matches('\n'), true, true, &mut line);
+        vec![line]
+    }
+
+    /// Write, for CommonMark, a node it has no syntax for (a table, its rows
+    /// and cells, the footnotes) as the raw HTML it renders to, through
+    /// GFM's tag filter so that no disallowed tag is live in it.
+    fn raw_block(&mut self, node: NodeRef<'_>) -> Vec<String> {
+        let what = match node.kind() {
+            TABLE => "a table",
+            TABLE_ROW => "a table row",
+            TABLE_CELL => "a table cell",
+            FOOTNOTES => "the footnotes",
+            _ => "a footnote",
+        };
+        let html = self.emission.render_html(node);
+        let filtered = tagfilter_block(&html);
+        let (lines, changed) = raw_lines(&filtered);
+        let mut message = format!("{what} is written as raw HTML, which reads back as html-block");
+        if matches!(filtered, Cow::Owned(_)) {
+            message.push_str("; tags GFM's tag filter disables are written starting with `&lt;`");
+        }
+        if changed {
+            message.push_str(
+                "; a blank line or carriage return in it is written as a character reference",
+            );
+        }
+        self.emission.lose(node, message);
+        lines
+    }
+
+    /// Write GFM front matter: `---`, the text, `---`. Front matter that
+    /// would not read back as such is left out.
+    fn front_matter(&mut self, node: NodeRef<'_>) -> Vec<String> {
+        if node.str_attr("format") != Some("yaml") {
+            self.emission.lose(
+                node,
+                "GFM front matter is YAML; front matter in another format is left out",
+            );
+            return Vec::new();
+        }
+        let text = node.own_literal().unwrap_or("");
+        let text: Cow<'_, str> = if text.ends_with('\n') {
+            Cow::Borrowed(text)
+        } else {
+            Cow::Owned(format!("{text}\n"))
+        };
+        let written = format!("---\n{text}---\n");
+        let reads_back = !text.contains('\0')
+            && crate::front_matter::find(&written, 0)
+                .is_some_and(|found| found.text == *text && found.next == written.len());
+        if !reads_back {
+            self.emission.lose(
+                node,
+                "this front matter would not read back as front matter: its first line \
+                 must start a YAML mapping (`key:`), and no line may be `---` or `...`; \
+                 it is left out",
+            );
+            return Vec::new();
+        }
+        if text.len() != node.own_literal().unwrap_or("").len() {
+            self.emission.lose(
+                node,
+                "front matter that does not end a line gains a line end",
+            );
+        }
+        let mut lines = vec!["---".to_owned()];
+        lines.extend(text.split_terminator('\n').map(str::to_owned));
+        lines.push("---".to_owned());
+        lines
+    }
+
+    /// Write a GFM table: the header row, the delimiter row, then the body
+    /// rows, each with a pipe at either end. The header row has a cell for
+    /// each column; a body row has the cells it holds, which GFM pads.
+    fn table(&mut self, node: NodeRef<'_>) -> Vec<String> {
+        let align = alignments(node);
+        if align.is_empty() {
+            self.emission
+                .lose(node, "a table with no columns cannot be written in GFM");
+            return Vec::new();
+        }
+        let columns = align.len();
+        let mut rows = self.emission.content_children(node).into_iter().peekable();
+        let header = rows.next_if(|row| row.is(TABLE_ROW) && row.bool_attr("header") == Some(true));
+        let mut lines = Vec::new();
+        if let Some(row) = header {
+            lines.push(self.row(row, columns, true));
+        } else {
+            self.emission.lose(
+                node,
+                "a table with no header row is written with an empty one",
+            );
+            lines.push(format!("|{}", "  |".repeat(columns)));
+        }
+        let mut delimiters = String::from("|");
+        for name in &align {
+            delimiters.push_str(match *name {
+                "left" => " :-- |",
+                "center" => " :-: |",
+                "right" => " --: |",
+                _ => " --- |",
+            });
+            if !matches!(*name, "none" | "left" | "center" | "right") {
+                self.emission.lose(
+                    node,
+                    format!("a column aligned `{name}` is written without alignment"),
+                );
+            }
+        }
+        lines.push(delimiters);
+        for row in rows {
+            if row.is(TABLE_ROW) && row.bool_attr("header") == Some(true) {
+                self.emission
+                    .lose(row, "a second header row is written as a body row");
+            }
+            lines.push(self.row(row, columns, false));
+        }
+        lines
+    }
+
+    /// One row of a GFM table: `| a | b |`. A header row has `columns`
+    /// cells; a body row its own, at least one and at most `columns`.
+    fn row(&mut self, row: NodeRef<'_>, columns: usize, header: bool) -> String {
+        let cells = if row.is(TABLE_ROW) {
+            self.emission.content_children(row)
+        } else {
+            self.emission.lose(
+                row,
+                "a table holds something other than rows; it is written as a row",
+            );
+            vec![row]
+        };
+        if cells.len() > columns {
+            self.emission
+                .lose(row, "cells past the table's columns are not written");
+        }
+        let count = if header {
+            columns
+        } else {
+            cells.len().clamp(1, columns)
+        };
+        let mut line = String::from("|");
+        for index in 0..count {
+            let text = cells
+                .get(index)
+                .map(|cell| self.cell(*cell))
+                .unwrap_or_default();
+            line.push(' ');
+            line.push_str(&text);
+            line.push_str(" |");
+        }
+        line
+    }
+
+    /// The text of a GFM table cell, on one line. GFM takes the backslash
+    /// off each `\|` in a row before it reads the cells, code spans
+    /// included, so every `|` is written `\|`.
+    fn cell(&mut self, cell: NodeRef<'_>) -> String {
+        let children = if cell.is(TABLE_CELL) {
+            self.emission.content_children(cell)
+        } else {
+            self.emission.lose(
+                cell,
+                "a table row holds something other than cells; it is written as one",
+            );
+            vec![cell]
+        };
+        if children.iter().any(|child| has_break(*child)) {
+            self.emission
+                .lose(cell, "a line break in a table cell is written as a space");
+        }
+        self.inline_text(cell, &children, true, true)
+            .replace('|', "\\|")
+    }
+
+    /// Write a GFM footnote definition: `[^label]:`, then its blocks, each
+    /// line after the first indented by four spaces. A paragraph that
+    /// starts it starts on the label's line.
+    fn footnote_definition(&mut self, node: NodeRef<'_>) -> Vec<String> {
+        let label = node.str_attr("label").unwrap_or("");
+        if !footnote_label_ok(label) {
+            self.emission.lose(node, LABEL_NOTE);
+        }
+        let children = self.emission.content_children(node);
+        let paragraph_first = children.first().is_some_and(|first| is_paragraph(*first));
+        let body = self.blocks(&children, false);
+        let mut body = body.into_iter().peekable();
+        let head = format!("[^{label}]:");
+        let mut lines = Vec::new();
+        match body.peek() {
+            Some(first)
+                if paragraph_first && !first.is_empty() && !first.starts_with([' ', '\t']) =>
+            {
+                lines.push(format!("{head} {first}"));
+                body.next();
+            }
+            _ => lines.push(head),
+        }
+        lines.extend(body.map(|line| {
+            if line.is_empty() {
+                line
+            } else {
+                format!("    {line}")
+            }
+        }));
+        lines
+    }
+
+    /// Report the footnotes that would read back other than as the graph
+    /// has them. GFM numbers footnotes in the order of their first
+    /// references, counting those inside footnotes where they stand, and
+    /// the definitions are written where the graph has them, at the end; a
+    /// reference inside a footnote can then read back with another number.
+    /// GFM also drops a footnote nothing refers to, or one whose label is
+    /// taken, and reads a reference to no footnote as text.
+    fn check_footnotes(&mut self, roots: &[NodeRef<'_>]) {
+        // Label key → (number, references so far), and the order seen.
+        let mut numbers: HashMap<String, (i64, i64)> = HashMap::new();
+        let mut references: Vec<(String, NodeRef<'_>)> = Vec::new();
+        let mut definitions: Vec<(String, NodeRef<'_>)> = Vec::new();
+        let mut stack: Vec<NodeRef<'_>> = roots.iter().rev().copied().collect();
+        while let Some(node) = stack.pop() {
+            if node.is(IMAGE) {
+                // An image's description is written as plain text.
+                continue;
+            }
+            if node.is(FOOTNOTE_REFERENCE) {
+                let key = footnote_key(node.str_attr("label").unwrap_or(""));
+                let next = i64::try_from(numbers.len()).unwrap_or(i64::MAX) + 1;
+                let entry = numbers.entry(key.clone()).or_insert((next, 0));
+                entry.1 += 1;
+                let (number, occurrence) = *entry;
+                if node.int_attr("number") != Some(number)
+                    || node.int_attr("occurrence") != Some(occurrence)
+                {
+                    self.emission.lose(
+                        node,
+                        "GFM numbers footnotes in the order their references are written, \
+                         and the footnotes are written at the end, so this reference reads \
+                         back with another number or count",
+                    );
+                }
+                references.push((key, node));
+            } else if node.is(FOOTNOTE_DEFINITION) {
+                definitions.push((footnote_key(node.str_attr("label").unwrap_or("")), node));
+            }
+            let children = self.emission.content_children(node);
+            stack.extend(children.into_iter().rev());
+        }
+        let mut seen = BTreeSet::new();
+        let mut last = 0;
+        for (key, definition) in &definitions {
+            if !seen.insert(key.as_str()) {
+                self.emission.lose(
+                    *definition,
+                    "GFM drops a second footnote with the same label",
+                );
+                continue;
+            }
+            let Some(&(number, count)) = numbers.get(key) else {
+                self.emission
+                    .lose(*definition, "GFM drops a footnote that nothing refers to");
+                continue;
+            };
+            if definition.int_attr("number") != Some(number)
+                || definition.int_attr("references") != Some(count)
+                || number < last
+            {
+                self.emission.lose(
+                    *definition,
+                    "GFM numbers footnotes in the order their references are written, \
+                     so this footnote reads back with another number, place or count",
+                );
+            }
+            last = number;
+        }
+        for (key, reference) in references {
+            if !seen.contains(key.as_str()) {
+                self.emission.lose(
+                    reference,
+                    "a reference to a footnote the text does not hold reads back as text",
+                );
+            }
+        }
+    }
+
     /// Write a list. `previous` is the kind and marker of a list written
     /// just before it, which this one must not continue. Item content is
     /// indented at least `width` columns where the marker allows. When the
     /// list `interrupts` a paragraph, an empty first item holds an unused
     /// reference definition, because an empty item cannot interrupt one.
+    ///
+    /// A task item has its box after the marker in GFM; content that does
+    /// not start with a paragraph starts on the next line, as does a
+    /// nested list whose first item is a task, since GFM reads a box only
+    /// after the first marker on a line. CommonMark writes the box as raw
+    /// HTML at the start of the item's first paragraph.
+    #[allow(clippy::too_many_lines)]
     fn list(
         &mut self,
         node: NodeRef<'_>,
@@ -772,17 +1303,46 @@ impl Writer<'_, '_> {
             .str_attr("marker")
             .and_then(|marker| marker.chars().next());
         let items = self.emission.content_children(node);
-        let bodies: Vec<Vec<String>> = items
-            .iter()
-            .map(|item| {
-                if item.is(ITEM) {
-                    let children = self.emission.content_children(*item);
-                    self.blocks(&children, tight)
-                } else {
-                    self.blocks(&[*item], tight)
+        let mut boxes: Vec<Option<&'static str>> = Vec::with_capacity(items.len());
+        let mut paragraph_first: Vec<bool> = Vec::with_capacity(items.len());
+        let mut bodies: Vec<Vec<String>> = Vec::with_capacity(items.len());
+        for item in &items {
+            if !item.is(ITEM) {
+                boxes.push(None);
+                paragraph_first.push(is_paragraph(*item));
+                bodies.push(self.blocks(&[*item], tight));
+                continue;
+            }
+            let children = self.emission.content_children(*item);
+            let starts = children.first().is_some_and(|first| is_paragraph(*first));
+            let task = item.str_attr("task").map(|task| self.task(*item, task));
+            let body = match task {
+                Some((_, html)) if !self.flavor.gfm() => {
+                    self.emission.lose(
+                        *item,
+                        "a task's box is written as raw HTML <input …>, which reads back as html-inline",
+                    );
+                    if starts {
+                        self.task_box = Some(html);
+                        let body = self.blocks(&children, tight);
+                        self.task_box = None;
+                        body
+                    } else {
+                        let rest = self.blocks(&children, tight);
+                        let mut body = vec![format!("{html}&#32;")];
+                        if !rest.is_empty() && !tight {
+                            body.push(String::new());
+                        }
+                        body.extend(rest);
+                        body
+                    }
                 }
-            })
-            .collect();
+                _ => self.blocks(&children, tight),
+            };
+            boxes.push(task.filter(|_| self.flavor.gfm()).map(|(text, _)| text));
+            paragraph_first.push(starts);
+            bodies.push(body);
+        }
         let starts_with_space = |body: &Vec<String>| {
             body.first()
                 .is_some_and(|line| line.starts_with([' ', '\t']))
@@ -800,12 +1360,15 @@ impl Writer<'_, '_> {
                 .filter(|c| matches!(c, '-' | '*' | '+'))
                 .find(|&c| {
                     previous != Some((false, c))
-                        && bodies.iter().all(|body| match body.first() {
-                            Some(first) if !starts_with_space(body) => {
-                                !is_thematic(&format!("{c}{first}"))
-                            }
-                            _ => true,
-                        })
+                        && bodies
+                            .iter()
+                            .zip(&boxes)
+                            .all(|(body, task_box)| match body.first() {
+                                Some(first) if task_box.is_none() && !starts_with_space(body) => {
+                                    !is_thematic(&format!("{c}{first}"))
+                                }
+                                _ => true,
+                            })
                 })
                 .unwrap_or('-')
         };
@@ -822,6 +1385,7 @@ impl Writer<'_, '_> {
         } else {
             0
         };
+        let gfm = self.flavor.gfm();
         let mut out = Vec::new();
         for (index, body) in bodies.into_iter().enumerate() {
             let label = if ordered {
@@ -839,22 +1403,50 @@ impl Writer<'_, '_> {
             // is indented starts on the next line, one column past it.
             let spaces = width.saturating_sub(label.len()).clamp(1, 4);
             let mut indent = " ".repeat(label.len() + spaces);
-            match lines.as_slice().first() {
-                None if index == 0 && interrupts => {
-                    out.push(format!("{label} [//]: #"));
-                    continue;
+            if let Some(task_box) = boxes[index] {
+                // GFM reads a box only with a space or a line end after it,
+                // and the rest of its line as a paragraph.
+                let pad = " ".repeat(spaces);
+                match lines.as_slice().first() {
+                    Some(first)
+                        if paragraph_first[index]
+                            && !first.is_empty()
+                            && !first.starts_with([' ', '\t']) =>
+                    {
+                        let line = format!("{label}{pad}{task_box} {first}");
+                        if task_box == "[ ]" && (line.contains("[x]") || line.contains("[X]")) {
+                            self.emission.lose(
+                                items[index],
+                                "GFM reads a task whose first line holds `[x]` anywhere as checked",
+                            );
+                        }
+                        out.push(line);
+                        lines.next();
+                    }
+                    _ => out.push(format!("{label}{pad}{task_box} ")),
                 }
-                None => {
-                    out.push(label);
-                    continue;
-                }
-                Some(first) if first.starts_with([' ', '\t']) || first.is_empty() => {
-                    out.push(label.clone());
-                    indent = " ".repeat(label.len() + 1);
-                }
-                Some(_) => {
-                    if let Some(first) = lines.next() {
-                        out.push(format!("{label}{}{first}", " ".repeat(spaces)));
+            } else {
+                match lines.as_slice().first() {
+                    None if index == 0 && interrupts => {
+                        out.push(format!("{label} [//]: #"));
+                        continue;
+                    }
+                    None => {
+                        out.push(label);
+                        continue;
+                    }
+                    Some(first)
+                        if first.starts_with([' ', '\t'])
+                            || first.is_empty()
+                            || (gfm && starts_task(first)) =>
+                    {
+                        out.push(label.clone());
+                        indent = " ".repeat(label.len() + 1);
+                    }
+                    Some(_) => {
+                        if let Some(first) = lines.next() {
+                            out.push(format!("{label}{}{first}", " ".repeat(spaces)));
+                        }
                     }
                 }
             }
@@ -869,13 +1461,40 @@ impl Writer<'_, '_> {
         (out, Some((ordered, marker)))
     }
 
-    /// Write the inline nodes of a paragraph or heading, trying each
-    /// emphasis style until the text reads back to the same HTML.
+    /// A task item's box, as GFM writes it and as CommonMark's raw HTML,
+    /// reporting what GFM would not read back.
+    fn task(&mut self, item: NodeRef<'_>, task: &str) -> (&'static str, &'static str) {
+        if !matches!(task, "checked" | "unchecked") {
+            self.emission.lose(
+                item,
+                format!("a task that is `{task}` is written as unchecked"),
+            );
+        }
+        if self.flavor.gfm()
+            && std::iter::successors(item.parent(), |node| node.parent())
+                .any(|ancestor| ancestor.is(BLOCK_QUOTE))
+        {
+            self.emission.lose(
+                item,
+                "GFM does not read a task list item inside a block quote as a task",
+            );
+        }
+        if task == "checked" {
+            ("[x]", CHECKED_BOX)
+        } else {
+            ("[ ]", UNCHECKED_BOX)
+        }
+    }
+
+    /// Write the inline nodes of a paragraph, heading or table cell, trying
+    /// each emphasis style until the text reads back to the same HTML, if
+    /// `check`. A `single_line` run has its line breaks written as spaces.
     fn inline_text(
         &mut self,
         owner: NodeRef<'_>,
         nodes: &[NodeRef<'_>],
         single_line: bool,
+        check: bool,
     ) -> String {
         let mut last = String::new();
         for style in [Style::Stars, Style::Strict, Style::Raw] {
@@ -889,10 +1508,17 @@ impl Writer<'_, '_> {
             };
             let mut text = String::new();
             self.inlines(nodes, context, &mut text);
-            if single_line || reads_back(nodes, &text) {
+            if !check {
                 return text;
             }
-            last = text;
+            match self.reads_back(nodes, &text, single_line) {
+                ReadBack::Same => return text,
+                ReadBack::Emails => {
+                    self.emission.lose(owner, EMAIL_NOTE);
+                    return text;
+                }
+                ReadBack::Different => last = text,
+            }
         }
         self.emission.lose(
             owner,
@@ -901,14 +1527,146 @@ impl Writer<'_, '_> {
         last
     }
 
+    /// The text `node` is written as, if it is written as text: a literal,
+    /// or for CommonMark, inline HTML that GFM's tag filter disables.
+    fn as_text<'v>(&self, node: NodeRef<'v>) -> Option<&'v str> {
+        node.literal().or_else(|| {
+            (!self.flavor.gfm()
+                && node.is(HTML_INLINE)
+                && node.bool_attr("tagfilter") == Some(true))
+            .then(|| node.own_literal().unwrap_or(""))
+        })
+    }
+
+    /// A graph's inline nodes as a syntax tree, so that the HTML they render
+    /// to can be compared with that of the text written for them.
+    fn tree(&self, nodes: &[NodeRef<'_>], single_line: bool, out: &mut Vec<Node>) {
+        let leaf = |kind: Kind| Node {
+            kind,
+            span: 0..0,
+            children: Vec::new(),
+        };
+        let gfm = self.flavor.gfm();
+        for &node in nodes {
+            let text = self.as_text(node).or_else(|| {
+                (single_line && (node.is(SOFT_BREAK) || node.is(HARD_BREAK))).then_some(" ")
+            });
+            if let Some(text) = text {
+                if let Some(Node {
+                    kind: Kind::Text(previous),
+                    ..
+                }) = out.last_mut()
+                {
+                    previous.push_str(text);
+                } else {
+                    out.push(leaf(Kind::Text(text.to_owned())));
+                }
+                continue;
+            }
+            let children: Vec<NodeRef<'_>> = node.children().collect();
+            let literal = || node.own_literal().unwrap_or("").to_owned();
+            let link = |name: &str| node.str_attr(name).unwrap_or("").to_owned();
+            let kind = match node.kind() {
+                SOFT_BREAK => Kind::SoftBreak,
+                HARD_BREAK => Kind::HardBreak,
+                CODE => Kind::Code(literal()),
+                HTML_INLINE => Kind::HtmlInline(literal()),
+                EMPH => Kind::Emph,
+                STRONG => Kind::Strong,
+                LINK => Kind::Link {
+                    destination: link("destination"),
+                    title: link("title"),
+                },
+                IMAGE => Kind::Image {
+                    destination: link("destination"),
+                    title: link("title"),
+                },
+                STRIKE if gfm => Kind::Strike,
+                FOOTNOTE_REFERENCE if gfm => Kind::FootnoteReference {
+                    label: link("label"),
+                    number: 0,
+                    occurrence: 0,
+                },
+                FOOTNOTE_REFERENCE => Kind::HtmlInline(self.emission.render_html(node)),
+                STRIKE | UNDERLINE => {
+                    let tag = if node.is(STRIKE) { "del" } else { "u" };
+                    out.push(leaf(Kind::HtmlInline(format!("<{tag}>"))));
+                    self.tree(&children, single_line, out);
+                    out.push(leaf(Kind::HtmlInline(format!("</{tag}>"))));
+                    continue;
+                }
+                _ => {
+                    self.tree(&children, single_line, out);
+                    continue;
+                }
+            };
+            let mut inner = Vec::new();
+            if !matches!(
+                kind,
+                Kind::Code(_) | Kind::HtmlInline(_) | Kind::FootnoteReference { .. }
+            ) {
+                self.tree(&children, single_line, &mut inner);
+            }
+            out.push(Node {
+                kind,
+                span: 0..0,
+                children: inner,
+            });
+        }
+    }
+
+    /// How `written`, read back as a paragraph's text, renders compared
+    /// with `nodes`. The block phase strips each line's leading spaces and
+    /// tabs and the ends of the whole text before the inline phase sees it.
+    /// GFM reads footnote references against the labels `nodes` refer to,
+    /// and numbers them later, so numbers are not compared.
+    fn reads_back(&self, nodes: &[NodeRef<'_>], written: &str, single_line: bool) -> ReadBack {
+        let mut expected = Vec::new();
+        self.tree(nodes, single_line, &mut expected);
+        let subject: Vec<&str> = written
+            .split('\n')
+            .map(|line| line.trim_start_matches([' ', '\t']))
+            .collect();
+        let subject = subject.join("\n");
+        let subject = subject.trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+        let map = SourceMap {
+            segs: &[(0, 0)],
+            base: 0,
+        };
+        let mut footnotes = FootnoteMap::new();
+        if self.flavor.gfm() {
+            footnote_labels(&expected, &mut footnotes);
+        }
+        let cx = inlines::Context {
+            refmap: &RefMap::new(),
+            footnotes: &footnotes,
+            flavor: self.flavor,
+        };
+        let mut parsed = inlines::parse(subject, &map, &cx, &mut None);
+        unnumber(&mut expected);
+        unnumber(&mut parsed);
+        if paragraph_html(expected.clone(), self.flavor)
+            == paragraph_html(parsed.clone(), self.flavor)
+        {
+            return ReadBack::Same;
+        }
+        if self.flavor.gfm()
+            && paragraph_html(without_mailto(expected), self.flavor)
+                == paragraph_html(without_mailto(parsed), self.flavor)
+        {
+            return ReadBack::Emails;
+        }
+        ReadBack::Different
+    }
+
     /// What the node after `nodes[index]` starts with, or `after` at the end.
-    fn next_edge(nodes: &[NodeRef<'_>], index: usize, context: Context) -> Edge {
+    fn next_edge(&self, nodes: &[NodeRef<'_>], index: usize, context: Context) -> Edge {
         let Some(&next) = nodes.get(index + 1) else {
             return context.after;
         };
-        if let Some(text) = next.literal() {
+        if let Some(text) = self.as_text(next) {
             if text.is_empty() {
-                return Self::next_edge(nodes, index + 1, context);
+                return self.next_edge(nodes, index + 1, context);
             }
             let line_end = Self::ends_line(nodes, index + 1, context);
             let mut written = String::new();
@@ -922,6 +1680,8 @@ impl Writer<'_, '_> {
             CODE => Edge::Char('`'),
             LINK => Edge::Char('['),
             IMAGE => Edge::Char('!'),
+            FOOTNOTE_REFERENCE if self.flavor.gfm() => Edge::Char('['),
+            FOOTNOTE_REFERENCE => Edge::Char('<'),
             HTML_INLINE => next
                 .own_literal()
                 .and_then(|html| html.chars().next())
@@ -957,7 +1717,14 @@ impl Writer<'_, '_> {
                 .chars()
                 .next_back()
                 .map_or(context.before, Edge::Char);
-            if let Some(text) = node.literal() {
+            if let Some(text) = self.as_text(node) {
+                if node.is(HTML_INLINE) {
+                    self.emission.lose(
+                        node,
+                        "GFM's tag filter disables this tag; CommonMark has none, \
+                         so it is written as text, which shows it as GFM does",
+                    );
+                }
                 let line_start = Self::starts_line(nodes, index, context);
                 let line_end = Self::ends_line(nodes, index, context);
                 escape_text(text, line_start, line_end, out);
@@ -995,9 +1762,18 @@ impl Writer<'_, '_> {
                     }
                 }
                 CODE => Self::code_span(node.own_literal().unwrap_or(""), before, out),
-                HTML_INLINE => out.push_str(node.own_literal().unwrap_or("")),
+                HTML_INLINE => {
+                    let html = node.own_literal().unwrap_or("");
+                    if self.flavor.gfm()
+                        && node.bool_attr("tagfilter") != Some(true)
+                        && matches!(tagfilter_inline(html), Cow::Owned(_))
+                    {
+                        self.emission.lose(node, TAG_FILTER_NOTE);
+                    }
+                    out.push_str(html);
+                }
                 EMPH | STRONG | STRIKE | UNDERLINE => {
-                    let after = Self::next_edge(nodes, index, context);
+                    let after = self.next_edge(nodes, index, context);
                     self.emphasis(node, before, after, context, out);
                 }
                 LINK => self.link(node, context, out),
@@ -1008,6 +1784,7 @@ impl Writer<'_, '_> {
                     out.push(']');
                     self.destination(node, out);
                 }
+                FOOTNOTE_REFERENCE => self.footnote_reference(node, out),
                 _ => {
                     if !is_inline(node) && node.kind() != ITEM {
                         self.emission
@@ -1016,7 +1793,7 @@ impl Writer<'_, '_> {
                     let children = self.emission.content_children(node);
                     let inner = Context {
                         before,
-                        after: Self::next_edge(nodes, index, context),
+                        after: self.next_edge(nodes, index, context),
                         block: false,
                         ..context
                     };
@@ -1026,14 +1803,40 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Report the strike-through and underline in an image's description,
-    /// which is written as plain text, as lost.
+    /// Write a footnote reference: `[^label]` in GFM, and in CommonMark the
+    /// raw HTML it renders to.
+    fn footnote_reference(&mut self, node: NodeRef<'_>, out: &mut String) {
+        if self.flavor.gfm() {
+            let label = node.str_attr("label").unwrap_or("");
+            if !footnote_label_ok(label) {
+                self.emission.lose(node, LABEL_NOTE);
+            }
+            out.push_str("[^");
+            out.push_str(label);
+            out.push(']');
+        } else {
+            self.emission.lose(
+                node,
+                "a footnote reference is written as raw HTML, which reads back as html-inline",
+            );
+            out.push_str(self.emission.render_html(node).trim_end_matches('\n'));
+        }
+    }
+
+    /// Report what in an image's description, which is written as plain
+    /// text, the graph holds and the text does not: underline, a footnote
+    /// reference, and in CommonMark strike-through.
     fn lose_marks_in_alt(&mut self, image: NodeRef<'_>) {
         let mut stack: Vec<NodeRef<'_>> = image.children().collect();
         while let Some(node) = stack.pop() {
-            if node.is(STRIKE) || node.is(UNDERLINE) {
+            if (node.is(STRIKE) && !self.flavor.gfm()) || node.is(UNDERLINE) {
                 self.emission
                     .lose(node, "written as plain text in an image's description");
+            } else if node.is(FOOTNOTE_REFERENCE) {
+                self.emission.lose(
+                    node,
+                    "a footnote reference in an image's description is not written",
+                );
             }
             stack.extend(node.children());
         }
@@ -1076,7 +1879,8 @@ impl Writer<'_, '_> {
         self.destination(node, out);
     }
 
-    /// Write emphasis with delimiters if they read back, else as raw tags.
+    /// Write emphasis or strike-through with delimiters if they read back,
+    /// else as raw tags.
     fn emphasis(
         &mut self,
         node: NodeRef<'_>,
@@ -1085,18 +1889,16 @@ impl Writer<'_, '_> {
         context: Context,
         out: &mut String,
     ) {
-        let (run, open, close) = match node.kind() {
-            EMPH => (1, "<em>", "</em>"),
-            STRONG => (2, "<strong>", "</strong>"),
-            STRIKE => (0, "<del>", "</del>"),
-            _ => (0, "<u>", "</u>"),
+        const STARS: &[char] = &['*', '_'];
+        const TILDES: &[char] = &['~'];
+        let gfm = self.flavor.gfm();
+        let (run, chars, open, close) = match node.kind() {
+            EMPH => (1, STARS, "<em>", "</em>"),
+            STRONG => (2, STARS, "<strong>", "</strong>"),
+            STRIKE if gfm => (2, TILDES, "<del>", "</del>"),
+            STRIKE => (0, TILDES, "<del>", "</del>"),
+            _ => (0, TILDES, "<u>", "</u>"),
         };
-        if run == 0 {
-            self.emission.lose(
-                node,
-                format!("written as raw HTML {open}…{close}, which reads back as html-inline"),
-            );
-        }
         let children = self.emission.content_children(node);
         let inner_context = Context {
             before: Edge::Punct,
@@ -1108,9 +1910,9 @@ impl Writer<'_, '_> {
         self.inlines(&children, inner_context, &mut inner);
         let chosen = match context.style {
             _ if run == 0 => None,
-            Style::Stars => delimiter(before, &inner, after, false),
-            Style::Strict => delimiter(before, &inner, after, true),
-            Style::Raw => None,
+            Style::Stars => delimiter(chars, before, &inner, after, false),
+            Style::Raw if !node.is(STRIKE) => None,
+            Style::Strict | Style::Raw => delimiter(chars, before, &inner, after, true),
         };
         if let Some(c) = chosen {
             let delimiters = c.to_string().repeat(run);
@@ -1118,6 +1920,12 @@ impl Writer<'_, '_> {
             out.push_str(&inner);
             out.push_str(&delimiters);
         } else {
+            if run == 0 || node.is(STRIKE) {
+                self.emission.lose(
+                    node,
+                    format!("written as raw HTML {open}…{close}, which reads back as html-inline"),
+                );
+            }
             out.push_str(open);
             out.push_str(&inner);
             out.push_str(close);
