@@ -475,7 +475,6 @@ fn footnotes() {
 }
 
 #[test]
-#[ignore = "track inlines (needs blocks)"]
 fn interop() {
     run_section(&INTEROP);
 }

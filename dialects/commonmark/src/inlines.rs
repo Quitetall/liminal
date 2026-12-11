@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::autolink::{self, DomainScan};
-use crate::footnote::FootnoteMap;
+use crate::footnote::{FootnoteMap, footnote_key};
 use crate::scan::{
-    decode_entity, footnote_key, is_ascii_punct, is_punct, is_unicode_ws, normalize_label,
+    decode_entity, is_ascii_punct, is_punct, is_unicode_ws, normalize_label,
     normalize_uri, scan_html_inline, scan_link_destination, scan_link_label, scan_link_title,
     skip_spnl,
 };
@@ -827,8 +827,8 @@ impl Parser<'_> {
         let label = if bracket_after {
             None
         } else {
-            self.footnotes
-                .get(&footnote_key(&self.s[start + 2..close_at]))
+            footnote_key(&self.s[start + 2..close_at])
+                .and_then(|key| self.footnotes.get(&key))
                 .cloned()
         };
         self.drop_delims(prev_delim);
@@ -1290,7 +1290,7 @@ mod tests {
     fn read(subject: &str, labels: &[&str]) -> String {
         let footnotes: FootnoteMap = labels
             .iter()
-            .map(|label| (footnote_key(label), (*label).to_owned()))
+            .filter_map(|label| Some((footnote_key(label)?, (*label).to_owned())))
             .collect();
         let cx = Context {
             refmap: &RefMap::new(),

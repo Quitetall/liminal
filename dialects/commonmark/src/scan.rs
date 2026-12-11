@@ -101,20 +101,7 @@ pub(crate) use liminal_prose::{escape_href, escape_html};
 
 /// Normalize a link label (given with its brackets) for matching (spec §6.3).
 pub(crate) fn normalize_label(raw: &str) -> String {
-    fold_label(&raw[1..raw.len() - 1])
-}
-
-/// The key of a GFM footnote label (the text between `[^` and `]`, as
-/// written) in [`crate::footnote::FootnoteMap`]: folded as link labels
-/// are, so `[^Note]` finds `[^note]:`. Escapes and character references
-/// stay as written, as cmark-gfm compares them.
-pub(crate) fn footnote_key(label: &str) -> String {
-    fold_label(label)
-}
-
-/// Case-fold a label and collapse its runs of spaces, tabs and line
-/// endings to one space.
-fn fold_label(inner: &str) -> String {
+    let inner = &raw[1..raw.len() - 1];
     let mut collapsed = String::with_capacity(inner.len());
     for word in inner
         .split([' ', '\t', '\r', '\n'])
