@@ -12,7 +12,9 @@
 //! Text is escaped where Org could read it as syntax: markup characters
 //! that could open or close markup, `[` that could start a link, `\`, and
 //! line-leading characters that could start a heading, list item, table,
-//! keyword or rule. A line-leading `-` is escaped only where it is syntax:
+//! keyword or rule. The second `@` of `@@` is escaped, so that no export
+//! snippet (`@@html:…@@`), which Org exports raw, is written from text. A
+//! line-leading `-` is escaped only where it is syntax:
 //! a bullet (`-` then whitespace or the line's end) or a rule (five or
 //! more `-` alone on the line). Spaces and tabs at the start or end of a
 //! line, which reading drops, are escaped too. Escapes are the entities of
@@ -260,6 +262,8 @@ fn needs_escape(
             start || could_open(prev, next) || could_close(prev, next)
         }
         '#' | '|' | ':' => start,
+        // `@@` could open an export snippet, which Org exports raw.
+        '@' => prev == Some('@'),
         '[' => start || link || matches!(next, Next::Char('[') | Next::Unknown),
         ']' => link,
         '.' | ')' => digits && matches!(next, Next::End | Next::Char(' ' | '\t') | Next::Unknown),

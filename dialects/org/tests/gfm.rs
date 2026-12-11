@@ -316,6 +316,40 @@ fn no_hostile_text_written_as_org_has_a_live_disallowed_tag() {
     }
 }
 
+/// Org reads `@@backend:value@@` as an export snippet, which Emacs exports
+/// as it stands: `@@html:<script>@@` is a live tag. This subset reads it as
+/// text, so text holding `@@` is written with its second `@` escaped, and
+/// no snippet reaches Org, whatever the source held.
+#[test]
+fn text_is_never_written_as_an_org_export_snippet() {
+    let registry = registry();
+    for source in [
+        "a @@html:\\<script>alert(1)\\</script>@@ b\n",
+        "a @@html:<script>alert(1)</script>@@ b\n",
+        "@@@html:x@@@\n",
+        "[@@html:<b>x</b>@@](/u)\n",
+        "# @@html:<i>@@\n",
+        "*@@*html:x@@\n",
+    ] {
+        for from in [&Gfm as &'static dyn Dialect, &CommonMark] {
+            let (text, losses) = to_org(&registry, from, source);
+            assert!(
+                !text.contains("@@"),
+                "{source:?} from {} written as {text:?}",
+                from.id()
+            );
+            if losses.is_empty() {
+                assert_eq!(
+                    html(&registry, &Org, &text),
+                    html(&registry, from, source),
+                    "{source:?} from {} written as {text:?}",
+                    from.id()
+                );
+            }
+        }
+    }
+}
+
 const PIECES: &[&str] = &[
     "<script>",
     "</style>",
