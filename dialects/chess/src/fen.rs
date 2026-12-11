@@ -3,7 +3,8 @@
 //! A line is a FEN record (the four position fields, then the halfmove
 //! clock and the fullmove number) or an EPD record (the four position
 //! fields, then operations such as `bm e4;`). A line whose fifth field
-//! starts with a letter, or that has only four fields, is EPD. An EPD
+//! starts with a letter, or that has only four fields, is EPD, but `Q 3`
+//! after the position is a halfmove clock that is not a number. An EPD
 //! record's `hmvc` and `fmvn` operations give its move counters.
 //!
 //! A record that is not well formed is reported by the field that is wrong
@@ -74,6 +75,59 @@ fn span(field: Field<'_>) -> Range<usize> {
     field.0..field.0 + field.1.len()
 }
 
+/// Whether a rank, or a whole board, has a digit next to another, as in
+/// `3P11PP`. FEN counts a run of empty squares with one digit.
+pub(crate) fn has_adjacent_digits(placement: &str) -> bool {
+    placement
+        .as_bytes()
+        .windows(2)
+        .any(|pair| pair.iter().all(u8::is_ascii_digit))
+}
+
+/// Opcodes the EPD standard names, beside `c0` to `c9` and `v0` to `v9`.
+const OPCODES: [&str; 25] = [
+    "acd",
+    "acn",
+    "acs",
+    "am",
+    "bm",
+    "ce",
+    "dm",
+    "draw_accept",
+    "draw_claim",
+    "draw_offer",
+    "draw_reject",
+    "eco",
+    "fmvn",
+    "hmvc",
+    "id",
+    "nic",
+    "noop",
+    "pm",
+    "pv",
+    "rc",
+    "resign",
+    "sm",
+    "tcgs",
+    "tcri",
+    "tcsi",
+];
+
+/// Whether the fields after the position are the two counters of a FEN
+/// record with a halfmove clock that is not a number, as in `Q 3`, not an
+/// EPD operation: there are two, the second is a number, no `;` ends an
+/// operation and the first is no opcode the EPD standard names.
+fn is_bad_clock(rest: &[Field<'_>]) -> bool {
+    let [(_, clock), (_, number)] = rest else {
+        return false;
+    };
+    let numbered = matches!(clock.as_bytes(), [b'c' | b'v', digit] if digit.is_ascii_digit());
+    number.bytes().all(|b| b.is_ascii_digit())
+        && !clock.contains(';')
+        && !numbered
+        && !OPCODES.contains(clock)
+}
+
 /// A problem with the four position fields, where it is and what it is.
 fn check_position_fields(
     fields: &[Field<'_>],
@@ -92,6 +146,15 @@ fn check_position_fields(
         ));
     }
     for (index, rank) in ranks.iter().enumerate() {
+        if has_adjacent_digits(rank) {
+            return Err((
+                span(placement),
+                format!(
+                    "rank {} has two digits in a row; empty squares next to each other are one digit",
+                    8 - index
+                ),
+            ));
+        }
         let squares: u32 = rank.chars().map(|c| c.to_digit(10).unwrap_or(1)).sum();
         if squares != 8 {
             return Err((
@@ -225,7 +288,9 @@ fn record(line: &str, offset: usize, diagnostics: &mut Capped) -> Kind {
         return as_written(fields.len());
     }
     let key = join(&fields[..4]);
-    let epd = fields.len() == 4 || fields[4].1.starts_with(|c: char| c.is_ascii_alphabetic());
+    let epd = fields.len() == 4
+        || (fields[4].1.starts_with(|c: char| c.is_ascii_alphabetic())
+            && !is_bad_clock(&fields[4..]));
     let (counters, operations) = if epd {
         let operations = join(&fields[4..]);
         let operations_span = fields

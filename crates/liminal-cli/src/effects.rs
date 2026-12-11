@@ -57,10 +57,16 @@ const ENGINE_EXIT: Duration = Duration::from_secs(2);
 
 impl Engine {
     fn start(program: &str, timeout: Duration) -> Result<Self> {
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        // A group of its own, so that what the engine starts can be stopped
+        // with it (see `kill_group`).
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command
             .spawn()
             .with_context(|| format!("start the chess engine `{program}`"))?;
         let stdin = child.stdin.take().context("engine has no stdin")?;
@@ -181,10 +187,24 @@ impl Engine {
     }
 }
 
+/// Kill the process group that `leader`, not yet reaped, leads: a wrapper
+/// script and the engine it started. The standard library can make a group
+/// but not signal one, and unsafe code is forbidden here, so the shell does.
+#[cfg(unix)]
+fn kill_group(leader: &Child) {
+    let _ = Command::new("/bin/sh")
+        .args(["-c", "kill -s KILL -- \"-$1\"", "sh"])
+        .arg(leader.id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 impl Drop for Engine {
     /// Ask the engine to quit and close its input; if it has not exited
-    /// shortly after, kill it. Either way it is reaped, and this never
-    /// waits long.
+    /// shortly after, kill it and, on Unix, the processes it started.
+    /// Either way it is reaped, and this never waits long.
     fn drop(&mut self) {
         let _ = self.send("quit");
         drop(self.stdin.take());
@@ -195,6 +215,8 @@ impl Drop for Engine {
                 Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             }
         }
+        #[cfg(unix)]
+        kill_group(&self.child);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -304,6 +326,46 @@ mod tests {
         let error = error_within(script.to_str().unwrap(), Duration::from_secs(20));
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(error.contains("did not answer `readyok`"), "{error}");
+    }
+
+    /// A wrapper script's own engine is stopped with the script: the child
+    /// says which process it is, and it must be gone once the runner gives
+    /// up.
+    #[test]
+    fn what_a_stopped_engine_started_is_stopped_too() {
+        let dir = std::env::temp_dir().join(format!("lim-wrapped-engine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("engine.sh");
+        let pid = dir.join("pid");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nsleep 1000 &\necho $! > '{}'\nwait\n",
+                pid.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let error = error_within(script.to_str().unwrap(), Duration::from_secs(60));
+        assert!(error.contains("did not answer `uciok`"), "{error}");
+        let child = std::fs::read_to_string(&pid).unwrap();
+        // Killed, it is gone or waits to be reaped by whoever adopted it.
+        // The signal is sent before the runner returns but acts after.
+        let mut state = String::new();
+        for _ in 0..500 {
+            let ps = Command::new("ps")
+                .args(["-o", "stat=", "-p", child.trim()])
+                .output()
+                .unwrap();
+            state = String::from_utf8_lossy(&ps.stdout).trim().to_owned();
+            if state.is_empty() || state.starts_with('Z') {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(state.is_empty() || state.starts_with('Z'), "{state}");
     }
 
     #[test]

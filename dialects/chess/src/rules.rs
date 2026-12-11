@@ -231,6 +231,10 @@ impl Position {
             6 => {}
             _ => return None,
         }
+        // The engine would add the digits up, but FEN has no such board.
+        if crate::fen::has_adjacent_digits(fields[0]) {
+            return None;
+        }
         let castling = shredder_castling(fields[0], fields[2])?;
         fields[2] = &castling;
         Board::from_fen(&fields.join(" "), true)

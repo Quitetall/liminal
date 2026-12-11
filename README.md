@@ -99,7 +99,12 @@ target dialect's emitter. Anything in the graph the target cannot carry is a
 `path:line:col: <kind>[.<attribute>] is not carried by <dialect>`, or
 `path:line:col: <kind>: <note>` when the emitter explains, followed by a count
 of each kind of loss. If anything is lost, the conversion is refused with exit
-status 2 and nothing is written, unless `--accept-loss` is given. The output
+status 2 and nothing is written, unless `--accept-loss` is given. So is the
+conversion of a file that was not read exactly as written, because something
+may be lost already: JSON Lines, where everything after the first value is
+ignored, an illegal chess move, a ragged CSV row, or nesting past the limit
+below. Those problems are the diagnostics on standard error; problems inside
+an embedded block, whose text is carried as written, do not count. The output
 goes to standard output, or to `-o PATH` through a temporary file that is then
 renamed. `-o` may not name the source file, however it is spelled or linked;
 `lim` refuses before writing anything. If `PATH` is a symbolic link, the file
@@ -147,10 +152,12 @@ lim build DIR --out SITE [--receipts FILE]
   `[[file:notes/opening.org][notes]]`, become `liminal.links-to` relations
   and point at the target's `.html`. A link to a missing local file is a
   diagnostic. Org heading links (`[[*Heading]]`, `file:PATH::search`) are
-  not resolved yet; see `dialects/org/README.md`.
+  not resolved yet: they are left as written, with a diagnostic that says so.
+  See `dialects/org/README.md`.
 - A node shared across files, such as a chess position reached by a game in
   one file and a FEN record in another, is one node in the graph. Each page
-  lists the other pages it shares nodes with, and its backlinks.
+  lists the other pages it shares nodes with, at most 20 for each node (the
+  index lists them all), and its backlinks.
 - `index.html` lists every page and every node shared by two or more files.
   `graph.json` holds the merged graph.
 - `lim build` refuses to write into a directory that is not empty unless an
@@ -243,8 +250,8 @@ side: `Stockfish 19, depth 12: +0.32. Best move e4. Line: 1. e4 c5 2. Nf3 …`.
 In the graph, each result is a `chess.evaluation` node linked to its position.
 
 `lim effects run` is a small built-in runner for trying this out: one request at
-a time, no cache. An engine that does not answer within a minute is stopped,
-and the run fails. For real use, run the same work with
+a time, no cache. An engine that does not answer within a minute is stopped, on
+Unix with any processes it started, and the run fails. For real use, run the same work with
 [BLUT](https://github.com/Quitetall/blut), a separate project that schedules,
 caches and contains it, through the cookbook in
 [`integrations/blut-cookbook`](integrations/blut-cookbook):
@@ -259,6 +266,8 @@ projects only exchange these files; Liminal never links BLUT.
 
 A receipt is used only while the document still asks for exactly that work. If
 the position changes, the old result is ignored and reported as out of date.
+Of several receipts for one request, the first is used; a later one that says
+something else is reported and not used.
 
 ## Adding a dialect
 

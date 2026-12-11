@@ -359,3 +359,19 @@ fn inline_prose_stays_in_its_paragraph() {
     assert_eq!(text, "Para one.\n\nPara two.\n");
     assert!(losses.is_empty(), "{losses:?}");
 }
+
+/// A CommonMark paragraph of a lone form feed has no text, so the text
+/// output has nothing to write for it: that is a loss.
+#[test]
+fn an_empty_paragraph_is_reported() {
+    let registry = registry();
+    for source in ["a\n\n\x0c\n\nb\n", "a\n\n\x0b\n\nb\n"] {
+        let (text, losses) = emit(&registry, &CommonMark, source, &Text);
+        assert_eq!(text, "a\n\nb\n", "{source:?}");
+        assert_eq!(
+            losses,
+            ["paragraph: an empty paragraph cannot be written in plain text"],
+            "{source:?}"
+        );
+    }
+}

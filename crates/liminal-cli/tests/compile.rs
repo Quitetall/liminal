@@ -671,3 +671,55 @@ fn diagnostics_of_an_embedded_region_are_reported_in_the_host() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Two receipts that answer one request differently: the first is used, and
+/// the file says that the other is not. A repeat of the same receipt is
+/// nothing to report.
+#[test]
+fn a_second_receipt_for_a_request_is_reported() {
+    use liminal_cli::{BuildOptions, build_site, compile_file_with, requests_for};
+    let dir = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("conflicting-receipts");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let start = dir.join("src/start.fen");
+    std::fs::write(
+        &start,
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\n",
+    )
+    .unwrap();
+    let id = requests_for(&start, None).unwrap().requests[0].id.clone();
+    let receipt = |engine: &str, cp: i64, best: &str| {
+        serde_json::json!({
+            "request": id, "status": "ok", "runner": engine,
+            "output": {"score": {"cp": cp}, "pov": "side-to-move", "depth": 1,
+                       "best": best, "pv": [best], "engine": engine},
+        })
+    };
+    let (a, b) = (receipt("A", 10, "e2e4"), receipt("B", 20, "d2d4"));
+    let file = dir.join("receipts.json");
+    for (receipts, conflicts) in [(vec![a.clone(), b], true), (vec![a.clone(), a], false)] {
+        let receipts = serde_json::json!({"version": 1, "receipts": receipts});
+        std::fs::write(&file, receipts.to_string()).unwrap();
+        let expected: Vec<String> = conflicts
+            .then(|| {
+                format!(
+                    "{start}: receipts not used, because an earlier one answers the same \
+                     request differently: 1"
+                )
+            })
+            .into_iter()
+            .collect();
+        for target in [CompileTarget::Html, CompileTarget::Graph] {
+            let compiled = compile_file_with(&start, target, None, Some(&file)).unwrap();
+            assert_eq!(compiled.diagnostics, expected, "{target:?}");
+        }
+        let built = build_site(&BuildOptions {
+            root: dir.join("src"),
+            out: dir.join("site"),
+            receipts: Some(file.clone()),
+        })
+        .unwrap();
+        assert_eq!(built.diagnostics, expected);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

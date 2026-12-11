@@ -733,3 +733,45 @@ fn extensions_name_dialects() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Reading a file can already lose some of it: JSON Lines, where only the
+/// first value is JSON text, or nesting past the limit. Such a conversion
+/// is refused as one that loses something in writing is, and writes nothing.
+#[test]
+fn a_file_not_read_as_written_is_refused_unless_loss_is_accepted() {
+    let dir = scratch("convert-misread");
+    let deep = format!("{}1{}\n", "[".repeat(130), "]".repeat(130));
+    for (name, text, problem) in [
+        (
+            "lines.json",
+            "{\"a\":1}\n{\"a\":2}\n{\"a\":3}\n",
+            "lines.json:2:1: text after the top-level value is ignored",
+        ),
+        ("deep.json", deep.as_str(), "nesting deeper than 128 levels"),
+        ("ragged.csv", "a,b\n1,2,3\n", "this row has 3 cells"),
+        ("bad.pgn", "1. e4 e5 2. Ke3 *\n", "`Ke3` is not legal"),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+        let to = name.rsplit_once('.').unwrap().1;
+        let refused = lim_in(&dir, &["convert", name, "--to", to, "-o", "out"]);
+        let report = stderr(&refused);
+        assert_eq!(refused.status.code(), Some(2), "{name}: {report}");
+        assert!(report.contains(problem), "{name}: {report}");
+        assert!(
+            report.contains("not converted: it was not read exactly as written"),
+            "{name}: {report}"
+        );
+        assert!(report.contains("pass --accept-loss"), "{name}: {report}");
+        assert!(!dir.join("out").exists(), "{name}");
+
+        let accepted = lim_in(
+            &dir,
+            &["convert", name, "--to", to, "-o", "out", "--accept-loss"],
+        );
+        assert_eq!(accepted.status.code(), Some(0), "{}", stderr(&accepted));
+        assert!(stderr(&accepted).contains(problem), "{name}");
+        assert!(dir.join("out").exists(), "{name}");
+        std::fs::remove_file(dir.join("out")).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

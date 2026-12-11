@@ -378,7 +378,8 @@ fn run(args: Lim) -> ExitCode {
 
 /// `lim convert`: diagnostics, losses and the count of each kind of loss
 /// to standard error, the text to standard output or to `output` (see
-/// [`Output`]). Exit 2 when the conversion is refused for loss; nothing is
+/// [`Output`]). Exit 2 when the conversion is refused for loss, in writing
+/// the text or already in reading the file; nothing is
 /// written then. `output` is checked before anything is read or written.
 fn convert(
     workspace: &camino::Utf8Path,
@@ -414,10 +415,16 @@ fn convert(
         eprintln!("{line}");
     }
     if converted.refused {
+        let mut why = Vec::new();
+        if !converted.misread.is_empty() {
+            why.push("it was not read exactly as written".to_owned());
+        }
+        if !converted.losses.is_empty() {
+            why.push(format!("{} cannot carry everything in it", converted.to));
+        }
         eprintln!(
-            "{file}: not converted: {} cannot carry everything in it; \
-             pass --accept-loss to convert anyway",
-            converted.to
+            "{file}: not converted: {}; pass --accept-loss to convert anyway",
+            why.join(", and ")
         );
         return ExitCode::from(2);
     }

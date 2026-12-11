@@ -24,7 +24,7 @@ fn org_file_links_are_local_links() {
     std::fs::create_dir_all(root.join("sub")).unwrap();
     std::fs::write(
         root.join("a.org"),
-        "* Home\n- [[file:sub/page.org][page]]\n- [[file:nope.org][missing]]\n- [[sub/page.org][bare]]\n- [[file:sub/page.org::*Page][search]]\n",
+        "* Home\n- [[file:sub/page.org][page]]\n- [[file:nope.org][missing]]\n- [[sub/page.org][bare]]\n- [[file:sub/page.org::*Page][search]]\n- [[*Home][heading]]\n",
     )
     .unwrap();
     std::fs::write(root.join("sub/page.org"), "* Page\n").unwrap();
@@ -37,10 +37,13 @@ fn org_file_links_are_local_links() {
     .unwrap();
     assert_eq!(
         built.diagnostics,
-        [format!(
-            "{}:3:3: broken local link to nope.org",
-            root.join("a.org")
-        )]
+        [
+            "3:3: broken local link to nope.org",
+            "5:3: Org heading and search links are not resolved; left as written: \
+             file:sub/page.org::*Page",
+            "6:3: Org heading and search links are not resolved; left as written: *Home",
+        ]
+        .map(|line| format!("{}:{line}", root.join("a.org")))
     );
     let page = std::fs::read_to_string(out.join("a.html")).unwrap();
     assert!(
@@ -52,7 +55,9 @@ fn org_file_links_are_local_links() {
         "{page}"
     );
     assert!(page.contains("<a href=\"nope.org\">missing</a>"), "{page}");
-    // A search is kept as written: resolving it needs heading ids.
+    // A search is kept as written: resolving it needs heading ids. It is not
+    // called broken, since the heading may well be there.
+    assert!(page.contains("<a href=\"*Home\">heading</a>"), "{page}");
     assert!(
         page.contains("<a href=\"file:sub/page.org::*Page\">search</a>"),
         "{page}"
@@ -70,4 +75,25 @@ fn org_file_links_are_local_links() {
         })
         .collect::<Vec<_>>();
     assert_eq!(links, ["sub/page.org", "sub/page.org"]);
+}
+
+/// `*name` and `file:a::b` are searches in Org only: a Markdown link to
+/// `*name` names a file.
+#[test]
+fn searches_are_org_links_only() {
+    let root = scratch("md-src");
+    std::fs::write(root.join("a.md"), "[x](*Home)\n").unwrap();
+    let built = build_site(&BuildOptions {
+        root: root.clone(),
+        out: scratch("md-out"),
+        receipts: None,
+    })
+    .unwrap();
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:1:1: broken local link to *Home",
+            root.join("a.md")
+        )]
+    );
 }

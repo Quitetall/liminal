@@ -645,3 +645,40 @@ fn links_are_added_without_moving_the_other_relations() {
         "{moved} relations moved for {LINKS} links"
     );
 }
+
+/// Pages that share a node list at most 20 of the others, and the index
+/// lists them all, so the size of a site of N such pages grows with N, not
+/// N².
+#[test]
+fn pages_that_share_a_node_list_some_of_the_others() {
+    let root = scratch("many-shared-src");
+    let position = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2\n";
+    for n in 0..30 {
+        std::fs::write(root.join(format!("p{n:02}.fen")), position).unwrap();
+    }
+    let out = scratch("many-shared-out");
+    build(&root, &out);
+    let listed = |page: &str| {
+        let html = read(&out, page);
+        let item = html
+            .lines()
+            .find(|line| line.starts_with("<li><code>chess.position:"))
+            .unwrap()
+            .to_owned();
+        hrefs(&item)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let page = listed("p05.html");
+    assert_eq!(page.len(), 21, "20 pages and the index: {page:?}");
+    assert_eq!(
+        page[..6],
+        [
+            "p00.html", "p01.html", "p02.html", "p03.html", "p04.html", "p06.html"
+        ]
+    );
+    assert_eq!(page[20], "index.html");
+    assert!(read(&out, "p05.html").contains(" and <a href=\"index.html\">9 more</a></li>"));
+    assert_eq!(listed("index.html").len(), 30, "the index lists every page");
+}

@@ -39,9 +39,10 @@ For the same reason, the canonical form of `[[b.org][b]]` is
 Other targets are read and written as they are: a destination with a
 scheme, one that starts with `/`, `./`, `../` or `~/`, a custom ID
 `#id`, a heading `*Heading`, and `file:PATH::search`. A heading search
-names no file, so `lim build` reports `[[*Heading]]` as a broken local
-link, and leaves `file:PATH::search` as written; resolving them needs
-heading ids, which the subset does not have yet. A destination that Org
+names no file as it stands, and resolving it needs heading ids, which the
+subset does not have yet. So `lim build` leaves `[[*Heading]]` and
+`file:PATH::search` as written, and reports each as a link it does not
+resolve. A destination that Org
 would read differently is reported as lost: one that starts with `file:`
 and a relative path (it reads back without `file:`), or a relative one
 holding `::` (Org reads it as a search).

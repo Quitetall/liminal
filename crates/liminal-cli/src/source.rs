@@ -16,8 +16,11 @@ const BOM: &str = "\u{FEFF}";
 ///
 /// # Errors
 ///
-/// Fails if the file cannot be read or is not UTF-8.
+/// Fails if the file cannot be read, is a directory or is not UTF-8.
 pub(crate) fn read(path: &Utf8Path) -> Result<String> {
+    if path.is_dir() {
+        bail!("{path} is a directory; give one file (only `lim build` reads a directory)");
+    }
     let bytes = std::fs::read(path).with_context(|| format!("read {path}"))?;
     decode(path, bytes)
 }

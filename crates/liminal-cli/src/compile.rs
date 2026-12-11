@@ -174,6 +174,11 @@ pub(crate) fn describe(
     format!("{path}:{line}:{column}: {}", diagnostic.message)
 }
 
+/// What is said of receipts that answer a request differently from the
+/// receipt before them.
+pub(crate) const CONFLICTING: &str =
+    "receipts not used, because an earlier one answers the same request differently";
+
 /// Count the receipts that could not be used as diagnostics.
 fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut Vec<String>) {
     for (count, what) in [
@@ -183,6 +188,7 @@ fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut 
             outcome.stale,
             "receipts for work this file no longer asks for",
         ),
+        (outcome.conflicting, CONFLICTING),
     ] {
         if count > 0 {
             diagnostics.push(format!("{path}: {what}: {count}"));
@@ -283,14 +289,14 @@ fn canonical(
     if chosen.emitter().is_none() {
         bail!("{} has no canonical form: it has no emitter", chosen.id());
     }
-    let (converted, read) =
-        crate::convert::convert_read(registry, workspace, path, chosen.id(), dialect, false)?;
-    if !read.is_empty() {
+    let converted =
+        crate::convert::convert_in(registry, workspace, path, chosen.id(), dialect, false)?;
+    if !converted.misread.is_empty() {
         let mut lines = vec![format!(
             "{path}: no canonical form: it was not read exactly as written, \
              so its canonical form would not be faithful:"
         )];
-        lines.extend(read);
+        lines.extend(converted.misread);
         return Err(NoCanonicalForm { lines }.into());
     }
     if converted.refused {

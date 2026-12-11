@@ -8,7 +8,8 @@
 //! a data value, is a block too, so the texts of two values are not run
 //! together. Those kinds are reported as lost by the coverage
 //! check, so the emitter reports only what that check cannot see: a hard
-//! break, and paragraph content that does not read back as written. A
+//! break, an empty paragraph, and paragraph content that does not read back
+//! as written. A
 //! `text@1` graph has no line ending, NUL or line-final space or tab in a
 //! literal, no empty line and no break at the end of a paragraph, so those
 //! are reported when another graph has them.
@@ -207,10 +208,18 @@ impl Emitter for TextEmitter {
                 EMPH | STRONG | STRIKE | UNDERLINE | LINK | IMAGE => {
                     stack.extend(out.content_children(node).into_iter().rev().map(Step::Node));
                 }
-                _ => {
+                kind => {
                     writer.end(out);
+                    let children = out.content_children(node);
+                    if kind == PARAGRAPH
+                        && children
+                            .iter()
+                            .all(|child| child.literal().is_some_and(str::is_empty))
+                    {
+                        out.lose(node, "an empty paragraph cannot be written in plain text");
+                    }
                     stack.push(Step::End);
-                    stack.extend(out.content_children(node).into_iter().rev().map(Step::Node));
+                    stack.extend(children.into_iter().rev().map(Step::Node));
                 }
             }
         }

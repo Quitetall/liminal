@@ -133,3 +133,24 @@ fn help_describes_the_document_compiler() {
     assert!(compile.contains("board"), "{compile}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A command that reads one file says so when it is given a directory.
+#[test]
+fn a_directory_where_a_file_is_needed_is_named() {
+    let dir = scratch("cli-directory");
+    for args in [
+        &["effects", "requests", "."][..],
+        &["effects", "plan", "."],
+        &["compile", "."],
+        &["convert", ".", "--to", "json"],
+    ] {
+        let output = lim_in(&dir, args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            ". is a directory; give one file (only `lim build` reads a directory)\n",
+            "{args:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

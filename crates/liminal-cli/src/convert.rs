@@ -39,15 +39,23 @@ pub struct Converted {
     pub summary: Vec<String>,
     /// Problems the source dialect found, as `path:line:column: message`.
     pub diagnostics: Vec<String>,
-    /// Whether the conversion was refused because something would be lost
-    /// and loss was not accepted.
+    /// Those of the diagnostics that say the file was not read exactly as
+    /// written, so the graph, and any text written from it, is not exactly
+    /// what the file says: the problems its dialect and resolving it
+    /// reported. Not the note that the fallback dialect read it, nor what
+    /// the dialects of its embedded regions found, whose text is carried as
+    /// written.
+    pub misread: Vec<String>,
+    /// Whether the conversion was refused because something would be lost,
+    /// or was lost in reading the file, and loss was not accepted.
     pub refused: bool,
 }
 
 /// Convert the file at `path` to the dialect `to`. The source dialect is
 /// `from`, or else the one that claims the file's extension, or else the
 /// fallback dialect. Unless `accept_loss` is set, a conversion that loses
-/// anything is refused.
+/// anything is refused, and so is one of a file that was not read exactly
+/// as written (see [`Converted::misread`]).
 ///
 /// # Errors
 ///
@@ -78,22 +86,6 @@ pub fn convert_in(
     from: Option<&str>,
     accept_loss: bool,
 ) -> Result<Converted> {
-    convert_read(registry, workspace, path, to, from, accept_loss).map(|(converted, _)| converted)
-}
-
-/// As [`convert_in`], and the problems reading the file reported, as
-/// `path:line:column: message`: those of its dialect and of resolving it,
-/// not the note that the fallback dialect read it, nor what the dialects
-/// of its embedded regions found. They are also among the diagnostics of
-/// the result.
-pub(crate) fn convert_read(
-    registry: &Registry,
-    workspace: &Utf8Path,
-    path: &Utf8Path,
-    to: &str,
-    from: Option<&str>,
-    accept_loss: bool,
-) -> Result<(Converted, Vec<String>)> {
     let target = dialect_named(registry, to)?;
     if target.emitter().is_none() {
         bail!(
@@ -111,16 +103,16 @@ pub(crate) fn convert_read(
         .with_context(|| format!("lower {path}"))?;
     let mut positions = Positions::new(source);
     // What the dialects of embedded regions found wrong is reported, but
-    // it is not in `read`: the region's text is carried as written, so it
+    // it is not in `misread`: the region's text is carried as written, so it
     // is not a reason to doubt the file was read as written.
     let own = lowered.parsed.diagnostics();
-    let mut read = Vec::with_capacity(own.len());
+    let mut misread = Vec::with_capacity(own.len());
     let mut shown = Vec::with_capacity(lowered.diagnostics.len());
     let mut own = own.iter().peekable();
     for diagnostic in &lowered.diagnostics {
         let line = describe(path, &mut positions, diagnostic);
         if own.next_if(|&ours| ours == diagnostic).is_some() {
-            read.push(line.clone());
+            misread.push(line.clone());
         }
         shown.push(line);
     }
@@ -129,7 +121,7 @@ pub(crate) fn convert_read(
         .with_context(|| format!("resolve {path}"))?;
     for diagnostic in &resolved.diagnostics {
         let line = format!("{path}: {}", diagnostic.message);
-        read.push(line.clone());
+        misread.push(line.clone());
         shown.push(line);
     }
     let diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
@@ -152,12 +144,13 @@ pub(crate) fn convert_read(
         from: chosen.id(),
         to,
         output: text.into_bytes(),
-        refused: !losses.is_empty() && !accept_loss,
+        refused: !(losses.is_empty() && misread.is_empty()) && !accept_loss,
         losses,
         summary,
         diagnostics,
+        misread,
     };
-    Ok((converted, read))
+    Ok(converted)
 }
 
 /// What is lost, without where: `kind`, `kind.attr`, `kind relation name`

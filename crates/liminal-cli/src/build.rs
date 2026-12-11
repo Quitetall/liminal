@@ -20,13 +20,15 @@
 //!    so is a `#fragment` that matches no `id` of the page it names.
 //! 5. Each page is rendered with its links pointing at the target pages'
 //!    `.html` (percent-encoded), with backlinks and the shared nodes it has
-//!    in common with other pages. `index.html` lists every page and every
+//!    in common with other pages (at most 20 pages per node; the index has
+//!    them all). `index.html` lists every page and every
 //!    node shared across files, and `graph.json` holds the merged graph.
 //!
 //! The output depends only on the directory's relative paths and contents:
 //! no time stamps, and no ordering that depends on hashing.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Component;
 
@@ -40,7 +42,7 @@ use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, NodeId, PathId, SourceId};
 
-use crate::compile::{Positions, describe, dialects};
+use crate::compile::{CONFLICTING, Positions, describe, dialects};
 
 /// The file that marks a directory as one `lim build` wrote, and so one it
 /// may clear.
@@ -276,6 +278,18 @@ enum Local {
     Outside,
 }
 
+/// Whether `destination`, written in an Org file, is Org's search for a
+/// heading or other text: `*Heading`, or `file:PATH::search`. It names no
+/// file as it stands, and headings have no ids to point at yet, so the site
+/// cannot resolve it.
+fn is_org_search(source: &Source, destination: &str) -> bool {
+    let org = source.dialect.id().split('@').next() == Some("org");
+    org && (destination.starts_with('*')
+        || destination
+            .strip_prefix("file:")
+            .is_some_and(|path| path.contains("::")))
+}
+
 /// Resolve `destination`, written on the page at `from` (a root-relative
 /// name), to a root-relative file name. A leading `/` means the root.
 fn local_target(from: &str, destination: &str) -> Local {
@@ -401,10 +415,9 @@ struct PageInfo {
 
 /// The documents, other than `except`, that are parents of the shared node
 /// `node`.
-fn other_documents(node: NodeRef<'_>, except: Option<NodeId>) -> Vec<NodeRef<'_>> {
+fn other_documents(node: NodeRef<'_>, except: Option<NodeId>) -> impl Iterator<Item = NodeRef<'_>> {
     node.parents()
-        .filter(|parent| parent.is(reserved::DOCUMENT) && Some(parent.id()) != except)
-        .collect()
+        .filter(move |parent| parent.is(reserved::DOCUMENT) && Some(parent.id()) != except)
 }
 
 /// Write `<a href="…">title</a>` for the page of `document`, relative to
@@ -426,12 +439,30 @@ fn page_link(
     out.push_str("</a>");
 }
 
-/// A list item naming a shared node and the pages it appears in.
+/// How many of the other pages that have a shared node a page lists under
+/// it. The index lists them all, once; if every page did, N pages sharing a
+/// node would hold N² links.
+const LISTED_PAGES: usize = 20;
+
+/// The number of documents each shared node is in, if more than one.
+type SharedCounts = HashMap<NodeId, usize>;
+
+fn shared_counts(view: &GraphView<'_>) -> SharedCounts {
+    view.nodes()
+        .filter(|node| node.is_shared())
+        .map(|node| (node.id(), other_documents(node, None).count()))
+        .filter(|&(_, count)| count > 1)
+        .collect()
+}
+
+/// A list item naming a shared node and the pages it appears in; `more`
+/// counts those left out, which the index lists.
 fn shared_item(
     out: &mut String,
     from: &str,
     node: NodeRef<'_>,
     documents: &[NodeRef<'_>],
+    more: usize,
     pages: &BTreeMap<String, PageInfo>,
 ) {
     out.push_str("<li><code>");
@@ -442,6 +473,11 @@ fn shared_item(
             out.push_str(", ");
         }
         page_link(out, from, *document, pages);
+    }
+    if more > 0 {
+        out.push_str(" and <a href=\"");
+        escape_html(&encode_path(&relative_url(from, "index.html")), out);
+        let _ = write!(out, "\">{more} more</a>");
     }
     out.push_str("</li>\n");
 }
@@ -475,7 +511,7 @@ fn index_section(out: &mut String, view: &GraphView<'_>, pages: &BTreeMap<String
         .nodes()
         .filter(|node| node.is_shared())
         .filter_map(|node| {
-            let documents = other_documents(node, None);
+            let documents: Vec<_> = other_documents(node, None).collect();
             (documents.len() >= 2).then(|| (node.str_attr("id").unwrap_or(""), node, documents))
         })
         .collect();
@@ -483,7 +519,7 @@ fn index_section(out: &mut String, view: &GraphView<'_>, pages: &BTreeMap<String
     if !shared.is_empty() {
         out.push_str("<h2>Shared across files</h2>\n<ul>\n");
         for (_, node, documents) in &shared {
-            shared_item(out, "index.html", *node, documents, pages);
+            shared_item(out, "index.html", *node, documents, 0, pages);
         }
         out.push_str("</ul>\n");
     }
@@ -495,6 +531,7 @@ fn page_sections(
     out: &mut String,
     document: NodeRef<'_>,
     info: &PageInfo,
+    counts: &SharedCounts,
     pages: &BTreeMap<String, PageInfo>,
 ) {
     let mut from: Vec<NodeRef<'_>> = document
@@ -515,20 +552,20 @@ fn page_sections(
         }
         out.push_str("</ul>\n</nav>\n");
     }
-    let shared: Vec<(NodeRef<'_>, Vec<NodeRef<'_>>)> = document
+    let shared: Vec<(NodeRef<'_>, usize)> = document
         .children()
-        .filter(|child| child.is_shared())
-        .filter_map(|node| {
-            let others = other_documents(node, Some(document.id()));
-            (!others.is_empty()).then_some((node, others))
-        })
+        .filter_map(|node| Some((node, counts.get(&node.id())? - 1)))
         .collect();
     if !shared.is_empty() {
         out.push_str(
             "<section class=\"liminal-shared\">\n<h2>Shared with other pages</h2>\n<ul>\n",
         );
-        for (node, others) in &shared {
-            shared_item(out, &info.page, *node, others, pages);
+        for &(node, count) in &shared {
+            let others: Vec<_> = other_documents(node, Some(document.id()))
+                .take(LISTED_PAGES)
+                .collect();
+            let more = count - others.len();
+            shared_item(out, &info.page, node, &others, more, pages);
         }
         out.push_str("</ul>\n</section>\n");
     }
@@ -675,6 +712,7 @@ fn resolve_page(
         for (count, what) in [
             (outcome.missing, "requests with no receipt yet"),
             (outcome.failed, "receipts that report a failure"),
+            (outcome.conflicting, CONFLICTING),
         ] {
             if count > 0 {
                 diagnostics.push(format!("{display}: {what}: {count}"));
@@ -705,6 +743,13 @@ enum LinkOutcome {
         provenance: SourceProvenance,
     },
     Broken {
+        page: usize,
+        at: usize,
+        destination: String,
+    },
+    /// An Org heading link or other search, left as written (see
+    /// [`is_org_search`]).
+    Search {
         page: usize,
         at: usize,
         destination: String,
@@ -799,8 +844,8 @@ fn html_ids(html: &str) -> BTreeSet<String> {
     ids
 }
 
-/// Find every link from one page to another, and every local link that
-/// names no file of the site.
+/// Find every link from one page to another, every local link that names no
+/// file of the site, and every Org search.
 fn find_links(
     registry: &Registry,
     view: &GraphView<'_>,
@@ -828,6 +873,14 @@ fn find_links(
         let at = node
             .provenance()
             .map_or(0, |p| usize::try_from(p.range.start).unwrap_or(usize::MAX));
+        if is_org_search(&sources[page], destination) {
+            found.push(LinkOutcome::Search {
+                page,
+                at,
+                destination: destination.to_owned(),
+            });
+            continue;
+        }
         let fragment = destination
             .split_once('#')
             .map(|(_, fragment)| fragment)
@@ -1006,7 +1059,17 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                 page,
                 at,
                 destination,
-            } => broken.push((page, at, destination)),
+            } => broken.push((page, at, destination, "broken local link to ")),
+            LinkOutcome::Search {
+                page,
+                at,
+                destination,
+            } => broken.push((
+                page,
+                at,
+                destination,
+                "Org heading and search links are not resolved; left as written: ",
+            )),
             LinkOutcome::Fragment {
                 page,
                 at,
@@ -1018,11 +1081,8 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     workspace::add_relations(&mut graph, reserved::LINKS_TO, links_to);
     broken.sort();
     let mut places = Places::new(root, &sources);
-    for (page, at, destination) in broken {
-        diagnostics.push(format!(
-            "{}: broken local link to {destination}",
-            places.of(page, at)
-        ));
+    for (page, at, destination, problem) in broken {
+        diagnostics.push(format!("{}: {problem}{destination}", places.of(page, at)));
     }
 
     let view = GraphView::new(&graph).context("view the merged graph")?;
@@ -1043,6 +1103,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         );
     }
 
+    let counts = shared_counts(&view);
     let mut outputs = Outputs::default();
     let mut ids = Vec::with_capacity(sources.len());
     let mut written_pages = Vec::new();
@@ -1060,7 +1121,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             html.push('\n');
         }
         html.push_str("</main>\n");
-        page_sections(&mut html, document, info, &pages);
+        page_sections(&mut html, document, info, &counts, &pages);
         if source.page == "index.html" {
             index_section(&mut html, &view, &pages);
             has_index = true;

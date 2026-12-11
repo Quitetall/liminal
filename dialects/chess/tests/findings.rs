@@ -472,3 +472,49 @@ fn control_characters_do_not_reach_the_html() {
         assert!(page.contains('\u{fffd}'));
     }
 }
+
+// 11. FEN that python-chess refuses.
+
+/// FEN writes a run of empty squares as one digit, so a rank never has two
+/// digits in a row. Such a record is kept as written and not called legal.
+#[test]
+fn a_rank_with_two_digits_in_a_row_is_not_fen() {
+    let text = "rnbqkbnr/pppppppp/8/8/8/3P4/PPP11PPP/RNBQKBNR b KQkq - 0 1";
+    let document = parse_fen(text);
+    let problem = "rank 2 has two digits in a row; empty squares next to each other are one digit";
+    assert_eq!(messages(&document), [problem]);
+    assert_eq!(
+        records(&document),
+        [(text.to_owned(), false, String::new())]
+    );
+    let game = parse_pgn(&format!("[FEN \"{text}\"]\n\n1... e5 *\n"));
+    assert_eq!(game_start(&game), None);
+    assert!(
+        messages(&game)[0].contains(problem),
+        "{:?}",
+        messages(&game)
+    );
+}
+
+/// `Q 3` after the position is a FEN record whose halfmove clock is not a
+/// number, not an EPD operation. An operation the EPD standard names is
+/// read as one even without its `;`.
+#[test]
+fn a_halfmove_clock_that_is_not_a_number_is_reported() {
+    let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+    for clock in ["Q", "x1"] {
+        let text = format!("{start} {clock} 3");
+        let document = parse_fen(&text);
+        assert_eq!(
+            messages(&document),
+            [format!("the halfmove clock `{clock}` is not a number")]
+        );
+        assert_eq!(records(&document), [(text, false, String::new())]);
+    }
+    for operations in ["dm 3", "c0 3", "hmvc 4; fmvn 3;", "foo 3;", "bm e4"] {
+        let document = parse_fen(&format!("{start} {operations}"));
+        assert_eq!(messages(&document), Vec::<String>::new(), "{operations}");
+        assert_eq!(records(&document)[0].2, operations);
+        assert!(records(&document)[0].1);
+    }
+}
