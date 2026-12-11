@@ -32,17 +32,21 @@ const DISALLOWED: [&[u8]; 9] = [
 /// Whether `rest`, which starts with `<`, opens or closes a disallowed tag:
 /// `<`, an optional `/`, a disallowed name in any case, then a space, tab,
 /// line feed, vertical tab, form feed, carriage return, `>` or `/>`. This
-/// is cmark-gfm's `is_tag`, which also wants a byte after the name.
-fn disallowed(rest: &[u8]) -> bool {
+/// is cmark-gfm's `is_tag`, which also wants a byte after the name. In an
+/// HTML block (`block`), the end of `rest` counts as a line feed: an HTML
+/// block's HTML ends with one in cmark-gfm, which a literal leaves out at
+/// the end of the document.
+fn disallowed(rest: &[u8], block: bool) -> bool {
     let at = if rest.get(1) == Some(&b'/') { 2 } else { 1 };
     DISALLOWED.iter().any(|name| {
         let end = at + name.len();
-        rest.len() > end
+        rest.len() >= end
             && rest[at..end].eq_ignore_ascii_case(name)
-            && match rest[end] {
-                b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b'>' => true,
-                b'/' => rest.get(end + 1) == Some(&b'>'),
-                _ => false,
+            && match rest.get(end) {
+                None => block,
+                Some(b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b'>') => true,
+                Some(b'/') => rest.get(end + 1) == Some(&b'>'),
+                Some(_) => false,
             }
     })
 }
@@ -55,7 +59,7 @@ pub fn tagfilter_block(html: &str) -> Cow<'_, str> {
     let mut out = String::new();
     let mut run = 0;
     for (at, _) in html.match_indices('<') {
-        if disallowed(&bytes[at..]) {
+        if disallowed(&bytes[at..], true) {
             out.push_str(&html[run..at]);
             out.push_str("&lt;");
             run = at + 1;
@@ -73,7 +77,7 @@ pub fn tagfilter_block(html: &str) -> Cow<'_, str> {
 /// changes.
 #[must_use]
 pub fn tagfilter_inline(html: &str) -> Cow<'_, str> {
-    if html.starts_with('<') && disallowed(html.as_bytes()) {
+    if html.starts_with('<') && disallowed(html.as_bytes(), false) {
         Cow::Owned(format!("&lt;{}", &html[1..]))
     } else {
         Cow::Borrowed(html)
@@ -156,6 +160,10 @@ mod tests {
                 "&lt;style>p{}&lt;/style>",
                 "&lt;style>p{}</style>",
             ),
+            // A block's HTML ends with a line feed, which a literal at the
+            // end of the document leaves out.
+            ("<div><script", "<div>&lt;script", "<div><script"),
+            ("<script", "&lt;script", "<script"),
         ] {
             assert_eq!(tagfilter_block(html), block, "{html:?}");
             assert_eq!(tagfilter_inline(html), inline, "{html:?}");
@@ -166,7 +174,6 @@ mod tests {
     fn other_tags_are_kept() {
         for html in [
             "<scripts>",
-            "<script",
             "<script/",
             "<script/x>",
             "</ script>",
