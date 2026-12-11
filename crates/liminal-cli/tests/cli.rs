@@ -154,3 +154,76 @@ fn a_directory_where_a_file_is_needed_is_named() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// However `lim effects run` ends, the engine ends with it, and so does what
+/// the engine started: neither reads its input, so neither would notice.
+#[cfg(unix)]
+#[test]
+fn an_engine_does_not_outlive_a_killed_lim() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let dir = scratch("cli-killed-engine");
+    std::fs::write(
+        dir.join("a.fen"),
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\n",
+    )
+    .unwrap();
+    let requests = lim_in(&dir, &["effects", "requests", "a.fen"]);
+    std::fs::write(dir.join("requests.json"), &requests.stdout).unwrap();
+    // Both processes hold the FIFO open, so its end is the end of both.
+    let engine = dir.join("engine.sh");
+    std::fs::write(
+        &engine,
+        "#!/bin/sh\nexec 3> alive\nsleep 50 &\necho up >&3\nexec sleep 50\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&engine, PermissionsExt::from_mode(0o755)).unwrap();
+    let made = Command::new("mkfifo")
+        .arg(dir.join("alive"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+
+    // TERM stands in for the INT of Ctrl-C, which a test started in the
+    // background may have been told to ignore. `lim` handles neither.
+    for signal in ["TERM", "KILL"] {
+        let mut lim = Command::new(env!("CARGO_BIN_EXE_lim"))
+            .current_dir(&dir)
+            .args(["effects", "run", "requests.json", "--engine", "./engine.sh"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let (sender, lines) = std::sync::mpsc::channel();
+        let alive = dir.join("alive");
+        std::thread::spawn(move || {
+            let alive = std::fs::File::open(alive).unwrap();
+            for line in BufReader::new(alive).lines() {
+                sender.send(line.unwrap()).unwrap();
+            }
+        });
+        assert_eq!(
+            lines.recv_timeout(Duration::from_secs(20)).as_deref(),
+            Ok("up")
+        );
+        // To the whole group of `lim`, as a terminal does it.
+        let sent = Command::new("/bin/sh")
+            .args(["-c", "kill -s \"$1\" -- \"-$2\"", "sh", signal])
+            .arg(lim.id().to_string())
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        assert!(!lim.wait().unwrap().success(), "{signal}");
+        assert_eq!(
+            lines.recv_timeout(Duration::from_secs(20)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+            "{signal}: the engine is still running"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

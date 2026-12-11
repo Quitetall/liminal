@@ -264,10 +264,11 @@ side: `Stockfish 19, depth 12: +0.32. Best move e4. Line: 1. e4 c5 2. Nf3 …`.
 In the graph, each result is a `chess.evaluation` node linked to its position.
 
 `lim effects run` is a small built-in runner for trying this out: one request at
-a time, no cache. An engine that does not answer within a minute is stopped, on
-Unix with any processes it started, and the run fails. For real use, run the same work with
-[BLUT](https://github.com/Quitetall/blut), a separate project that schedules,
-caches and contains it, through the cookbook in
+a time, no cache. An engine that does not answer within a minute is stopped and
+the run fails. On Unix, the processes the engine started are stopped with it, and
+all of them are stopped when `lim` itself is interrupted or killed. For real use,
+run the same work with [BLUT](https://github.com/Quitetall/blut), a separate
+project that schedules, caches and contains it, through the cookbook in
 [`integrations/blut-cookbook`](integrations/blut-cookbook):
 
 ```sh

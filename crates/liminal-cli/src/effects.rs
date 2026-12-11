@@ -38,9 +38,60 @@ pub fn requests_for(path: &Utf8Path, dialect: Option<&str>) -> Result<Requests> 
     })
 }
 
+/// A process group that is killed when this is dropped and also when `lim`
+/// dies without dropping it, as on Ctrl-C or `kill -9`.
+///
+/// Its leader is a shell that reads a pipe only `lim` holds. However `lim`
+/// ends, the pipe closes, and the shell kills its own group. The engine joins
+/// the group as it starts, so there is no moment when it is outside it, and
+/// the group's number cannot be reused while the leader is there. The
+/// standard library cannot signal a group, and unsafe code is forbidden here,
+/// so a shell is needed for that in any case.
+#[cfg(unix)]
+struct Group {
+    leader: Child,
+}
+
+#[cfg(unix)]
+impl Group {
+    fn start() -> std::io::Result<Self> {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "read -r line; kill -s KILL 0"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // A group of its own: a terminal's Ctrl-C must not reach the shell
+        // before it has done its work.
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        Ok(Self {
+            leader: command.spawn()?,
+        })
+    }
+
+    /// Have `command` start in this group.
+    fn admit(&self, command: &mut Command) {
+        if let Ok(id) = i32::try_from(self.leader.id()) {
+            std::os::unix::process::CommandExt::process_group(command, id);
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Group {
+    fn drop(&mut self) {
+        drop(self.leader.stdin.take());
+        let _ = self.leader.wait();
+    }
+}
+
 /// A UCI chess engine running as a child process.
 struct Engine {
     child: Child,
+    /// The engine and what it starts. `None` if there is no shell to lead it;
+    /// the engine is then in the group of `lim`, where Ctrl-C reaches it.
+    #[cfg(unix)]
+    group: Option<Group>,
     /// `None` once it is closed, when the engine is stopped.
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
@@ -62,10 +113,12 @@ impl Engine {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        // A group of its own, so that what the engine starts can be stopped
-        // with it (see `kill_group`).
         #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let group = Group::start().ok();
+        #[cfg(unix)]
+        if let Some(group) = &group {
+            group.admit(&mut command);
+        }
         let mut child = command
             .spawn()
             .with_context(|| format!("start the chess engine `{program}`"))?;
@@ -81,6 +134,8 @@ impl Engine {
         });
         let mut engine = Self {
             child,
+            #[cfg(unix)]
+            group,
             stdin: Some(stdin),
             lines,
             name: program.to_owned(),
@@ -187,36 +242,19 @@ impl Engine {
     }
 }
 
-/// Kill the process group that `leader`, not yet reaped, leads: a wrapper
-/// script and the engine it started. The standard library can make a group
-/// but not signal one, and unsafe code is forbidden here, so the shell does.
-#[cfg(unix)]
-fn kill_group(leader: &Child) {
-    let _ = Command::new("/bin/sh")
-        .args(["-c", "kill -s KILL -- \"-$1\"", "sh"])
-        .arg(leader.id().to_string())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-}
-
 impl Drop for Engine {
-    /// Ask the engine to quit and close its input; if it has not exited
-    /// shortly after, kill it and, on Unix, the processes it started.
-    /// Either way it is reaped, and this never waits long.
+    /// Ask the engine to quit and close its input, and give it a moment to
+    /// exit. Then kill what is left: the engine and, on Unix, the processes
+    /// it started. Either way it is reaped, and this never waits long.
     fn drop(&mut self) {
         let _ = self.send("quit");
         drop(self.stdin.take());
         let deadline = Instant::now() + ENGINE_EXIT;
-        while Instant::now() < deadline {
-            match self.child.try_wait() {
-                Ok(Some(_)) | Err(_) => return,
-                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            }
+        while Instant::now() < deadline && matches!(self.child.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(10));
         }
         #[cfg(unix)]
-        kill_group(&self.child);
+        drop(self.group.take());
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
