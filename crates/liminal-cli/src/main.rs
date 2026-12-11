@@ -87,6 +87,9 @@ enum Cmd {
         /// Record the results in this receipts file (from an effect runner).
         #[arg(long)]
         receipts: Option<Utf8PathBuf>,
+        /// Read `.md` and `.markdown` files as this Markdown.
+        #[arg(long, value_enum, default_value = "commonmark")]
+        markdown: Markdown,
     },
     /// List the dialects `lim compile` can read.
     Dialects,
@@ -133,6 +136,16 @@ enum Cmd {
         #[command(subcommand)]
         cmd: JurisdictionCmd,
     },
+}
+
+/// The Markdown dialects `lim build --markdown` chooses between.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Markdown {
+    /// CommonMark 0.31.2 (`commonmark@0.31.2`).
+    Commonmark,
+    /// GitHub Flavored Markdown (`gfm@0.29`): tables, task lists,
+    /// strikethrough, autolinks, footnotes and front matter.
+    Gfm,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -322,11 +335,20 @@ fn run(args: Lim) -> ExitCode {
             accept_loss,
             output.as_deref(),
         ),
-        Cmd::Build { dir, out, receipts } => {
+        Cmd::Build {
+            dir,
+            out,
+            receipts,
+            markdown,
+        } => {
             let options = liminal_cli::BuildOptions {
                 root: dir,
                 out,
                 receipts,
+                markdown: match markdown {
+                    Markdown::Commonmark => liminal_cli::Markdown::CommonMark,
+                    Markdown::Gfm => liminal_cli::Markdown::Gfm,
+                },
             };
             match liminal_cli::build_site(&options) {
                 Ok(built) => {
