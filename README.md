@@ -351,7 +351,11 @@ A dialect can also say that a document calls for outside work (`requests`).
   in this repository's `docs/`, `examples/`, `README.md` and `dialects/` (72
   of them with front matter), 196 render as cmark-gfm renders them and all
   198 read back; the other two hold a `pgn` code block, which `lim` draws as
-  a chess board.
+  a chess board. Of the 10,766 `.md` files in a local cargo registry, 10,762
+  render as cmark-gfm renders them and all read back. The other four are
+  where `lim` follows CommonMark 0.31.2 or the specification: three have a
+  raw HTML line that continues a paragraph lazily, which 0.29 does not
+  allow, and one meets `cmark`'s unclosed code span bug in a table cell.
 - **Chess:** `dialects/chess/tools/python-chess-diff.py` compares every
   main-line move with python-chess: the notation, the UCI move and the position
   after it. On 167,005 Lichess games (11.1 million moves), including 19,625
