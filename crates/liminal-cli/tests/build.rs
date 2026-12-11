@@ -699,7 +699,6 @@ fn the_markdown_option_chooses_the_dialect() {
 /// `#fn-` id resolves, and the page renders as `lim compile` renders it,
 /// with heading ids.
 #[test]
-#[ignore = "track render (needs blocks and inlines)"]
 fn gfm_footnotes_and_tables_in_a_site() {
     let root = scratch("gfm-footnotes-src");
     std::fs::write(

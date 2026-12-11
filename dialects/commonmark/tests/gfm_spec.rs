@@ -10,9 +10,8 @@
 //! cmark-gfm's own HTML (`cmark_gfm`) where it differs from the spec text.
 //! They are licensed CC BY-SA 4.0; see `THIRD_PARTY_NOTICES.md`.
 //!
-//! One test per extension. A test marked `#[ignore = "track ..."]` waits
-//! for that track of `docs/build/gfm-plan.md`; the track deletes the
-//! attribute when it lands.
+//! One test per extension, as listed in section 7 of
+//! `docs/build/gfm-plan.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -469,7 +468,6 @@ fn autolinks() {
 }
 
 #[test]
-#[ignore = "track render (needs blocks and inlines)"]
 fn footnotes() {
     run_section(&FOOTNOTES);
 }
