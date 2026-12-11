@@ -7,9 +7,9 @@
 //! trimmed of whitespace. Before its inlines are read, the backslash of each
 //! `\|` is removed, so `\|` is a pipe even inside a code span.
 //!
-//! `blocks.rs` decides where a table starts and ends. The GFM emitter also
-//! uses [`split_row`] and [`unescape_pipes`], to check that the rows it
-//! writes read back as the cells it meant.
+//! `blocks.rs` decides where a table starts and ends. The GFM emitter
+//! writes every `|` in a cell as `\|`, so its rows split where it means
+//! them to.
 
 use std::ops::Range;
 
@@ -169,25 +169,13 @@ pub(crate) fn header_row(text: &str, lazy_space: bool) -> Option<(usize, Vec<Ran
     (!cells.is_empty()).then_some((last, cells))
 }
 
-/// Remove the backslash of each `\|`, as cmark-gfm does to a cell's text,
-/// and to the paragraph text before a table's header row.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "track `emit` uses it to check the rows it writes, and deletes this"
-    )
-)]
-pub(crate) fn unescape_pipes(text: &str) -> String {
-    text.replace("\\|", "|")
-}
-
-/// [`unescape_pipes`] of `content[range]`, with the map from the result
-/// back to the source that the inline phase needs. `segs` holds
-/// `(offset in content, offset in source)` at the start of each line of
-/// `content`, in order. The result's map holds the same for the unescaped
-/// text: one entry at its start, one at each line start, and one after
-/// each removed backslash.
+/// `content[range]` with the backslash of each `\|` removed, as cmark-gfm
+/// does to a cell's text and to the paragraph text before a table's header
+/// row, and the map from the result back to the source that the inline
+/// phase needs. `segs` holds `(offset in content, offset in source)` at
+/// the start of each line of `content`, in order. The result's map holds
+/// the same for the unescaped text: one entry at its start, one at each
+/// line start, and one after each removed backslash.
 pub(crate) fn unescape_pipes_mapped(
     content: &str,
     range: Range<usize>,
@@ -319,7 +307,9 @@ mod tests {
         let (text, map) = unescape_pipes_mapped(content, 0..content.len(), &segs);
         assert_eq!(text, "a|b\nc|\n");
         assert_eq!(map, [(0, 10), (1, 12), (4, 20), (5, 22)]);
-        assert_eq!(unescape_pipes("\\\\|\\|"), "\\||");
+        let escaped = "\\\\|\\|";
+        let (text, _) = unescape_pipes_mapped(escaped, 0..escaped.len(), &[(0, 0)]);
+        assert_eq!(text, "\\||");
         let (text, map) = unescape_pipes_mapped(content, 5..9, &segs);
         assert_eq!(text, "c|\n");
         assert_eq!(map, [(0, 20), (1, 22)]);

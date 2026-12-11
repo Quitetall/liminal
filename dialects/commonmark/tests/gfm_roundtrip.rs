@@ -11,9 +11,7 @@
 //! text, where the conversion reports no loss.
 //!
 //! The emitter's text for each GFM kind is checked here too, on graphs
-//! lowered from hand-built trees, so it does not wait for the parser. That
-//! the text reads back is checked by the tests marked with the track of
-//! `docs/build/gfm-plan.md` whose parser work they need.
+//! lowered from hand-built trees, and read back as GFM.
 //!
 //! The data files are vendored from cmark-gfm 0.29.0.gfm.14 and the
 //! CommonMark 0.31.2 specification, CC BY-SA 4.0; see
@@ -294,7 +292,6 @@ fn tables_are_written_with_pipes_and_a_delimiter_row() {
 }
 
 #[test]
-#[ignore = "needs track blocks: tables"]
 fn tables_read_back() {
     assert_reads_back(&node(Kind::Document, vec![sample_table()]));
     // In a tight list a table is followed by a quote with no blank line.
@@ -387,7 +384,6 @@ fn task_items_are_written_with_their_box() {
 }
 
 #[test]
-#[ignore = "needs track blocks: task items"]
 fn task_items_read_back() {
     assert_reads_back(&node(Kind::Document, vec![sample_tasks()]));
     let loose = list(
@@ -468,7 +464,6 @@ fn strike_through_is_written_with_tildes() {
 }
 
 #[test]
-#[ignore = "needs track inlines: strike-through"]
 fn strike_through_reads_back() {
     assert_reads_back(&node(Kind::Document, vec![sample_strike()]));
 }
@@ -532,7 +527,6 @@ fn footnotes_are_written_at_the_end() {
 }
 
 #[test]
-#[ignore = "needs tracks blocks and inlines: footnotes"]
 fn footnotes_read_back() {
     assert_reads_back(&sample_footnotes());
 }
@@ -651,7 +645,6 @@ fn footnotes_go_before_an_html_block_with_no_end() {
 }
 
 #[test]
-#[ignore = "needs tracks blocks and inlines: footnotes"]
 fn footnotes_before_an_html_block_with_no_end_read_back() {
     let registry = registry();
     assert!(problems(&registry, "x[^n]\n\n[^n]: note\n\n<style>\n").is_empty());
@@ -736,7 +729,6 @@ fn raw_html_the_tag_filter_would_change_is_reported() {
 }
 
 #[test]
-#[ignore = "needs track inlines: email autolinks"]
 fn an_email_address_in_text_is_reported() {
     let registry = registry();
     let source = "write to foo@example.com\n";

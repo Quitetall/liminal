@@ -44,11 +44,9 @@ use liminal_prose::kinds::{
 use liminal_prose::{tagfilter_block, tagfilter_inline};
 
 use crate::blocks::{html_block_closes, html_block_opens};
-use crate::footnote::FootnoteMap;
+use crate::footnote::{FootnoteMap, footnote_key};
 use crate::inlines::{self, RefMap, SourceMap};
-use crate::scan::{
-    escape_href, escape_html, is_punct, is_unicode_ws, normalize_label, normalize_uri,
-};
+use crate::scan::{escape_href, escape_html, is_punct, is_unicode_ws, normalize_uri};
 use crate::{Flavor, Kind, Node};
 
 /// The text kind of the pipeline.
@@ -469,12 +467,6 @@ fn footnote_label_ok(label: &str) -> bool {
             .any(|c| c.is_ascii_whitespace() || c.is_control() || matches!(c, '[' | ']'))
 }
 
-/// The key footnote labels are matched by: case-folded, with whitespace
-/// collapsed, as link labels are.
-fn footnote_key(label: &str) -> String {
-    normalize_label(&format!("[{label}]"))
-}
-
 /// The longest run of `c` in `text`.
 fn longest_run(text: &str, c: char) -> usize {
     let mut longest = 0;
@@ -540,8 +532,10 @@ fn unnumber(nodes: &mut [Node]) {
 /// inline phase.
 fn footnote_labels(nodes: &[Node], map: &mut FootnoteMap) {
     for node in nodes {
-        if let Kind::FootnoteReference { label, .. } = &node.kind {
-            map.insert(footnote_key(label), label.clone());
+        if let Kind::FootnoteReference { label, .. } = &node.kind
+            && let Some(key) = footnote_key(label)
+        {
+            map.insert(key, label.clone());
         }
         footnote_labels(&node.children, map);
     }
@@ -1218,8 +1212,12 @@ impl Writer<'_, '_> {
                 // An image's description is written as plain text.
                 continue;
             }
-            if node.is(FOOTNOTE_REFERENCE) {
-                let key = footnote_key(node.str_attr("label").unwrap_or(""));
+            // A label with no key is one GFM cannot write; writing the
+            // reference or definition reports that.
+            let key = footnote_key(node.str_attr("label").unwrap_or(""));
+            if node.is(FOOTNOTE_REFERENCE)
+                && let Some(key) = key
+            {
                 let next = i64::try_from(numbers.len()).unwrap_or(i64::MAX) + 1;
                 let entry = numbers.entry(key.clone()).or_insert((next, 0));
                 entry.1 += 1;
@@ -1235,8 +1233,10 @@ impl Writer<'_, '_> {
                     );
                 }
                 references.push((key, node));
-            } else if node.is(FOOTNOTE_DEFINITION) {
-                definitions.push((footnote_key(node.str_attr("label").unwrap_or("")), node));
+            } else if node.is(FOOTNOTE_DEFINITION)
+                && let Some(key) = key
+            {
+                definitions.push((key, node));
             }
             let children = self.emission.content_children(node);
             stack.extend(children.into_iter().rev());

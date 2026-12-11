@@ -11,9 +11,8 @@ use std::ops::Range;
 use crate::autolink::{self, DomainScan};
 use crate::footnote::{FootnoteMap, footnote_key};
 use crate::scan::{
-    decode_entity, is_ascii_punct, is_punct, is_unicode_ws, normalize_label,
-    normalize_uri, scan_html_inline, scan_link_destination, scan_link_label, scan_link_title,
-    skip_spnl,
+    decode_entity, is_ascii_punct, is_punct, is_unicode_ws, normalize_label, normalize_uri,
+    scan_html_inline, scan_link_destination, scan_link_label, scan_link_title, skip_spnl,
 };
 use crate::{Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;

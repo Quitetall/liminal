@@ -8,8 +8,8 @@
 //!   loss, the CommonMark text reads back, as CommonMark, to the HTML the
 //!   example renders as GFM.
 //!
-//! The number of lossless conversions each way was measured with the
-//! parser tracks merged and is pinned; it may never decrease.
+//! The number of lossless conversions each way is pinned; it may never
+//! decrease.
 //!
 //! CommonMark has none of GFM's kinds, so its emitter writes tables and
 //! footnotes as raw HTML, a task's box as a raw `<input>` tag, and raw HTML
@@ -104,16 +104,13 @@ fn lossless(
     lossless
 }
 
-/// Lossless CommonMark-to-GFM conversions of the 652 CommonMark examples,
-/// measured with the parser tracks of `docs/build/gfm-plan.md` merged.
+/// Lossless CommonMark-to-GFM conversions of the 652 CommonMark examples.
 /// The rest hold raw HTML that GFM's tag filter disables (170, 171, 172,
 /// 173, 176 and 178), or an email address GFM would link (606 and 612).
-/// Without the parser tracks, 646 convert with no loss.
 const COMMONMARK_TO_GFM_LOSSLESS: usize = 644;
 
 /// Lossless GFM-to-CommonMark conversions of the 702 GFM spec and
-/// extension examples, measured with the parser tracks merged. Without
-/// them, 694 convert with no loss, as the examples read as CommonMark does.
+/// extension examples.
 const GFM_TO_COMMONMARK_LOSSLESS: usize = 660;
 
 fn commonmark_to_gfm() -> Vec<u32> {
