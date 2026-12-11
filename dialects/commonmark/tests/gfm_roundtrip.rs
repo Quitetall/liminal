@@ -925,3 +925,36 @@ fn raw_html_lines_that_could_be_a_delimiter_row_stay_in_their_paragraph() {
         assert!(found.is_empty(), "{source:?}\n{}", found.join("\n"));
     }
 }
+
+/// An HTML block that keeps blank lines at its end (see `gfm_blocks.rs`)
+/// is written with them and reads back the same.
+#[test]
+fn html_blocks_that_end_with_blank_lines_read_back() {
+    let registry = registry();
+    for source in [
+        "<script\nx\n\n",
+        "<script\nx\n\n\n\n",
+        "<pre\n\n",
+        "<style\n\n# h\n\n",
+        "<!-- a\n\n",
+        "<![CDATA[\n\n",
+        "<script\r\nx\r\n\r\n",
+        "- <pre\n  x\n\n\n- b\n",
+        "- <pre\n  x\n\n",
+        "- <pre\n  x\n\nfoo\n",
+        "- <pre\n  x\n  \n- b\n",
+        "- <pre\n\n\n",
+        "> <pre\n> x\n>\n",
+        "> <pre\n> x\n>\nfoo\n",
+        "> - <pre\n>   x\n>\n> - b\n",
+        "a[^1]\n\n[^1]: <pre\n    x\n\n",
+        "a[^1]\n\n[^1]: <pre\n    x\n\n\nb\n",
+        "a[^1] b[^2]\n\n[^1]: <pre\n\n[^2]: c\n",
+        "a[^1] b[^2]\n\n[^1]: <pre\n[^2]: c\n",
+        "a[^1]\n\n[^1]: <script>\n<script>\n",
+        "a[^1]\n\n[^1]: <script>\n\n<script>\n",
+    ] {
+        let found = problems(&registry, source);
+        assert!(found.is_empty(), "{source:?}\n{}", found.join("\n"));
+    }
+}

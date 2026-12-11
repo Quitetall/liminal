@@ -542,3 +542,67 @@ fn raw_html_lines_that_gfm_reads_as_blocks_stay_in_their_paragraph() {
         );
     }
 }
+
+/// An HTML block that ends with blank lines converts both ways to text
+/// that reads back to the same HTML, though GFM keeps one more line ending
+/// of it than CommonMark does (see `gfm_blocks.rs`). The one exception:
+/// where CommonMark's block ends with one blank line in a list item that
+/// another item follows, that blank line makes the list loose, and GFM
+/// reads it into the block. That is reported.
+#[test]
+fn html_blocks_that_end_with_blank_lines_convert_both_ways() {
+    let registry = registry();
+    let both: [(&'static dyn Dialect, &'static dyn Dialect); 2] =
+        [(&CommonMark, &Gfm), (&Gfm, &CommonMark)];
+    let mut reported = Vec::new();
+    for source in [
+        "<pre\nx\n\n",
+        "<pre\nx\n\n\n\n",
+        "<pre\n\n",
+        "<!-- a\n\n",
+        "<?x\n\n",
+        "<!X\n\n",
+        "<![CDATA[\n\n",
+        "<pre\r\nx\r\n\r\n",
+        "- <pre\n  x\n\n\n- b\n",
+        "- <pre\n  x\n\n",
+        "- <pre\n  x\n\nfoo\n",
+        "- <pre\n  x\n  \n- b\n",
+        "- - <pre\n    x\n\n- b\n",
+        "- <pre\n\n\n",
+        "> <pre\n> x\n>\n",
+        "> <pre\n> x\n>\nfoo\n",
+        "> - <pre\n>   x\n>\n> - b\n",
+    ] {
+        for (from, to) in both {
+            let (text, losses) = convert_text(&registry, from, to, source);
+            if losses.is_empty() {
+                assert_eq!(
+                    html(&registry, to, &text),
+                    html(&registry, from, source),
+                    "{source:?} to {}, written {text:?}",
+                    to.id()
+                );
+            } else {
+                assert!(
+                    has_note(
+                        &losses,
+                        "GFM keeps the blank line that ends this HTML block"
+                    ),
+                    "{source:?} to {}: {:?}",
+                    to.id(),
+                    notes(&losses)
+                );
+                reported.push((source, to.id()));
+            }
+        }
+    }
+    assert_eq!(
+        reported,
+        [
+            ("- <pre\n  x\n  \n- b\n", "gfm@0.29"),
+            ("- - <pre\n    x\n\n- b\n", "gfm@0.29"),
+            ("> - <pre\n>   x\n>\n> - b\n", "gfm@0.29"),
+        ]
+    );
+}

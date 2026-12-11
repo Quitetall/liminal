@@ -113,7 +113,10 @@ pub enum Kind {
         /// of the code.
         lines: Vec<(usize, usize)>,
     },
-    /// A raw HTML block.
+    /// A raw HTML block: its lines, without the last line ending, which
+    /// the renderers write back. GFM keeps that line ending when the
+    /// block's last line is blank, so that the block renders every blank
+    /// line it took in, as cmark-gfm renders them.
     HtmlBlock(String),
     /// A GFM table. Its children are [`Kind::TableRow`]s: the header row,
     /// then the body rows.

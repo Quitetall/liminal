@@ -740,27 +740,37 @@ impl Writer<'_, '_> {
 
     /// Whether `node` ends inside an HTML block that only its container's
     /// end closes (kinds 1 to 5 without their end condition), in a list
-    /// item, where it would take in the blank line written after it.
+    /// item or a GFM footnote definition, where it would take in the blank
+    /// line written after it.
     fn ends_open(&self, node: NodeRef<'_>) -> bool {
-        if node.is(LIST) || node.is(ITEM) {
+        self.open_end(node).is_some()
+    }
+
+    /// The HTML block [`Self::ends_open`] finds at the end of `node`.
+    fn open_end<'v>(&self, node: NodeRef<'v>) -> Option<NodeRef<'v>> {
+        if node.is(LIST)
+            || node.is(ITEM)
+            || (self.flavor.gfm() && (node.is(FOOTNOTES) || node.is(FOOTNOTE_DEFINITION)))
+        {
             return self
                 .emission
                 .content_children(node)
                 .last()
-                .is_some_and(|last| self.ends_open(*last));
+                .and_then(|last| self.open_end(*last));
         }
         if !node.is(HTML_BLOCK) {
-            return false;
+            return None;
         }
         let html = node.own_literal().unwrap_or("");
         let first = html.split('\n').next().unwrap_or("");
         let first = first.trim_start_matches(' ');
         if !first.starts_with('<') {
-            return false;
+            return None;
         }
         (1..=5)
             .find(|&kind| html_block_opens(first, kind))
             .is_some_and(|kind| !html.split('\n').any(|line| html_block_closes(line, kind)))
+            .then_some(node)
     }
 
     /// Write one block, or one run of inline nodes as a paragraph, other
@@ -807,10 +817,17 @@ impl Writer<'_, '_> {
             TABLE if gfm => self.table(node),
             FOOTNOTES if gfm => {
                 let mut lines = Vec::new();
+                let mut previous_open = false;
                 for definition in self.emission.content_children(node) {
                     let written = self.footnote_definition(definition);
-                    if !lines.is_empty() && !written.is_empty() {
+                    // A definition that ends inside an HTML block would
+                    // take in a blank line; the next definition's first
+                    // line ends it.
+                    if !lines.is_empty() && !written.is_empty() && !previous_open {
                         lines.push(String::new());
+                    }
+                    if !written.is_empty() {
+                        previous_open = self.ends_open(definition);
                     }
                     lines.extend(written);
                 }
@@ -967,7 +984,16 @@ impl Writer<'_, '_> {
                 "an HTML block whose first line starts with a tab may read back as code",
             );
         }
-        html.split('\n').map(str::to_owned).collect()
+        // GFM reads an HTML block that ends with a blank line with its last
+        // line ending kept, and every line written reads back with one, so
+        // that line ending is not written. A CommonMark literal that ends
+        // with a single line ending reads back without it, which renders
+        // the same.
+        let lines = match html.strip_suffix('\n') {
+            Some(rest) if self.flavor.gfm() => rest,
+            _ => html,
+        };
+        lines.split('\n').map(str::to_owned).collect()
     }
 
     /// Write, for CommonMark, an HTML block that GFM's tag filter changes.
@@ -1414,8 +1440,29 @@ impl Writer<'_, '_> {
             } else {
                 marker.to_string()
             };
-            if index > 0 && !tight && !self.ends_open(items[index - 1]) {
-                out.push(String::new());
+            if index > 0 && !tight {
+                match self.open_end(items[index - 1]) {
+                    None => out.push(String::new()),
+                    // A CommonMark HTML block that ends with one blank line
+                    // holds one line ending less than GFM reads from the
+                    // same lines, and that blank line is what makes the
+                    // list loose. Written after the block, GFM reads it
+                    // into the block.
+                    Some(html)
+                        if gfm
+                            && html.own_literal().is_some_and(|literal| {
+                                literal.ends_with('\n') && !literal.ends_with("\n\n")
+                            }) =>
+                    {
+                        self.emission.lose(
+                            html,
+                            "GFM keeps the blank line that ends this HTML block and makes \
+                             its list loose, so it renders with one more line ending",
+                        );
+                        out.push(String::new());
+                    }
+                    Some(_) => {}
+                }
             }
             let mut lines = body.into_iter();
             // One to four spaces after the marker; an item whose first line

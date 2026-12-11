@@ -7,6 +7,9 @@
 //! tree and through the graph. cmark-gfm wrote the expected HTML. The
 //! footnote definitions in these cases have no references, so cmark-gfm
 //! drops them, and what shows is where each one ends.
+//!
+//! The cases in [`HTML_BLOCK_ENDS`] show the blank lines an HTML block
+//! keeps at its end, which cmark-gfm writes and CommonMark here does not.
 
 use liminal_commonmark::{Gfm, Kind, Node, outline, parse_gfm, to_html_gfm};
 use liminal_dialect::schema::check;
@@ -416,4 +419,140 @@ fn commonmark_reads_none_of_them() {
         to_html_gfm(&parse_gfm(text)),
         "<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n</table>\n<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> c</li>\n</ul>\n"
     );
+}
+
+/// HTML blocks of kinds 1 to 5 (`<script`, `<pre`, `<style` and
+/// `<textarea`, comments, processing instructions, declarations and CDATA
+/// sections) run until their end condition or their container's end, blank
+/// lines included. cmark-gfm writes every line they took in, a last blank
+/// line too. (name, Markdown, cmark-gfm's HTML)
+const HTML_BLOCK_ENDS: &[(&str, &str, &str)] = &[
+    (
+        "a `<script` block at the end of the document",
+        "<script\nx\n\n",
+        "&lt;script\nx\n\n",
+    ),
+    (
+        "several blank lines at the end of the document",
+        "<script\nx\n\n\n\n",
+        "&lt;script\nx\n\n\n\n",
+    ),
+    ("a block with only its first line", "<pre\n\n", "<pre\n\n"),
+    (
+        "a `<style` block that takes in a heading",
+        "<style\n\n# h\n\n",
+        "&lt;style\n\n# h\n\n",
+    ),
+    ("a comment", "<!-- a\n\n", "<!-- a\n\n"),
+    ("a processing instruction", "<?x\n\n", "<?x\n\n"),
+    ("a declaration", "<!X\n\n", "<!X\n\n"),
+    ("a CDATA section", "<![CDATA[\n\n", "<![CDATA[\n\n"),
+    (
+        "CRLF line endings",
+        "<script\r\nx\r\n\r\n",
+        "&lt;script\nx\n\n",
+    ),
+    (
+        "in a list item, before the next item",
+        "- <pre\n  x\n\n\n- b\n",
+        "<ul>\n<li>\n<pre\nx\n\n\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n",
+    ),
+    (
+        "in the last list item",
+        "- <pre\n  x\n\n",
+        "<ul>\n<li>\n<pre\nx\n\n</li>\n</ul>\n",
+    ),
+    (
+        "in a list item, before a paragraph",
+        "- <pre\n  x\n\nfoo\n",
+        "<ul>\n<li>\n<pre\nx\n\n</li>\n</ul>\n<p>foo</p>\n",
+    ),
+    (
+        "in a list item, a blank line of the item's indent",
+        "- <pre\n  x\n  \n- b\n",
+        "<ul>\n<li>\n<pre\nx\n\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n",
+    ),
+    (
+        "in a list item, spaces past the item's indent are kept",
+        "- <pre\n  x\n     \n- b\n",
+        "<ul>\n<li>\n<pre\nx\n   \n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n",
+    ),
+    (
+        "in a list item that holds nothing else",
+        "- <pre\n\n\n",
+        "<ul>\n<li>\n<pre\n\n\n</li>\n</ul>\n",
+    ),
+    (
+        "in a block quote",
+        "> <pre\n> x\n>\n",
+        "<blockquote>\n<pre\nx\n\n</blockquote>\n",
+    ),
+    (
+        "in a block quote, before a paragraph",
+        "> <pre\n> x\n>\nfoo\n",
+        "<blockquote>\n<pre\nx\n\n</blockquote>\n<p>foo</p>\n",
+    ),
+    (
+        "in a list in a block quote",
+        "> - <pre\n>   x\n>\n> - b\n",
+        "<blockquote>\n<ul>\n<li>\n<pre\nx\n\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n</blockquote>\n",
+    ),
+    (
+        "in a footnote definition",
+        "a[^1]\n\n[^1]: <pre\n    x\n\n",
+        "<p>a<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\" data-footnote-ref>1</a></sup></p>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-1\">\n<pre\nx\n\n<a href=\"#fnref-1\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">\u{21a9}</a>\n</li>\n</ol>\n</section>\n",
+    ),
+    (
+        "in a footnote definition, before a paragraph",
+        "a[^1]\n\n[^1]: <pre\n    x\n\n\nb\n",
+        "<p>a<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\" data-footnote-ref>1</a></sup></p>\n<p>b</p>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-1\">\n<pre\nx\n\n\n<a href=\"#fnref-1\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">\u{21a9}</a>\n</li>\n</ol>\n</section>\n",
+    ),
+    (
+        "a block of kind 6 ends at a blank line and keeps none",
+        "<div>\nx\n\n",
+        "<div>\nx\n",
+    ),
+    (
+        "nor does a block of kind 7",
+        "- <a>\n\n\n- b\n",
+        "<ul>\n<li>\n<a>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n",
+    ),
+];
+
+#[test]
+fn html_blocks_keep_their_last_blank_lines() {
+    let registry = registry();
+    let failed: Vec<String> = HTML_BLOCK_ENDS
+        .iter()
+        .filter_map(|(name, markdown, expected)| failure(&registry, name, markdown, expected))
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "{} of {} cases failed\n\n{}",
+        failed.len(),
+        HTML_BLOCK_ENDS.len(),
+        failed.join("\n")
+    );
+}
+
+/// CommonMark renders an HTML block that ends with a blank line as it
+/// always has, one line ending short of `cmark`: its behaviour does not
+/// change with GFM's.
+#[test]
+fn commonmark_keeps_its_html_block_ends() {
+    let mut registry = Registry::new();
+    registry.register(&liminal_commonmark::CommonMark);
+    for (markdown, expected) in [
+        ("<pre\nx\n\n", "<pre\nx\n"),
+        (
+            "- <pre\n  x\n\n\n- b\n",
+            "<ul>\n<li>\n<pre\nx\n\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n",
+        ),
+    ] {
+        let tree = liminal_commonmark::parse(markdown);
+        assert_eq!(liminal_commonmark::to_html(&tree), expected, "{markdown:?}");
+        let graph = pipeline::html(&registry, &liminal_commonmark::CommonMark, "a.md", markdown)
+            .unwrap_or_else(|error| panic!("{markdown:?}: {error}"));
+        assert_eq!(graph.html, expected, "{markdown:?}");
+    }
 }

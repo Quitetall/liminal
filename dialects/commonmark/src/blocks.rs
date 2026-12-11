@@ -438,8 +438,15 @@ impl<'a> Parser<'a> {
                 }
             }
             BKind::HtmlBlock => {
+                // The literal drops the last line ending, which the
+                // renderers write back unless the literal already ends with
+                // one. A block of kind 1 to 5 can end with blank lines, and
+                // cmark-gfm writes every one of them, so GFM keeps the last
+                // line ending of such a block. CommonMark drops it, as it
+                // always has.
+                let keep = self.flavor.gfm();
                 let b = &mut self.blocks[block];
-                if b.content.ends_with('\n') {
+                if !(keep && b.content.ends_with("\n\n")) && b.content.ends_with('\n') {
                     b.content.pop();
                 }
             }
