@@ -40,6 +40,15 @@ pub trait HtmlBackend: Sync {
         }
     }
 
+    /// The ids this backend gives elements of a document whose top-level
+    /// nodes are `nodes`, other than headings: a footnote's, for one. On a
+    /// page with heading ids, [`render_into`] keeps them from every
+    /// heading.
+    fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
+        let _ = (nodes, page);
+        Vec::new()
+    }
+
     /// For a long node at the top of a document, a writer that renders it
     /// from parts holding some of its children each, if the backend has one
     /// for the node's kind. It must write what [`HtmlBackend::more`] writes
@@ -186,12 +195,15 @@ pub fn encode_path(path: &str) -> String {
     out
 }
 
-/// The slug of a heading whose text is `text`, as github-slugger makes it:
-/// the text in lower case, with every character dropped but letters,
-/// marks, decimal digits, connector punctuation (such as `_`), spaces and
-/// `-`, and each space then made a `-`. So `Hello, World!` is
-/// `hello-world`, `A  b` is `a--b`, and `!!!` is empty. "Letters" are
-/// Unicode's Alphabetic characters (see [`crate::unicode::is_word`]).
+/// The slug of a heading whose text is `text`, as GitHub makes it: the
+/// text in lower case, with every character dropped but letters, marks,
+/// decimal digits, connector punctuation (such as `_`), the zero-width
+/// joiner and non-joiner, spaces and `-`, and each space then made a `-`.
+/// So `Hello, World!` is `hello-world`, `A  b` is `a--b`, and `!!!` is
+/// empty. "Letters" are Unicode's Alphabetic characters (see
+/// [`crate::unicode::is_word`]). github-slugger drops the joiners; GitHub
+/// keeps them, which Persian and some Indic words and emoji sequences
+/// need.
 #[must_use]
 pub fn slug(text: &str) -> String {
     text.to_lowercase()
@@ -292,18 +304,18 @@ impl<'a> Page<'a> {
     }
 
     /// The id of the next heading of this page, whose text is `text`, or
-    /// `None` if the page gives no heading ids or the heading's [`slug`] is
-    /// empty. Ids are unique on the page, as github-slugger makes them: the
-    /// first heading with a slug gets the slug, and a later one whose slug
-    /// is taken gets `-1`, `-2` and so on after it, the first number that
+    /// `None` if the page gives no heading ids or the id would be empty.
+    /// Ids are unique on the page, as github-slugger makes them: the first
+    /// heading with a [`slug`] gets the slug, and a later one whose slug is
+    /// taken gets `-1`, `-2` and so on after it, the first number that
     /// gives an id not yet given. So headings `a`, `a` and `a-1` get `a`,
-    /// `a-1` and `a-1-1`.
+    /// `a-1` and `a-1-1`. The first heading whose slug is empty gets no id,
+    /// since an empty `id` is not valid HTML, but counts, so the next ones
+    /// get `-1`, `-2` and so on. An id reserved with [`Page::reserve_id`]
+    /// counts as given.
     pub fn heading_id(&mut self, text: &str) -> Option<String> {
         let given = self.heading_ids.as_mut()?;
         let slug = slug(text);
-        if slug.is_empty() {
-            return None;
-        }
         let mut id = slug.clone();
         while given.contains_key(&id) {
             let count = given.entry(slug.clone()).or_insert(0);
@@ -311,7 +323,15 @@ impl<'a> Page<'a> {
             id = format!("{slug}-{count}");
         }
         given.insert(id.clone(), 0);
-        Some(id)
+        (!id.is_empty()).then_some(id)
+    }
+
+    /// On a page with heading ids, keep `id` from every heading: it is the
+    /// id of something else on the page, such as a footnote.
+    pub fn reserve_id(&mut self, id: String) {
+        if let Some(given) = self.heading_ids.as_mut() {
+            given.entry(id).or_insert(0);
+        }
     }
 
     /// The dialects this page renders with.
@@ -459,11 +479,20 @@ pub fn render_document(registry: &Registry, document: NodeRef<'_>, links: Links<
 
 /// Render a document node onto `page`, as [`render_document`] does onto a
 /// new page: for a page made in some other way, such as
-/// [`Page::with_heading_ids`].
+/// [`Page::with_heading_ids`]. On such a page, the ids the document's
+/// backend gives other elements ([`HtmlBackend::ids`]) are reserved first,
+/// so that no heading takes one.
 pub fn render_into(document: NodeRef<'_>, page: &mut Page<'_>) {
     let nodes = page.content_children(document);
     match document_schema(page.registry, document) {
-        Some(schema) => schema.html.region(&nodes, page),
+        Some(schema) => {
+            if page.heading_ids() {
+                for id in schema.html.ids(&nodes, page) {
+                    page.reserve_id(id);
+                }
+            }
+            schema.html.region(&nodes, page);
+        }
         None => {
             for node in nodes {
                 page.node(node);
@@ -530,6 +559,18 @@ mod tests {
             ("\u{2160} \u{24b6} \u{b2} \u{bd}", "\u{2170}-\u{24d0}--"),
             ("tab\there\nnewline", "tabherenewline"),
             ("emoji \u{1f600} here", "emoji--here"),
+            // Zero-width joiners and non-joiners are word characters, as
+            // in GitHub's ids; other format characters are not.
+            ("Ab\u{200c}cd", "ab\u{200c}cd"),
+            (
+                "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+                "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+            ),
+            (
+                "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} family",
+                "\u{200d}\u{200d}-family",
+            ),
+            ("a\u{200b}b\u{2060}c\u{feff}d\u{200e}e\u{ad}f", "abcdef"),
             ("\u{3a3}\u{391}\u{3a3}", "\u{3c3}\u{3b1}\u{3c2}"),
             ("!!!", ""),
             ("", ""),
@@ -546,20 +587,23 @@ mod tests {
         assert_eq!(page.heading_id("A"), None);
         let mut page = page.with_heading_ids();
         assert!(page.heading_ids());
-        let ids: Vec<Option<String>> = ["a", "A", "a-1", "a", "!", "", "b", "a-2", "a"]
+        let ids: Vec<Option<String>> = ["a", "A", "a-1", "a", "!", "", "b", "a-2", "a", "?"]
             .into_iter()
             .map(|text| page.heading_id(text))
             .collect();
+        // The first empty slug gives no id, but counts, as in
+        // github-slugger: the next ones are `-1`, `-2` and so on.
         let expected = [
             Some("a"),
             Some("a-1"),
             Some("a-1-1"),
             Some("a-2"),
             None,
-            None,
+            Some("-1"),
             Some("b"),
             Some("a-2-1"),
             Some("a-3"),
+            Some("-2"),
         ];
         assert_eq!(ids, expected.map(|id| id.map(str::to_owned)));
     }

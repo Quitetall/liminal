@@ -60,10 +60,12 @@ pub fn is_connector_punctuation(c: char) -> bool {
     within(&tables::CONNECTOR, c)
 }
 
-/// Whether `c` is Alphabetic or in general category M, Nd or Pc: a
-/// letter, a letter number, a mark, a decimal digit or connector
-/// punctuation. These, with space and `-`, are the characters
-/// github-slugger keeps when it makes a heading's slug.
+/// Whether `c` is Alphabetic, Join_Control or in general category M, Nd or
+/// Pc: a letter, a letter number, a mark, a decimal digit, connector
+/// punctuation, or U+200C ZERO WIDTH NON-JOINER or U+200D ZERO WIDTH
+/// JOINER. These are Unicode's word characters (`\w` in TR18), and with
+/// space and `-` they are the characters GitHub keeps when it makes a
+/// heading's id.
 #[must_use]
 pub fn is_word(c: char) -> bool {
     within(&tables::WORD, c)
@@ -115,10 +117,13 @@ mod tests {
             '\u{1f130}',
             '\u{203f}',
             '\u{660}',
+            '\u{200c}',
+            '\u{200d}',
         ] {
             assert!(is_word(c), "{c:?}");
         }
-        // Space, `-`, other punctuation, symbols, other numbers, controls.
+        // Space, `-`, other punctuation, symbols, other numbers, controls,
+        // and format characters other than the two joiners.
         for c in [
             ' ',
             '-',
@@ -132,7 +137,10 @@ mod tests {
             '\u{2014}',
             '\u{1f600}',
             '\n',
-            '\u{200d}',
+            '\u{200b}',
+            '\u{200e}',
+            '\u{2060}',
+            '\u{feff}',
         ] {
             assert!(!is_word(c), "{c:?}");
         }

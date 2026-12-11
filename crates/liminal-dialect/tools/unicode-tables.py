@@ -24,6 +24,12 @@ def other_alphabetic_symbol(cp):
     return any(lo <= cp <= hi for lo, hi in OTHER_ALPHABETIC_SYMBOLS)
 
 
+# Join_Control (PropList.txt): U+200C ZERO WIDTH NON-JOINER and U+200D ZERO
+# WIDTH JOINER. With Alphabetic, M, Nd and Pc they make the word characters
+# of Unicode's TR18 (`\w`), which GitHub keeps in a heading's id.
+JOIN_CONTROL = (0x200C, 0x200D)
+
+
 TABLES = [
     ("PUNCTUATION", "general category P (Pc, Pd, Ps, Pe, Pi, Pf, Po)", lambda cp, c: c.startswith("P")),
     ("SYMBOL", "general category S (Sm, Sc, Sk, So)", lambda cp, c: c.startswith("S")),
@@ -31,8 +37,11 @@ TABLES = [
     ("CONNECTOR", "general category Pc", lambda cp, c: c == "Pc"),
     (
         "WORD",
-        "Alphabetic or general category M, Nd or Pc",
-        lambda cp, c: c[0] in "LM" or c in ("Nl", "Nd", "Pc") or other_alphabetic_symbol(cp),
+        "Alphabetic, Join_Control or general category M, Nd or Pc",
+        lambda cp, c: c[0] in "LM"
+        or c in ("Nl", "Nd", "Pc")
+        or other_alphabetic_symbol(cp)
+        or JOIN_CONTROL[0] <= cp <= JOIN_CONTROL[1],
     ),
 ]
 

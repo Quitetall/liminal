@@ -481,8 +481,8 @@ pub(super) static CONNECTOR: [(u32, u32); 6] = [
     (0xff3f, 0xff3f),
 ];
 
-/// Code points in Alphabetic or general category M, Nd or Pc: inclusive ranges, sorted.
-pub(super) static WORD: [(u32, u32); 795] = [
+/// Code points in Alphabetic, Join_Control or general category M, Nd or Pc: inclusive ranges, sorted.
+pub(super) static WORD: [(u32, u32); 796] = [
     (0x30, 0x39),
     (0x41, 0x5a),
     (0x5f, 0x5f),
@@ -780,6 +780,7 @@ pub(super) static WORD: [(u32, u32); 795] = [
     (0x1fe0, 0x1fec),
     (0x1ff2, 0x1ff4),
     (0x1ff6, 0x1ffc),
+    (0x200c, 0x200d),
     (0x203f, 0x2040),
     (0x2054, 0x2054),
     (0x2071, 0x2071),

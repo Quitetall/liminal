@@ -159,11 +159,14 @@ lim build DIR --out SITE [--markdown commonmark|gfm] [--receipts FILE]
   title is the `title` of its YAML front matter (GFM only), else the text of
   its first heading, else its path.
 - Headings get ids as GitHub gives them, in pages of every dialect: the
-  heading's text in lower case, with everything but letters, digits, marks,
-  `_`, `-` and spaces dropped and each space made `-` (github-slugger's
-  rule), so `## Hello, World!` gets `id="hello-world"`. A second heading
-  with the same text gets `hello-world-1`, then `hello-world-2`; a heading
-  whose text leaves nothing, such as `## !!!`, gets no id. `lim compile`
+  heading's text as the page shows it, in lower case, with everything but
+  letters, digits, marks, `_`, the zero-width joiner and non-joiner, `-`
+  and spaces dropped and each space made `-`, so `## Hello, World!` gets
+  `id="hello-world"`. A second heading with the same text gets
+  `hello-world-1`, then `hello-world-2`, as github-slugger counts them. A
+  heading whose text leaves nothing, such as `## !!!`, gets no id, but
+  counts: the next such heading gets `-1`. No heading takes a footnote's
+  id: `# fn 1` on a page with footnote 1 gets `fn-1-1`. `lim compile`
   writes no ids.
 - Links
   between pages, such as `[notes](notes/opening.md)` or, in Org,

@@ -7,13 +7,14 @@
 //! [`HtmlBackend::pieces`]). On a page with heading ids (see
 //! [`Page::with_heading_ids`]) a heading's id is made from its text as
 //! the HTML shows it: the text of its literals and code, the number of a
-//! footnote reference, and a line ending for a line break; an image's
-//! alternative text and the tags of raw HTML are not shown, so they do
-//! not count.
+//! footnote reference, a line ending for a line break, and raw HTML that
+//! GFM's tag filter disables, which shows as text; an image's alternative
+//! text and the tags of other raw HTML are not shown, so they do not
+//! count. No heading takes a footnote's id.
 
 use std::fmt::Write as _;
 
-use liminal_dialect::html::{HtmlBackend, Page, Pieces, escape_href, escape_html};
+use liminal_dialect::html::{HtmlBackend, Page, Pieces, encode_uri, escape_href, escape_html};
 use liminal_dialect::view::NodeRef;
 
 use crate::footnotes;
@@ -288,7 +289,12 @@ fn heading_text(heading: NodeRef<'_>, page: &Page<'_>) -> String {
             text.push('\n');
         } else if node.is(FOOTNOTE_REFERENCE) {
             let _ = write!(text, "{}", node.int_attr("number").unwrap_or(0));
-        } else if !node.is(IMAGE) && !node.is(HTML_INLINE) {
+        } else if node.is(HTML_INLINE) {
+            // GFM's tag filter shows a disallowed tag as text.
+            if node.bool_attr("tagfilter") == Some(true) {
+                text.push_str(node.own_literal().unwrap_or(""));
+            }
+        } else if !node.is(IMAGE) {
             stack.extend(page.content_children(node).into_iter().rev());
         }
     }
@@ -444,6 +450,32 @@ impl HtmlBackend for ProseHtml {
             FRONT_MATTER => {}
             _ => page.children(node),
         }
+    }
+
+    /// The ids of the footnotes: each definition's, and each of its
+    /// references'.
+    fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
+        let mut ids = Vec::new();
+        let mut stack: Vec<NodeRef<'_>> = nodes.to_vec();
+        while let Some(node) = stack.pop() {
+            if node.is(FOOTNOTE_DEFINITION) {
+                footnotes::ids(
+                    node.str_attr("label").unwrap_or(""),
+                    node.int_attr("references").unwrap_or(1),
+                    &mut ids,
+                );
+            } else if node.is(FOOTNOTE_REFERENCE) {
+                let mut id = String::from("fnref-");
+                id.push_str(&encode_uri(node.str_attr("label").unwrap_or("")));
+                let occurrence = node.int_attr("occurrence").unwrap_or(1);
+                if occurrence > 1 {
+                    let _ = write!(id, "-{occurrence}");
+                }
+                ids.push(id);
+            }
+            stack.extend(page.content_children(node));
+        }
+        ids
     }
 
     fn pieces(&self, node: NodeRef<'_>) -> Option<Box<dyn Pieces>> {

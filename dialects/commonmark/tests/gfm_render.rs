@@ -656,3 +656,41 @@ fn a_footnote_reference_in_a_heading_is_its_number() {
         "{html}"
     );
 }
+
+/// A heading's id is not one a footnote has: `# fn 1` on a page with
+/// footnote 1 gets `fn-1-1`, so that `#fn-1` still leads to the note.
+#[test]
+fn heading_ids_leave_footnote_ids_alone() {
+    let html = with_heading_ids(
+        "# fn 1\n\nText[^1] and[^1].\n\n## fnref 1\n\n## fnref 1 2\n\n### fn 1\n\n[^1]: The note.\n",
+    );
+    for part in [
+        "<h1 id=\"fn-1-1\">fn 1</h1>",
+        "<h2 id=\"fnref-1-1\">fnref 1</h2>",
+        "<h2 id=\"fnref-1-2-1\">fnref 1 2</h2>",
+        "<h3 id=\"fn-1-2\">fn 1</h3>",
+        "<li id=\"fn-1\">",
+    ] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+    for id in ["fn-1", "fnref-1", "fnref-1-2"] {
+        assert_eq!(html.matches(&format!(" id=\"{id}\"")).count(), 1, "{id} in {html}");
+    }
+}
+
+/// Raw HTML GFM's tag filter disables shows as text, so its text counts
+/// in a heading's id.
+#[test]
+fn a_disabled_tag_counts_in_a_heading_id() {
+    let html = with_heading_ids(
+        "# <title>x</title> y\n\n# <script>alert</script> z\n\n# <textarea> t\n\n# <b>q</b>\n",
+    );
+    for part in [
+        "<h1 id=\"titlextitle-y\">&lt;title>x&lt;/title> y</h1>",
+        "<h1 id=\"scriptalertscript-z\">",
+        "<h1 id=\"textarea-t\">",
+        "<h1 id=\"q\"><b>q</b></h1>",
+    ] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+}

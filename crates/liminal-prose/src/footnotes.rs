@@ -49,6 +49,19 @@ pub fn definition_start(definition: &str, out: &mut String) {
     out.push_str("\">\n");
 }
 
+/// Append the `id`s, as the HTML reads them, that the footnote labelled
+/// `definition` with `references` references gives: its item's
+/// (`fn-L`), and its first reference's (`fnref-L`) and each later one's
+/// (`fnref-L-k`).
+pub fn ids(definition: &str, references: i64, out: &mut Vec<String>) {
+    let label = encode_uri(definition);
+    out.push(format!("fn-{label}"));
+    out.push(format!("fnref-{label}"));
+    for k in 2..=references {
+        out.push(format!("fnref-{label}-{k}"));
+    }
+}
+
 /// Append the links from the definition of footnote `number`, labelled
 /// `definition`, back to its `references` references: one for the first,
 /// and one with a superscript `k` for the `k`-th from the second on. A
@@ -77,6 +90,16 @@ pub fn backrefs(definition: &str, number: i64, references: i64, out: &mut String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_are_those_the_html_gives() {
+        let mut out = Vec::new();
+        ids("it's 1", 3, &mut out);
+        assert_eq!(
+            out,
+            ["fn-it's%201", "fnref-it's%201", "fnref-it's%201-2", "fnref-it's%201-3"]
+        );
+    }
 
     #[test]
     fn a_reference_links_to_its_definition() {
