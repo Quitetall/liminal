@@ -92,6 +92,11 @@ const CASES: &[(&str, &str, &str)] = &[
         "<h2>a|b</h2>\n",
     ),
     (
+        "a setext underline under link reference definitions is no delimiter row",
+        "[l]: /u\n- \n| - |\n| b |\n",
+        "<table>\n<thead>\n<tr>\n<th>-</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>b</td>\n</tr>\n</tbody>\n</table>\n",
+    ),
+    (
         "cells keep backslashes before other characters",
         "| \\a | \\\\ | \\` |\n|-|-|-|\n| `\\\\|` | a\\\\\\|b | \\\\\\\\| |\n",
         "<table>\n<thead>\n<tr>\n<th>\\a</th>\n<th>\\</th>\n<th>`</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><code>\\|</code></td>\n<td>a\\|b</td>\n<td>\\|</td>\n</tr>\n</tbody>\n</table>\n",

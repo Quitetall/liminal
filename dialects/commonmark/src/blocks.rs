@@ -795,7 +795,9 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // Setext heading.
+        // Setext heading. A paragraph that was only link reference
+        // definitions is no heading.
+        let mut underline = false;
         if !self.indented
             && container_kind == BKind::Paragraph
             && matches!(first, Some(b'=' | b'-'))
@@ -803,7 +805,8 @@ impl<'a> Parser<'a> {
             let marker = first.unwrap_or(b'=');
             let rest = &bytes[self.next_nonspace..];
             let run = rest.iter().take_while(|&&c| c == marker).count();
-            if rest[run..].iter().all(|&c| is_space_or_tab(c)) {
+            underline = rest[run..].iter().all(|&c| is_space_or_tab(c));
+            if underline {
                 self.close_unmatched_blocks();
                 self.take_reference_definitions(container);
                 let block = &mut self.blocks[container];
@@ -888,10 +891,12 @@ impl<'a> Parser<'a> {
         }
 
         // GFM tables and task list items, which cmark-gfm's extensions try
-        // after every other block start.
+        // after every other block start. A setext underline under a
+        // paragraph of link reference definitions starts nothing in
+        // cmark-gfm, so it is no delimiter row either.
         if self.flavor.gfm() {
             match container_kind {
-                BKind::Paragraph if !self.indented => {
+                BKind::Paragraph if !self.indented && !underline => {
                     if let Some(start) = self.try_table_header(container) {
                         return start;
                     }
