@@ -167,6 +167,18 @@ fn emit_markdown(document: NodeRef<'_>, out: &mut Emission<'_>, flavor: Flavor) 
         }
     }
     children.retain(|node| !node.is(FRONT_MATTER));
+    // GFM numbers footnotes by their references and renders them at the
+    // end wherever they are defined. So the definitions, written at the
+    // end, can go before an HTML block that has no end and would read
+    // them in.
+    if flavor.gfm()
+        && let [.., html, footnotes] = children.as_mut_slice()
+        && footnotes.is(FOOTNOTES)
+        && html.is(HTML_BLOCK)
+        && writer.ends_open(*html)
+    {
+        std::mem::swap(html, footnotes);
+    }
     let body = writer.blocks(&children, false);
     if flavor.gfm() {
         writer.check_footnotes(&children);
@@ -638,6 +650,7 @@ impl Writer<'_, '_> {
         let mut previous_open = false;
         let mut previous_paragraph = false;
         let mut previous_absorbs = None;
+        let mut previous_unclosed = None;
         for index in 0..groups.len() {
             let group = groups[index].clone();
             let lines = if is_list(&group) {
@@ -670,6 +683,12 @@ impl Writer<'_, '_> {
             if lines.is_empty() {
                 continue;
             }
+            if let Some(html) = previous_unclosed.take() {
+                self.emission.lose(
+                    html,
+                    "this HTML block has no end, so what is written after it reads back inside it",
+                );
+            }
             if !out.is_empty() && !tight && !previous_open {
                 out.push(String::new());
             } else if let Some(absorber) = previous_absorbs
@@ -687,6 +706,8 @@ impl Writer<'_, '_> {
             previous_open = group.len() == 1 && self.ends_open(node);
             previous_paragraph = is_inline(node) || node.is(PARAGRAPH);
             previous_absorbs = (tight && group.len() == 1 && self.absorbs(node)).then_some(node);
+            previous_unclosed =
+                (group.len() == 1 && node.is(HTML_BLOCK) && self.ends_open(node)).then_some(node);
         }
         out
     }

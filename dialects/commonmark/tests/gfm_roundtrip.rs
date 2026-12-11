@@ -630,6 +630,55 @@ fn a_footnote_label_gfm_cannot_write_is_reported() {
     );
 }
 
+#[test]
+fn footnotes_go_before_an_html_block_with_no_end() {
+    // `<style>` with no `</style>` runs to the end of the document, so the
+    // definitions are written before it. GFM renders them at the end all
+    // the same.
+    let tree = node(
+        Kind::Document,
+        vec![
+            paragraph(vec![words("x"), reference("n", 1, 1)]),
+            node(Kind::HtmlBlock("<style>".to_owned()), Vec::new()),
+            node(
+                Kind::Footnotes,
+                vec![definition("n", 1, 1, vec![paragraph(vec![words("note")])])],
+            ),
+        ],
+    );
+    let (text, _, _) = written(&tree, &Gfm);
+    assert_eq!(text, "x[^n]\n\n[^n]: note\n\n<style>\n");
+}
+
+#[test]
+#[ignore = "needs tracks blocks and inlines: footnotes"]
+fn footnotes_before_an_html_block_with_no_end_read_back() {
+    let registry = registry();
+    assert!(problems(&registry, "x[^n]\n\n[^n]: note\n\n<style>\n").is_empty());
+    assert!(problems(&registry, "x[^n]\n\n<script>\n[^n]: note\n").is_empty());
+}
+
+#[test]
+fn a_block_after_an_html_block_with_no_end_is_reported() {
+    let tree = node(
+        Kind::Document,
+        vec![
+            node(Kind::HtmlBlock("<pre>".to_owned()), Vec::new()),
+            paragraph(vec![words("after")]),
+        ],
+    );
+    for to in [&Gfm as &'static dyn liminal_dialect::Dialect, &CommonMark] {
+        let (_, _, losses) = written(&tree, to);
+        assert!(
+            notes(&losses)
+                .iter()
+                .any(|note| note.contains("has no end")),
+            "{:?}",
+            notes(&losses)
+        );
+    }
+}
+
 fn front_matter(yaml: &str) -> Node {
     node(Kind::FrontMatter(yaml.to_owned()), Vec::new())
 }
