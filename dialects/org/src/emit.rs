@@ -32,8 +32,9 @@ use std::fmt::Write as _;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM,
-    LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK,
+    HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK,
+    UNDERLINE,
 };
 
 use crate::inline::{
@@ -84,7 +85,9 @@ impl Emitter for OrgEmitter {
     }
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
-        let children = out.content_children(document);
+        // Front matter (GFM's) is not Org text; coverage reports it lost.
+        let mut children = out.content_children(document);
+        children.retain(|node| !node.is(FRONT_MATTER));
         let lines = Writer { out }
             .blocks(&children, Context::Top, 0, false)
             .lines;

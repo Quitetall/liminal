@@ -17,8 +17,8 @@
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    CODE, CODE_BLOCK, EMPH, HARD_BREAK, HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH,
-    SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    CODE, CODE_BLOCK, EMPH, FRONT_MATTER, HARD_BREAK, HTML_BLOCK, HTML_INLINE, IMAGE, LINK,
+    PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::fold;
@@ -172,9 +172,11 @@ impl Emitter for TextEmitter {
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
         let mut writer = Writer::new();
+        // Front matter (GFM's) is not text; coverage reports it lost.
         let mut stack: Vec<Step<'_>> = out
             .content_children(document)
             .into_iter()
+            .filter(|node| !node.is(FRONT_MATTER))
             .rev()
             .map(Step::Node)
             .collect();

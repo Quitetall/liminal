@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
+use crate::footnote::FootnoteMap;
 use crate::inlines::{self, RefMap, SourceMap};
 use crate::scan::{
     is_space_or_tab, normalize_label, scan_close_tag, scan_link_destination, scan_link_label,
     scan_link_title, scan_open_tag, skip_spnl, unescape,
 };
-use crate::{Kind, Node};
+use crate::{Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
 const CODE_INDENT: usize = 4;
@@ -24,6 +25,8 @@ enum BKind {
     ThematicBreak,
     CodeBlock,
     HtmlBlock,
+    /// GFM front matter: always closed, the document's first child.
+    FrontMatter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,6 +104,10 @@ struct Parser<'a> {
     blank: bool,
     partially_consumed_tab: bool,
     refmap: RefMap,
+    /// GFM footnote definitions, filled as they are finalized.
+    footnotes: FootnoteMap,
+    /// CommonMark, or GFM with its extensions.
+    flavor: Flavor,
     /// Source offset of the first opener read as text because it was nested
     /// deeper than [`MAX_NESTING`].
     deep: Option<usize>,
@@ -108,7 +115,7 @@ struct Parser<'a> {
 
 /// Parse a whole document. Also returns the source offset of the first
 /// opener that was read as text because it was nested too deeply, if any.
-pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
+pub(crate) fn parse(source: &str, flavor: Flavor) -> (Node, Option<usize>) {
     let mut parser = Parser {
         blocks: Vec::new(),
         tip: 0,
@@ -128,11 +135,25 @@ pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
         blank: false,
         partially_consumed_tab: false,
         refmap: HashMap::new(),
+        footnotes: FootnoteMap::new(),
+        flavor,
         deep: None,
     };
     parser.new_block(BKind::Document, 0, 0);
     let bytes = source.as_bytes();
     let mut at = liminal_dialect::text_start(source);
+    if parser.flavor.gfm()
+        && let Some(found) = crate::front_matter::find(source, at)
+    {
+        let block = parser.new_block(BKind::FrontMatter, 0, at);
+        let b = &mut parser.blocks[block];
+        b.open = false;
+        b.end = found.end;
+        b.content = found.text;
+        parser.blocks[0].children.push(block);
+        parser.prev_line_end = found.end;
+        at = found.next;
+    }
     while at < bytes.len() {
         let mut end = at;
         while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b'\r' {
@@ -151,7 +172,10 @@ pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
     }
     parser.finalize(0, source.len());
     let mut deep = parser.deep;
-    let root = parser.build(0, &mut deep);
+    let mut root = parser.build(0, &mut deep);
+    if parser.flavor.gfm() {
+        crate::footnote::collect(&mut root);
+    }
     (root, deep)
 }
 
@@ -436,7 +460,7 @@ impl<'a> Parser<'a> {
                     Cont::Failed
                 }
             }
-            BKind::Heading | BKind::ThematicBreak => Cont::Failed,
+            BKind::Heading | BKind::ThematicBreak | BKind::FrontMatter => Cont::Failed,
             BKind::CodeBlock => {
                 let (fenced, fence_char, fence_len, fence_offset) = {
                     let b = &self.blocks[container];
@@ -882,6 +906,7 @@ impl<'a> Parser<'a> {
                     .collect(),
             },
             BKind::HtmlBlock => Kind::HtmlBlock(clean(&block.content)),
+            BKind::FrontMatter => Kind::FrontMatter(clean(&block.content)),
             BKind::Paragraph | BKind::Heading => {
                 // ASCII whitespace is trimmed, as cmark does; other
                 // Unicode whitespace, such as U+00A0, is content.
@@ -893,7 +918,12 @@ impl<'a> Parser<'a> {
                     segs: &block.segs,
                     base: block.content_start + lead,
                 };
-                children = inlines::parse(subject, &map, &self.refmap, deep);
+                let cx = inlines::Context {
+                    refmap: &self.refmap,
+                    footnotes: &self.footnotes,
+                    flavor: self.flavor,
+                };
+                children = inlines::parse(subject, &map, &cx, deep);
                 if block.kind == BKind::Paragraph {
                     Kind::Paragraph
                 } else {

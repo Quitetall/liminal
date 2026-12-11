@@ -13,14 +13,16 @@
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM,
-    LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK,
+    HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK,
+    UNDERLINE,
 };
 
 use crate::blocks::{html_block_closes, html_block_opens};
+use crate::footnote::FootnoteMap;
 use crate::inlines::{self, RefMap, SourceMap};
 use crate::scan::{escape_href, escape_html, is_punct, is_unicode_ws, normalize_uri};
-use crate::{Kind, Node};
+use crate::{Flavor, Kind, Node};
 
 /// The text kind of the pipeline.
 const LITERAL: &str = "literal";
@@ -36,91 +38,123 @@ pub struct CommonMarkEmitter;
 /// it.
 pub static EMITTER: CommonMarkEmitter = CommonMarkEmitter;
 
+/// Writes `prose@1` documents as `gfm@0.29` text.
+///
+/// For now it writes what [`CommonMarkEmitter`] writes, which GFM reads
+/// back the same in almost every case, and carries no more than it: GFM's
+/// tables, task items, footnotes, front matter and tag filter are reported
+/// lost. Track `emit` of `docs/build/gfm-plan.md` teaches it GFM.
+#[derive(Debug)]
+pub struct GfmEmitter;
+
+/// The GFM emitter, as [`liminal_dialect::Dialect::emitter`] returns it.
+pub static GFM_EMITTER: GfmEmitter = GfmEmitter;
+
 const LINK_ATTRIBUTES: &[&str] = &["destination", "title"];
 
 static COVERAGE: Coverage = Coverage {
     dialect: "commonmark@0.31.2",
-    kinds: &[
-        Covered {
-            kind: LITERAL,
-            attributes: &[],
-        },
-        Covered {
-            kind: HEADING,
-            attributes: &["level"],
-        },
-        Covered {
-            kind: PARAGRAPH,
-            attributes: &[],
-        },
-        Covered {
-            kind: LIST,
-            attributes: &["ordered", "tight", "start", "marker"],
-        },
-        Covered {
-            kind: ITEM,
-            attributes: &[],
-        },
-        Covered {
-            kind: BLOCK_QUOTE,
-            attributes: &[],
-        },
-        Covered {
-            kind: THEMATIC_BREAK,
-            attributes: &[],
-        },
-        Covered {
-            kind: CODE_BLOCK,
-            attributes: &["info", "fenced"],
-        },
-        Covered {
-            kind: HTML_BLOCK,
-            attributes: &[],
-        },
-        Covered {
-            kind: SOFT_BREAK,
-            attributes: &[],
-        },
-        Covered {
-            kind: HARD_BREAK,
-            attributes: &[],
-        },
-        Covered {
-            kind: CODE,
-            attributes: &[],
-        },
-        Covered {
-            kind: EMPH,
-            attributes: &[],
-        },
-        Covered {
-            kind: STRONG,
-            attributes: &[],
-        },
-        Covered {
-            kind: LINK,
-            attributes: LINK_ATTRIBUTES,
-        },
-        Covered {
-            kind: IMAGE,
-            attributes: LINK_ATTRIBUTES,
-        },
-        Covered {
-            kind: HTML_INLINE,
-            attributes: &[],
-        },
-        // CommonMark has no strike-through or underline. They are written
-        // as raw HTML, and the emitter reports each as lost in those words.
-        Covered {
-            kind: STRIKE,
-            attributes: &[],
-        },
-        Covered {
-            kind: UNDERLINE,
-            attributes: &[],
-        },
-    ],
+    kinds: COVERED,
 };
+
+static GFM_COVERAGE: Coverage = Coverage {
+    dialect: "gfm@0.29",
+    kinds: COVERED,
+};
+
+/// What CommonMark text carries.
+const COVERED: &[Covered] = &[
+    Covered {
+        kind: LITERAL,
+        attributes: &[],
+    },
+    Covered {
+        kind: HEADING,
+        attributes: &["level"],
+    },
+    Covered {
+        kind: PARAGRAPH,
+        attributes: &[],
+    },
+    Covered {
+        kind: LIST,
+        attributes: &["ordered", "tight", "start", "marker"],
+    },
+    Covered {
+        kind: ITEM,
+        attributes: &[],
+    },
+    Covered {
+        kind: BLOCK_QUOTE,
+        attributes: &[],
+    },
+    Covered {
+        kind: THEMATIC_BREAK,
+        attributes: &[],
+    },
+    Covered {
+        kind: CODE_BLOCK,
+        attributes: &["info", "fenced"],
+    },
+    Covered {
+        kind: HTML_BLOCK,
+        attributes: &[],
+    },
+    Covered {
+        kind: SOFT_BREAK,
+        attributes: &[],
+    },
+    Covered {
+        kind: HARD_BREAK,
+        attributes: &[],
+    },
+    Covered {
+        kind: CODE,
+        attributes: &[],
+    },
+    Covered {
+        kind: EMPH,
+        attributes: &[],
+    },
+    Covered {
+        kind: STRONG,
+        attributes: &[],
+    },
+    Covered {
+        kind: LINK,
+        attributes: LINK_ATTRIBUTES,
+    },
+    Covered {
+        kind: IMAGE,
+        attributes: LINK_ATTRIBUTES,
+    },
+    Covered {
+        kind: HTML_INLINE,
+        attributes: &[],
+    },
+    // CommonMark has no strike-through or underline. They are written
+    // as raw HTML, and the emitter reports each as lost in those words.
+    Covered {
+        kind: STRIKE,
+        attributes: &[],
+    },
+    Covered {
+        kind: UNDERLINE,
+        attributes: &[],
+    },
+];
+
+/// Write `document` as CommonMark. Front matter, which only GFM reads, is
+/// left out; coverage reports it.
+fn emit_commonmark(document: NodeRef<'_>, out: &mut Emission<'_>) {
+    let mut children = out.content_children(document);
+    children.retain(|node| !node.is(FRONT_MATTER));
+    let lines = Writer { emission: out }.blocks(&children, false);
+    for line in lines {
+        out.text.push_str(&line);
+        out.text.push('\n');
+    }
+}
 
 impl Emitter for CommonMarkEmitter {
     fn coverage(&self) -> &'static Coverage {
@@ -128,12 +162,17 @@ impl Emitter for CommonMarkEmitter {
     }
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
-        let children = out.content_children(document);
-        let lines = Writer { emission: out }.blocks(&children, false);
-        for line in lines {
-            out.text.push_str(&line);
-            out.text.push('\n');
-        }
+        emit_commonmark(document, out);
+    }
+}
+
+impl Emitter for GfmEmitter {
+    fn coverage(&self) -> &'static Coverage {
+        &GFM_COVERAGE
+    }
+
+    fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
+        emit_commonmark(document, out);
     }
 }
 
@@ -438,7 +477,12 @@ fn reads_back(nodes: &[NodeRef<'_>], written: &str) -> bool {
         segs: &[(0, 0)],
         base: 0,
     };
-    let parsed = inlines::parse(subject, &map, &RefMap::new(), &mut None);
+    let cx = inlines::Context {
+        refmap: &RefMap::new(),
+        footnotes: &FootnoteMap::new(),
+        flavor: Flavor::CommonMark,
+    };
+    let parsed = inlines::parse(subject, &map, &cx, &mut None);
     paragraph_html(expected) == paragraph_html(parsed)
 }
 

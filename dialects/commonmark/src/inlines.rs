@@ -4,15 +4,29 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::footnote::FootnoteMap;
 use crate::scan::{
     decode_entity, is_ascii_punct, is_punct, is_unicode_ws, normalize_label, normalize_uri,
     scan_html_inline, scan_link_destination, scan_link_label, scan_link_title, skip_spnl,
 };
-use crate::{Kind, Node};
+use crate::{Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
 /// Link reference definitions: normalized label → (destination, title).
 pub(crate) type RefMap = HashMap<String, (String, String)>;
+
+/// What the inline phase needs to know of the document around a leaf
+/// block.
+pub(crate) struct Context<'a> {
+    /// The document's link reference definitions.
+    pub(crate) refmap: &'a RefMap,
+    /// The document's footnote definitions (GFM).
+    #[expect(dead_code, reason = "track `inlines` reads it for footnote references")]
+    pub(crate) footnotes: &'a FootnoteMap,
+    /// CommonMark, or GFM with its inline extensions.
+    #[expect(dead_code, reason = "track `inlines` reads it")]
+    pub(crate) flavor: Flavor,
+}
 
 /// Maps offsets in a leaf block's inline text back to source offsets.
 pub(crate) struct SourceMap<'a> {
@@ -112,13 +126,14 @@ struct Parser<'a> {
     link_floor: usize,
 }
 
-/// Parse the inline content `subject` of one leaf block. Emphasis, links
-/// and images nested more than [`MAX_NESTING`] deep are read as their
-/// source text, and `deep` records the source offset of the first one.
+/// Parse the inline content `subject` of one leaf block, in the document
+/// `cx` describes. Emphasis, links and images nested more than
+/// [`MAX_NESTING`] deep are read as their source text, and `deep` records
+/// the source offset of the first one.
 pub(crate) fn parse(
     subject: &str,
     map: &SourceMap<'_>,
-    refmap: &RefMap,
+    cx: &Context<'_>,
     deep: &mut Option<usize>,
 ) -> Vec<Node> {
     let mut parser = Parser {
@@ -128,7 +143,7 @@ pub(crate) fn parse(
         delims: Vec::new(),
         top: None,
         brackets: Vec::new(),
-        refmap,
+        refmap: cx.refmap,
         last_backtick_run: None,
         link_floor: 0,
     };

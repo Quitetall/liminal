@@ -355,11 +355,17 @@ fn run(args: Lim) -> ExitCode {
             use std::io::Write as _;
             print::result(|out| {
                 for dialect in liminal_cli::dialects().all() {
+                    let extensions = dialect.extensions();
+                    let files = if extensions.is_empty() {
+                        "-".to_owned()
+                    } else {
+                        format!(".{}", extensions.join(" ."))
+                    };
                     writeln!(
                         out,
-                        "{:<20} .{:<14} {}",
+                        "{:<20} {:<15} {}",
                         dialect.id(),
-                        dialect.extensions().join(" ."),
+                        files,
                         dialect.summary()
                     )?;
                 }

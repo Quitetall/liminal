@@ -5,21 +5,41 @@
 //! writes reads back as the same inlines, and `tests/spec.rs` holds the
 //! parser to the specification's HTML with it, independently of the graph.
 //! It renders a code block's text as code whatever its info string names.
+//!
+//! GFM's kinds render as cmark-gfm 0.29.0.gfm.14 renders them, and
+//! [`to_html_gfm`] also applies GFM's tag filter to raw HTML.
 
 use crate::scan::{escape_href, escape_html};
 
-use crate::{Kind, Node};
+use crate::{Alignment, Kind, Node};
 
 /// Render a parsed document as HTML, from its syntax tree.
 #[must_use]
 pub fn to_html(document: &Node) -> String {
-    let mut renderer = Renderer { out: String::new() };
+    let mut renderer = Renderer {
+        out: String::new(),
+        tagfilter: false,
+    };
+    renderer.node(document, false);
+    renderer.out
+}
+
+/// Render a document read as GFM ([`crate::parse_gfm`]) as HTML, from its
+/// syntax tree: as [`to_html`], with GFM's tag filter applied to raw HTML.
+#[must_use]
+pub fn to_html_gfm(document: &Node) -> String {
+    let mut renderer = Renderer {
+        out: String::new(),
+        tagfilter: true,
+    };
     renderer.node(document, false);
     renderer.out
 }
 
 struct Renderer {
     out: String,
+    /// Raw HTML goes through GFM's tag filter.
+    tagfilter: bool,
 }
 
 impl Renderer {
@@ -116,7 +136,11 @@ impl Renderer {
             }
             Kind::HtmlBlock(literal) => {
                 self.cr();
-                self.out.push_str(literal);
+                if self.tagfilter {
+                    self.out.push_str(&liminal_prose::tagfilter_block(literal));
+                } else {
+                    self.out.push_str(literal);
+                }
                 self.cr();
             }
             Kind::Text(text) => escape_html(text, &mut self.out),
@@ -147,8 +171,107 @@ impl Renderer {
                 self.title(title);
                 self.out.push_str("\" />");
             }
-            Kind::HtmlInline(literal) => self.out.push_str(literal),
+            Kind::HtmlInline(literal) => {
+                if self.tagfilter {
+                    self.out.push_str(&liminal_prose::tagfilter_inline(literal));
+                } else {
+                    self.out.push_str(literal);
+                }
+            }
+            Kind::Table { alignments } => self.table(node, alignments),
+            // Rows and cells outside a table, which only a hand-made tree
+            // has.
+            Kind::TableRow { .. } => {
+                self.cr();
+                self.out.push_str("<tr>");
+                self.children(node, false);
+                self.cr();
+                self.out.push_str("</tr>");
+                self.cr();
+            }
+            Kind::TableCell => {
+                self.cell_open(false, Alignment::None);
+                self.children(node, false);
+                self.out.push_str("</td>");
+            }
+            Kind::TaskItem { checked } => {
+                self.out.push_str(if *checked {
+                    "<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> "
+                } else {
+                    "<li><input type=\"checkbox\" disabled=\"\" /> "
+                });
+                self.children(node, tight);
+                self.out.push_str("</li>");
+                self.cr();
+            }
+            Kind::FrontMatter(_) => {}
+            Kind::Strike => self.inline(node, "<del>", "</del>"),
+            // Until the footnote HTML lands (track `render` of
+            // docs/build/gfm-plan.md), the footnote kinds render their
+            // children in place.
+            Kind::Footnotes | Kind::FootnoteDefinition { .. } | Kind::FootnoteReference { .. } => {
+                self.children(node, false);
+            }
         }
+    }
+
+    /// The opening tag of a table cell: `<th` or `<td`, with the column's
+    /// alignment.
+    fn cell_open(&mut self, header: bool, alignment: Alignment) {
+        self.cr();
+        self.out.push_str(if header { "<th" } else { "<td" });
+        if alignment != Alignment::None {
+            self.out.push_str(" align=\"");
+            self.out.push_str(alignment.name());
+            self.out.push('"');
+        }
+        self.out.push('>');
+    }
+
+    /// A table as cmark-gfm writes it: the header row in `<thead>`, the
+    /// others in `<tbody>`, and every row with one cell per column, empty
+    /// where the row has fewer.
+    fn table(&mut self, node: &Node, alignments: &[Alignment]) {
+        self.cr();
+        self.out.push_str("<table>");
+        let mut body = false;
+        for row in &node.children {
+            let Kind::TableRow { header } = row.kind else {
+                self.node(row, false);
+                continue;
+            };
+            self.cr();
+            if header {
+                self.out.push_str("<thead>");
+                self.cr();
+            } else if !body {
+                self.out.push_str("<tbody>");
+                self.cr();
+                body = true;
+            }
+            self.out.push_str("<tr>");
+            for (column, &alignment) in alignments.iter().enumerate() {
+                self.cell_open(header, alignment);
+                if let Some(cell) = row.children.get(column) {
+                    self.children(cell, false);
+                }
+                self.out.push_str(if header { "</th>" } else { "</td>" });
+            }
+            self.cr();
+            self.out.push_str("</tr>");
+            if header {
+                self.cr();
+                self.out.push_str("</thead>");
+            }
+        }
+        if body {
+            self.cr();
+            self.out.push_str("</tbody>");
+            self.cr();
+        }
+        self.cr();
+        self.out.push_str("</table>");
+        self.cr();
     }
 
     /// Close the current attribute and, if there is a title, open `title="`.
