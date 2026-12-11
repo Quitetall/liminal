@@ -389,8 +389,8 @@ A dialect can also say that a document calls for outside work (`requests`).
   0.29: nine emphasis examples, and `~` flanking, which uses 0.31.2's
   punctuation, so `~£~a` is not struck through. A vertical tab or form feed
   in text renders as U+FFFD, as it does in CommonMark. In a `lim build` page,
-  heading ids carry no `user-content-` prefix, as GitHub's do; a heading never
-  takes a footnote's id instead, so `# fn-1` beside footnote `1` gets
+  heading ids have no `user-content-` prefix, which GitHub adds. Instead, a
+  heading never takes a footnote's id, so `# fn-1` beside footnote `1` gets
   `fn-1-1`.
 - Org is a subset (`org@0.1`). Tables, drawers, footnotes and timestamps are
   read as text.
