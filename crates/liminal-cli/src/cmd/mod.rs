@@ -20,8 +20,8 @@ pub(crate) fn require_workspace(workspace: &Utf8Path) -> Result<(), ExitCode> {
     if workspace.join("state").is_dir() {
         return Ok(());
     }
-    eprintln!(
+    crate::print::note(format_args!(
         "{workspace}: there is no Liminal workspace here (no state/ directory); nothing was done"
-    );
+    ));
     Err(ExitCode::from(2))
 }

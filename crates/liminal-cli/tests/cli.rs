@@ -230,3 +230,85 @@ fn an_engine_does_not_outlive_a_killed_lim() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// One end of a pipe whose reader has gone, as after `| head` has quit.
+fn no_reader() -> std::io::PipeWriter {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer
+}
+
+/// `lim dialects | head -1` and the like: when nobody reads the output any
+/// more, the command stops quietly with status 1. It used to panic.
+#[test]
+fn a_closed_standard_output_is_not_a_crash() {
+    let dir = scratch("cli-closed-stdout");
+    std::fs::write(dir.join("a.fen"), "4k3/8/8/8/8/8/8/4K2R w K - 0 1\n").unwrap();
+    for args in [
+        &["dialects"][..],
+        &["effects", "requests", "a.fen"],
+        &["effects", "plan", "a.fen"],
+        &["compile", "a.fen"],
+        &["convert", "a.fen", "--to", "chess.fen@1"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lim"))
+            .current_dir(&dir)
+            .args(args)
+            .stdout(no_reader())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(stderr(&output), "", "{args:?}");
+    }
+}
+
+/// `lim build … 2>&1 | head`: messages nobody reads are dropped, and the
+/// exit status still says the site was written.
+#[test]
+fn a_closed_standard_error_does_not_fail_the_build() {
+    let dir = scratch("cli-closed-stderr");
+    std::fs::create_dir(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.md"), "[x](missing.md)\n").unwrap();
+    let args = ["build", "src", "--out", "site"];
+    assert!(stderr(&lim_in(&dir, &args)).contains("broken local link"));
+    let status = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(&dir)
+        .args(args)
+        .stderr(no_reader())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
+    assert!(dir.join("site/a.html").is_file());
+}
+
+/// Output that cannot be written for another reason is an error with a
+/// message, so a full disk does not look like a quiet success.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_is_reported() {
+    let dir = scratch("cli-full-disk");
+    std::fs::write(dir.join("a.fen"), "4k3/8/8/8/8/8/8/4K2R w K - 0 1\n").unwrap();
+    for args in [
+        &["dialects"][..],
+        &["effects", "requests", "a.fen"],
+        &["compile", "a.fen"],
+        &["convert", "a.fen", "--to", "chess.fen@1"],
+    ] {
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_lim"))
+            .current_dir(&dir)
+            .args(args)
+            .stdout(full)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(
+            stderr(&output).starts_with("cannot write the output: "),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
+}

@@ -67,8 +67,9 @@ fn run_inner(workspace: &Utf8Path, all: bool) -> anyhow::Result<ExitCode> {
         let age = format_age(now.0 - overlay.created_at.0);
         let _ = writeln!(out, "{status}  {path}  {age}");
     }
-    print!("{out}");
-    Ok(ExitCode::SUCCESS)
+    Ok(crate::print::result(|stdout| {
+        stdout.write_all(out.as_bytes())
+    }))
 }
 
 /// Everyday status label (Algorithm C; R4 §3 — never "Overlay"/"RepairProposed").

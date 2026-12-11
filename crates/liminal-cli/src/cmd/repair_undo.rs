@@ -12,12 +12,10 @@ use liminal_daemon::runner::{self, UndoOutcome};
 pub(crate) fn run(workspace: &Utf8Path, repair_id: &str) -> ExitCode {
     match runner::undo(workspace, repair_id) {
         Ok(UndoOutcome::Undone { repair }) => {
-            println!("undone: {repair}");
-            ExitCode::SUCCESS
+            crate::print::result(|out| writeln!(out, "undone: {repair}"))
         }
         Ok(UndoOutcome::QueuedForReview { repair, detail }) => {
-            println!("undo queued for review: {repair} ({detail})");
-            ExitCode::SUCCESS
+            crate::print::result(|out| writeln!(out, "undo queued for review: {repair} ({detail})"))
         }
         Ok(UndoOutcome::NoInverse) => {
             let mut stderr = std::io::stderr().lock();

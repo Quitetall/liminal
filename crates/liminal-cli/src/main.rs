@@ -8,11 +8,14 @@
 //!   Holder / Overlay / Promotion may appear (R4 §3).
 
 mod cmd;
+mod print;
 
 use std::process::ExitCode;
 
 use camino::Utf8PathBuf;
 use clap::{Parser, Subcommand};
+
+use print::note;
 
 #[derive(Parser)]
 #[command(
@@ -212,7 +215,7 @@ fn main() -> ExitCode {
     {
         Ok(handle) => handle.join().unwrap_or(ExitCode::from(101)),
         Err(error) => {
-            eprintln!("cannot start: {error}");
+            note(format_args!("cannot start: {error}"));
             ExitCode::from(1)
         }
     }
@@ -226,7 +229,7 @@ fn run(args: Lim) -> ExitCode {
                 match liminal_cli::check_workspace(&args.workspace) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => {
-                        eprintln!("{error}");
+                        note(error);
                         ExitCode::from(1)
                     }
                 }
@@ -239,32 +242,28 @@ fn run(args: Lim) -> ExitCode {
         } => cmd::jurisdiction::explain(&args.workspace, &subject),
         Cmd::Repairs => cmd::repairs::run(&args.workspace),
         Cmd::Fmt { write: false } => {
-            eprintln!(
+            note(format_args!(
                 "lim fmt rewrites every .md file under {} into the #!liminal-explicit-v1 \
                  node syntax, which is no longer Markdown; nothing was changed. \
                  Pass --write to rewrite them.",
                 args.workspace
-            );
+            ));
             ExitCode::from(2)
         }
         Cmd::Fmt { write: true } => match liminal_cli::format_workspace(&args.workspace) {
             Ok(_) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("{error}");
+                note(error);
                 ExitCode::from(1)
             }
         },
         Cmd::Expand => match liminal_cli::expand_workspace(&args.workspace) {
             Ok(bytes) => {
                 use std::io::Write as _;
-                if std::io::stdout().write_all(&bytes).is_ok() {
-                    ExitCode::SUCCESS
-                } else {
-                    ExitCode::from(1)
-                }
+                print::result(|out| out.write_all(&bytes))
             }
             Err(error) => {
-                eprintln!("{error}");
+                note(error);
                 ExitCode::from(1)
             }
         },
@@ -289,19 +288,13 @@ fn run(args: Lim) -> ExitCode {
                 receipts.as_deref(),
             ) {
                 Ok(compiled) => {
-                    use std::io::Write as _;
                     for diagnostic in &compiled.diagnostics {
-                        eprintln!("{diagnostic}");
+                        note(diagnostic);
                     }
-                    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-                    if compiled.output.write_to(&mut out).is_ok() && out.flush().is_ok() {
-                        ExitCode::SUCCESS
-                    } else {
-                        ExitCode::from(1)
-                    }
+                    print::result(|out| compiled.output.write_to(out))
                 }
                 Err(error) => {
-                    eprintln!("{error:#}");
+                    note(format_args!("{error:#}"));
                     // A canonical form refused for loss exits as a refused
                     // conversion does.
                     if error
@@ -338,36 +331,40 @@ fn run(args: Lim) -> ExitCode {
             match liminal_cli::build_site(&options) {
                 Ok(built) => {
                     for diagnostic in &built.diagnostics {
-                        eprintln!("{diagnostic}");
+                        note(diagnostic);
                     }
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("{error:#}");
+                    note(format_args!("{error:#}"));
                     ExitCode::from(1)
                 }
             }
         }
         Cmd::Effects { cmd } => match effects(cmd) {
             Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
+                use std::io::Write as _;
+                print::result(|out| writeln!(out, "{json}"))
             }
             Err(error) => {
-                eprintln!("{error:#}");
+                note(format_args!("{error:#}"));
                 ExitCode::from(1)
             }
         },
         Cmd::Dialects => {
-            for dialect in liminal_cli::dialects().all() {
-                println!(
-                    "{:<20} .{:<14} {}",
-                    dialect.id(),
-                    dialect.extensions().join(" ."),
-                    dialect.summary()
-                );
-            }
-            ExitCode::SUCCESS
+            use std::io::Write as _;
+            print::result(|out| {
+                for dialect in liminal_cli::dialects().all() {
+                    writeln!(
+                        out,
+                        "{:<20} .{:<14} {}",
+                        dialect.id(),
+                        dialect.extensions().join(" ."),
+                        dialect.summary()
+                    )?;
+                }
+                Ok(())
+            })
         }
         Cmd::Repair {
             cmd: RepairCmd::Undo { repair_id },
@@ -393,7 +390,7 @@ fn convert(
     let target = match output.map(|path| Output::check(file, path)).transpose() {
         Ok(target) => target,
         Err(message) => {
-            eprintln!("{message}");
+            note(message);
             return ExitCode::from(1);
         }
     };
@@ -402,7 +399,7 @@ fn convert(
         match liminal_cli::convert_in(&registry, workspace, file, to, dialect, accept_loss) {
             Ok(converted) => converted,
             Err(error) => {
-                eprintln!("{error:#}");
+                note(format_args!("{error:#}"));
                 return ExitCode::from(1);
             }
         };
@@ -412,7 +409,7 @@ fn convert(
         .chain(&converted.losses)
         .chain(&converted.summary)
     {
-        eprintln!("{line}");
+        note(line);
     }
     if converted.refused {
         let mut why = Vec::new();
@@ -422,22 +419,19 @@ fn convert(
         if !converted.losses.is_empty() {
             why.push(format!("{} cannot carry everything in it", converted.to));
         }
-        eprintln!(
+        note(format_args!(
             "{file}: not converted: {}; pass --accept-loss to convert anyway",
             why.join(", and ")
-        );
+        ));
         return ExitCode::from(2);
     }
-    let written = match target {
-        None => std::io::stdout()
-            .write_all(&converted.output)
-            .map_err(|error| error.to_string()),
-        Some(target) => target.write(&converted.output),
+    let Some(target) = target else {
+        return print::result(|out| out.write_all(&converted.output));
     };
-    match written {
+    match target.write(&converted.output) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            note(error);
             ExitCode::from(1)
         }
     }
