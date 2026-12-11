@@ -332,6 +332,10 @@ struct Context {
     single_line: bool,
     /// The run is inside a link's text, where links cannot be written.
     in_link: bool,
+    /// The run is inside GFM strike-through written with `~~`, so
+    /// strike-through in it is written with `~`: a closer matches the
+    /// nearest opener of its own length.
+    in_strike: bool,
     style: Style,
 }
 
@@ -471,6 +475,14 @@ fn footnote_label_ok(label: &str) -> bool {
         && !label
             .chars()
             .any(|c| c.is_ascii_whitespace() || c.is_control() || matches!(c, '[' | ']'))
+}
+
+/// Whether the last character of `text` is backslash-escaped: an odd
+/// number of backslashes stands before it.
+fn ends_escaped(text: &str) -> bool {
+    let mut chars = text.chars().rev();
+    chars.next();
+    chars.take_while(|&c| c == '\\').count() % 2 == 1
 }
 
 /// The longest run of `c` in `text`.
@@ -1511,6 +1523,7 @@ impl Writer<'_, '_> {
                 block: true,
                 single_line,
                 in_link: false,
+                in_strike: false,
                 style,
             };
             let mut text = String::new();
@@ -1720,10 +1733,14 @@ impl Writer<'_, '_> {
     fn inlines(&mut self, nodes: &[NodeRef<'_>], context: Context, out: &mut String) {
         let start = out.len();
         for (index, &node) in nodes.iter().enumerate() {
-            let before = out[start..]
-                .chars()
-                .next_back()
-                .map_or(context.before, Edge::Char);
+            let before = match out[start..].chars().next_back() {
+                // An escaped `~` is no part of a run of them. `~` has no
+                // other character to stand in for it, as `*` and `_` do
+                // for each other, so a run may follow it.
+                Some('~') if ends_escaped(&out[start..]) => Edge::Punct,
+                Some(c) => Edge::Char(c),
+                None => context.before,
+            };
             if let Some(text) = self.as_text(node) {
                 if node.is(HTML_INLINE) {
                     self.emission.lose(
@@ -1902,6 +1919,7 @@ impl Writer<'_, '_> {
         let (run, chars, open, close) = match node.kind() {
             EMPH => (1, STARS, "<em>", "</em>"),
             STRONG => (2, STARS, "<strong>", "</strong>"),
+            STRIKE if gfm && context.in_strike => (1, TILDES, "<del>", "</del>"),
             STRIKE if gfm => (2, TILDES, "<del>", "</del>"),
             STRIKE => (0, TILDES, "<del>", "</del>"),
             _ => (0, TILDES, "<u>", "</u>"),
@@ -1911,6 +1929,7 @@ impl Writer<'_, '_> {
             before: Edge::Punct,
             after: Edge::Punct,
             block: false,
+            in_strike: context.in_strike != (gfm && node.is(STRIKE)),
             ..context
         };
         let mut inner = String::new();

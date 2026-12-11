@@ -468,6 +468,25 @@ fn strike_through_reads_back() {
     assert_reads_back(&node(Kind::Document, vec![sample_strike()]));
 }
 
+/// Strike-through inside strike-through is written with `~` inside `~~`,
+/// and an escaped `~` next to a run is not part of it, so neither needs
+/// raw `<del>` tags.
+#[test]
+fn nested_strike_through_and_escaped_tildes_are_written_as_tildes() {
+    let registry = registry();
+    for (source, written) in [
+        ("~~a~b~a~~\n", "~~a~b~a~~\n"),
+        ("~a~~a~~a~\n", "~~a~a~a~~\n"),
+        ("a ~~x~y~x~~\n", "a ~~x~y~x~~\n"),
+        ("a \\~~~del~~ b\n", "a \\~~~del~~ b\n"),
+        ("~~del~~\\~\n", "~~del~~\\~\n"),
+    ] {
+        let found = problems(&registry, source);
+        assert!(found.is_empty(), "{source:?}\n{}", found.join("\n"));
+        assert_eq!(emit(&registry, source).0, written, "{source:?}");
+    }
+}
+
 fn sample_footnotes() -> Node {
     node(
         Kind::Document,
