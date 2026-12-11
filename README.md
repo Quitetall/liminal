@@ -337,6 +337,21 @@ A dialect can also say that a document calls for outside work (`requests`).
   over a directory of Markdown files. On 8,838 files (this repository's docs,
   another project's, and every `.md` in a local cargo registry) one file
   differed, because of a `cmark` bug with unclosed code spans.
+- **GitHub Flavored Markdown:** the 672 examples of cmark-gfm 0.29.0.gfm.14's
+  specification and the 30 of its extension tests, byte for byte, through
+  the syntax tree and through the graph (`dialects/commonmark/tests/gfm_spec.rs`).
+  The expected HTML is cmark-gfm's with all six extensions, except for nine
+  emphasis examples where CommonMark 0.31.2 changed the core; those follow
+  0.31.2. Text the GFM emitter writes reads back to the same HTML for every
+  example and every CommonMark example (`tests/gfm_roundtrip.rs`), and no
+  conversion makes a tag that the tag filter disables live again
+  (`tests/gfm_safety.rs`). `dialects/commonmark/tools/gfm-diff.sh` compares
+  `lim` with cmark-gfm (front matter stripped) and with `cmark` over a
+  directory, and reads the GFM emitter's text back. Of the 198 Markdown files
+  in this repository's `docs/`, `examples/`, `README.md` and `dialects/` (72
+  of them with front matter), 196 render as cmark-gfm renders them and all
+  198 read back; the other two hold a `pgn` code block, which `lim` draws as
+  a chess board.
 - **Chess:** `dialects/chess/tools/python-chess-diff.py` compares every
   main-line move with python-chess: the notation, the UCI move and the position
   after it. On 167,005 Lichess games (11.1 million moves), including 19,625
@@ -363,6 +378,13 @@ A dialect can also say that a document calls for outside work (`requests`).
 - The repository's CI gate (`just ci`) has not been run on the compiler work;
   it covers the larger design's suites. The files pinned by its HAQ checks are
   untouched.
+- GFM differs from cmark-gfm where it follows CommonMark 0.31.2 instead of
+  0.29: nine emphasis examples, and `~` flanking, which uses 0.31.2's
+  punctuation, so `~£~a` is not struck through. A vertical tab or form feed
+  in text renders as U+FFFD, as it does in CommonMark. In a `lim build` page,
+  a heading whose id is also a footnote's, such as `# fn-1` beside footnote
+  `1`, gives the page two equal ids: GitHub prefixes its ids with
+  `user-content-` to avoid this, and `lim build` does not.
 - Org is a subset (`org@0.1`). Tables, drawers, footnotes and timestamps are
   read as text.
 - A shared node in a site keeps the provenance of the first file that reaches

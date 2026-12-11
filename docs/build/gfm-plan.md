@@ -131,3 +131,11 @@ Every vendored example runs through `to_html_gfm(&parse_gfm(md))` and through th
 | `every_span_is_inside_its_parent_and_in_order`, `truncated_and_spliced_examples_parse_lower_and_render` | every example of all three files, cut and spliced (four splices per third character; the graph must render what the tree renders) | now |
 
 `core_examples` asserts that the examples where gfm and cmark-gfm differ are exactly `CORE_0_31_2`, and that each renders 0.31.2's HTML instead, so the list cannot grow silently. The section lists are asserted against the vendored data, so a regenerated file that moves an example fails loudly.
+
+## 8. Integration
+
+The four tracks are merged into `agent/gfm` in the order above. Every test in `gfm_spec.rs` runs and passes, as do the tracks' own tests; `spec.rs` and `graph.rs` still pass the 652 CommonMark examples.
+
+- One footnote key: `footnote::footnote_key` (vertical tab and form feed are whitespace; a label over 1000 bytes has no key). The inline phase and the gfm emitter use it, so a reference, its definition and the emitter's check fold a label the same way.
+- Pinned counts: CommonMark to GFM, 644 of 652 examples convert with no loss; GFM to CommonMark, 660 of 702 (`tests/gfm_convert.rs`). GFM to Org converts 482 of 702 with no loss (printed, not pinned).
+- `dialects/commonmark/tools/gfm-diff.sh` over `docs/`, `examples/`, `README.md` and `dialects/` (198 files, 72 with front matter): gfm 196 same, 2 different; round trip 198 same; CommonMark 196 same, 2 different. The two are `examples/mixed/chess-note.md` and `examples/site/notes/opening.md`, whose `pgn` code blocks `lim` renders as chess boards in both dialects.
