@@ -450,12 +450,23 @@ impl Parser<'_> {
     fn handle_delim(&mut self, cc: u8) -> bool {
         let bytes = self.s.as_bytes();
         let start = self.pos;
-        let mut num = bytes[start..].iter().take_while(|&&c| c == cc).count();
-        if cc == b'~' {
-            num = num.min(MAX_TILDES);
+        // A run of tildes is read 100 at a time, as cmark-gfm reads it.
+        // Counting no further keeps a long run linear.
+        let most = if cc == b'~' { MAX_TILDES } else { usize::MAX };
+        let num = bytes[start..]
+            .iter()
+            .take(most)
+            .take_while(|&&c| c == cc)
+            .count();
+        let (mut before, mut after) = (&self.s[..start], &self.s[start + num..]);
+        if self.gfm && cc != b'~' {
+            // cmark-gfm looks past the strikethrough extension's tildes for
+            // the characters around `*` and `_`.
+            before = before.trim_end_matches('~');
+            after = after.trim_start_matches('~');
         }
-        let before = self.s[..start].chars().next_back().unwrap_or('\n');
-        let after = self.s[start + num..].chars().next().unwrap_or('\n');
+        let before = before.chars().next_back().unwrap_or('\n');
+        let after = after.chars().next().unwrap_or('\n');
         let after_ws = is_unicode_ws(after);
         let after_punct = is_punct(after);
         let before_ws = is_unicode_ws(before);
@@ -679,6 +690,12 @@ impl Parser<'_> {
         // stack. Lower it, so the new opener is active; every opener below
         // it was below the floor already.
         self.link_floor = self.link_floor.min(self.brackets.len());
+        if self.gfm && !image {
+            // cmark-gfm keeps one flag for all link openers, which a new
+            // one sets back: so `[a [b](/u) [c] d](/v)` is a link holding
+            // a link, and a `[^` before a link can still close.
+            self.link_floor = 0;
+        }
         self.brackets.push(Bracket {
             node,
             prev_delim: self.top,
@@ -1023,8 +1040,22 @@ impl Parser<'_> {
                 children: self.build(index, map, depth + 1, in_link, deep),
             });
         }
-        for (index, pieces) in runs.list.into_iter().rev() {
-            link_emails(&mut out, index, &pieces, map);
+        // Each run holding an address is split, in one pass over `out`.
+        let split: Vec<(usize, Vec<Node>)> = runs
+            .list
+            .iter()
+            .filter_map(|(index, pieces)| Some((*index, link_emails(&out[*index], pieces, map)?)))
+            .collect();
+        if !split.is_empty() {
+            let mut split = split.into_iter().peekable();
+            let mut rebuilt = Vec::with_capacity(out.len());
+            for (index, node) in out.into_iter().enumerate() {
+                match split.next_if(|(at, _)| *at == index) {
+                    Some((_, nodes)) => rebuilt.extend(nodes),
+                    None => rebuilt.push(node),
+                }
+            }
+            out = rebuilt;
         }
         // NUL reads as U+FFFD (spec §2.3), once the email pass is done
         // with the text as the source has it.
@@ -1117,18 +1148,17 @@ impl Runs {
     }
 }
 
-/// Split the text node `out[index]`, a run made of `pieces`, around the
-/// email addresses in it, each made a link.
-fn link_emails(out: &mut Vec<Node>, index: usize, pieces: &[Piece], map: &SourceMap<'_>) {
-    let Kind::Text(text) = &out[index].kind else {
-        return;
+/// The text node `run`, made of `pieces`, split around the email
+/// addresses in it, each made a link; `None` if it has none.
+fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<Node>> {
+    let Kind::Text(text) = &run.kind else {
+        return None;
     };
     let found = autolink::emails(text.as_bytes());
     if found.is_empty() {
-        return;
+        return None;
     }
-    let text = text.clone();
-    let span = out[index].span.clone();
+    let span = run.span.clone();
     let mut nodes = Vec::new();
     let (mut done, mut done_source) = (0, span.start);
     for (range, mailto) in found {
@@ -1169,7 +1199,7 @@ fn link_emails(out: &mut Vec<Node>, index: usize, pieces: &[Piece], map: &Source
             children: Vec::new(),
         });
     }
-    out.splice(index..=index, nodes);
+    Some(nodes)
 }
 
 /// The source offset of offset `at` in a run of merged text made of
@@ -1245,4 +1275,118 @@ fn scan_email_autolink(b: &[u8], pos: usize) -> Option<usize> {
         }
     }
     (b.get(i) == Some(&b'>')).then_some(i + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Footnote references against a hand-filled [`FootnoteMap`], as the
+    //! block phase fills it from the document's definitions.
+
+    use super::*;
+    use crate::outline;
+
+    /// The inline outline of `subject` read as GFM in a document that
+    /// defines `labels`.
+    fn read(subject: &str, labels: &[&str]) -> String {
+        let footnotes: FootnoteMap = labels
+            .iter()
+            .map(|label| (footnote_key(label), (*label).to_owned()))
+            .collect();
+        let cx = Context {
+            refmap: &RefMap::new(),
+            footnotes: &footnotes,
+            flavor: Flavor::Gfm,
+        };
+        let map = SourceMap {
+            segs: &[(0, 0)],
+            base: 0,
+        };
+        let nodes = parse(subject, &map, &cx, &mut None);
+        let document = Node {
+            kind: Kind::Paragraph,
+            span: 0..subject.len(),
+            children: nodes,
+        };
+        outline(&document)
+    }
+
+    #[test]
+    fn a_defined_label_is_a_reference() {
+        assert_eq!(
+            read("x[^Note] y", &["note"]),
+            "paragraph 0..10\n  text 0..1 \"x\"\n  \
+             footnote-reference 1..8 label=\"note\" number=0 occurrence=0\n  text 8..10 \" y\"\n"
+        );
+        // The label is matched as written: escapes and character
+        // references are not read.
+        assert!(read("[^a&amp;]", &["a&amp;"]).contains("footnote-reference"));
+        assert!(!read("[^a&]", &["a&amp;"]).contains("footnote-reference"));
+        assert!(read("[^*a*]", &["*a*"]).contains("label=\"*a*\""));
+    }
+
+    #[test]
+    fn an_unknown_label_stays_source_text() {
+        assert_eq!(
+            read("a [^*b*] c", &["x"]),
+            "paragraph 0..10\n  text 0..10 \"a [^*b*] c\"\n"
+        );
+        // Delimiters inside close nothing outside, as in cmark-gfm.
+        assert_eq!(
+            read("*x [^a*] y*", &[]),
+            "paragraph 0..11\n  emph 0..11\n    text 1..10 \"x [^a*] y\"\n"
+        );
+        // Line breaks inside stay as written.
+        assert_eq!(
+            read("[^a  \nb] c", &[]),
+            "paragraph 0..10\n  text 0..10 \"[^a  \\nb] c\"\n"
+        );
+    }
+
+    #[test]
+    fn a_link_comes_before_a_reference() {
+        assert!(read("[^a](/u)", &["a"]).contains("link 0..8"));
+        assert_eq!(
+            read("[^a][^a]", &["a"])
+                .matches("footnote-reference")
+                .count(),
+            2
+        );
+        let read = read("[^a][]", &["a"]);
+        assert!(read.contains("footnote-reference 0..4"), "{read}");
+        assert!(read.contains("text 4..6 \"[]\""), "{read}");
+    }
+
+    #[test]
+    fn what_is_not_a_reference() {
+        for subject in ["[^]", "[\\^a]", "[&#94;a]", "[ ^a]"] {
+            assert!(
+                !read(subject, &["a", ""]).contains("footnote-reference"),
+                "{subject}"
+            );
+        }
+        // `![^` opens no image in GFM: the `!` stays, and `[^a]` refers.
+        assert_eq!(
+            read("![^a]", &["a"]),
+            "paragraph 0..5\n  text 0..1 \"!\"\n  \
+             footnote-reference 1..5 label=\"a\" number=0 occurrence=0\n"
+        );
+        // Inside link text a reference refers, and leaves the link open.
+        assert!(read("[x [^a]](/u)", &["a"]).contains("link 0..12"));
+    }
+
+    #[test]
+    fn nested_references_are_read_once() {
+        let depth = 20_000;
+        let subject = format!("{}a{}", "[^".repeat(depth), "]".repeat(depth));
+        let outline = read(&subject, &["a"]);
+        // The innermost is a reference; each one around it holds a `]`
+        // and stays text.
+        assert_eq!(outline.matches("footnote-reference").count(), 0);
+        assert!(outline.starts_with("paragraph 0..60001\n  text 0..60001 "));
+        let subject = "[^[^a]]";
+        assert_eq!(
+            read(subject, &["a"]),
+            "paragraph 0..7\n  text 0..7 \"[^[^a]]\"\n"
+        );
+    }
 }
