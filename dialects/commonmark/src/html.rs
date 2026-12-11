@@ -7,7 +7,11 @@
 //! It renders a code block's text as code whatever its info string names.
 //!
 //! GFM's kinds render as cmark-gfm 0.29.0.gfm.14 renders them, and
-//! [`to_html_gfm`] also applies GFM's tag filter to raw HTML.
+//! [`to_html_gfm`] also applies GFM's tag filter to raw HTML. Footnotes are
+//! written with `liminal_prose::footnotes`, as the graph's renderer writes
+//! them.
+
+use liminal_prose::footnotes;
 
 use crate::scan::{escape_href, escape_html};
 
@@ -206,13 +210,57 @@ impl Renderer {
             }
             Kind::FrontMatter(_) => {}
             Kind::Strike => self.inline(node, "<del>", "</del>"),
-            // Until the footnote HTML lands (track `render` of
-            // docs/build/gfm-plan.md), the footnote kinds render their
-            // children in place.
-            Kind::Footnotes | Kind::FootnoteDefinition { .. } | Kind::FootnoteReference { .. } => {
+            Kind::Footnotes => {
+                self.cr();
+                self.out.push_str(footnotes::SECTION_START);
                 self.children(node, false);
+                self.cr();
+                self.out.push_str(footnotes::SECTION_END);
+            }
+            Kind::FootnoteDefinition {
+                label,
+                number,
+                references,
+            } => self.footnote_definition(node, label, i64::from(*number), i64::from(*references)),
+            Kind::FootnoteReference {
+                label,
+                number,
+                occurrence,
+            } => footnotes::reference(
+                label,
+                i64::from(*number),
+                i64::from(*occurrence),
+                &mut self.out,
+            ),
+        }
+    }
+
+    /// A footnote definition: a list item holding its blocks, with links
+    /// back to its references at the end of its last paragraph, or after
+    /// its last block if that is not a paragraph.
+    fn footnote_definition(&mut self, node: &Node, label: &str, number: i64, references: i64) {
+        self.cr();
+        footnotes::definition_start(label, &mut self.out);
+        match node.children.split_last() {
+            Some((last, before)) if last.kind == Kind::Paragraph => {
+                for block in before {
+                    self.node(block, false);
+                }
+                self.cr();
+                self.out.push_str("<p>");
+                self.children(last, false);
+                self.out.push(' ');
+                footnotes::backrefs(label, number, references, &mut self.out);
+                self.out.push_str("</p>");
+                self.cr();
+            }
+            _ => {
+                self.children(node, false);
+                footnotes::backrefs(label, number, references, &mut self.out);
+                self.out.push('\n');
             }
         }
+        self.out.push_str("</li>\n");
     }
 
     /// The opening tag of a table cell: `<th` or `<td`, with the column's
