@@ -8,9 +8,9 @@ crate. They contain material taken
 from other projects and remain under those projects' licenses. This repository
 does not relicense them under Apache-2.0.
 
-1. Six files in the CommonMark dialect: the CommonMark and GitHub Flavored
-   Markdown specifications' examples, and two tables generated from
-   published data.
+1. Five files in the CommonMark dialect, the CommonMark and GitHub Flavored
+   Markdown specifications' examples and the HTML entity table, and the
+   Unicode tables in `liminal-dialect`.
 2. Eight corpus files used by the conformance suite.
 
 ## The CommonMark dialect (`dialects/commonmark`)
@@ -67,7 +67,7 @@ data read by `tests/gfm_spec.rs` and are not compiled into the crate.
 - **Changes:** the names ending in a semicolon and their replacement text were
   converted to a sorted Rust array by a script. No entry was edited.
 
-### `src/punct.rs`
+### `crates/liminal-dialect/src/unicode/tables.rs`
 
 - **Work:** Unicode character categories, from the Unicode Character Database
   (Unicode 16.0.0). Copyright © 1991-2026 Unicode, Inc.
@@ -75,8 +75,9 @@ data read by `tests/gfm_spec.rs` and are not compiled into the crate.
   `unicodedata` module.
 - **License:** Unicode License v3. See
   [`LICENSES/Unicode-3.0.txt`](LICENSES/Unicode-3.0.txt).
-- **Changes:** the non-ASCII code points in categories P and S were collected
-  into ranges by a script.
+- **Changes:** the code points in categories P, S, Cf and Pc were collected
+  into ranges by `crates/liminal-dialect/tools/unicode-tables.py`. This file
+  replaces `dialects/commonmark/src/punct.rs`, which held P and S together.
 
 The CommonMark examples and the two tables were checked against upstream on
 2026-12-03, and the GFM files on 2026-12-10.

@@ -392,7 +392,8 @@ listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
   specification's examples and cmark-gfm's extension examples, CC BY-SA 4.0.
 - `dialects/commonmark/src/entities.rs`: the WHATWG list of HTML entities,
   BSD 3-Clause.
-- `dialects/commonmark/src/punct.rs`: Unicode character data, Unicode License v3.
+- `crates/liminal-dialect/src/unicode/tables.rs`: Unicode character data,
+  Unicode License v3.
 - `integrations/blut-cookbook/`: AGPL-3.0-only, because it links BLUT.
 - Eight corpus files under `conformance/corpora/heldout/v1/`.
 

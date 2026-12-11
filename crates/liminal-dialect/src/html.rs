@@ -138,6 +138,27 @@ pub fn escape_href(s: &str, out: &mut String) {
     }
 }
 
+/// Percent-encode a link destination as CommonMark and cmark-gfm do: every
+/// byte other than an ASCII letter or digit or one of
+/// `;/?:@&=+$,-_.!~*'()#%` becomes `%XX`. `%` itself is kept, so existing
+/// escapes survive. Write the result into an attribute with
+/// [`escape_href`].
+#[must_use]
+pub fn encode_uri(s: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(s.len());
+    for &c in s.as_bytes() {
+        if c.is_ascii_alphanumeric() || b";/?:@&=+$,-_.!~*'()#%".contains(&c) {
+            out.push(char::from(c));
+        } else {
+            out.push('%');
+            out.push(char::from(HEX[usize::from(c >> 4)]));
+            out.push(char::from(HEX[usize::from(c & 15)]));
+        }
+    }
+    out
+}
+
 /// `path` percent-encoded for use as a URL path, segment by segment: every
 /// byte other than an ASCII letter or digit, `/` or one of `-._~!$&'()*+,;=@`
 /// becomes `%XX`. So `#`, `?`, `%`, `:`, spaces and non-ASCII text are

@@ -24,7 +24,6 @@ mod entities;
 mod html;
 mod inlines;
 mod lower;
-mod punct;
 mod scan;
 
 use std::ops::Range;
