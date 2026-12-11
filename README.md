@@ -339,10 +339,9 @@ A dialect can also say that a document calls for outside work (`requests`).
 
 ## What is not done
 
-- Windows is not tested. Source names are normalized with `/` and the
-  hostile-input tests use a 1 MiB stack, the size of a Windows main thread,
-  but no Windows CI runs yet. If it shows CRLF differences in the examples
-  or test data, a `.gitattributes` with `eol=lf` for them is the fix.
+- Windows is tested only in CI, and without the suites that need Unix. Source
+  names are normalized with `/`, and the hostile-input tests use a 1 MiB stack,
+  the size of a Windows main thread.
 - The repository's CI gate (`just ci`) has not been run on the compiler work;
   it covers the larger design's suites. The files pinned by its HAQ checks are
   untouched.

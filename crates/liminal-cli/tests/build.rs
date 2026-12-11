@@ -399,22 +399,26 @@ fn hrefs(html: &str) -> Vec<&str> {
 
 /// Findings 1, 33, 57 and 86: page links are percent-encoded per path
 /// segment, a source link written encoded stays encoded, and a link keeps
-/// its query.
+/// its query. Windows has no file names with a `?`, so that page is left out
+/// there.
 #[test]
 fn generated_hrefs_are_percent_encoded() {
+    let question = cfg!(not(windows));
     let root = scratch("encode-src");
     std::fs::create_dir_all(root.join("with space")).unwrap();
     std::fs::write(root.join("c#1.md"), "# Issue 1\n").unwrap();
-    std::fs::write(root.join("what?.md"), "# Q\n").unwrap();
+    if question {
+        std::fs::write(root.join("what?.md"), "# Q\n").unwrap();
+    }
     std::fs::write(root.join("100%.md"), "# P\n").unwrap();
     std::fs::write(root.join("café.md"), "# C\n").unwrap();
     std::fs::write(root.join("with space/s p.md"), "# S\n\n[a](../a.md)\n").unwrap();
     std::fs::write(root.join("b.md"), "# B\n").unwrap();
-    std::fs::write(
-        root.join("a.md"),
-        "[issue](c%231.md) [q](b.md?x=1) [s](with%20space/s%20p.md) [w](what%3F.md)\n",
-    )
-    .unwrap();
+    let mut links = "[issue](c%231.md) [q](b.md?x=1) [s](with%20space/s%20p.md)".to_owned();
+    if question {
+        links.push_str(" [w](what%3F.md)");
+    }
+    std::fs::write(root.join("a.md"), format!("{links}\n")).unwrap();
     let out = scratch("encode-out");
     let built = build(&root, &out);
     assert_eq!(built.diagnostics, Vec::<String>::new());
@@ -422,27 +426,26 @@ fn generated_hrefs_are_percent_encoded() {
     assert!(out.join("with space/s p.html").is_file());
     let index = read(&out, "index.html");
     let index_hrefs = hrefs(&index);
-    for href in [
+    let mut expected = vec![
         "c%231.html",
-        "what%3F.html",
         "100%25.html",
         "with%20space/s%20p.html",
         "caf%C3%A9.html",
-    ] {
+    ];
+    expected.extend(question.then_some("what%3F.html"));
+    for href in expected {
         assert!(index_hrefs.contains(&href), "{href} in {index_hrefs:?}");
     }
     let a = read(&out, "a.html");
-    assert_eq!(
-        hrefs(&a),
-        [
-            "index.html",
-            "c%231.html",
-            "b.html?x=1",
-            "with%20space/s%20p.html",
-            "what%3F.html",
-            "with%20space/s%20p.html",
-        ]
-    );
+    let mut expected = vec![
+        "index.html",
+        "c%231.html",
+        "b.html?x=1",
+        "with%20space/s%20p.html",
+    ];
+    expected.extend(question.then_some("what%3F.html"));
+    expected.push("with%20space/s%20p.html");
+    assert_eq!(hrefs(&a), expected);
     let c = read(&out, "c#1.html");
     assert!(c.contains("<li><a href=\"a.html\">a.md</a></li>"), "{c}");
     let s = read(&out, "with space/s p.html");

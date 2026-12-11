@@ -681,7 +681,7 @@ fn a_second_receipt_for_a_request_is_reported() {
     let dir = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("conflicting-receipts");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
-    let start = dir.join("src/start.fen");
+    let start = dir.join("src").join("start.fen");
     std::fs::write(
         &start,
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\n",
