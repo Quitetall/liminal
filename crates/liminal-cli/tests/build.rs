@@ -797,6 +797,44 @@ fn every_collision_is_listed() {
     assert!(!out.join("index.html").exists());
 }
 
+/// An input file named `graph.json` collides with the merged graph only
+/// with `--graph`, and the hint then says that `--graph` writes it.
+#[test]
+fn a_graph_json_input_collides_only_with_graph() {
+    let root = scratch("graph-collide-src");
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    std::fs::write(root.join("graph.json"), b"\xff\xfe").unwrap();
+    let out = scratch("graph-collide-out");
+    let error = build_site(&BuildOptions {
+        root: root.clone(),
+        out: out.clone(),
+        graph: true,
+        receipts: None,
+        markdown: Markdown::CommonMark,
+    })
+    .unwrap_err();
+    let error = format!("{error:#}");
+    assert!(
+        error.contains("graph.json and the merged graph would both be written to graph.json"),
+        "{error}"
+    );
+    assert!(
+        error.contains("--graph writes the merged graph to graph.json"),
+        "{error}"
+    );
+    assert!(!out.join("index.html").exists());
+
+    let out = scratch("graph-collide-plain");
+    build(&root, &out);
+    assert_eq!(std::fs::read(out.join("graph.json")).unwrap(), b"\xff\xfe");
+    let other = scratch("graph-collide-other");
+    std::fs::write(other.join("r.md"), "# R\n").unwrap();
+    std::fs::write(other.join("r.json"), "{}\n").unwrap();
+    let error = build_err(&other, &scratch("graph-collide-other-out"));
+    assert!(error.contains("would both be written"), "{error}");
+    assert!(!error.contains("--graph"), "{error}");
+}
+
 /// Finding 9: a file a dialect claims that is not UTF-8 gets a note.
 #[test]
 fn a_non_utf8_page_is_noted() {

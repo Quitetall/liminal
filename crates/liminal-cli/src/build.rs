@@ -641,6 +641,12 @@ fn page_sections(
     }
 }
 
+/// Where `--graph` writes the merged graph in the site.
+const GRAPH_JSON: &str = "graph.json";
+
+/// The source [`Outputs`] names for the merged graph.
+const MERGED_GRAPH: &str = "the merged graph";
+
 /// The site's files, by output path: their bytes and the source each came
 /// from, to name every source when two or more write the same file.
 #[derive(Default)]
@@ -681,11 +687,27 @@ impl Outputs {
                 rest.join(", ")
             ));
         }
-        lines.push(
-            "hint: rename one of the files that collide, or move it to another directory, \
-             so that each writes a page of its own"
-                .to_owned(),
-        );
+        if self
+            .collisions
+            .values()
+            .any(|sources| sources.iter().any(|from| from == MERGED_GRAPH))
+        {
+            lines.push(format!(
+                "hint: --graph writes the merged graph to {GRAPH_JSON}; leave out --graph, \
+                 or rename or move the input file {GRAPH_JSON}"
+            ));
+        }
+        if self
+            .collisions
+            .values()
+            .any(|sources| sources.iter().all(|from| from != MERGED_GRAPH))
+        {
+            lines.push(
+                "hint: rename one of the files that collide, or move it to another directory, \
+                 so that each writes a page of its own"
+                    .to_owned(),
+            );
+        }
         bail!("{}", lines.join("\n"))
     }
 }
@@ -1245,7 +1267,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         let json =
             workspace::serialize_debug_v2_compact(&workspace::to_debug_v2(&graph, debug_sources))
                 .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
-        outputs.add("graph.json".to_owned(), json, "the merged graph");
+        outputs.add(GRAPH_JSON.to_owned(), json, MERGED_GRAPH);
     }
     drop(view);
     outputs.check()?;
