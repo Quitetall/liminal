@@ -91,6 +91,10 @@ enum Cmd {
         /// The directory to write the site to.
         #[arg(long)]
         out: Utf8PathBuf,
+        /// Also write the merged graph to `SITE/graph.json`, as compact
+        /// JSON. No page refers to it, and its format will change.
+        #[arg(long)]
+        graph: bool,
         /// Record the results in this receipts file (from an effect runner).
         #[arg(long)]
         receipts: Option<Utf8PathBuf>,
@@ -370,6 +374,7 @@ fn run(args: Lim) -> ExitCode {
         Cmd::Build {
             dir,
             out,
+            graph,
             receipts,
             markdown,
             strict,
@@ -377,6 +382,7 @@ fn run(args: Lim) -> ExitCode {
             let options = liminal_cli::BuildOptions {
                 root: dir,
                 out,
+                graph,
                 receipts,
                 markdown: match markdown {
                     Markdown::Commonmark => liminal_cli::Markdown::CommonMark,

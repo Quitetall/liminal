@@ -28,8 +28,9 @@
 //!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. A
 //!    page's title is the `title` of its front matter, or else the text of
 //!    its first heading, or else its path. `index.html` lists every page
-//!    and every node shared across files, and `graph.json` holds the merged
-//!    graph.
+//!    and every node shared across files. With [`BuildOptions::graph`],
+//!    `graph.json` holds the merged graph as compact debug JSON; no page
+//!    refers to it.
 //!
 //! The output depends only on the directory's relative paths and contents:
 //! no time stamps, and no ordering that depends on hashing.
@@ -75,6 +76,9 @@ pub struct BuildOptions {
     pub root: Utf8PathBuf,
     /// The directory to write the site to.
     pub out: Utf8PathBuf,
+    /// Also write the merged graph to `graph.json` in the site, as compact
+    /// debug JSON on one line. No page refers to it.
+    pub graph: bool,
     /// A receipts file from an effect runner, whose results are recorded.
     pub receipts: Option<Utf8PathBuf>,
     /// The Markdown that Markdown files are read as.
@@ -1230,16 +1234,19 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         outputs.add(name.clone(), bytes, &name);
         written_assets.push(Utf8PathBuf::from(name));
     }
-    let debug_sources = sources
-        .iter()
-        .map(|source| DebugSourceV2 {
-            holder: JurisdictionKey::Path(PathId(source.name.clone().into())),
-            source: pipeline::source_basis(&source.name, source.text.as_bytes()),
-        })
-        .collect();
-    let json = workspace::serialize_debug_v2(&workspace::to_debug_v2(&graph, debug_sources))
-        .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
-    outputs.add("graph.json".to_owned(), json, "the merged graph");
+    if options.graph {
+        let debug_sources = sources
+            .iter()
+            .map(|source| DebugSourceV2 {
+                holder: JurisdictionKey::Path(PathId(source.name.clone().into())),
+                source: pipeline::source_basis(&source.name, source.text.as_bytes()),
+            })
+            .collect();
+        let json =
+            workspace::serialize_debug_v2_compact(&workspace::to_debug_v2(&graph, debug_sources))
+                .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
+        outputs.add("graph.json".to_owned(), json, "the merged graph");
+    }
     drop(view);
     outputs.check()?;
 
