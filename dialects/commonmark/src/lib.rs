@@ -32,7 +32,7 @@
 //! alerts. Every GFM rule applies to it, and every new rule sits behind its
 //! own flavor, so a document that uses none of the new syntax reads as GFM
 //! reads it (`tests/gfmx_spec.rs`). `docs/build/superset-plan.md` is the
-//! plan; until its tracks land, the parser reads no new syntax.
+//! plan.
 
 mod alert;
 mod attrs;
@@ -47,6 +47,7 @@ mod front_matter;
 mod html;
 mod inlines;
 mod lower;
+mod math;
 mod scan;
 mod table;
 

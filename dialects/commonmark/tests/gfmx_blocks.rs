@@ -73,9 +73,10 @@ fn headings_and_code_blocks_take_a_trailing_run() {
         "  heading 0..15 level=1 {#s}\n    text 0..6 \"Setext\"\n"
     );
     // Only the last run, after a space, counts; an escaped brace is text.
+    // The earlier run is inline: it wraps the space before it, as in pandoc.
     assert_eq!(
         tree("# A {.a} {.b}\n"),
-        "  heading 0..13 level=1 {.b}\n    text 2..8 \"A {.a}\"\n"
+        "  heading 0..13 level=1 {.b}\n    text 2..3 \"A\"\n    span 3..8 {.a}\n      text 3..4 \" \"\n"
     );
     for text in ["# A\\{.b}\n", "# A \\{.b}\n", "# {#e}\n", "# A{#b}\n"] {
         assert!(
