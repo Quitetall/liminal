@@ -2050,6 +2050,32 @@ mod tests {
     }
 
     #[test]
+    fn reference_definitions_keep_attributes_after_them_in_gfmx() {
+        let source = "[a]: /u \"t\" {#i .c}\n[b]: /v\n\"t\"{.d}\n[c]: /w {.e}{k=v}\n\nx\n";
+        let map = block_phase(source, Flavor::Gfmx).refmap;
+        let attrs = |label: &str| {
+            let attrs = map[label].attrs.as_deref().expect("attributes");
+            let specs: Vec<&str> = attrs.specs.iter().map(|r| &source[r.clone()]).collect();
+            (attrs.id.clone(), attrs.classes.clone(), specs)
+        };
+        assert_eq!(
+            attrs("A"),
+            (Some("i".to_owned()), vec!["c".to_owned()], vec!["{#i .c}"])
+        );
+        assert_eq!(attrs("B"), (None, vec!["d".to_owned()], vec!["{.d}"]));
+        assert_eq!(map["B"].title, "t");
+        assert_eq!(attrs("C").2, ["{.e}", "{k=v}"]);
+        // GFM reads no attributes, so the first line is no definition,
+        // and the paragraph it starts holds none.
+        assert!(block_phase(source, Flavor::Gfm).refmap.is_empty());
+        let map = block_phase("[b]: /v\n\"t\"{.d}\n", Flavor::Gfm).refmap;
+        assert_eq!(
+            (map["B"].title.as_str(), map["B"].attrs.is_none()),
+            ("", true)
+        );
+    }
+
+    #[test]
     fn task_lines() {
         for yes in [
             "- [ ] a",
