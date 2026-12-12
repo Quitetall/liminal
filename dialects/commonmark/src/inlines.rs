@@ -342,7 +342,10 @@ impl Parser<'_> {
             b'`' => self.parse_backticks(),
             c @ (b'*' | b'_') => self.handle_delim(c),
             b'~' if self.gfm => self.handle_delim(b'~'),
-            b'w' if self.gfm => self.parse_www(),
+            // Text when no autolink starts here, so that a word starting
+            // with `w` stays one text node and attributes after it take
+            // the whole word.
+            b'w' if self.gfm => self.parse_www() || self.parse_string(),
             b':' if self.gfm => self.parse_url(),
             b'[' => {
                 self.pos += 1;

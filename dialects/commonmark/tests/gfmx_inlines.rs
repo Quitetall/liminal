@@ -17,6 +17,24 @@ use liminal_commonmark::{Gfmx, Kind, Node, outline, parse_gfm, parse_gfmx};
 
 /// `(markdown, pandoc's normal form)`.
 const PANDOC: &[(&str, &str)] = &[
+    // A word that starts with `w`, where a `www.` autolink could start,
+    // is still one word.
+    (
+        "wombat{.a}\n",
+        r#"[["para", ["span", {"classes": ["a"]}, ["text", "wombat"]]]]"#,
+    ),
+    (
+        "wwword{.a} x\n",
+        r#"[["para", ["span", {"classes": ["a"]}, ["text", "wwword"]], ["text", " x"]]]"#,
+    ),
+    (
+        "*wombat{.a}*\n",
+        r#"[["para", ["emph", ["span", {"classes": ["a"]}, ["text", "wombat"]]]]]"#,
+    ),
+    (
+        "[wombat{.a}]\n",
+        r#"[["para", ["text", "["], ["span", {"classes": ["a"]}, ["text", "wombat"]], ["text", "]"]]]"#,
+    ),
     (
         "foo bar{.x}\n",
         r#"[["para", ["text", "foo "], ["span", {"classes": ["x"]}, ["text", "bar"]]]]"#,
