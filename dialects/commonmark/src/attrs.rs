@@ -25,14 +25,6 @@
 //! [`Scanner`] remembers where the next `"` is, so a run of unclosed
 //! quoted values is not searched again from each `{`.
 
-// The block and inline phases read attributes (tracks `blocks` and
-// `inlines`) and the gfmx emitter writes them (track `emit`); until then
-// only the tests use the scanner.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the parser and emitter tracks use these")
-)]
-
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -84,6 +76,30 @@ impl Attributes {
         }
         *self = fold.finish();
         self.specs.extend(later.specs);
+    }
+
+    /// Fold `all`, in the order written, into one, as [`Attributes::merge`]
+    /// would one after another, but in time linear in their size however
+    /// many there are.
+    #[must_use]
+    pub fn fold(all: impl IntoIterator<Item = Attributes>) -> Attributes {
+        let mut fold = Fold::new(Attributes::default());
+        let mut specs = Vec::new();
+        for later in all {
+            if let Some(id) = later.id {
+                fold.add(One::Id(id));
+            }
+            for class in later.classes {
+                fold.add(One::Class(class));
+            }
+            for (key, value) in later.pairs {
+                fold.add(One::Pair(key, value));
+            }
+            specs.extend(later.specs);
+        }
+        let mut attributes = fold.finish();
+        attributes.specs = specs;
+        attributes
     }
 }
 
@@ -536,6 +552,21 @@ mod tests {
         assert_eq!(attributes.pairs, [("k".to_owned(), "}{.a}".to_owned())]);
         assert!(Scanner::new("{.a} b").trailing_run(6).is_none());
         assert!(Scanner::new("a {.b").trailing_run(5).is_none());
+    }
+
+    #[test]
+    fn folding_many_is_merging_one_after_another() {
+        let texts = ["{#a .x k=1}", "{#b .y .x k=2 j=3}", "{class=\"z x\" k=4}"];
+        let all: Vec<Attributes> = texts
+            .iter()
+            .map(|text| Scanner::new(text).run(0).unwrap().0)
+            .collect();
+        let mut merged = Attributes::default();
+        for one in all.clone() {
+            merged.merge(one);
+        }
+        assert_eq!(Attributes::fold(all), merged);
+        assert_eq!(Attributes::fold([]), Attributes::default());
     }
 
     #[test]

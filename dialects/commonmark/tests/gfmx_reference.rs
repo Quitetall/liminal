@@ -176,7 +176,6 @@ fn gfm_cases() {
 }
 
 #[test]
-#[ignore = "track blocks"]
 fn block_cases() {
     check_cases("blocks");
 }
@@ -188,7 +187,6 @@ fn inline_cases() {
 }
 
 #[test]
-#[ignore = "track blocks"]
 fn upstream_attributes_on_blocks() {
     check_upstream("attributes on blocks");
 }
@@ -200,13 +198,12 @@ fn upstream_attributes_on_inlines() {
 }
 
 #[test]
-#[ignore = "tracks blocks and inlines"]
+#[ignore = "track inlines"]
 fn upstream_attributes_on_references() {
     check_upstream("attributes on references");
 }
 
 #[test]
-#[ignore = "track blocks"]
 fn upstream_fenced_divs() {
     check_upstream("fenced_divs.md");
 }
@@ -218,7 +215,6 @@ fn upstream_bracketed_spans() {
 }
 
 #[test]
-#[ignore = "track blocks"]
 fn upstream_definition_lists() {
     check_upstream("definition_lists.md");
 }
@@ -230,7 +226,6 @@ fn upstream_math() {
 }
 
 #[test]
-#[ignore = "track blocks"]
 fn upstream_alerts() {
     check_upstream("alerts.md");
 }
@@ -266,7 +261,7 @@ fn sections_match_the_data() {
         );
     }
     let cases = cases();
-    assert_eq!(cases.len(), 30);
+    assert_eq!(cases.len(), 45);
     let sections: BTreeSet<&str> = cases.iter().map(|case| case.section.as_str()).collect();
     assert_eq!(sections, BTreeSet::from(["blocks", "gfm", "inlines"]));
     for case in &cases {
