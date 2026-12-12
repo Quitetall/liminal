@@ -29,6 +29,8 @@
 //! is reported when its markup reads back differently: Org cannot write
 //! every graph, for instance markup inside a word.
 
+mod readable;
+
 use std::fmt::Write as _;
 
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
@@ -40,7 +42,7 @@ use liminal_prose::kinds::{
 };
 
 use crate::inline::{
-    self, Subject, escape, escape_target, file_path, has_scheme, is_post, is_pre, is_ws,
+    self, Subject, escape, escape_target, file_path, has_scheme, is_post, is_pre, is_space,
 };
 use crate::parse::{heading, leading_ws, split_heading};
 use crate::{Kind, Node, TAGS, TODO};
@@ -51,6 +53,17 @@ pub struct OrgEmitter;
 
 /// The `org@0.1` emitter.
 pub static ORG_EMITTER: OrgEmitter = OrgEmitter;
+
+/// Writes any graph as `org@0.1` that reads naturally in Emacs: a
+/// zero-width space (U+200B) where [`OrgEmitter`] writes an escape such as
+/// `\star{}` or `\x{5B}`, and where markup needs a boundary the text does
+/// not have. Each paragraph or heading so written is reported as a change.
+/// The README's "Org escapes" section has the rules.
+#[derive(Debug)]
+pub struct ReadableOrgEmitter;
+
+/// The readable `org@0.1` emitter.
+pub static READABLE_ORG_EMITTER: ReadableOrgEmitter = ReadableOrgEmitter;
 
 const fn covered(kind: &'static str, attributes: &'static [&'static str]) -> Covered {
     Covered { kind, attributes }
@@ -87,19 +100,33 @@ impl Emitter for OrgEmitter {
     }
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
-        // Front matter (GFM's) is not Org text; coverage reports it lost.
-        let mut children = out.content_children(document);
-        children.retain(|node| !node.is(FRONT_MATTER));
-        let lines = Writer { out }
-            .blocks(&children, Context::Top, 0, false)
-            .lines;
-        for line in lines {
-            if !line.text.is_empty() {
-                out.text.extend(std::iter::repeat_n(' ', line.indent));
-                out.text.push_str(&line.text);
-            }
-            out.text.push('\n');
+        emit(document, out, false);
+    }
+}
+
+impl Emitter for ReadableOrgEmitter {
+    fn coverage(&self) -> &'static Coverage {
+        &COVERAGE
+    }
+
+    fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
+        emit(document, out, true);
+    }
+}
+
+fn emit(document: NodeRef<'_>, out: &mut Emission<'_>, readable: bool) {
+    // Front matter (GFM's) is not Org text; coverage reports it lost.
+    let mut children = out.content_children(document);
+    children.retain(|node| !node.is(FRONT_MATTER));
+    let lines = Writer { out, readable }
+        .blocks(&children, Context::Top, 0, false)
+        .lines;
+    for line in lines {
+        if !line.text.is_empty() {
+            out.text.extend(std::iter::repeat_n(' ', line.indent));
+            out.text.push_str(&line.text);
         }
+        out.text.push('\n');
     }
 }
 
@@ -167,6 +194,9 @@ enum Tok {
     Open(char),
     /// A marker that closes markup.
     Close(char),
+    /// A `~` or `=` that opens or closes a code span, whose text between
+    /// is [`Tok::Syntax`].
+    Verbatim(char),
     /// The `][` that opens a link's description, also read as a region.
     Describe,
     /// The `]]` that closes a link's description.
@@ -216,30 +246,22 @@ fn footnote_mark(node: NodeRef<'_>) -> String {
     }
 }
 
-fn ascii(c: char) -> Option<u8> {
-    u8::try_from(c).ok().filter(u8::is_ascii)
-}
-
-fn char_ws(c: char) -> bool {
-    ascii(c).is_some_and(is_ws)
-}
-
 /// Whether a marker between `prev` and `next` could open markup.
 fn could_open(prev: Option<char>, next: Next) -> bool {
-    prev.is_none_or(|p| ascii(p).is_some_and(is_pre))
+    prev.is_none_or(is_pre)
         && match next {
             Next::End => false,
-            Next::Char(n) => !char_ws(n),
+            Next::Char(n) => !is_space(n),
             Next::Unknown => true,
         }
 }
 
 /// Whether a marker between `prev` and `next` could close markup.
 fn could_close(prev: Option<char>, next: Next) -> bool {
-    prev.is_some_and(|p| !char_ws(p))
+    prev.is_some_and(|p| !is_space(p))
         && match next {
             Next::End | Next::Unknown => true,
-            Next::Char(n) => ascii(n).is_some_and(is_post),
+            Next::Char(n) => is_post(n),
         }
 }
 
@@ -280,7 +302,11 @@ fn dash_is_syntax(rest: &[Tok]) -> bool {
         let c = match tok {
             Tok::Soft => break,
             Tok::Hard | Tok::Describe | Tok::Described => return false,
-            Tok::Text { c, .. } | Tok::Syntax(c) | Tok::Open(c) | Tok::Close(c) => *c,
+            Tok::Text { c, .. }
+            | Tok::Syntax(c)
+            | Tok::Open(c)
+            | Tok::Close(c)
+            | Tok::Verbatim(c) => *c,
         };
         if c != '-' {
             return dashes == 1 && matches!(c, ' ' | '\t');
@@ -307,7 +333,7 @@ fn render(toks: &[Tok]) -> Vec<String> {
                 lines.push(String::new());
                 digits = false;
             }
-            Tok::Syntax(c) | Tok::Open(c) | Tok::Close(c) => {
+            Tok::Syntax(c) | Tok::Open(c) | Tok::Close(c) | Tok::Verbatim(c) => {
                 digits = c.is_ascii_digit() && (digits || line.is_empty());
                 line.push(c);
             }
@@ -328,7 +354,7 @@ fn render(toks: &[Tok]) -> Vec<String> {
                     None | Some(Tok::Soft | Tok::Close(_) | Tok::Described) => Next::End,
                     Some(Tok::Hard) => Next::Char('\\'),
                     Some(Tok::Describe) => Next::Char(']'),
-                    Some(Tok::Syntax(n) | Tok::Open(n)) => Next::Char(*n),
+                    Some(Tok::Syntax(n) | Tok::Open(n) | Tok::Verbatim(n)) => Next::Char(*n),
                     Some(Tok::Text { c: n, .. }) => {
                         if n.is_ascii_punctuation() || n.is_ascii_whitespace() || n.is_control() {
                             Next::Unknown
@@ -423,12 +449,19 @@ fn alt_text(image: NodeRef<'_>) -> String {
 /// What a code span's text may be delimited by: `~` or `=`, if either
 /// does not close early inside it.
 fn verbatim_marker(code: &str) -> Option<char> {
-    let b = code.as_bytes();
     ['~', '='].into_iter().find(|&marker| {
-        let m = ascii(marker).unwrap_or(b'~');
-        !(1..b.len()).any(|at| {
-            b[at] == m && !is_ws(b[at - 1]) && b.get(at + 1).is_some_and(|&next| is_post(next))
-        })
+        let mut prev = None;
+        let mut chars = code.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == marker
+                && prev.is_some_and(|p| !is_space(p))
+                && chars.peek().is_some_and(|&next| is_post(next))
+            {
+                return false;
+            }
+            prev = Some(c);
+        }
+        true
     })
 }
 
@@ -436,19 +469,21 @@ fn verbatim_marker(code: &str) -> Option<char> {
 /// `~` or `=`, not starting or ending with whitespace, and with no line
 /// ending Org would not read in it. Returns whether it was written.
 fn code_span(code: &str, heading: bool, toks: &mut Vec<Tok>) -> bool {
-    let b = code.as_bytes();
     let Some(marker) = verbatim_marker(code) else {
         return false;
     };
-    if b.is_empty() || is_ws(b[0]) || is_ws(b[b.len() - 1]) || !line_ending_fits(code, heading) {
+    let (Some(first), Some(last)) = (code.chars().next(), code.chars().next_back()) else {
+        return false;
+    };
+    if is_space(first) || is_space(last) || !line_ending_fits(code, heading) {
         return false;
     }
-    toks.push(Tok::Syntax(marker));
+    toks.push(Tok::Verbatim(marker));
     toks.extend(code.chars().map(|c| match c {
         '\n' => Tok::Soft,
         c => Tok::Syntax(c),
     }));
-    toks.push(Tok::Syntax(marker));
+    toks.push(Tok::Verbatim(marker));
     true
 }
 
@@ -466,9 +501,9 @@ fn line_ending_fits(code: &str, heading: bool) -> bool {
         return !code.contains('\n');
     };
     !heading
-        && !before.ends_with(|c: char| c == '\\' || char_ws(c))
+        && !before.ends_with(|c: char| c == '\\' || is_space(c))
         && !after.starts_with(|c: char| {
-            char_ws(c) || c.is_ascii_digit() || matches!(c, '*' | '-' | '+' | '#' | '|' | ':' | '[')
+            is_space(c) || c.is_ascii_digit() || matches!(c, '*' | '-' | '+' | '#' | '|' | ':' | '[')
         })
 }
 
@@ -527,6 +562,62 @@ fn code_lines(literal: &str) -> (Vec<&str>, bool) {
 
 struct Writer<'e, 'a> {
     out: &'e mut Emission<'a>,
+    /// Whether to write text to read naturally (see [`readable`]).
+    readable: bool,
+}
+
+/// What a heading line holds besides its title.
+struct Head<'t> {
+    level: usize,
+    todo: Option<&'t str>,
+    tags: &'t [String],
+}
+
+impl Head<'_> {
+    /// The heading line with `title`.
+    fn line(&self, title: &str) -> String {
+        let mut line = "*".repeat(self.level);
+        if let Some(keyword) = self.todo {
+            line.push(' ');
+            line.push_str(keyword);
+        }
+        if !title.is_empty() {
+            line.push(' ');
+            line.push_str(title);
+        }
+        if !self.tags.is_empty() {
+            line.push_str(" :");
+            for tag in self.tags {
+                line.push_str(tag);
+                line.push(':');
+            }
+        }
+        line
+    }
+}
+
+/// What a change made by writing zero-width spaces says.
+const SPACED: &str = "written with zero-width spaces (U+200B) that keep Org from reading syntax here; they read back as part of the text";
+
+/// `events` without zero-width spaces in their text, a line ending in
+/// text read as a line break, and text that is left empty dropped.
+fn without_spaces(events: Vec<Event>) -> Vec<Event> {
+    let mut out = Vec::with_capacity(events.len());
+    for event in events {
+        match event {
+            Event::Text(text) => {
+                let text = text.replace(readable::ZWSP, "");
+                for (index, piece) in text.split('\n').enumerate() {
+                    if index > 0 {
+                        out.push(Event::Soft);
+                    }
+                    push_text(&mut out, piece);
+                }
+            }
+            event => out.push(event),
+        }
+    }
+    out
 }
 
 impl<'v> Writer<'_, '_> {
@@ -957,6 +1048,22 @@ impl<'v> Writer<'_, '_> {
         }
     }
 
+    /// Whether inline `nodes`, written as `subject`, read back as they
+    /// are; `readable` compares them without zero-width spaces, and reads
+    /// a line ending in their text as a line break.
+    fn reads_back(&self, nodes: &[NodeRef<'_>], subject: &Subject, readable: bool) -> bool {
+        let mut expected = Vec::new();
+        self.events(nodes, &mut expected);
+        let (read, deep) = inline::parse(subject);
+        let mut actual = Vec::new();
+        read_events(&read, &mut actual);
+        if readable {
+            expected = without_spaces(expected);
+            actual = without_spaces(actual);
+        }
+        expected == actual && deep.is_none()
+    }
+
     /// Report what of inline `nodes`, written as `lines`, does not read
     /// back: the lost taken while writing, or else one note on `owner`.
     fn check(
@@ -966,12 +1073,7 @@ impl<'v> Writer<'_, '_> {
         subject: &Subject,
         lost: Vec<(NodeRef<'v>, &'static str)>,
     ) {
-        let mut expected = Vec::new();
-        self.events(nodes, &mut expected);
-        let (read, deep) = inline::parse(subject);
-        let mut actual = Vec::new();
-        read_events(&read, &mut actual);
-        if expected == actual && deep.is_none() {
+        if self.reads_back(nodes, subject, false) {
             return;
         }
         if lost.is_empty() {
@@ -985,10 +1087,49 @@ impl<'v> Writer<'_, '_> {
         }
     }
 
+    /// Report the changes of text written to read naturally.
+    fn changed(&mut self, owner: NodeRef<'v>, spaced: bool, broken: bool) {
+        if spaced {
+            self.out.change(owner, SPACED);
+        }
+        if broken {
+            self.out.change(
+                owner,
+                "a line ending in the text is written as a line break",
+            );
+        }
+    }
+
+    /// A paragraph's tokens written to read naturally, if they read back
+    /// as `nodes` but for zero-width spaces.
+    fn readable_paragraph(
+        &mut self,
+        owner: NodeRef<'v>,
+        nodes: &[NodeRef<'v>],
+        toks: &[Tok],
+    ) -> Option<Vec<String>> {
+        let rendered = readable::render(toks);
+        if rendered.lines.iter().any(String::is_empty) {
+            return None;
+        }
+        let subject = Subject::new(rendered.lines.iter().map(|line| (0, line.as_str())));
+        if !self.reads_back(nodes, &subject, true) {
+            return None;
+        }
+        self.changed(owner, rendered.spaced, rendered.broken);
+        Some(rendered.lines)
+    }
+
     fn paragraph(&mut self, owner: NodeRef<'v>, nodes: &[NodeRef<'v>]) -> Vec<String> {
         let mut toks = Vec::new();
         let mut lost = Vec::new();
         self.inline(nodes, false, false, &mut toks, &mut lost);
+        if self.readable
+            && lost.is_empty()
+            && let Some(lines) = self.readable_paragraph(owner, nodes, &toks)
+        {
+            return lines;
+        }
         let mut lines = render(&toks);
         if lines.iter().any(String::is_empty) {
             lost.push((
@@ -1005,6 +1146,49 @@ impl<'v> Writer<'_, '_> {
         let subject = Subject::new(lines.iter().map(|line| (0, line.as_str())));
         self.check(owner, nodes, &subject, lost);
         lines
+    }
+
+    /// A heading written to read naturally, if it reads back as `node`
+    /// but for zero-width spaces: a title that starts with a keyword
+    /// (`TODO`, `DONE` or `COMMENT`) gets one before it, and one that ends
+    /// like tags one after it.
+    fn readable_heading(
+        &mut self,
+        node: NodeRef<'v>,
+        children: &[NodeRef<'v>],
+        toks: &[Tok],
+        head: &Head<'_>,
+    ) -> Option<String> {
+        let rendered = readable::render(toks);
+        if rendered.lines.len() > 1 {
+            return None;
+        }
+        let mut title = rendered.lines.concat();
+        let mut spaced = rendered.spaced;
+        let parts = split_heading(&format!(" {title}"));
+        let comment = title
+            .strip_prefix("COMMENT")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']));
+        if parts.todo.is_some() || comment {
+            title.insert(0, readable::ZWSP);
+            spaced = true;
+        }
+        if !parts.tags.is_empty() && title.ends_with(':') {
+            title.push(readable::ZWSP);
+            spaced = true;
+        }
+        let line = head.line(&title);
+        let stars = heading(&line).unwrap_or(0);
+        let parts = split_heading(&line[stars..]);
+        if parts.todo != head.todo || parts.tags != head.tags {
+            return None;
+        }
+        let written = &line[stars + parts.title.start..stars + parts.title.end];
+        if !self.reads_back(children, &Subject::new([(0, written)]), true) {
+            return None;
+        }
+        self.changed(node, spaced, false);
+        Some(line)
     }
 
     fn heading(&mut self, node: NodeRef<'v>) -> Vec<String> {
@@ -1049,6 +1233,17 @@ impl<'v> Writer<'_, '_> {
         let mut toks = Vec::new();
         let mut lost = Vec::new();
         self.inline(&children, false, true, &mut toks, &mut lost);
+        let head = Head {
+            level: usize::try_from(level).unwrap_or(1),
+            todo,
+            tags: &tags,
+        };
+        if self.readable
+            && lost.is_empty()
+            && let Some(line) = self.readable_heading(node, &children, &toks, &head)
+        {
+            return vec![line];
+        }
         let mut title = render(&toks).concat();
         // A title that starts like a keyword or ends like tags would be
         // read as one: escape the character that makes it so.
@@ -1064,22 +1259,7 @@ impl<'v> Writer<'_, '_> {
             title.pop();
             escape(':', &mut title);
         }
-        let mut line = "*".repeat(usize::try_from(level).unwrap_or(1));
-        if let Some(keyword) = todo {
-            line.push(' ');
-            line.push_str(keyword);
-        }
-        if !title.is_empty() {
-            line.push(' ');
-            line.push_str(&title);
-        }
-        if !tags.is_empty() {
-            line.push_str(" :");
-            for tag in &tags {
-                line.push_str(tag);
-                line.push(':');
-            }
-        }
+        let line = head.line(&title);
         let stars = heading(&line).unwrap_or(0);
         let parts = split_heading(&line[stars..]);
         if parts.todo != todo || parts.tags != tags {
