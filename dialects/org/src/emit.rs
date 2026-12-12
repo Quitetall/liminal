@@ -503,7 +503,9 @@ fn line_ending_fits(code: &str, heading: bool) -> bool {
     !heading
         && !before.ends_with(|c: char| c == '\\' || is_space(c))
         && !after.starts_with(|c: char| {
-            is_space(c) || c.is_ascii_digit() || matches!(c, '*' | '-' | '+' | '#' | '|' | ':' | '[')
+            is_space(c)
+                || c.is_ascii_digit()
+                || matches!(c, '*' | '-' | '+' | '#' | '|' | ':' | '[')
         })
 }
 
@@ -618,6 +620,26 @@ fn without_spaces(events: Vec<Event>) -> Vec<Event> {
         }
     }
     out
+}
+
+/// What readable text must read back as, but for zero-width spaces.
+#[derive(Clone, Copy)]
+enum Like<'s> {
+    /// The graph's inline nodes.
+    Graph,
+    /// What the exact text reads back as, when that is not the graph:
+    /// readable text is never less faithful than exact text, and the
+    /// losses the exact text reports stay true of it.
+    Exact(&'s Subject),
+}
+
+/// The events `subject` reads back as, without zero-width spaces, or
+/// `None` if it nests too deeply.
+fn read_without_spaces(subject: &Subject) -> Option<Vec<Event>> {
+    let (read, deep) = inline::parse(subject);
+    let mut events = Vec::new();
+    read_events(&read, &mut events);
+    deep.is_none().then(|| without_spaces(events))
 }
 
 impl<'v> Writer<'_, '_> {
@@ -1100,20 +1122,31 @@ impl<'v> Writer<'_, '_> {
         }
     }
 
+    /// Whether `subject`, written to read naturally, reads back as
+    /// `like` says, but for zero-width spaces.
+    fn reads_like(&self, nodes: &[NodeRef<'_>], subject: &Subject, like: Like<'_>) -> bool {
+        match like {
+            Like::Graph => self.reads_back(nodes, subject, true),
+            Like::Exact(exact) => read_without_spaces(exact)
+                .is_some_and(|exact| Some(exact) == read_without_spaces(subject)),
+        }
+    }
+
     /// A paragraph's tokens written to read naturally, if they read back
-    /// as `nodes` but for zero-width spaces.
+    /// as `like` says but for zero-width spaces.
     fn readable_paragraph(
         &mut self,
         owner: NodeRef<'v>,
         nodes: &[NodeRef<'v>],
         toks: &[Tok],
+        like: Like<'_>,
     ) -> Option<Vec<String>> {
-        let rendered = readable::render(toks);
+        let rendered = readable::render(toks, false);
         if rendered.lines.iter().any(String::is_empty) {
             return None;
         }
         let subject = Subject::new(rendered.lines.iter().map(|line| (0, line.as_str())));
-        if !self.reads_back(nodes, &subject, true) {
+        if !self.reads_like(nodes, &subject, like) {
             return None;
         }
         self.changed(owner, rendered.spaced, rendered.broken);
@@ -1126,7 +1159,7 @@ impl<'v> Writer<'_, '_> {
         self.inline(nodes, false, false, &mut toks, &mut lost);
         if self.readable
             && lost.is_empty()
-            && let Some(lines) = self.readable_paragraph(owner, nodes, &toks)
+            && let Some(lines) = self.readable_paragraph(owner, nodes, &toks, Like::Graph)
         {
             return lines;
         }
@@ -1144,22 +1177,30 @@ impl<'v> Writer<'_, '_> {
             return lines;
         }
         let subject = Subject::new(lines.iter().map(|line| (0, line.as_str())));
+        let readable = if self.readable {
+            self.readable_paragraph(owner, nodes, &toks, Like::Exact(&subject))
+        } else {
+            None
+        };
         self.check(owner, nodes, &subject, lost);
-        lines
+        readable.unwrap_or(lines)
     }
 
-    /// A heading written to read naturally, if it reads back as `node`
-    /// but for zero-width spaces: a title that starts with a keyword
+    /// A heading written to read naturally, if it reads back as `like`
+    /// says but for zero-width spaces: a title that starts with a keyword
     /// (`TODO`, `DONE` or `COMMENT`) gets one before it, and one that ends
-    /// like tags one after it.
+    /// like tags one after it. With [`Like::Exact`], the keyword and tags
+    /// must read back as those of `exact`, the exact heading line.
     fn readable_heading(
         &mut self,
         node: NodeRef<'v>,
         children: &[NodeRef<'v>],
         toks: &[Tok],
         head: &Head<'_>,
+        like: Like<'_>,
+        exact: &str,
     ) -> Option<String> {
-        let rendered = readable::render(toks);
+        let rendered = readable::render(toks, true);
         if rendered.lines.len() > 1 {
             return None;
         }
@@ -1180,11 +1221,18 @@ impl<'v> Writer<'_, '_> {
         let line = head.line(&title);
         let stars = heading(&line).unwrap_or(0);
         let parts = split_heading(&line[stars..]);
-        if parts.todo != head.todo || parts.tags != head.tags {
+        let (todo, tags) = match like {
+            Like::Graph => (head.todo, head.tags.to_vec()),
+            Like::Exact(_) => {
+                let parts = split_heading(&exact[heading(exact).unwrap_or(0)..]);
+                (parts.todo, parts.tags)
+            }
+        };
+        if parts.todo != todo || parts.tags != tags {
             return None;
         }
         let written = &line[stars + parts.title.start..stars + parts.title.end];
-        if !self.reads_back(children, &Subject::new([(0, written)]), true) {
+        if !self.reads_like(children, &Subject::new([(0, written)]), like) {
             return None;
         }
         self.changed(node, spaced, false);
@@ -1240,7 +1288,8 @@ impl<'v> Writer<'_, '_> {
         };
         if self.readable
             && lost.is_empty()
-            && let Some(line) = self.readable_heading(node, &children, &toks, &head)
+            && let Some(line) =
+                self.readable_heading(node, &children, &toks, &head, Like::Graph, "")
         {
             return vec![line];
         }
@@ -1270,7 +1319,12 @@ impl<'v> Writer<'_, '_> {
         }
         let title = &line[stars + parts.title.start..stars + parts.title.end];
         let subject = Subject::new([(0, title)]);
+        let readable = if self.readable {
+            self.readable_heading(node, &children, &toks, &head, Like::Exact(&subject), &line)
+        } else {
+            None
+        };
         self.check(node, &children, &subject, lost);
-        vec![line]
+        vec![readable.unwrap_or(line)]
     }
 }

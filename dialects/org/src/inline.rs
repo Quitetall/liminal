@@ -412,8 +412,10 @@ impl<'a> Inlines<'a> {
         // end counts as the end of a line.
         let last = end - 1;
         first(&self.closers[index], at + 2, last).or_else(|| {
-            (last >= at + 2 && b[last] == b[at] && char_before(text, last).is_some_and(|c| !is_space(c)))
-                .then_some(last)
+            (last >= at + 2
+                && b[last] == b[at]
+                && char_before(text, last).is_some_and(|c| !is_space(c)))
+            .then_some(last)
         })
     }
 

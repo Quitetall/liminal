@@ -24,7 +24,7 @@ const ZW: char = '\u{200B}';
 
 /// The number of specification examples whose readable Org reports no
 /// loss, as measured when the law was written. It may never decrease.
-const READABLE_LOSSLESS_MIN: usize = 0;
+const READABLE_LOSSLESS_MIN: usize = 489;
 
 fn registry() -> Registry {
     let mut registry = Registry::new();
@@ -133,7 +133,10 @@ fn text_that_org_would_read_as_syntax_is_kept_text() {
         ("\\[ ] not a checkbox\n", "^[ ] not a checkbox\n"),
         ("\\[\\[1,2]]\n", "[^[1,2]]\n"),
         ("a@@b\n", "a@^@b\n"),
-        ("\\\\alpha and \\\\(x\\\\) C:\\\\dir\n", "\\^alpha and \\^(x\\) C:\\^dir\n"),
+        (
+            "\\\\alpha and \\\\(x\\\\) C:\\\\dir\n",
+            "\\^alpha and \\^(x\\) C:\\^dir\n",
+        ),
         ("a \\*b\\* c\n", "a *^b* c\n"),
         ("\\<\\<t>> {{{m}}} \\[fn:1]\n", "<^<t>> {^{{m}}} [^fn:1]\n"),
     ];
@@ -150,11 +153,7 @@ fn text_needing_no_boundary_is_written_as_it_is() {
         "x [y] z, [[ alone, and a @ b\n",
     ] {
         let readable = md(source);
-        assert!(
-            !readable.text.contains(ZW),
-            "{source:?}\n{}",
-            readable.text
-        );
+        assert!(!readable.text.contains(ZW), "{source:?}\n{}", readable.text);
         assert_eq!(readable.changes, Vec::<String>::new(), "{source:?}");
         assert!(
             !readable.text.contains("\\x{") && !readable.text.contains("{}"),
@@ -176,6 +175,25 @@ fn headings_that_would_read_as_keywords_or_tags_are_kept_text() {
     assert_eq!(md("# COMMENT x\n").text, zw("* ^COMMENT x\n"));
     assert_eq!(md("# x :a:b:\n").text, zw("* x :a:b:^\n"));
     assert_eq!(md("# x\n").text, "* x\n");
+}
+
+#[test]
+fn text_with_a_loss_is_still_written_to_read_naturally() {
+    let registry = registry();
+    for (source, expected) in [
+        ("\\* x ` y`\n", "^* x  y\n"),
+        ("# TODO a ` b`\n", "* ^TODO a  b\n"),
+    ] {
+        let readable = readable_from(&registry, &CommonMark, source);
+        assert_eq!(readable.text, zw(expected), "{source:?}");
+        assert_eq!(readable.losses.len(), 1, "{:?}", readable.losses);
+        assert!(
+            readable.losses[0].starts_with("code: "),
+            "{:?}",
+            readable.losses
+        );
+        assert_eq!(readable.changes.len(), 1, "{:?}", readable.changes);
+    }
 }
 
 #[test]

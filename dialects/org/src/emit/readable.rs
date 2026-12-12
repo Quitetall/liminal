@@ -188,6 +188,9 @@ struct Writer<'t> {
     open: Vec<char>,
     /// Whether a code span is open.
     code: bool,
+    /// Whether the tokens are a heading's title, whose start is not the
+    /// start of a line: only a priority (`[#`) is syntax there.
+    heading: bool,
     spaced: bool,
     broken: bool,
 }
@@ -214,7 +217,12 @@ impl Writer<'_> {
         let region_start = at
             .checked_sub(1)
             .is_some_and(|before| matches!(self.toks[before], Tok::Open(_) | Tok::Describe));
-        region_start || self.lines.last().and_then(|line| line.chars().next_back()).is_none_or(is_pre)
+        region_start
+            || self
+                .lines
+                .last()
+                .and_then(|line| line.chars().next_back())
+                .is_none_or(is_pre)
     }
 
     /// After a closing marker at `at`: a zero-width space if what follows
@@ -240,8 +248,14 @@ impl Writer<'_> {
             .is_some_and(|&j| j < self.ends[at])
     }
 
+    /// Whether the next character starts a line, where block syntax is
+    /// read.
+    fn at_line_start(&mut self) -> bool {
+        !self.heading && self.line().is_empty()
+    }
+
     fn marker(&mut self, c: char, at: usize) {
-        let start = self.line().is_empty();
+        let start = self.at_line_start();
         if start && matches!(c, '*' | '+') && star_is_syntax(c, self.toks, at) {
             self.space();
         }
@@ -268,7 +282,7 @@ impl Writer<'_> {
         let toks = self.toks;
         let next = toks.get(at + 1);
         let next_char = next.map(|&tok| first_char(tok));
-        let start = self.line().is_empty();
+        let start = self.at_line_start();
         match c {
             '\n' => {
                 self.lines.push(String::new());
@@ -280,7 +294,7 @@ impl Writer<'_> {
                 self.digits = false;
             }
             ' ' | '\t' => {
-                if start {
+                if self.line().is_empty() {
                     self.space();
                 }
                 self.push(c);
@@ -311,7 +325,10 @@ impl Writer<'_> {
                 self.push(c);
             }
             '[' => {
-                if start && bracket_is_syntax(toks, at) {
+                let line_start = self.line().is_empty();
+                if (start && bracket_is_syntax(toks, at))
+                    || (line_start && self.heading && next_char == Some('#'))
+                {
                     self.space();
                 }
                 self.push(c);
@@ -352,6 +369,7 @@ impl Writer<'_> {
             }
             '.' | ')'
                 if self.digits
+                    && !self.heading
                     && (matches!(next, None | Some(Tok::Soft))
                         || matches!(next_char, Some(' ' | '\t'))) =>
             {
@@ -364,8 +382,9 @@ impl Writer<'_> {
     }
 }
 
-/// Write inline tokens as lines that read naturally in Emacs.
-pub(super) fn render(toks: &[Tok]) -> Rendered {
+/// Write inline tokens as lines that read naturally in Emacs; `heading`
+/// says whether they are a heading's title.
+pub(super) fn render(toks: &[Tok], heading: bool) -> Rendered {
     let mut writer = Writer {
         toks,
         ends: region_ends(toks),
@@ -375,6 +394,7 @@ pub(super) fn render(toks: &[Tok]) -> Rendered {
         digits: false,
         open: Vec::new(),
         code: false,
+        heading,
         spaced: false,
         broken: false,
     };

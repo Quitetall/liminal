@@ -23,6 +23,63 @@ start of a line is escaped only where Org reads it as syntax: a bullet
 (`-` then whitespace or the line's end) or a rule (five or more `-` alone
 on the line). `--- text`, `-x` and `---` are written as they are.
 
+## Readable text
+
+`ReadableOrgEmitter` (`lim convert --readable`, `lim compile --to canonical
+--readable`) writes text that reads naturally in Emacs instead. Where the
+emitter above writes an escape, it writes the character itself, and a
+zero-width space (U+200B) beside it where Org would read syntax, as the
+Org manual recommends ("Escape Character"). Emacs gives U+200B whitespace
+syntax in an Org buffer, so a marker followed by one does not open markup
+and one after it does not close markup, and a line that starts with one is
+not a heading, list item, table, keyword or comment. The reader treats it
+the same way (`inline::is_space`, which also counts U+00A0, U+2000 to
+U+200A, U+202F, U+205F and U+3000, as Emacs does).
+
+A zero-width space is written:
+
+- after a markup marker in text that could open markup, if a marker that
+  could close it comes later in its region (`/` U+200B `usr/bin/ x`, but
+  `/usr/bin` as it is); before one that could close markup with the same
+  marker that is open around it;
+- before a markup or code marker that may not open after the character
+  before it, and after one that may not close before the character after
+  it: `x` U+200B `~y~` U+200B `z`, `~a~` U+200B `/` U+200B `~b~`;
+- at the start of a line that would start a heading or bullet (`*`, `+`,
+  `-`, digits and `.` or `)`), a rule, a table (`|`), fixed-width text or
+  a drawer (`:`), a comment or keyword (`#` before a space or `+`), or a
+  checkbox, counter or priority (`[ ]`, `[X]`, `[-]`, `[@`, `[#`);
+- after a `\` before a letter, `(`, `[` or `_`, which would start an
+  entity or a LaTeX fragment, or before a `\` that ends the line, which
+  would make a line break;
+- inside `[[` when a `]` follows (a link), `[fn:` and `[cite` (a footnote
+  reference or citation), `@@` (an export snippet), `<<` (a target), and
+  after the first `{` of `{{{` (a macro);
+- after a `]` in a link's description that comes before another `]`;
+- before a space or tab that starts a line and after one that ends it,
+  which reading would drop;
+- in a heading, before a title that starts with `TODO`, `DONE` or
+  `COMMENT`, and after one that ends like tags.
+
+A line ending in text, as in an HTML tag that spans lines, is written as a
+line break. A carriage return in text is still written `\x{0D}`.
+
+Each paragraph and heading written so is read back by the subset's reader
+and used only if it gives the same inline nodes as the graph once the
+zero-width spaces are removed. Otherwise the emitter above writes it, so
+readable text is never less faithful than exact text: `tests/readable.rs`
+checks this on every example of the CommonMark specification. Each
+paragraph or heading with a zero-width space the text did not have is
+reported as a change.
+
+These were checked with Emacs 31.1 and Org 9.8.7: `org-element` parses
+each form above as text, and two code spans joined by `/` as two code
+spans. Org reads some text as syntax that the subset reads as text, and
+neither emitter changes it: `a_b` and `a^b` (a subscript and a superscript
+on export, unless the `^:{}` option is set), `$…$` (a LaTeX fragment),
+timestamps, statistics cookies such as `[1/3]`, inline source blocks and
+Babel calls (`src_lang{…}`, `call_name()`), and plain URLs.
+
 ## Links
 
 Org reads a link target with no link type that does not start with `/`,
