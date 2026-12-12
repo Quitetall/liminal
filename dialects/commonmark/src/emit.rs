@@ -33,9 +33,9 @@
 //! `$…$` or `$$…$$`; an alert is `> [!NOTE]` and its blocks; a definition
 //! list is each term's paragraph followed by its definitions, `: …`. Each
 //! paragraph, heading and cell is read back as `gfmx@1`. A div or span
-//! with no attributes, which the syntax cannot write, is written as raw
-//! HTML around its children, and TeX that would not read back between
-//! dollars as the math it renders to; both are reported.
+//! with no attributes is written with `{class=""}`, which reads back as
+//! none. TeX that would not read back between dollars as the math it
+//! renders to is written as raw HTML and reported.
 //!
 //! GFM and CommonMark have none of the superset's kinds. Their emitters
 //! write a div as raw `<div>` and `</div>` around its blocks, a span as
@@ -911,6 +911,10 @@ struct Writer<'e, 'a> {
 /// that the second does not join the first.
 const LIST_BREAK: &str = "[//]: #";
 
+/// `gfmx@1`: the attributes of a div or span that has none, since the
+/// syntax needs some.
+const BARE_SPEC: &str = "{class=\"\"}";
+
 impl Writer<'_, '_> {
     /// Write a sequence of blocks as lines. Blocks are separated by a blank
     /// line unless `tight` (the blocks of an item in a tight list). Runs of
@@ -1104,12 +1108,24 @@ impl Writer<'_, '_> {
         out
     }
 
-    /// Write a div. In `gfmx@1`, one with attributes is a fenced div whose
-    /// fence has more colons than any line inside it. Otherwise it is raw
-    /// `<div>` and `</div>` around its blocks, each on a line of its own
-    /// with a blank line between it and the blocks.
+    /// `spec`, or in `gfmx@1` for a div or span with no attributes an
+    /// empty class, which reads back as none.
+    fn bare_spec(&self, spec: String) -> String {
+        if spec.is_empty() && self.flavor.ext() {
+            BARE_SPEC.to_owned()
+        } else {
+            spec
+        }
+    }
+
+    /// Write a div. In `gfmx@1` it is a fenced div whose fence has more
+    /// colons than any line inside it, `{class=""}` if it has no
+    /// attributes. In GFM and CommonMark it is raw `<div>` and `</div>`
+    /// around its blocks, each on a line of its own with a blank line
+    /// between it and the blocks.
     fn div(&mut self, node: NodeRef<'_>) -> Vec<String> {
         let spec = self.spec(node);
+        let spec = self.bare_spec(spec);
         let children = self.emission.content_children(node);
         let inner = self.blocks(&children, false);
         if !spec.is_empty() {
@@ -1122,13 +1138,8 @@ impl Writer<'_, '_> {
         }
         self.emission.lose(
             node,
-            if self.flavor.ext() {
-                "a div with no attributes cannot be written as a fenced div; it is written as \
-                 raw HTML <div> and </div> around its blocks, which read back as html-block"
-            } else {
-                "a div is written as raw HTML <div> and </div> around its blocks, which read \
-                 back as html-block"
-            },
+            "a div is written as raw HTML <div> and </div> around its blocks, which read back \
+             as html-block",
         );
         if inner.is_empty() {
             return vec!["<div>".to_owned(), "</div>".to_owned()];
@@ -2639,22 +2650,19 @@ impl Writer<'_, '_> {
         out.push_str(spec);
     }
 
-    /// Write a span: in `gfmx@1`, a bracketed span if it has attributes;
-    /// otherwise raw `<span>` and `</span>` around its children.
+    /// Write a span: in `gfmx@1` a bracketed span, `{class=""}` if it has
+    /// no attributes; in GFM and CommonMark raw `<span>` and `</span>`
+    /// around its children.
     fn span(&mut self, node: NodeRef<'_>, context: Context, out: &mut String) {
         let spec = self.spec(node);
+        let spec = self.bare_spec(spec);
         if !spec.is_empty() {
             self.bracketed(node, &spec, context, out);
             return;
         }
         self.emission.lose(
             node,
-            if self.flavor.ext() {
-                "a span with no attributes cannot be written as a bracketed span; it is \
-                 written as raw HTML <span>…</span>, which reads back as html-inline"
-            } else {
-                "a span is written as raw HTML <span>…</span>, which reads back as html-inline"
-            },
+            "a span is written as raw HTML <span>…</span>, which reads back as html-inline",
         );
         let children = self.emission.content_children(node);
         out.push_str("<span>");

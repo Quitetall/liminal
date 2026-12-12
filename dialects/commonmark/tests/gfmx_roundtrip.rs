@@ -391,20 +391,31 @@ fn underline_is_a_bracketed_span() {
     assert_eq!(assert_reads_back(&tree), "[under]{.underline}\n");
 }
 
+/// A div or span with no attributes is written with an empty class,
+/// which reads back as no attributes.
 #[test]
-fn what_cannot_be_written_is_reported() {
+fn bare_divs_and_spans_read_back() {
     let bare_div = node(Kind::Div, vec![paragraph(vec![words("x")])]);
     let bare_span = paragraph(vec![node(Kind::Span, vec![words("y")])]);
+    assert_eq!(
+        assert_reads_back(&document(vec![bare_div, bare_span])),
+        "::: {class=\"\"}\nx\n:::\n\n[y]{class=\"\"}\n"
+    );
+    for markdown in ["::: {class=\"\"}\nx\n:::\n", "[t]{class=\"\"}\n", "[t]{id=\"\"}\n"] {
+        assert!(problems(&registry(), markdown, false).is_empty(), "{markdown:?}");
+    }
+}
+
+#[test]
+fn what_cannot_be_written_is_reported() {
     let spaced = paragraph(vec![math(false, " z")]);
     let bad_key = with(
         node(Kind::Heading { level: 1 }, vec![words("h")]),
         attributes(None, &["a b"], &[("1x", "v")]),
     );
-    let (text, _, losses) = written(&document(vec![bare_div, bare_span, spaced, bad_key]), &Gfmx);
+    let (text, _, losses) = written(&document(vec![spaced, bad_key]), &Gfmx);
     let notes = notes(&losses);
     for expected in [
-        "div: a div with no attributes",
-        "span: a span with no attributes",
         "math: this TeX would not read back",
         "heading: the attribute class \"a b\"",
     ] {
@@ -413,7 +424,6 @@ fn what_cannot_be_written_is_reported() {
             "{expected}: {notes:?}\n{text}"
         );
     }
-    assert!(text.starts_with("<div>\n\nx\n\n</div>\n"), "{text}");
 }
 
 #[test]

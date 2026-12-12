@@ -150,8 +150,8 @@ Declared classes (`Schema.classes: [ClassDecl { name, kinds, attributes }]`, che
 | Graph | gfmx | gfm / commonmark | org / text |
 |---|---|---|---|
 | `id`, `class`, `attr.*` | `{#id .c k="v"}` | dropped, attribute loss | dropped, attribute loss |
-| div | `::: {…}`, fence longer than any colon line inside | raw `<div>` around the children, note | children, kind loss |
-| span | `[…]{…}` | raw `<span>`, note | children, kind loss |
+| div | `::: {…}`, fence longer than any colon line inside; `{class=""}` with no attributes | raw `<div>` around the children, note | children, kind loss |
+| span | `[…]{…}`; `{class=""}` with no attributes | raw `<span>`, note | children, kind loss |
 | definition list | `Term` / `: def`; `[//]: #` between two lists | rendered HTML block, note | term paragraph then blocks, kind loss |
 | alert | `> [!NOTE]` | `> [!NOTE]` (gfm reads a quote), note | children, kind loss |
 | math | `$…$`, `$$…$$` | `` $`…`$ `` / ```` ```math ````, note | TeX as text, kind loss |
