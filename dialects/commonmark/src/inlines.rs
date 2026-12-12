@@ -18,6 +18,7 @@
 //! word, the last run of spaces, or the last other character is wrapped.
 //! A run with nothing before it stays text (deviation 1 of the plan).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -47,11 +48,22 @@ pub(crate) struct Reference {
 /// Link reference definitions by normalized label.
 pub(crate) type RefMap = HashMap<String, Reference>;
 
+/// `gfmx@1`: how many attributes (an id, a class or a pair each) the
+/// links of one document may take from reference definitions in all. A
+/// link past it takes none from its definition, only its own. Without it,
+/// N links to a definition with N classes hold N² of them, which every
+/// later stage copies; as `table::MAX_AUTOCOMPLETED_CELLS` bounds the
+/// cells a table fills in.
+pub(crate) const MAX_REFERENCE_ATTRIBUTES: usize = 0x8_0000;
+
 /// What the inline phase needs to know of the document around a leaf
 /// block.
 pub(crate) struct Context<'a> {
     /// The document's link reference definitions.
     pub(crate) refmap: &'a RefMap,
+    /// `gfmx@1`: how many more attributes links may take from reference
+    /// definitions (see [`MAX_REFERENCE_ATTRIBUTES`]).
+    pub(crate) reference_budget: &'a Cell<usize>,
     /// The document's footnote definitions (GFM).
     pub(crate) footnotes: &'a FootnoteMap,
     /// CommonMark, or GFM with its inline extensions.
@@ -182,6 +194,7 @@ struct Parser<'a> {
     top: Option<usize>,
     brackets: Vec<Bracket>,
     refmap: &'a RefMap,
+    reference_budget: &'a Cell<usize>,
     footnotes: &'a FootnoteMap,
     /// GFM's inline extensions are on.
     gfm: bool,
@@ -226,6 +239,7 @@ pub(crate) fn parse(
         top: None,
         brackets: Vec::new(),
         refmap: cx.refmap,
+        reference_budget: cx.reference_budget,
         footnotes: cx.footnotes,
         gfm: cx.flavor.gfm(),
         domain: None,
@@ -851,7 +865,15 @@ impl Parser<'_> {
                 && let Some(reference) = self.refmap.get(&normalize_label(label))
             {
                 matched = Some((reference.destination.clone(), reference.title.clone()));
-                reference_attrs.clone_from(&reference.attrs);
+                if let Some(attrs) = &reference.attrs {
+                    let size =
+                        usize::from(attrs.id.is_some()) + attrs.classes.len() + attrs.pairs.len();
+                    let left = self.reference_budget.get();
+                    if size <= left {
+                        self.reference_budget.set(left - size);
+                        reference_attrs = Some(attrs.clone());
+                    }
+                }
             }
         }
 
@@ -1655,6 +1677,7 @@ mod tests {
             .collect();
         let cx = Context {
             refmap: &RefMap::new(),
+            reference_budget: &Cell::new(0),
             footnotes: &footnotes,
             flavor: Flavor::Gfm,
         };
@@ -1689,6 +1712,7 @@ mod tests {
         .collect();
         let cx = Context {
             refmap: &refmap,
+            reference_budget: &Cell::new(MAX_REFERENCE_ATTRIBUTES),
             footnotes: &FootnoteMap::new(),
             flavor: Flavor::Gfmx,
         };

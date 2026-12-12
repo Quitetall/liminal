@@ -216,3 +216,35 @@ fn openers_inside_openers_take_linear_time() {
         );
     }
 }
+
+/// The attributes (an id, a class, a pair) every link of `node` holds.
+fn link_attributes(node: &liminal_commonmark::Node) -> usize {
+    let own = match (&node.kind, &node.attrs) {
+        (liminal_commonmark::Kind::Link { .. }, Some(attrs)) => {
+            usize::from(attrs.id.is_some()) + attrs.classes.len() + attrs.pairs.len()
+        }
+        _ => 0,
+    };
+    own + node.children.iter().map(link_attributes).sum::<usize>()
+}
+
+/// Links take a reference definition's attributes only up to a bound on
+/// the whole document, so N links to a definition with N classes do not
+/// make N² of them for every later stage to copy; links within the bound
+/// take them all.
+#[test]
+fn reference_attributes_copied_to_links_are_bounded() {
+    let spec = |n: usize| {
+        (0..n)
+            .map(|i| format!(".c{i}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let text = format!("{}\n\n[r]: /u {{{}}}\n", "[r] ".repeat(4000), spec(4000));
+    let tree = liminal_commonmark::parse_gfmx(&text);
+    let total = link_attributes(&tree);
+    assert!(total <= 1 << 20, "{total}");
+    assert!(total >= 4000, "{total}");
+    let text = format!("{}\n\n[r]: /u {{{}}}\n", "[r] ".repeat(1000), spec(3));
+    assert_eq!(link_attributes(&liminal_commonmark::parse_gfmx(&text)), 3000);
+}

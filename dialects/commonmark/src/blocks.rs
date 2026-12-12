@@ -183,6 +183,9 @@ struct Parser<'a> {
     blank: bool,
     partially_consumed_tab: bool,
     refmap: RefMap,
+    /// `gfmx@1`: how many more attributes links may take from reference
+    /// definitions.
+    reference_budget: std::cell::Cell<usize>,
     /// GFM footnote definitions, filled as they are finalized.
     footnotes: FootnoteMap,
     /// CommonMark, or GFM with its extensions.
@@ -233,6 +236,7 @@ fn block_phase(source: &str, flavor: Flavor) -> Parser<'_> {
         blank: false,
         partially_consumed_tab: false,
         refmap: HashMap::new(),
+        reference_budget: std::cell::Cell::new(inlines::MAX_REFERENCE_ATTRIBUTES),
         footnotes: FootnoteMap::new(),
         flavor,
         deep: None,
@@ -1600,6 +1604,7 @@ impl<'a> Parser<'a> {
                 };
                 let cx = inlines::Context {
                     refmap: &self.refmap,
+                    reference_budget: &self.reference_budget,
                     footnotes: &self.footnotes,
                     flavor: self.flavor,
                 };

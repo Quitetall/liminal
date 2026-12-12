@@ -2352,6 +2352,7 @@ impl Writer<'_, '_> {
         }
         let cx = inlines::Context {
             refmap: &RefMap::new(),
+            reference_budget: &std::cell::Cell::new(0),
             footnotes: &footnotes,
             flavor: self.flavor,
         };

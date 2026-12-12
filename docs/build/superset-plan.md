@@ -58,7 +58,7 @@ The foundation is built on each recommendation. Changing one later is a small PR
 | A line holding only a run, indent ≤ 3 | The next block in the same container; blank lines may come between. Merged in order with that block's own. |
 | A run ending heading text, after whitespace | The heading (ATX after closing `#`s are stripped, or setext). Only the last run counts. |
 | A run ending a fenced code info string | The code block; the text before it is the info string. pandoc puts the info word last among the classes. |
-| A run after a reference definition's title or destination | Every link using it, after the link's own. |
+| A run after a reference definition's title or destination | Every link using it, after the link's own, until the links of the document have taken 524,288 attributes (an id, class or pair each) from definitions in all; later links take only their own. |
 | A run right after an inline element | That element if it has attributes (code, link, image, span); else a span around it (pandoc's `wrapper=1`). |
 | A run right after text | A span around the last word, or the last character, or the whitespace before. |
 | A run with nothing before it | Text (deviation 1). |
@@ -186,6 +186,7 @@ The foundation (F, this PR's first commits) lands first. Each track then works i
 - **Changing gfm or CommonMark output.** Every new branch is behind `ext()`; `gfmx_spec.rs` holds gfmx to gfm on all 1,354 examples, and the gfm and CommonMark suites stay as they are.
 - **Misreading pandoc.** The vendored pandoc forms; any difference must be a listed deviation or a pinned `NOT_FOLLOWED` entry.
 - **Quadratic scans** at `{`, `$`, `[` and `:::`. Hostile tests in A and B with the linear-time check of `tests/hostile.rs`.
+- **Copied reference attributes.** N links to a definition with N classes would hold N² attributes, which lowering, rendering and every emitter copy (82 s for an 87 KB file before the bound). The bound of section 3.1 keeps it to 524,288 in all, as cmark-gfm bounds the cells a table fills in.
 - **Attribute injection and forged ids.** `attr.` prefix, the HTML allowlist, the identity guards, and a safety law in C and D.
 - **The normaliser hides a difference.** What it removes (whitespace runs, bullets, footnote numbers, alert titles, info words after the first, column widths) is covered by gfm's byte-for-byte tests or C's snapshots.
 - **A div around a whole document** defeats rendering by parts; C's `pieces` writers split it one level, and deeper nesting waits for `parts_of` (section 7).
