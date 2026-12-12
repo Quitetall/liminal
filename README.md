@@ -97,7 +97,7 @@ block whose region was not lowered by another dialect renders as code.
 ## Converting between dialects
 
 ```sh
-lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [-o PATH]
+lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [--strict] [-o PATH]
 ```
 
 `lim convert` reads the file into the graph and writes the graph with the
@@ -106,7 +106,7 @@ target dialect's emitter. Anything in the graph the target cannot carry is a
 `path:line:col: <kind>[.<attribute>] is not carried by <dialect>`, or
 `path:line:col: <kind>: <note>` when the emitter explains, followed by a count
 of each kind of loss. If anything is lost, the conversion is refused with exit
-status 2 and nothing is written, unless `--accept-loss` is given. So is the
+status 3 and nothing is written, unless `--accept-loss` is given. So is the
 conversion of a file that was not read exactly as written, because something
 may be lost already: JSON Lines, where everything after the first value is
 ignored, an illegal chess move, a ragged CSV row, or nesting past the limit
@@ -130,7 +130,7 @@ paragraphs). From Org: `=verbatim=` and `~code~` (both are written
 one standard spelling for each.
 
 `lim compile --to canonical` is a conversion to the file's own dialect that is
-refused, with exit status 2, if anything would be lost: if the emitter cannot
+refused, with exit status 3, if anything would be lost: if the emitter cannot
 carry something, or if reading the file reported any problem (such as nesting
 past the limit below, or an Org heading deeper than level 6), since then the
 graph is not exactly what the file says.
@@ -145,7 +145,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
+lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE] [--strict]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -186,6 +186,14 @@ lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
 - `lim build` refuses to write into a directory that is not empty unless an
   earlier build left its `.liminal-site` marker there.
 
+Problems go to standard error, one line each, and do not stop the build. When
+there were any, one more line counts them: `3 problems in 2 of 193 files`,
+where 193 is every file read, pages and assets. A problem that is in no one
+file, such as receipts for work no page asks for, is counted apart:
+`3 problems: 2 in 1 of 193 files, 1 not in any one file`. A build without
+problems prints nothing. With `--strict` the build exits 4 when there were
+problems, after writing the site (see [Exit status](#exit-status)).
+
 `examples/site` is a small example: a Markdown note, a PGN game and a FEN
 position that all reach the same mating position.
 
@@ -197,6 +205,26 @@ without touching the file system, so `a.md`, `./a.md` and the absolute path
 give the same graph. Graph ids are derived from that name and the content; the
 transaction of a build is derived from the sorted names and content hashes of
 its files. No clock time and no hash-map ordering reaches any output.
+
+## Exit status
+
+| Status | Meaning |
+|---|---|
+| 0 | Done. Problems printed on standard error do not change this, unless `--strict` is given |
+| 1 | Failed: a file could not be read or written, is not UTF-8, or no dialect has that name, for example. The message says why |
+| 2 | The command line is wrong: an unknown option, a missing argument or a value that is not allowed |
+| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written |
+| 4 | Done, with problems, under `--strict`. The output is written, the same as without `--strict` |
+| 101 | `lim` itself failed. This is a bug |
+
+`--strict` is an option of `lim compile`, `lim convert` and `lim build`, for
+scripts and CI. It makes the command exit 4 when it printed any problem
+(`path:line:column: message`): an illegal chess move, a ragged CSV row or
+anything else that was not read exactly as written, a problem in an embedded
+block, a file that no dialect claims, receipts that could not be used, or, in
+`lim build`, a broken link or a `#fragment` that matches nothing. Lines that
+`lim convert` prints for loss it was told to accept with `--accept-loss` are
+not problems. A refusal (3) or failure (1) keeps its own status.
 
 ## Limits
 

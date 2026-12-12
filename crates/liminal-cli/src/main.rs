@@ -53,10 +53,13 @@ enum Cmd {
         /// in the Human IR and the graph.
         #[arg(long)]
         receipts: Option<Utf8PathBuf>,
+        /// Exit 4 if any problem was reported, after writing the output.
+        #[arg(long)]
+        strict: bool,
     },
     /// Rewrite one file in another dialect, through the graph. Anything the
     /// other dialect cannot carry is listed, and the conversion is refused
-    /// (exit 2) unless that loss is accepted.
+    /// (exit 3) unless that loss is accepted.
     Convert {
         /// The source file. Its extension picks its dialect.
         file: Utf8PathBuf,
@@ -70,6 +73,10 @@ enum Cmd {
         /// Write the output even if something is lost.
         #[arg(long)]
         accept_loss: bool,
+        /// Exit 4 if reading the file reported any problem, after writing
+        /// the output. Accepted loss is not a problem.
+        #[arg(long)]
+        strict: bool,
         /// Write the output to this file instead of standard output. It may
         /// not be the source file. An existing file keeps its permissions,
         /// and a symbolic link is written through.
@@ -90,6 +97,9 @@ enum Cmd {
         /// Read `.md` and `.markdown` files as this Markdown.
         #[arg(long, value_enum, default_value = "gfm")]
         markdown: Markdown,
+        /// Exit 4 if any problem was reported, after writing the site.
+        #[arg(long)]
+        strict: bool,
     },
     /// List the dialects `lim compile` can read.
     Dialects,
@@ -219,6 +229,24 @@ enum JurisdictionCmd {
 /// platform.
 const STACK: usize = 8 << 20;
 
+/// Exit status of a conversion refused because something would be lost.
+/// Exit 2 is clap's, for a bad command line.
+const REFUSED: u8 = 3;
+
+/// Exit status of a command that did its work and reported problems,
+/// under `--strict`.
+const PROBLEMS: u8 = 4;
+
+/// `status`, or [`PROBLEMS`] if it is success and `strict` makes the
+/// `problems` reported fail it.
+fn strictly(status: ExitCode, strict: bool, problems: &[String]) -> ExitCode {
+    if strict && !problems.is_empty() && status == ExitCode::SUCCESS {
+        ExitCode::from(PROBLEMS)
+    } else {
+        status
+    }
+}
+
 fn main() -> ExitCode {
     let args = Lim::parse();
     match std::thread::Builder::new()
@@ -285,6 +313,7 @@ fn run(args: Lim) -> ExitCode {
             to,
             dialect,
             receipts,
+            strict,
         } => {
             let target = match to {
                 Target::Html => liminal_cli::CompileTarget::Html,
@@ -304,7 +333,8 @@ fn run(args: Lim) -> ExitCode {
                     for diagnostic in &compiled.diagnostics {
                         note(diagnostic);
                     }
-                    print::result(|out| compiled.output.write_to(out))
+                    let written = print::result(|out| compiled.output.write_to(out));
+                    strictly(written, strict, &compiled.diagnostics)
                 }
                 Err(error) => {
                     note(format_args!("{error:#}"));
@@ -314,7 +344,7 @@ fn run(args: Lim) -> ExitCode {
                         .downcast_ref::<liminal_cli::NoCanonicalForm>()
                         .is_some()
                     {
-                        ExitCode::from(2)
+                        ExitCode::from(REFUSED)
                     } else {
                         ExitCode::from(1)
                     }
@@ -326,6 +356,7 @@ fn run(args: Lim) -> ExitCode {
             to,
             dialect,
             accept_loss,
+            strict,
             output,
         } => convert(
             &args.workspace,
@@ -334,12 +365,14 @@ fn run(args: Lim) -> ExitCode {
             dialect.as_deref(),
             accept_loss,
             output.as_deref(),
+            strict,
         ),
         Cmd::Build {
             dir,
             out,
             receipts,
             markdown,
+            strict,
         } => {
             let options = liminal_cli::BuildOptions {
                 root: dir,
@@ -355,7 +388,10 @@ fn run(args: Lim) -> ExitCode {
                     for diagnostic in &built.diagnostics {
                         note(diagnostic);
                     }
-                    ExitCode::SUCCESS
+                    if let Some(summary) = built.summary() {
+                        note(summary);
+                    }
+                    strictly(ExitCode::SUCCESS, strict, &built.diagnostics)
                 }
                 Err(error) => {
                     note(format_args!("{error:#}"));
@@ -403,9 +439,11 @@ fn run(args: Lim) -> ExitCode {
 
 /// `lim convert`: diagnostics, losses and the count of each kind of loss
 /// to standard error, the text to standard output or to `output` (see
-/// [`Output`]). Exit 2 when the conversion is refused for loss, in writing
+/// [`Output`]). Exit 3 when the conversion is refused for loss, in writing
 /// the text or already in reading the file; nothing is
 /// written then. `output` is checked before anything is read or written.
+/// With `strict`, exit 4 after writing the text if reading the file
+/// reported any problem.
 fn convert(
     workspace: &camino::Utf8Path,
     file: &camino::Utf8Path,
@@ -413,6 +451,7 @@ fn convert(
     dialect: Option<&str>,
     accept_loss: bool,
     output: Option<&camino::Utf8Path>,
+    strict: bool,
 ) -> ExitCode {
     use std::io::Write as _;
     let target = match output.map(|path| Output::check(file, path)).transpose() {
@@ -451,18 +490,19 @@ fn convert(
             "{file}: not converted: {}; pass --accept-loss to convert anyway",
             why.join(", and ")
         ));
-        return ExitCode::from(2);
+        return ExitCode::from(REFUSED);
     }
-    let Some(target) = target else {
-        return print::result(|out| out.write_all(&converted.output));
+    let written = match target {
+        None => print::result(|out| out.write_all(&converted.output)),
+        Some(target) => match target.write(&converted.output) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                note(error);
+                ExitCode::from(1)
+            }
+        },
     };
-    match target.write(&converted.output) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            note(error);
-            ExitCode::from(1)
-        }
-    }
+    strictly(written, strict, &converted.diagnostics)
 }
 
 /// Where `lim convert -o PATH` writes: the file `PATH` names, through any
