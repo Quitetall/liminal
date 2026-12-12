@@ -91,7 +91,8 @@ enum Cmd {
         readable: bool,
         /// Write the output to this file instead of standard output. It may
         /// not be the source file. An existing file keeps its permissions,
-        /// and a symbolic link is written through.
+        /// and a symbolic link is written through. `-` is standard output;
+        /// `./-` names a file called `-`.
         #[arg(short = 'o', long = "output")]
         output: Option<Utf8PathBuf>,
     },
@@ -279,6 +280,15 @@ fn main() -> ExitCode {
 }
 
 #[allow(clippy::too_many_lines)]
+/// Exit 2, saying why, if `file` is standard input and no dialect is
+/// named: it has no extension to choose one by.
+fn needs_dialect(file: &camino::Utf8Path, dialect: Option<&str>) -> Option<ExitCode> {
+    (file.as_str() == "-" && dialect.is_none()).then(|| {
+        note("reading standard input (`-`) needs --dialect: name the dialect (see `lim dialects`)");
+        ExitCode::from(2)
+    })
+}
+
 fn run(args: Lim) -> ExitCode {
     match args.cmd {
         Cmd::Check => {
@@ -344,6 +354,9 @@ fn run(args: Lim) -> ExitCode {
                 Target::Graph => liminal_cli::CompileTarget::Graph,
                 Target::Canonical => liminal_cli::CompileTarget::Canonical,
             };
+            if let Some(code) = needs_dialect(&file, dialect.as_deref()) {
+                return code;
+            }
             if let Some(code) = streaming::compile(
                 &args.workspace,
                 &file,
@@ -492,6 +505,11 @@ fn convert(
     strict: bool,
 ) -> ExitCode {
     use std::io::Write as _;
+    if let Some(code) = needs_dialect(file, dialect) {
+        return code;
+    }
+    // `-o -` is standard output, as `-` for the file is standard input.
+    let output = output.filter(|path| path.as_str() != "-");
     let target = match output.map(|path| Output::check(file, path)).transpose() {
         Ok(target) => target,
         Err(message) => {

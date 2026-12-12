@@ -24,7 +24,7 @@ pub(crate) fn compile(
     if receipts.is_some() {
         return None;
     }
-    let mut out = BufWriter::new(std::io::stdout().lock());
+    let mut out = Counted::stdout();
     let options = StreamOptions::default();
     let done = liminal_cli::compile_stream(
         workspace,
@@ -35,7 +35,7 @@ pub(crate) fn compile(
         &mut out,
         &mut |line| note(line),
     )?;
-    Some(exit(done, strict, |error| standard_output(&error)))
+    Some(out.exit(file, done, strict))
 }
 
 /// `lim convert`, if it streams, to standard output or to `output`; `None`
@@ -53,7 +53,7 @@ pub(crate) fn convert(
     let options = StreamOptions::default();
     let mut notes = |line: &str| note(line);
     let Some(output) = output else {
-        let mut out = BufWriter::new(std::io::stdout().lock());
+        let mut out = Counted::stdout();
         let done = liminal_cli::convert_stream(
             &registry,
             workspace,
@@ -65,7 +65,7 @@ pub(crate) fn convert(
             &mut out,
             &mut notes,
         )?;
-        return Some(exit(done, strict, |error| standard_output(&error)));
+        return Some(out.exit(file, done, strict));
     };
     let mut temporary = Temporary::beside(output);
     let done = liminal_cli::convert_stream(
@@ -112,6 +112,60 @@ fn exit(
             output(error);
             ExitCode::from(1)
         }
+    }
+}
+
+/// Standard output, noting whether anything was written to it.
+struct Counted {
+    out: BufWriter<std::io::StdoutLock<'static>>,
+    wrote: bool,
+}
+
+impl Counted {
+    fn stdout() -> Self {
+        Self {
+            out: BufWriter::new(std::io::stdout().lock()),
+            wrote: false,
+        }
+    }
+
+    /// The exit status of a command that wrote to standard output, as
+    /// [`exit`]. A command refused or failed after some of its output was
+    /// written (past [`liminal_cli::HOLD`]) says that the output is
+    /// incomplete.
+    fn exit(
+        mut self,
+        file: &Utf8Path,
+        done: Result<StreamDone, StreamFailed>,
+        strict: bool,
+    ) -> ExitCode {
+        let stopped = matches!(
+            done,
+            Ok(StreamDone { refused: true, .. }) | Err(StreamFailed::Input(_))
+        );
+        let code = exit(done, strict, |error| standard_output(&error));
+        // Whatever was taken is on its way out: written now, or by the
+        // drop of a writer that failed, which cannot be helped.
+        let _ = self.out.flush();
+        if stopped && self.wrote {
+            note(format_args!(
+                "{file}: the output written to standard output is incomplete: \
+                 it stops where the command stopped"
+            ));
+        }
+        code
+    }
+}
+
+impl Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let written = self.out.write(bytes)?;
+        self.wrote |= written > 0;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
     }
 }
 

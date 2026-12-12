@@ -121,7 +121,8 @@ ignored, an illegal chess move, a ragged CSV row, or nesting past the limit
 below. Those problems are the diagnostics on standard error; problems inside
 an embedded block, whose text is carried as written, do not count. The output
 goes to standard output, or to `-o PATH` through a temporary file that is then
-renamed. `-o` may not name the source file, however it is spelled or linked;
+renamed. `-o -` is standard output, as `-` for `FILE` is standard input; write
+`-o ./-` for a file named `-`. `-o` may not name the source file, however it is spelled or linked;
 `lim` refuses before writing anything. If `PATH` is a symbolic link, the file
 it names is replaced and the link kept. An existing file keeps its
 permissions, and one that may not be written is refused, not replaced.
@@ -231,9 +232,9 @@ its files. No clock time and no hash-map ordering reaches any output.
 | Status | Meaning |
 |---|---|
 | 0 | Done. Problems printed on standard error do not change this, unless `--strict` is given |
-| 1 | Failed: a file could not be read or written, is not UTF-8, no dialect has that name, or `--readable` was asked of a dialect that has no readable form, for example. The message says why |
-| 2 | The command line is wrong: an unknown option, a missing argument or a value that is not allowed |
-| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written, except by a streamed PGN or FEN command whose output had already passed 16 MiB (see [Limits](#limits)); `-o` still writes nothing |
+| 1 | Failed: a file could not be read or written, is not UTF-8, no dialect has that name, or `--readable` was asked of a dialect that has no readable form, for example. The message says why. There is no message when the reader of standard output closed it before all of the output was written, as `head` does |
+| 2 | The command line is wrong: an unknown option, a missing argument or a value that is not allowed, or `-` (standard input) as `FILE` without `--dialect` |
+| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written, except by a streamed PGN or FEN command whose output had already passed 16 MiB (see [Limits](#limits)), which then says on standard error that the output is incomplete; `-o` still writes nothing |
 | 4 | Done, with problems, under `--strict`. The output is written, the same as without `--strict` |
 | 101 | `lim` itself failed. This is a bug |
 
@@ -270,8 +271,9 @@ The output is the same as when the file is read whole. So are the messages,
 as long as the output and messages come to less than 16 MiB, which are held
 back until the end. Past that they are written as they are made: a
 conversion refused for loss, or an input found not to be UTF-8, then stops
-partway, after part of the output has been written (the exit status says so;
-`-o` still writes nothing), and diagnostics and losses are printed together
+partway, after part of the output has been written (the exit status says so,
+and a last line on standard error says that the output on standard output is
+incomplete; `-o` still writes nothing), and diagnostics and losses are printed together
 as they are found, not all diagnostics first.
 
 Every other input is read whole, and its syntax tree, about 30 times the size

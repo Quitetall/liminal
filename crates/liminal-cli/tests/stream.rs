@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cli::{
-    CompileTarget, NoCanonicalForm, StreamFailed, StreamOptions, compile_in, compile_stream,
+    CompileTarget, HOLD, NoCanonicalForm, StreamFailed, StreamOptions, compile_in, compile_stream,
     convert_in, convert_stream, dialects, take_largest_held,
 };
 
@@ -568,7 +568,7 @@ fn a_dash_reads_standard_input() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
     let output = lim(&["compile", "-"], b"1. e4 *\n");
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         "reading standard input (`-`) needs --dialect: name the dialect (see `lim dialects`)\n"
@@ -663,4 +663,38 @@ fn streamed_commands_exit_as_whole_ones_do() {
             assert!(!output.stdout.is_empty(), "{args:?}");
         }
     }
+}
+
+/// A canonical form refused after more than the held-back output was
+/// written to standard output says that what was written is incomplete.
+/// With `-o` nothing is written, so nothing is said.
+#[test]
+fn a_refusal_after_partial_output_says_so() {
+    let game = "[Event \"d\"]\n\n1. e4 e5 *\n\n";
+    // The canonical form of each game is over 100 bytes.
+    let games = HOLD / 100;
+    let mut input = game.repeat(games);
+    input.push_str("1. e4 Ke9 *\n");
+    let output = lim(
+        &["compile", "-", "--dialect", "pgn", "--to", "canonical"],
+        input.as_bytes(),
+    );
+    let report = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{report}");
+    assert!(output.stdout.len() > HOLD);
+    assert!(
+        report.ends_with(
+            "-: the output written to standard output is incomplete: \
+             it stops where the command stopped\n"
+        ),
+        "{report}"
+    );
+
+    let small = lim(
+        &["compile", "-", "--dialect", "pgn", "--to", "canonical"],
+        b"1. e4 *\n1. e4 Ke9 *\n",
+    );
+    assert_eq!(small.status.code(), Some(3));
+    assert!(small.stdout.is_empty());
+    assert!(!String::from_utf8_lossy(&small.stderr).contains("incomplete"));
 }

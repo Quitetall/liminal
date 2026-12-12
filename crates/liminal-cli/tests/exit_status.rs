@@ -275,3 +275,76 @@ fn build_counts_its_problems_and_strict_exits_4() {
     let failed = lim_in(&dir, &["build", "nowhere", "--out", "site", "--strict"]);
     assert_eq!(status(&failed), Some(1), "{}", stderr(&failed));
 }
+
+/// `-o -` writes to standard output, as `-` for FILE reads standard input;
+/// no file named `-` is made. `-o ./-` names such a file.
+#[test]
+fn dash_output_is_standard_output() {
+    let dir = scratch(
+        "dash-output",
+        &[
+            ("g.pgn", "[Event \"x\"]\n\n1. e4 e5 *\n"),
+            ("a.md", "# A\n"),
+        ],
+    );
+    for (file, to) in [("g.pgn", "pgn"), ("a.md", "org")] {
+        let to_stdout = lim_in(&dir, &["convert", file, "--to", to]);
+        let dash = lim_in(&dir, &["convert", file, "--to", to, "-o", "-"]);
+        assert_eq!(status(&dash), Some(0), "{file}: {}", stderr(&dash));
+        assert!(!dash.stdout.is_empty(), "{file}");
+        assert_eq!(dash.stdout, to_stdout.stdout, "{file}");
+        assert!(!dir.join("-").exists(), "{file}");
+    }
+    let named = lim_in(&dir, &["convert", "a.md", "--to", "org", "-o", "./-"]);
+    assert_eq!(status(&named), Some(0), "{}", stderr(&named));
+    assert!(named.stdout.is_empty());
+    assert_eq!(std::fs::read_to_string(dir.join("-")).unwrap(), "* A\n");
+}
+
+/// Reading standard input without `--dialect` is a bad command line: exit
+/// 2, as for any missing argument, with the reason.
+#[test]
+fn standard_input_without_a_dialect_exits_2() {
+    let dir = scratch("stdin-no-dialect", &[]);
+    for args in [
+        &["compile", "-"][..],
+        &["compile", "-", "--to", "canonical"],
+        &["convert", "-", "--to", "pgn"],
+    ] {
+        let output = lim_in(&dir, args);
+        let report = stderr(&output);
+        assert_eq!(status(&output), Some(2), "{args:?}: {report}");
+        assert!(report.contains("needs --dialect"), "{args:?}: {report}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+}
+
+/// When the reader closes standard output early, as `head` does, `lim`
+/// exits 1 without a message: it could not write all of its output, and
+/// the reader chose that (README, Exit status).
+#[test]
+fn a_closed_standard_output_exits_1_quietly() {
+    use std::io::Read as _;
+    use std::process::Stdio;
+    let text: String = (0..200_000).map(|i| format!("para {i}\n\n")).collect();
+    let dir = scratch("closed-pipe", &[("big.md", &text)]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(&dir)
+        .args(["compile", "big.md"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = [0_u8; 10];
+    child.stdout.take().unwrap().read_exact(&mut first).unwrap();
+    let mut report = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut report)
+        .unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(1), "{report}");
+    assert_eq!(report, "");
+}
