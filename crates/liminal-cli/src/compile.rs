@@ -244,7 +244,8 @@ pub(crate) fn dialect_named(registry: &Registry, name: &str) -> Result<&'static 
 }
 
 /// The dialect named by `dialect`, or else the one that claims the file's
-/// extension, or else the fallback dialect.
+/// extension, or else the fallback dialect. Standard input has no
+/// extension: it needs `dialect`.
 pub(crate) fn choose_dialect(
     registry: &Registry,
     path: &Utf8Path,
@@ -252,6 +253,11 @@ pub(crate) fn choose_dialect(
 ) -> Result<&'static dyn Dialect> {
     match dialect {
         Some(name) => dialect_named(registry, name),
+        None if crate::source::is_stdin(path) => {
+            bail!(
+                "reading standard input (`-`) needs --dialect: name the dialect (see `lim dialects`)"
+            )
+        }
         None => registry
             .for_file_name_or_fallback(path.as_str())
             .map(|(dialect, _)| dialect)
@@ -473,7 +479,7 @@ pub fn compile_streamed(
         .into_iter()
         .collect();
     let answered = receipts.map(|receipts| (requests(&registry, &*parsed), receipts));
-    let name = pipeline::source_name(workspace, path);
+    let name = crate::source::name(workspace, path);
     let mut positions = Positions::new(source);
     if target == CompileTarget::Tree || (target == CompileTarget::Html && answered.is_none()) {
         let (output, found) = if target == CompileTarget::Tree {

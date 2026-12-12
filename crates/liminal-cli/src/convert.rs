@@ -140,7 +140,7 @@ pub fn convert_with(
     let source = crate::source::read(path)?;
     let source = source.as_str();
 
-    let name = pipeline::source_name(workspace, path);
+    let name = crate::source::name(workspace, path);
     let parsed = chosen.parse(source);
     let (mut conversion, by_parts) = start(registry, target, readable)?;
     // What the dialects of embedded regions found wrong is reported, but
@@ -230,7 +230,7 @@ pub fn convert_with(
 
 /// What is lost, without where: `kind`, `kind.attr`, `kind relation name`
 /// or `kind: note`.
-fn label(loss: &Loss) -> String {
+pub(crate) fn label(loss: &Loss) -> String {
     match &loss.what {
         LossWhat::Kind => loss.kind.clone(),
         LossWhat::Attribute(name) => format!("{}.{name}", loss.kind),

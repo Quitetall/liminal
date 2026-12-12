@@ -312,7 +312,7 @@ impl<'a> Conversion<'a> {
     /// which does not return them.
     pub fn take_changes(&mut self) -> Vec<Loss> {
         let mut changes = self.emission.take_changes();
-        sort_losses(&mut changes);
+        order(&mut changes);
         changes
     }
 
@@ -330,14 +330,39 @@ impl<'a> Conversion<'a> {
         } = self;
         let (text, reported) = emission.into_parts();
         losses.extend(reported);
-        sort_losses(&mut losses);
+        order(&mut losses);
         (crate::marked(text), losses)
+    }
+
+    /// The text written so far and the losses found so far, taken out, for
+    /// writing a long document a part at a time without holding all of its
+    /// text. The last character of the text stays unless `all` is set, so
+    /// that an emitter that writes by parts still sees whether it has
+    /// written anything, and what it wrote last. The text is not
+    /// [`marked`](crate::marked): the caller marks the start of the whole
+    /// text. The losses are ordered as [`Conversion::finish`] orders them;
+    /// those of parts taken one after another follow each other in that
+    /// order when each part has its own source ranges, after the ranges of
+    /// the parts before it.
+    pub fn take(&mut self, all: bool) -> (String, Vec<Loss>) {
+        let text = &mut self.emission.text;
+        let keep = if all {
+            text.len()
+        } else {
+            text.char_indices().next_back().map_or(0, |(at, _)| at)
+        };
+        let rest = text.split_off(keep);
+        let taken = std::mem::replace(text, rest);
+        let mut losses = std::mem::take(&mut self.losses);
+        losses.append(&mut self.emission.losses);
+        order(&mut losses);
+        (taken, losses)
     }
 }
 
-/// Sort `losses` by source position, an outer node before the nodes in
-/// it, and then by what is lost, and drop duplicates.
-fn sort_losses(losses: &mut Vec<Loss>) {
+/// Losses without duplicates, sorted by source position, an outer node
+/// before the nodes in it, and then by what is lost.
+fn order(losses: &mut Vec<Loss>) {
     losses.sort_by(|a, b| {
         let place = |loss: &Loss| loss.range.map(|r| (r.start, std::cmp::Reverse(r.end)));
         (place(a), &a.kind, &a.what, a.node).cmp(&(place(b), &b.kind, &b.what, b.node))

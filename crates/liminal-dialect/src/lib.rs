@@ -20,6 +20,7 @@ pub mod html;
 pub mod limits;
 pub mod pipeline;
 pub mod schema;
+pub mod stream;
 pub mod unicode;
 
 use std::collections::BTreeMap;
@@ -144,6 +145,20 @@ pub trait Dialect: Sync {
     /// text reads back exactly, it writes what a person would. What it
     /// writes so is reported with [`emit::Emission::change`].
     fn readable_emitter(&self) -> Option<&'static dyn Emitter> {
+        None
+    }
+
+    /// Read `input` a piece of about `size` bytes at a time (see
+    /// [`stream`]), if the dialect can. One that can has documents made of
+    /// top-level nodes that do not depend on each other and embeds no
+    /// other dialect, so that each piece lowered, resolved and written on
+    /// its own gives what the whole input would.
+    fn stream<'r>(
+        &self,
+        input: Box<dyn std::io::Read + 'r>,
+        size: usize,
+    ) -> Option<Box<dyn stream::Stream + 'r>> {
+        let _ = (input, size);
         None
     }
 }
