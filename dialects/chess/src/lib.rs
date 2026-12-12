@@ -14,6 +14,7 @@ mod graph_render;
 mod pgn;
 mod render;
 pub mod rules;
+mod stream;
 
 use std::ops::Range;
 
@@ -484,6 +485,15 @@ impl Dialect for Pgn {
         Box::new(parse_pgn(source))
     }
 
+    /// A few games at a time, each whole.
+    fn stream<'r>(
+        &self,
+        input: Box<dyn std::io::Read + 'r>,
+        size: usize,
+    ) -> Option<Box<dyn liminal_dialect::stream::Stream + 'r>> {
+        Some(Box::new(stream::Games::new(input, size, None)))
+    }
+
     fn schemas(&self) -> &'static [&'static Schema] {
         &SCHEMAS
     }
@@ -516,6 +526,15 @@ impl Dialect for Fen {
 
     fn parse(&self, source: &str) -> Box<dyn Parsed> {
         Box::new(parse_fen(source))
+    }
+
+    /// A few lines at a time, each whole.
+    fn stream<'r>(
+        &self,
+        input: Box<dyn std::io::Read + 'r>,
+        size: usize,
+    ) -> Option<Box<dyn liminal_dialect::stream::Stream + 'r>> {
+        Some(Box::new(stream::Records::new(input, size, None)))
     }
 
     fn schemas(&self) -> &'static [&'static Schema] {

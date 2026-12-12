@@ -28,18 +28,32 @@ pub(crate) const MORE: &str = "more problems follow; they are not reported";
 #[derive(Debug, Default)]
 pub(crate) struct Capped {
     list: Vec<Diagnostic>,
+    /// How many were pushed, kept or not.
+    pushed: usize,
 }
 
 impl Capped {
     pub(crate) fn push(&mut self, range: Range<usize>, message: String) {
-        if self.list.len() < MAX_DIAGNOSTICS {
+        if self.pushed < MAX_DIAGNOSTICS {
             self.list.push(Diagnostic { range, message });
-        } else if self.list.len() == MAX_DIAGNOSTICS {
+        } else if self.pushed == MAX_DIAGNOSTICS {
             self.list.push(Diagnostic {
                 range,
                 message: MORE.to_owned(),
             });
         }
+        self.pushed += 1;
+    }
+
+    /// How many were pushed, kept or not.
+    pub(crate) fn pushed(&self) -> usize {
+        self.pushed
+    }
+
+    /// The ones kept since the last call, leaving the count as it is: for
+    /// a file read a piece at a time, whose cap is the whole file's.
+    pub(crate) fn take(&mut self) -> Vec<Diagnostic> {
+        std::mem::take(&mut self.list)
     }
 
     pub(crate) fn finish(self) -> Vec<Diagnostic> {
@@ -373,9 +387,16 @@ fn record(line: &str, offset: usize, diagnostics: &mut Capped) -> Kind {
 /// Parse each non-blank line as a FEN record (six fields) or an EPD record
 /// (four fields, then operations).
 pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
-    let mut nodes = Vec::new();
     let mut diagnostics = Capped::default();
-    let mut line_start = liminal_dialect::text_start(source);
+    let nodes = records(source, liminal_dialect::text_start(source), &mut diagnostics);
+    (nodes, diagnostics.finish())
+}
+
+/// The records of the lines of `source` from `from`, which starts a line,
+/// with their problems pushed to `diagnostics`.
+pub(crate) fn records(source: &str, from: usize, diagnostics: &mut Capped) -> Vec<Node> {
+    let mut nodes = Vec::new();
+    let mut line_start = from;
     for line in source[line_start..].split_inclusive('\n') {
         let text = line.trim();
         let start = line_start + (line.len() - line.trim_start().len());
@@ -385,12 +406,12 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
         }
         let span = start..start + text.len();
         nodes.push(Node {
-            kind: record(text, start, &mut diagnostics),
+            kind: record(text, start, diagnostics),
             span,
             children: Vec::new(),
         });
     }
-    (nodes, diagnostics.finish())
+    nodes
 }
 
 /// What is wrong with the FEN of a PGN `FEN` tag, when it is not a legal
