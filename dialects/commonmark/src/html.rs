@@ -36,7 +36,7 @@ fn attributes(node: &Node) -> HtmlAttributes<'_> {
 }
 
 /// The opening tag of `element` with `attributes`.
-fn open_tag(element: &str, attributes: HtmlAttributes<'_>) -> String {
+fn open_tag(element: &str, attributes: &HtmlAttributes<'_>) -> String {
     let mut open = format!("<{element}");
     attributes.write(&mut open);
     open.push('>');
@@ -109,7 +109,7 @@ impl Renderer {
             Kind::Span if crate::lower::is_underline(node) => self.inline(node, "<u>", "</u>"),
             Kind::Document => self.children(node, false),
             Kind::Div => {
-                let open = open_tag("div", attributes(node));
+                let open = open_tag("div", &attributes(node));
                 self.container(node, &open, "</div>", false);
             }
             Kind::Alert(kind) => self.alert(node, kind.name()),
@@ -140,7 +140,7 @@ impl Renderer {
             Kind::Span => {
                 let mut attributes = attributes(node);
                 let element = liminal_prose::span_element(&mut attributes);
-                let open = open_tag(element, attributes);
+                let open = open_tag(element, &attributes);
                 self.inline(node, &open, &format!("</{element}>"));
             }
             Kind::BlockQuote => self.container(node, "<blockquote>", "</blockquote>", false),
@@ -175,7 +175,7 @@ impl Renderer {
             }
             Kind::Heading { level } => {
                 self.cr();
-                let open = open_tag(&format!("h{level}"), attributes(node));
+                let open = open_tag(&format!("h{level}"), &attributes(node));
                 self.inline(node, &open, &format!("</h{level}>"));
                 self.cr();
             }
@@ -186,7 +186,7 @@ impl Renderer {
             }
             Kind::CodeBlock { info, literal, .. } => {
                 self.cr();
-                let open = open_tag("pre", attributes(node));
+                let open = open_tag("pre", &attributes(node));
                 self.out.push_str(&open);
                 match info.split_ascii_whitespace().next() {
                     Some(word) => {
@@ -216,7 +216,7 @@ impl Renderer {
             Kind::SoftBreak => self.out.push('\n'),
             Kind::HardBreak => self.out.push_str("<br />\n"),
             Kind::Code(code) => {
-                let open = open_tag("code", attributes(node));
+                let open = open_tag("code", &attributes(node));
                 self.out.push_str(&open);
                 escape_html(code, &mut self.out);
                 self.out.push_str("</code>");
@@ -253,7 +253,7 @@ impl Renderer {
                 }
             }
             Kind::Table { alignments } => {
-                let open = open_tag("table", attributes(node));
+                let open = open_tag("table", &attributes(node));
                 self.table(node, &open, alignments);
             }
             // Rows and cells outside a table, which only a hand-made tree
@@ -321,7 +321,7 @@ impl Renderer {
             ],
         );
         self.cr();
-        self.out.push_str(&open_tag("div", attributes));
+        self.out.push_str(&open_tag("div", &attributes));
         self.cr();
         self.out.push_str("<p class=\"markdown-alert-title\">");
         self.out.push_str(title);

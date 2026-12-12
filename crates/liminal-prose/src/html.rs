@@ -632,7 +632,7 @@ impl HtmlBackend for ProseHtml {
     fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
         // A footnote's references give the ids its definition lists too:
         // those count once.
-        let mut notes = std::collections::BTreeSet::new();
+        let mut footnote_ids = std::collections::BTreeSet::new();
         let mut ids = Vec::new();
         let mut stack: Vec<NodeRef<'_>> = nodes.to_vec();
         while let Some(node) = stack.pop() {
@@ -648,7 +648,7 @@ impl HtmlBackend for ProseHtml {
                     node.int_attr("references").unwrap_or(1),
                     &mut found,
                 );
-                notes.extend(found);
+                footnote_ids.extend(found);
             } else if node.is(FOOTNOTE_REFERENCE) {
                 let mut id = String::from("fnref-");
                 id.push_str(&encode_uri(node.str_attr("label").unwrap_or("")));
@@ -656,11 +656,11 @@ impl HtmlBackend for ProseHtml {
                 if occurrence > 1 {
                     let _ = write!(id, "-{occurrence}");
                 }
-                notes.insert(id);
+                footnote_ids.insert(id);
             }
             stack.extend(page.content_children(node));
         }
-        ids.extend(notes);
+        ids.extend(footnote_ids);
         ids
     }
 

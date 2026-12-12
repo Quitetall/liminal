@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use liminal_commonmark::{Gfmx, parse_gfmx, to_html_gfm};
 use liminal_dialect::html::{HtmlBackend, Links, Page, Rendered, attribute_name, render_into};
-use liminal_dialect::view::GraphView;
+use liminal_dialect::view::{GraphView, NodeRef};
 use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_prose::PROSE_HTML;
 use proptest::prelude::*;
@@ -295,7 +295,7 @@ fn long_blocks_render_in_pieces() {
     let resolved = pipeline::graph(&registry, &Gfmx, "page.md", &long).expect("a graph");
     let view = GraphView::new(&resolved.graph).expect("a view");
     let document = view.documents().next().expect("a document");
-    let kinds: Vec<&str> = document.children().map(|node| node.kind()).collect();
+    let kinds: Vec<&str> = document.children().map(NodeRef::kind).collect();
     assert_eq!(kinds, ["div", "alert", "definition-list"]);
     for node in document.children() {
         assert!(PROSE_HTML.pieces(node).is_some(), "{}", node.kind());
