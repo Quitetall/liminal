@@ -44,6 +44,7 @@ mod front_matter;
 mod html;
 mod inlines;
 mod lower;
+mod math;
 mod scan;
 mod table;
 
@@ -74,10 +75,6 @@ impl Flavor {
 
     /// Whether the superset's extensions are on. Every rule that is not
     /// GFM's starts with this check.
-    #[expect(
-        dead_code,
-        reason = "tracks blocks and inlines put each superset rule behind it"
-    )]
     pub(crate) fn ext(self) -> bool {
         self == Flavor::Gfmx
     }
