@@ -127,6 +127,38 @@ fn the_gfm_examples_render_the_same_in_parts() {
     html_is_the_same_in_parts(dialect("gfm"), &long);
 }
 
+/// Every example of the superset's data, read as gfmx, alone and all
+/// together, and a long div, alert and definition list, which are written
+/// from pieces.
+#[test]
+fn the_gfmx_examples_render_the_same_in_parts() {
+    let mut all = String::new();
+    for file in ["gfmx-cmx-0.2.8.json", "gfmx-cases.json"] {
+        let examples: serde_json::Value =
+            serde_json::from_str(&read(&format!("dialects/commonmark/tests/data/{file}"))).unwrap();
+        for example in examples.as_array().unwrap() {
+            let markdown = example["markdown"].as_str().unwrap();
+            html_is_the_same_in_parts(dialect("gfmx"), markdown);
+            all.push_str(markdown);
+            all.push_str("\n\n");
+        }
+    }
+    html_is_the_same_in_parts(dialect("gfmx"), &all);
+    let mut long = String::from("::: {#all .wrap}\n");
+    for n in 0..200 {
+        let _ = write!(long, "Paragraph {n} [x]{{.k}} $a_{n}$.\n\n");
+    }
+    long.push_str(":::\n\n> [!NOTE]\n");
+    for n in 0..200 {
+        let _ = write!(long, "> Note {n}.\n>\n");
+    }
+    long.push('\n');
+    for n in 0..200 {
+        let _ = write!(long, "Term {n}\n: Def {n}\n\n");
+    }
+    html_is_the_same_in_parts(dialect("gfmx"), &long);
+}
+
 #[test]
 fn the_example_files_are_the_same_in_parts() {
     for path in [
