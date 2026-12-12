@@ -371,7 +371,7 @@ impl liminal_dialect::Dialect for CommonMark {
     }
 
     fn extensions(&self) -> &'static [&'static str] {
-        &["md", "markdown"]
+        &[]
     }
 
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
@@ -392,8 +392,9 @@ impl liminal_dialect::Dialect for CommonMark {
     }
 }
 
-/// The `gfm@0.29` dialect: GitHub Flavored Markdown. It claims no file
-/// extension, so `.md` stays CommonMark; it is chosen by name.
+/// The `gfm@0.29` dialect: GitHub Flavored Markdown. It claims `.md` and
+/// `.markdown`, so it is how Markdown files are read unless
+/// `commonmark@0.31.2` is chosen by name.
 #[derive(Debug)]
 pub struct Gfm;
 
@@ -408,7 +409,7 @@ impl liminal_dialect::Dialect for Gfm {
     }
 
     fn extensions(&self) -> &'static [&'static str] {
-        &[]
+        &["md", "markdown"]
     }
 
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {

@@ -10,7 +10,8 @@
 //!    inside the directory are not followed.
 //! 2. A UTF-8 file is a page, read by the dialect that claims its extension
 //!    or else by the fallback dialect; Markdown (`.md`, `.markdown`) is read
-//!    as CommonMark or, with [`Markdown::Gfm`], as GitHub Flavored Markdown.
+//!    as GitHub Flavored Markdown or, with [`Markdown::CommonMark`], as
+//!    strict CommonMark.
 //!    Any other file is an asset, copied as it is, with a note when a
 //!    dialect claims its extension.
 //! 3. Every page is lowered and resolved against the basis of its own
@@ -60,11 +61,11 @@ Every build replaces its contents.\n";
 /// Which Markdown `lim build` reads `.md` and `.markdown` files as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Markdown {
-    /// `commonmark@0.31.2`, which claims those extensions.
+    /// `gfm@0.29`, GitHub Flavored Markdown, which claims those extensions.
     #[default]
-    CommonMark,
-    /// `gfm@0.29`, GitHub Flavored Markdown.
     Gfm,
+    /// `commonmark@0.31.2`, strict CommonMark.
+    CommonMark,
 }
 
 /// What `lim build` reads and where it writes.
@@ -983,10 +984,10 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                 else {
                     bail!("no dialect reads {}", file.path);
                 };
-                if options.markdown == Markdown::Gfm
-                    && dialect.id() == liminal_commonmark::CommonMark.id()
+                if options.markdown == Markdown::CommonMark
+                    && dialect.id() == liminal_commonmark::Gfm.id()
                 {
-                    dialect = &liminal_commonmark::Gfm;
+                    dialect = &liminal_commonmark::CommonMark;
                 }
                 if fell_back {
                     diagnostics.push(format!(

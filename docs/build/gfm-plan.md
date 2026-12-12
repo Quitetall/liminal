@@ -7,7 +7,7 @@ Branch `agent/gfm`, based on `bfb30587`. This plan merges three designs (parser;
 - `gfm@0.29` is a separate dialect in `dialects/commonmark` (crate `liminal-commonmark`). It shares the CommonMark parser through a flavor switch. `commonmark@0.31.2` does not change: its 652 examples pass byte for byte, through the syntax tree and through the graph.
 - GitHub-style means: the GFM 0.29 extensions (tables, task list items, strikethrough, extended autolinks, the tag filter), footnotes as cmark-gfm renders them, YAML front matter, and GitHub heading ids in `lim build`.
 - The core is CommonMark 0.31.2. Where a GFM 0.29 core example differs from 0.31.2, 0.31.2 wins.
-- `.md` and `.markdown` stay `commonmark@0.31.2`. `gfm` claims no extension: `--dialect gfm` on `lim compile` and `lim convert`, `lim build --markdown gfm`.
+- `.md` and `.markdown` are read as `gfm@0.29` (Brian, 2026-12-11: "We use GFM default"). Strict CommonMark is chosen by name: `--dialect commonmark` on `lim compile` and `lim convert`, `lim build --markdown commonmark`.
 - The reference is `cmark-gfm 0.29.0.gfm.14 --unsafe -e table -e strikethrough -e autolink -e tagfilter -e tasklist -e footnotes`. Cargo tests use vendored data; tools that run cmark-gfm live in `dialects/commonmark/tools/`.
 
 ## 2. Measured facts

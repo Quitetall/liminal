@@ -88,7 +88,7 @@ enum Cmd {
         #[arg(long)]
         receipts: Option<Utf8PathBuf>,
         /// Read `.md` and `.markdown` files as this Markdown.
-        #[arg(long, value_enum, default_value = "commonmark")]
+        #[arg(long, value_enum, default_value = "gfm")]
         markdown: Markdown,
     },
     /// List the dialects `lim compile` can read.
@@ -141,11 +141,11 @@ enum Cmd {
 /// The Markdown dialects `lim build --markdown` chooses between.
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum Markdown {
-    /// CommonMark 0.31.2 (`commonmark@0.31.2`).
-    Commonmark,
     /// GitHub Flavored Markdown (`gfm@0.29`): tables, task lists,
     /// strikethrough, autolinks, footnotes and front matter.
     Gfm,
+    /// Strict CommonMark 0.31.2 (`commonmark@0.31.2`).
+    Commonmark,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]

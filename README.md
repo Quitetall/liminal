@@ -24,7 +24,7 @@ alias lim="$PWD/target/release/lim"
 mkdir -p /tmp/lim-try                                # outputs go here, not in the checkout
 
 lim dialects                                         # what it can read
-lim compile examples/commonmark/hello.md             # Markdown to HTML
+lim compile examples/commonmark/hello.md             # Markdown (GitHub-style) to HTML
 lim compile examples/chess/opera.pgn --to tree       # a game, move by move
 lim compile examples/chess/opera.pgn --to canonical  # the game, tidied
 lim compile examples/mixed/chess-note.md             # Markdown with chess in it
@@ -32,7 +32,7 @@ lim compile examples/mixed/chess-note.md --to graph  # the graph, as JSON
 lim convert examples/data/people.csv --to json       # CSV as JSON
 lim convert examples/org/notes.org --to commonmark --accept-loss
 lim build examples/site --out /tmp/lim-try/site      # a directory as a site
-lim compile README.md --dialect gfm                  # GitHub-style Markdown
+lim compile README.md --dialect commonmark           # strict CommonMark instead
 ```
 
 `lim compile` writes an HTML *fragment*: the body of a page, with no
@@ -41,9 +41,9 @@ may be read in the wrong encoding. `lim build` writes whole pages, with a
 charset; use it for anything you want to open.
 
 `lim compile FILE` picks the dialect from the file extension. `--dialect NAME`
-overrides it: `.md` and `.markdown` files are read as CommonMark, and
-`--dialect gfm` reads them as GitHub Flavored Markdown. `--to` chooses the
-output:
+overrides it: `.md` and `.markdown` files are read as GitHub Flavored
+Markdown, and `--dialect commonmark` reads them as strict CommonMark. `--to`
+chooses the output:
 
 | `--to` | What you get |
 |---|---|
@@ -145,7 +145,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown commonmark|gfm] [--receipts FILE]
+lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -153,8 +153,8 @@ lim build DIR --out SITE [--markdown commonmark|gfm] [--receipts FILE]
 - Files are visited in sorted path order. Dot-files and dot-directories,
   directories named `target` and `SITE` itself are skipped, and symbolic
   links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset. Markdown files are read as CommonMark, or with `--markdown gfm`
-  as GitHub Flavored Markdown.
+  an asset. Markdown files are read as GitHub Flavored Markdown, or with
+  `--markdown commonmark` as strict CommonMark.
 - Each page is written to `SITE/<path>.html` (the extension replaced). Its
   title is the `title` of its YAML front matter (GFM only), else the text of
   its first heading, else its path.
@@ -224,8 +224,8 @@ the definitions of GFM footnotes are taken apart.
 
 | Dialect | Files | What it does |
 |---|---|---|
-| `commonmark@0.31.2` | `.md`, `.markdown` | CommonMark as specified. Passes all 652 examples in the specification |
-| `gfm@0.29` | none: `--dialect gfm`, or `lim build --markdown gfm` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task list items, strikethrough, extended autolinks and the tag filter of GFM 0.29, footnotes as cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter, which renders as nothing. `docs/build/gfm-plan.md` is the plan |
+| `gfm@0.29` | `.md`, `.markdown` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task list items, strikethrough, extended autolinks and the tag filter of GFM 0.29, footnotes as cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter, which renders as nothing. `docs/build/gfm-plan.md` is the plan |
+| `commonmark@0.31.2` | none: `--dialect commonmark`, or `lim build --markdown commonmark` | CommonMark as specified. Passes all 652 examples in the specification |
 | `chess.pgn@1` | `.pgn` | Games with tags, comments, annotations and variations. Every move is checked against the rules. An illegal or ambiguous move is reported, never guessed. Chess960 is supported; other variants are read but not checked |
 | `chess.fen@1` | `.fen`, `.epd` | One position per line |
 | `text@1` | `.txt`, `.text`, and any file no other dialect claims | Paragraphs separated by blank lines. Nothing else is interpreted |

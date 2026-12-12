@@ -18,13 +18,18 @@ fn text(name: &str, target: CompileTarget) -> String {
 
 #[test]
 fn the_extension_picks_the_dialect() {
-    let dialect = |name| {
-        compile_file(&example(name), CompileTarget::Tree, None)
+    let dialect = |name, chosen| {
+        compile_file(&example(name), CompileTarget::Tree, chosen)
             .unwrap()
             .dialect
     };
-    assert_eq!(dialect("commonmark/hello.md"), "commonmark@0.31.2");
-    assert_eq!(dialect("chess/opera.pgn"), "chess.pgn@1");
+    // Markdown is GitHub Flavored unless strict CommonMark is asked for.
+    assert_eq!(dialect("commonmark/hello.md", None), "gfm@0.29");
+    assert_eq!(
+        dialect("commonmark/hello.md", Some("commonmark")),
+        "commonmark@0.31.2"
+    );
+    assert_eq!(dialect("chess/opera.pgn", None), "chess.pgn@1");
 }
 
 #[test]

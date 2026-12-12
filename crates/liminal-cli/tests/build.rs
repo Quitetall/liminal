@@ -665,11 +665,17 @@ fn the_markdown_option_chooses_the_dialect() {
     )
     .unwrap();
     let cwd = repo();
-    let gfm = scratch("markdown-option-gfm");
-    lim_build_with(&cwd, root.as_str(), gfm.as_str(), &["--markdown", "gfm"]);
-    let page = read(&gfm, "a.html");
-    assert!(page.contains("<title>From front matter</title>"), "{page}");
-    assert!(read(&gfm, "index.html").contains("<td>gfm@0.29</td>"));
+    // GFM is the default, and `--markdown gfm` says so explicitly.
+    for (name, more) in [
+        ("markdown-option-default", &[][..]),
+        ("markdown-option-gfm", &["--markdown", "gfm"][..]),
+    ] {
+        let gfm = scratch(name);
+        lim_build_with(&cwd, root.as_str(), gfm.as_str(), more);
+        let page = read(&gfm, "a.html");
+        assert!(page.contains("<title>From front matter</title>"), "{page}");
+        assert!(read(&gfm, "index.html").contains("<td>gfm@0.29</td>"));
+    }
     let commonmark = scratch("markdown-option-commonmark");
     lim_build_with(
         &cwd,
@@ -690,7 +696,7 @@ fn the_markdown_option_chooses_the_dialect() {
     assert_eq!(refused.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        stderr.contains("[possible values: commonmark, gfm]"),
+        stderr.contains("[possible values: gfm, commonmark]"),
         "{stderr}"
     );
 }
