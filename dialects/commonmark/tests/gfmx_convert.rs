@@ -371,3 +371,36 @@ fn an_unclosed_html_block_at_the_end_of_a_div_is_reported() {
         "{losses:?}"
     );
 }
+
+/// Author attributes inside a definition list, which GFM and CommonMark
+/// write as the HTML it renders to, are kept in that HTML, so they are
+/// not reported lost; the list is.
+#[test]
+fn attributes_in_raw_html_are_not_reported_lost() {
+    let registry = registry();
+    for markdown in ["Term [x]{#tm .c k=v}\n: def\n", "Term {#tm}\n: def\n"] {
+        for to in [&Gfm as &'static dyn Dialect, &CommonMark] {
+            let (text, losses) = convert_text(&registry, &Gfmx, to, markdown);
+            assert!(text.contains("id=\"tm\""), "{text}");
+            assert!(
+                !losses
+                    .iter()
+                    .any(|loss| matches!(loss.what, LossWhat::Attribute(_))),
+                "{} {markdown:?}: {losses:?}",
+                to.id()
+            );
+            assert!(
+                losses.iter().any(|loss| loss.kind == "definition-list"),
+                "{losses:?}"
+            );
+        }
+    }
+    // Outside it, they are.
+    let (_, losses) = convert_text(&registry, &Gfmx, &Gfm, "Text [x]{#tm}\n");
+    assert!(
+        losses
+            .iter()
+            .any(|loss| loss.what == LossWhat::Attribute("id".into())),
+        "{losses:?}"
+    );
+}

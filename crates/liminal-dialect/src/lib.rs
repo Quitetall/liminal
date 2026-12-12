@@ -615,6 +615,13 @@ pub mod author {
     /// becomes `attr.status`, a string. The prefix keeps them apart from
     /// the attributes a kind has itself, such as a heading's `level`.
     pub const PREFIX: &str = "attr.";
+
+    /// Whether `name` is one of the author's attributes: [`ID`],
+    /// [`CLASS`] or a pair under [`PREFIX`].
+    #[must_use]
+    pub fn is_author(name: &str) -> bool {
+        name == ID || name == CLASS || name.starts_with(PREFIX)
+    }
 }
 
 /// What an author wrote about a node beyond its syntax, such as Markdown's

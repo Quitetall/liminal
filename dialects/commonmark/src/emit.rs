@@ -1623,6 +1623,7 @@ impl Writer<'_, '_> {
             _ => "a footnote is",
         };
         let html = self.emission.render_html(node);
+        self.emission.written_as_html(node);
         let filtered = tagfilter_block(&html);
         let (lines, changed) = raw_lines(&filtered);
         let mut message = format!("{what} written as raw HTML, which reads back as html-block");

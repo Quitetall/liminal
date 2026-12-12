@@ -104,6 +104,9 @@ pub struct Emission<'a> {
     pub text: String,
     losses: Vec<Loss>,
     registry: &'a Registry,
+    /// The nodes written as the HTML they render to, and every node in
+    /// them: see [`Emission::written_as_html`].
+    rendered: std::collections::BTreeSet<NodeId>,
 }
 
 impl std::fmt::Debug for Emission<'_> {
@@ -123,6 +126,7 @@ impl<'a> Emission<'a> {
             text: String::new(),
             losses: Vec::new(),
             registry,
+            rendered: std::collections::BTreeSet::new(),
         }
     }
 
@@ -155,6 +159,18 @@ impl<'a> Emission<'a> {
         let mut page = crate::html::Page::new(self.registry, crate::html::Links::Verbatim);
         page.node(node);
         page.finish().html
+    }
+
+    /// Note that `node` was written as the HTML [`Self::render_html`]
+    /// gives: the author's attributes (`id`, `class`, `attr.*`) of it and
+    /// of every node in it are in that HTML, so [`Conversion::finish`]
+    /// does not report them lost.
+    pub fn written_as_html(&mut self, node: NodeRef<'_>) {
+        let mut stack = vec![node];
+        while let Some(node) = stack.pop() {
+            self.rendered.insert(node.id());
+            stack.extend(node.children());
+        }
     }
 
     /// The text and the losses the emitter reported.
@@ -279,11 +295,16 @@ impl<'a> Conversion<'a> {
     #[must_use]
     pub fn finish(self) -> (String, Vec<Loss>) {
         let Self {
-            emission,
+            mut emission,
             mut losses,
             ..
         } = self;
+        let rendered = std::mem::take(&mut emission.rendered);
         let (text, reported) = emission.into_parts();
+        losses.retain(|loss| {
+            !(rendered.contains(&loss.node)
+                && matches!(&loss.what, LossWhat::Attribute(name) if crate::author::is_author(name)))
+        });
         losses.extend(reported);
         losses.sort_by(|a, b| {
             let place = |loss: &Loss| loss.range.map(|r| (r.start, std::cmp::Reverse(r.end)));
