@@ -1,0 +1,277 @@
+//! `lim`'s exit statuses: 0 done, 1 failed, 2 a bad command line, 3 refused
+//! because something would be lost, 4 done with problems under `--strict`.
+//! And the one line `lim build` prints when it found problems.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// `lim ARGS`, run in `dir`.
+fn lim_in(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// A fresh scratch directory holding `files`.
+fn scratch(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("exit-status")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    for (file, text) in files {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A game with an illegal move: read, with a diagnostic.
+const ILLEGAL: &str = "1. e4 e5 2. Ke3 *\n";
+const ILLEGAL_SAYS: &str = "`Ke3` is not legal in this position";
+
+fn status(output: &Output) -> Option<i32> {
+    output.status.code()
+}
+
+/// A command line clap cannot parse exits 2, as before.
+#[test]
+fn a_bad_command_line_exits_2() {
+    let dir = scratch("usage", &[("a.md", "# A\n")]);
+    for args in [
+        &["compile"][..],
+        &["compile", "a.md", "--to", "nothing"],
+        &["compile", "a.md", "--no-such-flag"],
+        &["convert", "a.md"],
+        &["convert", "a.md", "--to", "org", "--no-such-flag"],
+        &["build", "."],
+        &["build", ".", "--out", "site", "--markdown", "org"],
+        &["no-such-command"],
+    ] {
+        let output = lim_in(&dir, args);
+        assert_eq!(status(&output), Some(2), "{args:?}: {}", stderr(&output));
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+}
+
+/// A conversion refused because something would be lost exits 3, and
+/// writes nothing, with or without `--strict`.
+#[test]
+fn a_conversion_refused_for_loss_exits_3() {
+    let dir = scratch(
+        "refused",
+        &[("struck.org", "+gone+\n"), ("bad.pgn", ILLEGAL)],
+    );
+    for args in [
+        // The target cannot carry something.
+        &["convert", "struck.org", "--to", "commonmark"][..],
+        &["convert", "struck.org", "--to", "commonmark", "--strict"],
+        &["convert", "struck.org", "--to", "commonmark", "-o", "out"],
+        // The file was not read exactly as written.
+        &["convert", "bad.pgn", "--to", "pgn"],
+        &["convert", "bad.pgn", "--to", "pgn", "--strict", "-o", "out"],
+    ] {
+        let output = lim_in(&dir, args);
+        let report = stderr(&output);
+        assert_eq!(status(&output), Some(3), "{args:?}: {report}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(report.contains("not converted"), "{args:?}: {report}");
+        assert!(!dir.join("out").exists(), "{args:?}");
+    }
+}
+
+/// `lim compile --to canonical` refused for loss exits 3, as a refused
+/// conversion does.
+#[test]
+fn a_canonical_form_refused_for_loss_exits_3() {
+    let dir = scratch(
+        "canonical-refused",
+        &[("bad.pgn", ILLEGAL), ("span.org", "a ~e\n+f~ g\n")],
+    );
+    for file in ["bad.pgn", "span.org"] {
+        for strict in [false, true] {
+            let mut args = vec!["compile", file, "--to", "canonical"];
+            if strict {
+                args.push("--strict");
+            }
+            let output = lim_in(&dir, &args);
+            let report = stderr(&output);
+            assert_eq!(status(&output), Some(3), "{args:?}: {report}");
+            assert!(output.stdout.is_empty(), "{args:?}");
+            assert!(report.contains("no canonical form"), "{args:?}: {report}");
+        }
+    }
+}
+
+/// Without `--strict`, problems do not change the exit status. With it,
+/// any problem makes `lim compile` exit 4, after writing the output.
+#[test]
+fn compile_strict_exits_4_after_writing_when_there_are_problems() {
+    let dir = scratch(
+        "compile-strict",
+        &[
+            ("bad.pgn", ILLEGAL),
+            ("good.pgn", "1. e4 e5 *\n"),
+            ("game.md", &format!("# Game\n\n```pgn\n{ILLEGAL}```\n")),
+            ("notes.xyz", "Some notes.\n"),
+        ],
+    );
+    for (file, to, says) in [
+        ("bad.pgn", "html", ILLEGAL_SAYS),
+        ("bad.pgn", "tree", ILLEGAL_SAYS),
+        ("bad.pgn", "hir", ILLEGAL_SAYS),
+        ("bad.pgn", "graph", ILLEGAL_SAYS),
+        // The guest's problem does not refuse the host's canonical form.
+        ("game.md", "canonical", ILLEGAL_SAYS),
+        ("notes.xyz", "html", "no dialect claims this file"),
+    ] {
+        let lax = lim_in(&dir, &["compile", file, "--to", to]);
+        let strict = lim_in(&dir, &["compile", file, "--to", to, "--strict"]);
+        assert_eq!(status(&lax), Some(0), "{file} {to}: {}", stderr(&lax));
+        assert_eq!(status(&strict), Some(4), "{file} {to}: {}", stderr(&strict));
+        assert!(!strict.stdout.is_empty(), "{file} {to}");
+        assert_eq!(strict.stdout, lax.stdout, "{file} {to}");
+        assert_eq!(stderr(&strict), stderr(&lax), "{file} {to}");
+        assert!(stderr(&strict).contains(says), "{file} {to}");
+    }
+    for to in ["html", "tree", "hir", "graph", "canonical"] {
+        let output = lim_in(&dir, &["compile", "good.pgn", "--to", to, "--strict"]);
+        assert_eq!(status(&output), Some(0), "{to}: {}", stderr(&output));
+        assert!(output.stderr.is_empty(), "{to}: {}", stderr(&output));
+    }
+    let missing = lim_in(&dir, &["compile", "missing.pgn", "--strict"]);
+    assert_eq!(status(&missing), Some(1), "{}", stderr(&missing));
+}
+
+/// With `--strict`, `lim convert` exits 4 when reading the file reported a
+/// problem, after writing the output. Loss that `--accept-loss` accepted is
+/// not a problem.
+#[test]
+fn convert_strict_exits_4_after_writing_when_there_are_problems() {
+    let dir = scratch(
+        "convert-strict",
+        &[
+            ("bad.pgn", ILLEGAL),
+            ("good.pgn", "1. e4 e5 *\n"),
+            ("struck.org", "+gone+\n"),
+        ],
+    );
+    let accepted = ["--accept-loss", "--strict"];
+    let to_stdout = lim_in(
+        &dir,
+        &[&["convert", "bad.pgn", "--to", "pgn"][..], &accepted].concat(),
+    );
+    assert_eq!(status(&to_stdout), Some(4), "{}", stderr(&to_stdout));
+    assert!(!to_stdout.stdout.is_empty());
+    assert!(stderr(&to_stdout).contains(ILLEGAL_SAYS));
+    let lax = lim_in(
+        &dir,
+        &["convert", "bad.pgn", "--to", "pgn", "--accept-loss"],
+    );
+    assert_eq!(status(&lax), Some(0), "{}", stderr(&lax));
+    assert_eq!(lax.stdout, to_stdout.stdout);
+
+    let to_file = lim_in(
+        &dir,
+        &[
+            &["convert", "bad.pgn", "--to", "pgn", "-o", "out.pgn"][..],
+            &accepted,
+        ]
+        .concat(),
+    );
+    assert_eq!(status(&to_file), Some(4), "{}", stderr(&to_file));
+    assert!(to_file.stdout.is_empty());
+    assert_eq!(std::fs::read(dir.join("out.pgn")).unwrap(), lax.stdout);
+
+    let lost = lim_in(
+        &dir,
+        &[
+            &["convert", "struck.org", "--to", "commonmark"][..],
+            &accepted,
+        ]
+        .concat(),
+    );
+    assert_eq!(status(&lost), Some(0), "{}", stderr(&lost));
+    assert!(
+        stderr(&lost).contains("struck.org: 1 lost: strike"),
+        "{}",
+        stderr(&lost)
+    );
+
+    let clean = lim_in(&dir, &["convert", "good.pgn", "--to", "pgn", "--strict"]);
+    assert_eq!(status(&clean), Some(0), "{}", stderr(&clean));
+    assert!(clean.stderr.is_empty(), "{}", stderr(&clean));
+}
+
+/// `lim build` prints one line that counts the problems after them, and
+/// nothing for a clean build. With `--strict`, problems make it exit 4,
+/// after the site is written.
+#[test]
+fn build_counts_its_problems_and_strict_exits_4() {
+    let dir = scratch(
+        "build",
+        &[
+            (
+                "docs/a.md",
+                "# A\n\n[one](gone.md) and [two](also-gone.md)\n",
+            ),
+            ("docs/b.md", "# B\n\n[a](a.md)\n"),
+            ("docs/game.pgn", ILLEGAL),
+            ("docs/clean/c.md", "# C\n"),
+        ],
+    );
+    for strict in [false, true] {
+        let mut args = vec!["build", "docs", "--out", "site"];
+        if strict {
+            args.push("--strict");
+        }
+        let output = lim_in(&dir, &args);
+        let report = stderr(&output);
+        assert_eq!(
+            status(&output),
+            Some(if strict { 4 } else { 0 }),
+            "{args:?}: {report}"
+        );
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let lines: Vec<&str> = report.lines().collect();
+        assert_eq!(lines.len(), 4, "{args:?}: {report}");
+        for says in [
+            "a.md:3:1: broken local link to gone.md",
+            "a.md:3:20: broken local link to also-gone.md",
+            ILLEGAL_SAYS,
+        ] {
+            assert!(
+                lines[..3].iter().any(|line| line.contains(says)),
+                "{report}"
+            );
+        }
+        assert_eq!(lines[3], "3 problems in 2 of 4 files", "{report}");
+        assert!(dir.join("site/index.html").is_file(), "{args:?}");
+        assert!(dir.join("site/a.html").is_file(), "{args:?}");
+    }
+    for strict in [false, true] {
+        let mut args = vec!["build", "docs/clean", "--out", "clean-site"];
+        if strict {
+            args.push("--strict");
+        }
+        let output = lim_in(&dir, &args);
+        assert_eq!(status(&output), Some(0), "{args:?}: {}", stderr(&output));
+        assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
+    }
+    let one = scratch("build-one", &[("docs/a.md", "[x](gone.md)\n")]);
+    let output = lim_in(&one, &["build", "docs", "--out", "site", "--strict"]);
+    assert_eq!(status(&output), Some(4), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output).lines().last(),
+        Some("1 problem in 1 of 1 file")
+    );
+    let failed = lim_in(&dir, &["build", "nowhere", "--out", "site", "--strict"]);
+    assert_eq!(status(&failed), Some(1), "{}", stderr(&failed));
+}

@@ -89,7 +89,7 @@ pub struct Streamed {
 
 /// Why `lim compile --to canonical` wrote nothing: reading the file
 /// reported problems, so the text was not read exactly as written, or the
-/// dialect's emitter cannot carry everything that was read. `lim` exits 2
+/// dialect's emitter cannot carry everything that was read. `lim` exits 3
 /// for it, as for a conversion refused for loss.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoCanonicalForm {
