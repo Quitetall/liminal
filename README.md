@@ -157,8 +157,8 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--receipts FILE]
   `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
   as the Markdown superset.
 - Each page is written to `SITE/<path>.html` (the extension replaced). Its
-  title is the `title` of its YAML front matter (GFM only), else the text of
-  its first heading, else its path.
+  title is the `title` of its YAML front matter (GFM and the superset, not
+  strict CommonMark), else the text of its first heading, else its path.
 - Headings get ids as GitHub gives them, in pages of every dialect: the
   heading's text as the page shows it, in lower case, with everything but
   letters, digits, marks, `_`, the zero-width joiner and non-joiner, `-`
