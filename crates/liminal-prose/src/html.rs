@@ -11,17 +11,28 @@
 //! GFM's tag filter disables, which shows as text; an image's alternative
 //! text and the tags of other raw HTML are not shown, so they do not
 //! count. No heading takes a footnote's id.
+//!
+//! The superset's kinds render as `docs/build/superset-plan.md` section 7
+//! says. What an author wrote about a node (`{#id .class key=value}`) is
+//! written on its element by [`HtmlAttributes`]: the id, the classes, and
+//! each pair as `data-KEY` unless its key is on the short safe list, so no
+//! key becomes an event handler. An author's id is written on every page,
+//! takes no slug, and is kept from every heading's slug.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
-use liminal_dialect::html::{HtmlBackend, Page, Pieces, encode_uri, escape_href, escape_html};
+use liminal_dialect::html::{
+    HtmlAttributes, HtmlBackend, Page, Pieces, encode_uri, escape_href, escape_html,
+};
 use liminal_dialect::view::NodeRef;
 
 use crate::footnotes;
 use crate::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES,
-    FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH,
-    SOFT_BREAK, STRIKE, STRONG, TABLE, TABLE_CELL, TABLE_ROW, THEMATIC_BREAK, UNDERLINE,
+    ALERT, BLOCK_QUOTE, CODE, CODE_BLOCK, DEFINITION, DEFINITION_ITEM, DEFINITION_LIST, DIV, EMPH,
+    FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES, FRONT_MATTER, HARD_BREAK, HEADING,
+    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE,
+    STRONG, TABLE, TABLE_CELL, TABLE_ROW, TERM, THEMATIC_BREAK, UNDERLINE,
 };
 use crate::tagfilter::{tagfilter_block, tagfilter_inline};
 
@@ -93,6 +104,116 @@ fn tight(paragraph: NodeRef<'_>) -> bool {
     })
 }
 
+/// A paragraph renders without `<p>`, on lines of its own, directly inside
+/// a definition of a tight definition item.
+fn tight_definition(paragraph: NodeRef<'_>) -> bool {
+    paragraph.parent().is_some_and(|definition| {
+        definition.is(DEFINITION)
+            && definition.parent().is_some_and(|item| {
+                item.is(DEFINITION_ITEM) && item.bool_attr("tight") == Some(true)
+            })
+    })
+}
+
+/// An alert's type as its class names it (`markdown-alert-note`), and its
+/// title, for the graph's `alert.type`; an unknown type is a note.
+#[must_use]
+pub fn alert_title(kind: &str) -> (&'static str, &'static str) {
+    match kind {
+        "tip" => ("tip", "Tip"),
+        "important" => ("important", "Important"),
+        "warning" => ("warning", "Warning"),
+        "caution" => ("caution", "Caution"),
+        _ => ("note", "Note"),
+    }
+}
+
+/// The opening of a div, alert or definition list, written on a line of
+/// its own, and the closing tag to end it with.
+fn open_block(node: NodeRef<'_>, page: &mut Page<'_>) -> &'static str {
+    let mut attributes = HtmlAttributes::of(node);
+    cr(page);
+    if node.is(DEFINITION_LIST) {
+        page.out.push_str("<dl>");
+        cr(page);
+        return "</dl>";
+    }
+    let title = node.is(ALERT).then(|| {
+        let (kind, title) = alert_title(node.str_attr("type").unwrap_or(""));
+        attributes.classes.splice(
+            0..0,
+            [
+                Cow::Borrowed("markdown-alert"),
+                Cow::Owned(format!("markdown-alert-{kind}")),
+            ],
+        );
+        title
+    });
+    page.out.push_str("<div");
+    attributes.write(&mut page.out);
+    page.out.push('>');
+    cr(page);
+    if let Some(title) = title {
+        page.out.push_str("<p class=\"markdown-alert-title\">");
+        page.out.push_str(title);
+        page.out.push_str("</p>");
+        cr(page);
+    }
+    "</div>"
+}
+
+/// Writes a div, an alert or a definition list from runs of its children.
+#[derive(Default)]
+struct BlockWriter {
+    /// The closing tag, once the block is open.
+    close: Option<&'static str>,
+}
+
+impl Pieces for BlockWriter {
+    fn piece(&mut self, node: NodeRef<'_>, page: &mut Page<'_>) -> bool {
+        if self.close.is_none() {
+            self.close = Some(open_block(node, page));
+        }
+        page.children(node);
+        true
+    }
+
+    fn finish(&mut self, page: &mut Page<'_>) -> bool {
+        cr(page);
+        page.out.push_str(self.close.unwrap_or("</div>"));
+        cr(page);
+        true
+    }
+}
+
+/// The element a span is written as: `kbd`, `mark` or `dfn` when that is
+/// its first class, which is then not written, as pandoc does; else
+/// `span`.
+#[must_use]
+pub fn span_element(attributes: &mut HtmlAttributes<'_>) -> &'static str {
+    let element = match attributes.classes.first().map(|class| &**class) {
+        Some("kbd") => "kbd",
+        Some("mark") => "mark",
+        Some("dfn") => "dfn",
+        _ => return "span",
+    };
+    attributes.classes.remove(0);
+    element
+}
+
+/// Math as MathJax and KaTeX's auto-render find it:
+/// `<span class="math inline">\(…\)</span>`, or `math display` and
+/// `\[…\]`, with the TeX escaped.
+pub fn math_html(tex: &str, display: bool, out: &mut String) {
+    out.push_str(if display {
+        "<span class=\"math display\">\\["
+    } else {
+        "<span class=\"math inline\">\\("
+    });
+    escape_html(tex, out);
+    out.push_str(if display { "\\]</span>" } else { "\\)</span>" });
+}
+
 /// The HTML of a raw HTML node: its literal, through the tag filter if it
 /// is marked `tagfilter`.
 fn raw_html(node: NodeRef<'_>, page: &mut Page<'_>, block: bool) {
@@ -148,7 +269,9 @@ impl TableWriter {
         };
         self.align = Some(align);
         cr(page);
-        page.out.push_str("<table>");
+        page.out.push_str("<table");
+        HtmlAttributes::of(node).write(&mut page.out);
+        page.out.push('>');
     }
 }
 
@@ -336,6 +459,10 @@ impl HtmlBackend for ProseHtml {
             PARAGRAPH => {
                 if tight(node) {
                     page.children(node);
+                } else if tight_definition(node) {
+                    cr(page);
+                    page.children(node);
+                    cr(page);
                 } else {
                     cr(page);
                     inline(node, page, "<p>", "</p>");
@@ -345,13 +472,11 @@ impl HtmlBackend for ProseHtml {
             HEADING => {
                 let level = node.int_attr("level").unwrap_or(1);
                 let mut open = format!("<h{level}");
-                if page.heading_ids()
-                    && let Some(id) = page.heading_id(&heading_text(node, page))
-                {
-                    open.push_str(" id=\"");
-                    escape_html(&id, &mut open);
-                    open.push('"');
+                let mut attributes = HtmlAttributes::of(node);
+                if attributes.id.is_none() && page.heading_ids() {
+                    attributes.id = page.heading_id(&heading_text(node, page)).map(Cow::Owned);
                 }
+                attributes.write(&mut open);
                 open.push('>');
                 cr(page);
                 inline(node, page, &open, &format!("</h{level}>"));
@@ -364,21 +489,41 @@ impl HtmlBackend for ProseHtml {
             }
             CODE_BLOCK => {
                 cr(page);
-                if page.region(node) {
-                    cr(page);
-                    return;
+                let attributes = HtmlAttributes::of(node);
+                if attributes.is_empty() {
+                    if page.region(node) {
+                        cr(page);
+                        return;
+                    }
+                } else {
+                    // A region with attributes is wrapped in a div that
+                    // has them.
+                    let mark = page.out.len();
+                    page.out.push_str("<div");
+                    attributes.write(&mut page.out);
+                    page.out.push_str(">\n");
+                    if page.region(node) {
+                        cr(page);
+                        page.out.push_str("</div>");
+                        cr(page);
+                        return;
+                    }
+                    page.out.truncate(mark);
                 }
+                page.out.push_str("<pre");
+                attributes.write(&mut page.out);
+                page.out.push('>');
                 let info = node.str_attr("info").unwrap_or("");
                 match info.split_ascii_whitespace().next() {
                     Some(word) => {
-                        page.out.push_str("<pre><code class=\"");
+                        page.out.push_str("<code class=\"");
                         if !word.starts_with("language-") {
                             page.out.push_str("language-");
                         }
                         escape_html(word, &mut page.out);
                         page.out.push_str("\">");
                     }
-                    None => page.out.push_str("<pre><code>"),
+                    None => page.out.push_str("<code>"),
                 }
                 escape_html(node.own_literal().unwrap_or(""), &mut page.out);
                 page.out.push_str("</code></pre>");
@@ -392,7 +537,9 @@ impl HtmlBackend for ProseHtml {
             SOFT_BREAK => page.out.push('\n'),
             HARD_BREAK => page.out.push_str("<br />\n"),
             CODE => {
-                page.out.push_str("<code>");
+                page.out.push_str("<code");
+                HtmlAttributes::of(node).write(&mut page.out);
+                page.out.push('>');
                 escape_html(node.own_literal().unwrap_or(""), &mut page.out);
                 page.out.push_str("</code>");
             }
@@ -407,7 +554,9 @@ impl HtmlBackend for ProseHtml {
                 escape_href(&href, &mut written);
                 page.out.push_str(&written);
                 title(node, page);
-                page.out.push_str("\">");
+                page.out.push('"');
+                HtmlAttributes::of(node).write(&mut page.out);
+                page.out.push('>');
                 page.children(node);
                 page.out.push_str("</a>");
             }
@@ -420,7 +569,9 @@ impl HtmlBackend for ProseHtml {
                 escape_html(&alt_text(node), &mut written);
                 page.out.push_str(&written);
                 title(node, page);
-                page.out.push_str("\" />");
+                page.out.push('"');
+                HtmlAttributes::of(node).write(&mut page.out);
+                page.out.push_str(" />");
             }
             HTML_INLINE => raw_html(node, page, false),
             TABLE => whole(TableWriter::default(), node, page),
@@ -448,22 +599,56 @@ impl HtmlBackend for ProseHtml {
                 &mut page.out,
             ),
             FRONT_MATTER => {}
+            DIV | ALERT | DEFINITION_LIST => whole(BlockWriter::default(), node, page),
+            TERM => {
+                cr(page);
+                inline(node, page, "<dt>", "</dt>");
+                cr(page);
+            }
+            DEFINITION => container(node, page, "<dd>", "</dd>"),
+            SPAN => {
+                let mut attributes = HtmlAttributes::of(node);
+                let element = span_element(&mut attributes);
+                page.out.push('<');
+                page.out.push_str(element);
+                attributes.write(&mut page.out);
+                page.out.push('>');
+                page.children(node);
+                page.out.push_str("</");
+                page.out.push_str(element);
+                page.out.push('>');
+            }
+            MATH => math_html(
+                node.own_literal().unwrap_or(""),
+                node.bool_attr("display") == Some(true),
+                &mut page.out,
+            ),
             _ => page.children(node),
         }
     }
 
-    /// The ids of the footnotes: each definition's, and each of its
-    /// references'.
+    /// The ids of the footnotes, each definition's and each of its
+    /// references', and every id an author wrote.
     fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
+        // A footnote's references give the ids its definition lists too:
+        // those count once.
+        let mut notes = std::collections::BTreeSet::new();
         let mut ids = Vec::new();
         let mut stack: Vec<NodeRef<'_>> = nodes.to_vec();
         while let Some(node) = stack.pop() {
+            if let Some(id) = node.str_attr(liminal_dialect::author::ID)
+                && !id.is_empty()
+            {
+                ids.push(id.to_owned());
+            }
             if node.is(FOOTNOTE_DEFINITION) {
+                let mut found = Vec::new();
                 footnotes::ids(
                     node.str_attr("label").unwrap_or(""),
                     node.int_attr("references").unwrap_or(1),
-                    &mut ids,
+                    &mut found,
                 );
+                notes.extend(found);
             } else if node.is(FOOTNOTE_REFERENCE) {
                 let mut id = String::from("fnref-");
                 id.push_str(&encode_uri(node.str_attr("label").unwrap_or("")));
@@ -471,10 +656,11 @@ impl HtmlBackend for ProseHtml {
                 if occurrence > 1 {
                     let _ = write!(id, "-{occurrence}");
                 }
-                ids.push(id);
+                notes.insert(id);
             }
             stack.extend(page.content_children(node));
         }
+        ids.extend(notes);
         ids
     }
 
@@ -482,6 +668,7 @@ impl HtmlBackend for ProseHtml {
         match node.kind() {
             TABLE => Some(Box::new(TableWriter::default())),
             FOOTNOTES => Some(Box::new(FootnotesWriter::default())),
+            DIV | ALERT | DEFINITION_LIST => Some(Box::new(BlockWriter::default())),
             _ => None,
         }
     }
