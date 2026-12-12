@@ -327,7 +327,8 @@ fn standard_input_without_a_dialect_exits_2() {
 fn a_closed_standard_output_exits_1_and_says_so() {
     use std::fmt::Write as _;
     let mut text = String::new();
-    for i in 0..200_000 {
+    // About 700 KB of HTML: several times any pipe buffer.
+    for i in 0..40_000 {
         writeln!(text, "para {i}\n").unwrap();
     }
     let dir = scratch("closed-pipe", &[("big.md", &text)]);
@@ -335,8 +336,10 @@ fn a_closed_standard_output_exits_1_and_says_so() {
 
     // A streamed command, reading standard input, says the same.
     let mut games = String::new();
-    for i in 0..20_000 {
-        writeln!(games, "[Event \"g{i}\"]\n\n1. e4 e5 2. Nf3 Nc6 *\n").unwrap();
+    // About 1.2 MB of output from few games: long tags are cheap to read.
+    let tag = "g".repeat(4000);
+    for i in 0..300 {
+        writeln!(games, "[Event \"{tag}{i}\"]\n\n1. e4 e5 2. Nf3 Nc6 *\n").unwrap();
     }
     closed_early(
         &dir,

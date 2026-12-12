@@ -670,9 +670,11 @@ fn streamed_commands_exit_as_whole_ones_do() {
 /// With `-o` nothing is written, so nothing is said.
 #[test]
 fn a_refusal_after_partial_output_says_so() {
-    let game = "[Event \"d\"]\n\n1. e4 e5 *\n\n";
-    // The canonical form of each game is over 100 bytes.
-    let games = HOLD / 100;
+    // A long tag makes each game's canonical form over 8,000 bytes, so a
+    // few thousand games pass the hold: small games would take 30 times as
+    // long to read in a debug build.
+    let game = format!("[Event \"{}\"]\n\n1. e4 e5 *\n\n", "d".repeat(8000));
+    let games = HOLD / 8000 + 1;
     let mut input = game.repeat(games);
     input.push_str("1. e4 Ke9 *\n");
     let output = lim(
