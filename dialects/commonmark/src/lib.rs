@@ -34,9 +34,12 @@
 //! reads it (`tests/gfmx_spec.rs`). `docs/build/superset-plan.md` is the
 //! plan; until its tracks land, the parser reads no new syntax.
 
+mod alert;
 mod attrs;
 mod autolink;
 mod blocks;
+mod deflist;
+mod div;
 mod emit;
 mod entities;
 mod footnote;
@@ -74,10 +77,6 @@ impl Flavor {
 
     /// Whether the superset's extensions are on. Every rule that is not
     /// GFM's starts with this check.
-    #[expect(
-        dead_code,
-        reason = "tracks blocks and inlines put each superset rule behind it"
-    )]
     pub(crate) fn ext(self) -> bool {
         self == Flavor::Gfmx
     }

@@ -25,14 +25,6 @@
 //! [`Scanner`] remembers where the next `"` is, so a run of unclosed
 //! quoted values is not searched again from each `{`.
 
-// The block and inline phases read attributes (tracks `blocks` and
-// `inlines`) and the gfmx emitter writes them (track `emit`); until then
-// only the tests use the scanner.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the parser and emitter tracks use these")
-)]
-
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
