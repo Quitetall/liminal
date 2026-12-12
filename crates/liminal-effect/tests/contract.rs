@@ -125,6 +125,30 @@ fn a_result_becomes_a_node_related_to_its_subject() {
 }
 
 #[test]
+fn a_shared_subject_comes_before_an_author_node_with_its_id() {
+    let mut hir = document(&["a", "a"]);
+    hir.items[0].attributes.insert(
+        liminal_hir::reserved::SHARED.to_owned(),
+        HirValue::Bool(true),
+    );
+    let requests = [request("a")];
+    let outcome = attach(&mut hir, &requests, &[ok(&requests[0])]);
+    assert_eq!(outcome.recorded, 1);
+    let relation = hir.items.last().unwrap();
+    assert!(
+        matches!(
+            &relation.kind,
+            HirItemKind::RelationConstruction {
+                target: liminal_hir::HirReference::Resolved(HirId(0)),
+                ..
+            }
+        ),
+        "{:?}",
+        relation.kind
+    );
+}
+
+#[test]
 fn only_receipts_for_work_the_document_asks_for_now_are_recorded() {
     let mut hir = document(&["a", "b"]);
     let requests = [request("a"), request("b")];
