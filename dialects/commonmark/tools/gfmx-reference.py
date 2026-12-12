@@ -30,8 +30,10 @@ liminal-commonmark prints. Usage:
     gfmx-reference.py compare-data NORM DIALECT DATA_JSON...
         The same for every example (`markdown`) of vendored JSON files,
         such as tests/data/gfm-spec-0.29.json, with lim reading them as
-        DIALECT (gfmx or gfm). Prints the examples that differ and the
-        counts.
+        DIALECT (gfmx or gfm) and pandoc reading them without front
+        matter. Records without `markdown` are skipped. A case whose
+        `deviation` form lim gives is printed as `dev`, not `diff`.
+        Prints the examples that differ and the counts.
 
     gfmx-reference.py normal FILE
         Print pandoc's normal form of FILE.
@@ -511,18 +513,29 @@ def compare(norm, args):
 
 def compare_data(norm, dialect, paths):
     check_pandoc()
-    labels, texts = [], []
+    labels, texts, pinned = [], [], []
     for path in paths:
         for record in json.load(open(path, encoding="utf-8")):
+            if "markdown" not in record:
+                continue
             number = record.get("example")
             labels.append(f"{os.path.basename(path)} {number}")
             texts.append(record["markdown"])
-    pandoc = [normal_form(a) for a in pandoc_asts(texts)]
+            pinned.append(record.get("lim") if "deviation" in record else None)
+    pandoc = [normal_form(a) for a in pandoc_asts([strip_front_matter(t) for t in texts])]
     lim = lim_forms(norm, dialect, texts)
-    differ = [label for label, p, l in zip(labels, pandoc, lim) if p != l]
-    for label in differ:
-        print(f"diff   {label}")
-    print(f"examples={len(texts)} same={len(texts) - len(differ)} diff={len(differ)}")
+    differ = deviate = 0
+    for label, p, l, pin in zip(labels, pandoc, lim, pinned):
+        if p == l:
+            continue
+        if pin is not None and pin == l:
+            deviate += 1
+            print(f"dev    {label}")
+        else:
+            differ += 1
+            print(f"diff   {label}")
+    same = len(texts) - differ - deviate
+    print(f"examples={len(texts)} same={same} deviation={deviate} diff={differ}")
 
 
 def main(argv):
