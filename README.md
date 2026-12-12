@@ -145,7 +145,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
+lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE] [--graph]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -182,7 +182,9 @@ lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
   lists the other pages it shares nodes with, at most 20 for each node (the
   index lists them all), and its backlinks.
 - `index.html` lists every page and every node shared by two or more files.
-  `graph.json` holds the merged graph.
+- With `--graph`, `graph.json` holds the merged graph as debug JSON, written
+  compactly on one line. It is for tools: no page links to it or needs it,
+  and its format will change. Without `--graph` it is not written.
 - `lim build` refuses to write into a directory that is not empty unless an
   earlier build left its `.liminal-site` marker there.
 

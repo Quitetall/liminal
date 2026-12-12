@@ -721,6 +721,7 @@ fn a_second_receipt_for_a_request_is_reported() {
         let built = build_site(&BuildOptions {
             root: dir.join("src"),
             out: dir.join("site"),
+            graph: false,
             receipts: Some(file.clone()),
             markdown: Markdown::CommonMark,
         })

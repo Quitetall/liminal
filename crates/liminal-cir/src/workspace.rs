@@ -341,20 +341,35 @@ pub fn validate_debug_graph_v2(value: &DebugGraphV2) -> Result<(), DebugJsonErro
 /// Serialize debug JSON v2 with fixed pretty-printing and one trailing LF,
 /// after checking it with [`validate_debug_graph_v2`].
 pub fn serialize_debug_v2(value: &DebugGraphV2) -> Result<Vec<u8>, String> {
+    serialize_v2_with(value, serde_json::to_vec_pretty::<DebugGraphV2>)
+}
+
+/// Serialize debug JSON v2 as [`serialize_debug_v2`] does, in the same
+/// order, but compactly: no whitespace between tokens, so the whole graph is
+/// one line, then one trailing LF.
+pub fn serialize_debug_v2_compact(value: &DebugGraphV2) -> Result<Vec<u8>, String> {
+    serialize_v2_with(value, serde_json::to_vec::<DebugGraphV2>)
+}
+
+/// Check `value`, put it in canonical order and write it with `write`.
+fn serialize_v2_with(
+    value: &DebugGraphV2,
+    write: fn(&DebugGraphV2) -> serde_json::Result<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
     validate_debug_graph_v2(value).map_err(|error| error.to_string())?;
     let sorted = value.sources.is_sorted_by(|a, b| a.holder <= b.holder)
         && value.nodes.is_sorted_by_key(|node| node.id)
         && value.relations.is_sorted_by_key(|relation| relation.id)
         && value.provenance.is_sorted_by_key(|entry| entry.subject);
     let mut bytes = if sorted {
-        serde_json::to_vec_pretty(value)
+        write(value)
     } else {
         let mut canonical = value.clone();
         canonical.sources.sort_by(|a, b| a.holder.cmp(&b.holder));
         canonical.nodes.sort_by_key(|node| node.id);
         canonical.relations.sort_by_key(|relation| relation.id);
         canonical.provenance.sort_by_key(|entry| entry.subject);
-        serde_json::to_vec_pretty(&canonical)
+        write(&canonical)
     }
     .map_err(|error| error.to_string())?;
     bytes.push(b'\n');
@@ -479,6 +494,35 @@ mod tests {
         let mut dangling = debug;
         dangling.nodes.pop();
         assert!(validate_debug_graph_v2(&dangling).is_err());
+    }
+
+    /// The compact form holds what the pretty form holds, on one line, in
+    /// the same canonical order however the graph was ordered.
+    #[test]
+    fn the_compact_form_is_the_pretty_form_on_one_line() {
+        let paths = ["a.md", "b.md"];
+        let graph = merge(basis(&paths), vec![sample("a.md"), sample("b.md")]).graph;
+        let debug = to_debug_v2(&graph, sources(&paths));
+        let compact = serialize_debug_v2_compact(&debug).unwrap();
+        let pretty = serialize_debug_v2(&debug).unwrap();
+        assert_eq!(compact.iter().filter(|&&byte| byte == b'\n').count(), 1);
+        assert_eq!(compact.last(), Some(&b'\n'));
+        assert!(compact.len() < pretty.len());
+        let back: DebugGraphV2 = serde_json::from_slice(&compact).unwrap();
+        assert_eq!(back, debug);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&compact).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(&pretty).unwrap()
+        );
+
+        let mut reordered = debug.clone();
+        reordered.nodes.reverse();
+        reordered.sources.reverse();
+        assert_eq!(serialize_debug_v2_compact(&reordered).unwrap(), compact);
+
+        let mut missing = debug;
+        missing.sources.pop();
+        assert!(serialize_debug_v2_compact(&missing).is_err());
     }
 
     #[test]
