@@ -5,19 +5,51 @@
 //! [`liminal_dialect::text_start`]), so ranges, content hashes and source
 //! bases are those of the file's own bytes. A file that is not UTF-8 is
 //! refused with a message that says where, or that it is UTF-16.
+//!
+//! The path `-` is standard input, read to its end.
+
+use std::io::Read as _;
 
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
+use liminal_dialect::pipeline;
 
 /// The byte order mark, as UTF-8.
 const BOM: &str = "\u{FEFF}";
 
-/// The text of the file at `path`.
+/// The path that names standard input, and its name in messages and in
+/// the graph.
+pub(crate) const STDIN: &str = "-";
+
+/// Whether `path` names standard input.
+pub(crate) fn is_stdin(path: &Utf8Path) -> bool {
+    path.as_str() == STDIN
+}
+
+/// The name of the source at `path` in the workspace rooted at `workspace`
+/// (see [`pipeline::source_name`]); standard input's is `-`.
+pub(crate) fn name(workspace: &Utf8Path, path: &Utf8Path) -> String {
+    if is_stdin(path) {
+        STDIN.to_owned()
+    } else {
+        pipeline::source_name(workspace, path)
+    }
+}
+
+/// The text of the file at `path`, or of standard input.
 ///
 /// # Errors
 ///
 /// Fails if the file cannot be read, is a directory or is not UTF-8.
 pub(crate) fn read(path: &Utf8Path) -> Result<String> {
+    if is_stdin(path) {
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .lock()
+            .read_to_end(&mut bytes)
+            .with_context(|| format!("read {path}"))?;
+        return decode(path, bytes);
+    }
     if path.is_dir() {
         bail!("{path} is a directory; give one file (only `lim build` reads a directory)");
     }

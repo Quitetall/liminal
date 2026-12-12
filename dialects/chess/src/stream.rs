@@ -38,11 +38,22 @@ fn locate(piece: &Piece, diagnostics: Vec<Diagnostic>) -> Vec<(u64, Located)> {
 /// The next piece, without its document yet, and the document.
 type Next = Option<(Piece, Document)>;
 
-fn nothing() -> Box<Document> {
-    Box::new(Document {
+fn nothing() -> Document {
+    Document {
         nodes: Vec::new(),
         diagnostics: Vec::new(),
-    })
+    }
+}
+
+/// How far a stream has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    /// No piece has been given.
+    Start,
+    /// A piece has been given, and more may come.
+    Going,
+    /// The last piece has been given.
+    Done,
 }
 
 /// A PGN input, a piece of whole games at a time.
@@ -60,8 +71,7 @@ pub(crate) struct Games<R> {
     /// Whether there were more than [`MAX_DIAGNOSTICS`], so the ones to
     /// give have been given and no more will be.
     capped: bool,
-    given: bool,
-    done: bool,
+    progress: Progress,
 }
 
 impl<R: Read> Games<R> {
@@ -76,8 +86,7 @@ impl<R: Read> Games<R> {
             nesting: false,
             held: Vec::new(),
             capped: false,
-            given: false,
-            done: false,
+            progress: Progress::Start,
         }
     }
 
@@ -106,7 +115,7 @@ impl<R: Read> Games<R> {
 
     /// The next piece, with its document beside it.
     fn read(&mut self) -> Result<Next, StreamError> {
-        if self.done {
+        if self.progress == Progress::Done {
             return Ok(None);
         }
         let keep = before(self.input.text(), self.input.at());
@@ -162,15 +171,16 @@ impl<R: Read> Games<R> {
         }
         let Some((first, start, end)) = span else {
             // Only whitespace was left.
-            self.done = true;
-            if self.given && self.held.is_empty() {
+            let given = self.progress == Progress::Going;
+            self.progress = Progress::Done;
+            if given && self.held.is_empty() {
                 return Ok(None);
             }
-            self.given = true;
             let offset = self.input.offset() + self.input.at() as u64;
-            let mut piece = Piece::new(offset, String::new(), 0, self.input.place(), nothing());
+            let place = self.input.place();
+            let mut piece = Piece::new(offset, String::new(), 0, place, Box::new(nothing()));
             self.give(&mut piece, Vec::new(), true);
-            return Ok(Some((piece, *nothing())));
+            return Ok(Some((piece, nothing())));
         };
         let text = self.input.text();
         let last = self.input.ended() && text[end..].bytes().all(|b| b.is_ascii_whitespace());
@@ -179,7 +189,7 @@ impl<R: Read> Games<R> {
             text[first..end].to_owned(),
             start - first,
             origin,
-            nothing(),
+            Box::new(nothing()),
         );
         self.input.advance(end);
         let document = Document {
@@ -187,8 +197,11 @@ impl<R: Read> Games<R> {
             diagnostics: found.clone(),
         };
         self.give(&mut piece, found, last);
-        self.done = last;
-        self.given = true;
+        self.progress = if last {
+            Progress::Done
+        } else {
+            Progress::Going
+        };
         Ok(Some((piece, document)))
     }
 }
@@ -209,8 +222,7 @@ pub(crate) struct Records<R> {
     /// The file's cap on diagnostics: the first [`MAX_DIAGNOSTICS`] in the
     /// order found, then a note.
     capped: Capped,
-    given: bool,
-    done: bool,
+    progress: Progress,
 }
 
 impl<R: Read> Records<R> {
@@ -223,14 +235,13 @@ impl<R: Read> Records<R> {
             },
             size,
             capped: Capped::default(),
-            given: false,
-            done: false,
+            progress: Progress::Start,
         }
     }
 
     /// The next piece, with its document beside it.
     fn read(&mut self) -> Result<Next, StreamError> {
-        if self.done {
+        if self.progress == Progress::Done {
             return Ok(None);
         }
         let at = self.input.at();
@@ -255,18 +266,22 @@ impl<R: Read> Records<R> {
             self.input.fill(at)?;
         };
         let (text, at) = (self.input.text(), self.input.at());
-        self.done = cut == text.len() && self.input.ended();
-        if cut == at && self.given {
+        let given = self.progress != Progress::Start;
+        self.progress = if cut == text.len() && self.input.ended() {
+            Progress::Done
+        } else {
+            Progress::Going
+        };
+        if cut == at && given {
             return Ok(None);
         }
-        self.given = true;
         let own = text[at..cut].to_owned();
         let pushed = self.capped.pushed();
         let records = fen::records(&own, 0, &mut self.capped);
         let found = self.capped.pushed() - pushed;
         let kept = self.capped.take();
         let offset = self.input.offset() + at as u64;
-        let mut piece = Piece::new(offset, own, 0, self.input.place(), nothing());
+        let mut piece = Piece::new(offset, own, 0, self.input.place(), Box::new(nothing()));
         let located = locate(&piece, kept.clone());
         piece.diagnostics = located.into_iter().map(|(_, located)| located).collect();
         piece.found = found;
@@ -441,7 +456,11 @@ mod tests {
 
     #[test]
     fn a_variation_nested_too_deep_is_reported_once_per_file() {
-        let deep = format!("1. e4 {}e5{} *\n\n", "(1... d5 ".repeat(140), ")".repeat(140));
+        let deep = format!(
+            "1. e4 {}e5{} *\n\n",
+            "(1... d5 ".repeat(140),
+            ")".repeat(140)
+        );
         same_as_whole_pgn(&deep.repeat(3));
     }
 
@@ -525,7 +544,11 @@ mod tests {
                 pieces += 1;
                 longest = longest.max(piece.text.len());
             }
-            (liminal_dialect::stream::take_largest_input(), longest, pieces)
+            (
+                liminal_dialect::stream::take_largest_input(),
+                longest,
+                pieces,
+            )
         };
         let (few, few_piece, few_pieces) = largest(200);
         let (many, many_piece, many_pieces) = largest(1600);

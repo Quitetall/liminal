@@ -57,6 +57,14 @@ chooses the output:
 version (`commonmark`, `chess.pgn@1`), or a file extension it claims (`md`,
 `pgn`, `fen`, `txt`).
 
+`FILE` may be `-`, for standard input. It has no extension, so `--dialect`
+must name its dialect, and messages call it `-`. A PGN or FEN dump of any
+size can be piped through (see [Limits](#limits)):
+
+```sh
+zstdcat lichess_db.pgn.zst | lim compile - --dialect pgn --to canonical > games.pgn
+```
+
 Input must be UTF-8. One leading byte order mark is ignored, by `compile`,
 `convert`, `effects` and `build` alike; source byte ranges still count it,
 so they are offsets into the file. Output that would start with U+FEFF as
@@ -209,16 +217,28 @@ may nest 4 deep, and the graph may be at most 768 `contains` levels deep.
 `lim` runs its commands on a thread with an 8 MiB stack; the hostile-input
 tests run on 1 MiB.
 
-A file is read whole, and its syntax tree, about 30 times the size of a PGN or
-CSV file, stays in memory while it is compiled. So `lim compile` to HTML takes
-about 110 MB for a 3.4 MB PGN file and 840 MB for a 24 MB CSV file, and a
-database dump of many gigabytes has to be split first. The other outputs of a
-long file need more, some 200 to 400 times its size: `--to graph` and `--to
-hir`, `lim build`, HTML with `--receipts`, and text in any dialect but PGN and
-FEN. So does one very long list or block, or a JSON document whose values are
-nearly all under one key, since only top-level blocks, the children of a
-top-level JSON value or CSV table, and the rows of a top-level GFM table and
-the definitions of GFM footnotes are taken apart.
+PGN and FEN are read a few games or lines at a time, from a file or from
+standard input, by `lim compile` to HTML or `--to canonical` and by `lim
+convert` to PGN or FEN. Memory then depends on the longest game or line, not
+on the input: MEASURED. The output is the same as when the file is read
+whole, and so are the messages, as long as the output and messages come to
+less than 16 MiB, which are held back until the end. Past that they are
+written as they are made. A conversion refused for loss, or an input found
+not to be UTF-8, then stops partway, after part of the output has been
+written (the exit status says so; `-o` still writes nothing), and
+diagnostics and losses are printed together as they are found, not all
+diagnostics first.
+
+Every other input is read whole, and its syntax tree, about 30 times the size
+of a PGN or CSV file, stays in memory while it is compiled. So `lim compile`
+to HTML takes about 840 MB for a 24 MB CSV file. The other outputs of a long
+file need more, some 200 to 400 times its size: `--to graph` and `--to hir`
+(of PGN and FEN too), `lim build`, HTML with `--receipts`, and text in any
+dialect but PGN and FEN. `--to tree` reads a PGN or FEN file whole too. So does
+one very long list or block, or a JSON document whose values are nearly all
+under one key, since only top-level blocks, the children of a top-level JSON
+value or CSV table, and the rows of a top-level GFM table and the definitions
+of GFM footnotes are taken apart.
 
 Raw HTML in Markdown is passed through to the output. GFM's tag filter, which
 writes the `<` of `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`,

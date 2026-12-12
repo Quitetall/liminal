@@ -388,7 +388,11 @@ fn record(line: &str, offset: usize, diagnostics: &mut Capped) -> Kind {
 /// (four fields, then operations).
 pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
     let mut diagnostics = Capped::default();
-    let nodes = records(source, liminal_dialect::text_start(source), &mut diagnostics);
+    let nodes = records(
+        source,
+        liminal_dialect::text_start(source),
+        &mut diagnostics,
+    );
     (nodes, diagnostics.finish())
 }
 

@@ -187,8 +187,9 @@ pub trait Stream {
     fn next_piece(&mut self) -> Result<Option<Piece>, StreamError>;
 }
 
-/// How many bytes [`Input::fill`] reads at least, unless told otherwise.
-const BLOCK: usize = 1 << 20;
+/// How many bytes [`Input::fill`] reads at least, unless told otherwise:
+/// as much as a pipe holds on Linux.
+const BLOCK: usize = 64 << 10;
 
 thread_local! {
     /// The most bytes an [`Input`] on this thread has held at once.
@@ -321,7 +322,10 @@ impl<R: Read> Input<R> {
             return Ok(());
         }
         // The first two bytes say whether the input is UTF-16.
-        let want = self.block.max(self.text.len()).max(if self.fresh { 2 } else { 1 });
+        let want = self
+            .block
+            .max(self.text.len())
+            .max(if self.fresh { 2 } else { 1 });
         let old = self.pending.len();
         self.pending.resize(old + want, 0);
         let mut got = old;

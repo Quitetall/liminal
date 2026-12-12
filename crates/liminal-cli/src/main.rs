@@ -9,6 +9,7 @@
 
 mod cmd;
 mod print;
+mod streaming;
 
 use std::process::ExitCode;
 
@@ -40,7 +41,8 @@ enum Cmd {
     /// Human IR or graph, or rewrite it in its own dialect through the
     /// graph.
     Compile {
-        /// The source file. Its extension picks the dialect.
+        /// The source file. Its extension picks the dialect. `-` reads
+        /// standard input, whose dialect --dialect names.
         file: Utf8PathBuf,
         /// What to write to standard output.
         #[arg(long, value_enum, default_value = "html")]
@@ -58,7 +60,8 @@ enum Cmd {
     /// other dialect cannot carry is listed, and the conversion is refused
     /// (exit 2) unless that loss is accepted.
     Convert {
-        /// The source file. Its extension picks its dialect.
+        /// The source file. Its extension picks its dialect. `-` reads
+        /// standard input, whose dialect --dialect names.
         file: Utf8PathBuf,
         /// The dialect to write: a name or file extension from
         /// `lim dialects`, such as `commonmark`, `md` or `pgn`.
@@ -293,6 +296,15 @@ fn run(args: Lim) -> ExitCode {
                 Target::Graph => liminal_cli::CompileTarget::Graph,
                 Target::Canonical => liminal_cli::CompileTarget::Canonical,
             };
+            if let Some(code) = streaming::compile(
+                &args.workspace,
+                &file,
+                target,
+                dialect.as_deref(),
+                receipts.as_deref(),
+            ) {
+                return code;
+            }
             match liminal_cli::compile_streamed(
                 &args.workspace,
                 &file,
@@ -422,6 +434,11 @@ fn convert(
             return ExitCode::from(1);
         }
     };
+    if let Some(code) =
+        streaming::convert(workspace, file, to, dialect, accept_loss, target.as_ref())
+    {
+        return code;
+    }
     let registry = liminal_cli::dialects();
     let converted =
         match liminal_cli::convert_in(&registry, workspace, file, to, dialect, accept_loss) {
@@ -516,10 +533,15 @@ impl Output {
         })
     }
 
-    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+    /// The temporary file the text is written to before it is renamed.
+    fn temporary(&self) -> std::path::PathBuf {
         let mut name = self.file.file_name().unwrap_or_default().to_os_string();
         name.push(".lim-tmp");
-        let temporary = self.file.with_file_name(name);
+        self.file.with_file_name(name)
+    }
+
+    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+        let temporary = self.temporary();
         let written = std::fs::write(&temporary, bytes)
             .and_then(|()| match &self.permissions {
                 Some(permissions) => std::fs::set_permissions(&temporary, permissions.clone()),
