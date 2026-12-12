@@ -5,7 +5,10 @@
 //! [`Coverage`]: the kinds and attributes its text carries. [`convert`]
 //! runs the emitter and reports a [`Loss`] for every node, attribute or
 //! relation of the document outside that coverage, together with any loss
-//! the emitter reports itself.
+//! the emitter reports itself. [`convert_readable`] runs a dialect's
+//! readable emitter instead, which also reports *changes*: text written to
+//! read naturally, which reads back a little differently but loses nothing
+//! a reader sees.
 
 use liminal_cir::view::NodeRef;
 use liminal_hir::{HirValue, SourceRange, reserved};
@@ -101,6 +104,7 @@ pub struct Emission<'a> {
     /// The text so far.
     pub text: String,
     losses: Vec<Loss>,
+    changes: Vec<Loss>,
     registry: &'a Registry,
 }
 
@@ -109,6 +113,7 @@ impl std::fmt::Debug for Emission<'_> {
         f.debug_struct("Emission")
             .field("text", &self.text.len())
             .field("losses", &self.losses)
+            .field("changes", &self.changes)
             .finish_non_exhaustive()
     }
 }
@@ -120,6 +125,7 @@ impl<'a> Emission<'a> {
         Self {
             text: String::new(),
             losses: Vec::new(),
+            changes: Vec::new(),
             registry,
         }
     }
@@ -127,6 +133,15 @@ impl<'a> Emission<'a> {
     /// Report that something of `node` could not be written.
     pub fn lose(&mut self, node: NodeRef<'_>, message: impl Into<String>) {
         self.losses
+            .push(Loss::of(node, LossWhat::Note(message.into())));
+    }
+
+    /// Report that `node` was written to read naturally rather than to read
+    /// back exactly: nothing a reader sees is lost, but the text does not
+    /// read back as the same graph. Only a readable emitter (see
+    /// [`crate::Dialect::readable_emitter`]) reports changes.
+    pub fn change(&mut self, node: NodeRef<'_>, message: impl Into<String>) {
+        self.changes
             .push(Loss::of(node, LossWhat::Note(message.into())));
     }
 
@@ -159,6 +174,11 @@ impl<'a> Emission<'a> {
     #[must_use]
     pub fn into_parts(self) -> (String, Vec<Loss>) {
         (self.text, self.losses)
+    }
+
+    /// Take the changes the emitter reported so far.
+    pub fn take_changes(&mut self) -> Vec<Loss> {
+        std::mem::take(&mut self.changes)
     }
 }
 
@@ -231,6 +251,11 @@ pub fn coverage_loss(registry: &Registry, document: NodeRef<'_>, coverage: &Cove
 #[error("{0} has no emitter")]
 pub struct NoEmitter(pub &'static str);
 
+/// The dialect asked for has no readable emitter.
+#[derive(Debug, thiserror::Error)]
+#[error("{0} has no readable form")]
+pub struct NoReadableForm(pub &'static str);
+
 /// A document being written in a dialect, whole or a part at a time.
 #[derive(Debug)]
 pub struct Conversion<'a> {
@@ -257,6 +282,19 @@ impl<'a> Conversion<'a> {
         })
     }
 
+    /// Start writing a document in the `target` dialect with its readable
+    /// emitter (see [`Dialect::readable_emitter`]). Take what it reports
+    /// as changes with [`Conversion::take_changes`].
+    pub fn readable(registry: &'a Registry, target: &dyn Dialect) -> Result<Self, NoReadableForm> {
+        Ok(Self {
+            emitter: target
+                .readable_emitter()
+                .ok_or(NoReadableForm(target.id()))?,
+            emission: Emission::new(registry),
+            losses: Vec::new(),
+        })
+    }
+
     /// Write `document`: all of it, or its next part if the emitter writes
     /// parts (see [`Emitter::by_parts`]).
     pub fn write(&mut self, document: NodeRef<'_>) {
@@ -266,6 +304,16 @@ impl<'a> Conversion<'a> {
             self.emitter.coverage(),
         ));
         self.emitter.emit(document, &mut self.emission);
+    }
+
+    /// The changes reported so far, sorted and without duplicates as
+    /// [`Conversion::finish`] sorts losses, taken so that the next call
+    /// returns only later ones. Take them before [`Conversion::finish`],
+    /// which does not return them.
+    pub fn take_changes(&mut self) -> Vec<Loss> {
+        let mut changes = self.emission.take_changes();
+        sort_losses(&mut changes);
+        changes
     }
 
     /// The text, [`marked`](crate::marked) so that it reads back as written,
@@ -282,13 +330,19 @@ impl<'a> Conversion<'a> {
         } = self;
         let (text, reported) = emission.into_parts();
         losses.extend(reported);
-        losses.sort_by(|a, b| {
-            let place = |loss: &Loss| loss.range.map(|r| (r.start, std::cmp::Reverse(r.end)));
-            (place(a), &a.kind, &a.what, a.node).cmp(&(place(b), &b.kind, &b.what, b.node))
-        });
-        losses.dedup();
+        sort_losses(&mut losses);
         (crate::marked(text), losses)
     }
+}
+
+/// Sort `losses` by source position, an outer node before the nodes in
+/// it, and then by what is lost, and drop duplicates.
+fn sort_losses(losses: &mut Vec<Loss>) {
+    losses.sort_by(|a, b| {
+        let place = |loss: &Loss| loss.range.map(|r| (r.start, std::cmp::Reverse(r.end)));
+        (place(a), &a.kind, &a.what, a.node).cmp(&(place(b), &b.kind, &b.what, b.node))
+    });
+    losses.dedup();
 }
 
 /// Write `document` in the `target` dialect. Returns the text and every
@@ -301,4 +355,19 @@ pub fn convert(
     let mut conversion = Conversion::new(registry, target)?;
     conversion.write(document);
     Ok(conversion.finish())
+}
+
+/// Write `document` in the `target` dialect with its readable emitter.
+/// Returns the text, every loss and every change, each sorted as
+/// [`Conversion::finish`] sorts losses.
+pub fn convert_readable(
+    registry: &Registry,
+    document: NodeRef<'_>,
+    target: &dyn Dialect,
+) -> Result<(String, Vec<Loss>, Vec<Loss>), NoReadableForm> {
+    let mut conversion = Conversion::readable(registry, target)?;
+    conversion.write(document);
+    let changes = conversion.take_changes();
+    let (text, losses) = conversion.finish();
+    Ok((text, losses, changes))
 }
