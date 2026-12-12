@@ -212,3 +212,33 @@ fn the_superset_is_chosen_by_name() {
         Some("gfm@0.29")
     );
 }
+
+/// A code block whose language names an embedded dialect is rendered by
+/// that dialect; when it has attributes, its HTML is wrapped in a `<div>`
+/// that carries them, and without attributes it is not wrapped.
+#[test]
+fn an_embedded_block_with_attributes_is_wrapped_in_a_div() {
+    let registry = dialects();
+    let gfmx = registry.by_id("gfmx@1").expect("registered");
+    let render = |source: &str| {
+        let page = pipeline::html(&registry, gfmx, "input", source).expect("renders");
+        assert!(page.unrendered.is_empty(), "{:?}", page.unrendered);
+        page.html
+    };
+    let wrapped = render("```pgn {#game .wide k=v}\n1. e4 e5 *\n```\n");
+    assert!(
+        wrapped.starts_with("<div id=\"game\" class=\"wide\" data-k=\"v\">\n<style>"),
+        "{wrapped}"
+    );
+    assert!(wrapped.ends_with("</section>\n</div>\n"), "{wrapped}");
+    assert_eq!(wrapped.matches("<table class=\"chess-board\">").count(), 1);
+    assert!(!wrapped.contains("language-pgn"), "{wrapped}");
+    assert!(!wrapped.contains("<pre"), "{wrapped}");
+    let bare = render("```pgn\n1. e4 e5 *\n```\n");
+    assert!(bare.starts_with("<style>"), "{bare}");
+    assert!(!bare.contains("<div"), "{bare}");
+    assert_eq!(
+        wrapped,
+        format!("<div id=\"game\" class=\"wide\" data-k=\"v\">\n{bare}</div>\n")
+    );
+}

@@ -157,6 +157,10 @@ fn the_gfmx_examples_render_the_same_in_parts() {
         let _ = write!(long, "Term {n}\n: Def {n}\n\n");
     }
     html_is_the_same_in_parts(dialect("gfmx"), &long);
+    // An embedded block with attributes, wrapped in a div, inside a div.
+    let embedded =
+        "::: {.games}\n```pgn {#g .wide k=v}\n1. e4 e5 *\n```\n\n```pgn\n1. d4 *\n```\n:::\n";
+    html_is_the_same_in_parts(dialect("gfmx"), embedded);
 }
 
 #[test]
