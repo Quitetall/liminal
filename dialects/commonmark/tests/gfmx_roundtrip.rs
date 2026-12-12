@@ -553,7 +553,7 @@ proptest! {
         let code = node(
             Kind::CodeBlock {
                 info: String::new(),
-                literal: lines.iter().map(|line| format!("{line}\n")).collect(),
+                literal: lines.iter().flat_map(|line| [line.as_str(), "\n"]).collect(),
                 fenced: true,
                 lines: Vec::new(),
             },

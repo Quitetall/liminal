@@ -875,6 +875,24 @@ fn math_text(tex: &str, display: bool) -> String {
     }
 }
 
+/// A tree node with no children or attributes, for reading back.
+fn leaf(kind: Kind) -> Node {
+    Node::new(kind, 0..0, Vec::new())
+}
+
+/// Add `text` to the end of `out`, merged with text already there.
+fn push_text(out: &mut Vec<Node>, text: &str) {
+    if let Some(Node {
+        kind: Kind::Text(previous),
+        ..
+    }) = out.last_mut()
+    {
+        previous.push_str(text);
+    } else {
+        out.push(leaf(Kind::Text(text.to_owned())));
+    }
+}
+
 /// The alert type `name` is, if it is one.
 fn alert_kind(name: &str) -> Option<AlertKind> {
     AlertKind::ALL.into_iter().find(|kind| kind.name() == name)
@@ -2131,86 +2149,11 @@ impl Writer<'_, '_> {
     /// A graph's inline nodes as a syntax tree, so that the HTML they render
     /// to can be compared with that of the text written for them.
     fn tree(&self, nodes: &[NodeRef<'_>], single_line: bool, out: &mut Vec<Node>) {
-        let leaf = |kind: Kind| Node {
-            kind,
-            span: 0..0,
-            children: Vec::new(),
-            attrs: None,
-        };
         let gfm = self.flavor.gfm();
         let ext = self.flavor.ext();
-        let push_text = |out: &mut Vec<Node>, text: &str| {
-            if let Some(Node {
-                kind: Kind::Text(previous),
-                ..
-            }) = out.last_mut()
-            {
-                previous.push_str(text);
-            } else {
-                out.push(leaf(Kind::Text(text.to_owned())));
-            }
-        };
-        let raw = |html: &str| leaf(Kind::HtmlInline(html.to_owned()));
         for &node in nodes {
-            match node.kind() {
-                MATH => {
-                    let tex = node.own_literal().unwrap_or("");
-                    let display = node.bool_attr("display") == Some(true);
-                    if !ext {
-                        push_text(out, "$");
-                        if tex.is_empty() || tex.contains(['\n', '\r']) {
-                            out.push(raw("<code>"));
-                            push_text(out, tex);
-                            out.push(raw("</code>"));
-                        } else {
-                            out.push(leaf(Kind::Code(tex.to_owned())));
-                        }
-                        push_text(out, "$");
-                    } else if math_writable(tex, display) {
-                        out.push(leaf(Kind::Math {
-                            display,
-                            tex: tex.to_owned(),
-                        }));
-                    } else {
-                        let (open, close) = math_html_parts(display);
-                        out.push(raw(open));
-                        push_text(out, &math_text(tex, display));
-                        out.push(raw(close));
-                    }
-                    continue;
-                }
-                SPAN | UNDERLINE if ext => {
-                    let attributes = if node.is(UNDERLINE) {
-                        Attributes {
-                            classes: vec!["underline".to_owned()],
-                            ..Attributes::default()
-                        }
-                    } else {
-                        author_attributes(node).0
-                    };
-                    let children: Vec<NodeRef<'_>> = node.children().collect();
-                    let mut inner = Vec::new();
-                    self.tree(&children, single_line, &mut inner);
-                    if attributes.is_empty() {
-                        out.push(raw("<span>"));
-                        out.extend(inner);
-                        out.push(raw("</span>"));
-                    } else {
-                        let mut span = leaf(Kind::Span);
-                        span.children = inner;
-                        span.attrs = Some(Box::new(attributes));
-                        out.push(span);
-                    }
-                    continue;
-                }
-                SPAN => {
-                    let children: Vec<NodeRef<'_>> = node.children().collect();
-                    out.push(raw("<span>"));
-                    self.tree(&children, single_line, out);
-                    out.push(raw("</span>"));
-                    continue;
-                }
-                _ => {}
+            if self.superset_tree(node, single_line, out) {
+                continue;
             }
             let text = self.as_text(node).or_else(|| {
                 (single_line && (node.is(SOFT_BREAK) || node.is(HARD_BREAK))).then_some(" ")
@@ -2273,6 +2216,74 @@ impl Writer<'_, '_> {
                 children: inner,
                 attrs,
             });
+        }
+    }
+
+    /// Add the tree of `node` to `out` if it is one of the superset's
+    /// inline kinds (math, a span, and in `gfmx@1` underline), as it is
+    /// written; returns whether it was.
+    fn superset_tree(&self, node: NodeRef<'_>, single_line: bool, out: &mut Vec<Node>) -> bool {
+        let ext = self.flavor.ext();
+        let raw = |html: &str| leaf(Kind::HtmlInline(html.to_owned()));
+        match node.kind() {
+            MATH => {
+                let tex = node.own_literal().unwrap_or("");
+                let display = node.bool_attr("display") == Some(true);
+                if !ext {
+                    push_text(out, "$");
+                    if tex.is_empty() || tex.contains(['\n', '\r']) {
+                        out.push(raw("<code>"));
+                        push_text(out, tex);
+                        out.push(raw("</code>"));
+                    } else {
+                        out.push(leaf(Kind::Code(tex.to_owned())));
+                    }
+                    push_text(out, "$");
+                } else if math_writable(tex, display) {
+                    out.push(leaf(Kind::Math {
+                        display,
+                        tex: tex.to_owned(),
+                    }));
+                } else {
+                    let (open, close) = math_html_parts(display);
+                    out.push(raw(open));
+                    push_text(out, &math_text(tex, display));
+                    out.push(raw(close));
+                }
+                true
+            }
+            SPAN | UNDERLINE if ext => {
+                let attributes = if node.is(UNDERLINE) {
+                    Attributes {
+                        classes: vec!["underline".to_owned()],
+                        ..Attributes::default()
+                    }
+                } else {
+                    author_attributes(node).0
+                };
+                let children: Vec<NodeRef<'_>> = node.children().collect();
+                let mut inner = Vec::new();
+                self.tree(&children, single_line, &mut inner);
+                if attributes.is_empty() {
+                    out.push(raw("<span>"));
+                    out.extend(inner);
+                    out.push(raw("</span>"));
+                } else {
+                    let mut span = leaf(Kind::Span);
+                    span.children = inner;
+                    span.attrs = Some(Box::new(attributes));
+                    out.push(span);
+                }
+                true
+            }
+            SPAN => {
+                let children: Vec<NodeRef<'_>> = node.children().collect();
+                out.push(raw("<span>"));
+                self.tree(&children, single_line, out);
+                out.push(raw("</span>"));
+                true
+            }
+            _ => false,
         }
     }
 
@@ -2371,6 +2382,40 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// Write `text`, the literal at `nodes[index]`, escaped.
+    fn text(
+        &self,
+        text: &str,
+        nodes: &[NodeRef<'_>],
+        index: usize,
+        context: Context,
+        out: &mut String,
+    ) {
+        let line_start = Self::starts_line(nodes, index, context);
+        let line_end = Self::ends_line(nodes, index, context);
+        // A digit right after math would keep its closing `$`
+        // from closing it, so it is written as a reference.
+        let after_math = self.flavor.ext()
+            && index > 0
+            && nodes[index - 1].is(MATH)
+            && text.starts_with(|c: char| c.is_ascii_digit());
+        let mut chars = text.chars();
+        if after_math && let Some(digit) = chars.next() {
+            push_reference(digit, out);
+        }
+        escape_text(chars.as_str(), line_start && !after_math, line_end, out);
+        // Before a line break, the reader trims the spaces of the
+        // last text, character references included; one more space
+        // is written for it to trim.
+        if line_end
+            && text.ends_with(' ')
+            && !context.single_line
+            && nodes.get(index + 1).is_some_and(|next| next.is(SOFT_BREAK))
+        {
+            out.push_str("&#32;");
+        }
+    }
+
     fn inlines(&mut self, nodes: &[NodeRef<'_>], context: Context, out: &mut String) {
         let start = out.len();
         for (index, &node) in nodes.iter().enumerate() {
@@ -2390,29 +2435,7 @@ impl Writer<'_, '_> {
                          so it is written as text, which shows it as GFM does",
                     );
                 }
-                let line_start = Self::starts_line(nodes, index, context);
-                let line_end = Self::ends_line(nodes, index, context);
-                // A digit right after math would keep its closing `$`
-                // from closing it, so it is written as a reference.
-                let after_math = self.flavor.ext()
-                    && index > 0
-                    && nodes[index - 1].is(MATH)
-                    && text.starts_with(|c: char| c.is_ascii_digit());
-                let mut chars = text.chars();
-                if after_math && let Some(digit) = chars.next() {
-                    push_reference(digit, out);
-                }
-                escape_text(chars.as_str(), line_start && !after_math, line_end, out);
-                // Before a line break, the reader trims the spaces of the
-                // last text, character references included; one more space
-                // is written for it to trim.
-                if line_end
-                    && text.ends_with(' ')
-                    && !context.single_line
-                    && nodes.get(index + 1).is_some_and(|next| next.is(SOFT_BREAK))
-                {
-                    out.push_str("&#32;");
-                }
+                self.text(text, nodes, index, context, out);
                 continue;
             }
             match node.kind() {
