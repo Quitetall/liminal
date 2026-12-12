@@ -1206,7 +1206,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             diagnostics.push(format!(
                 "{}: id #{} is given to more than one element of {}",
                 places.of(index, at),
-                liminal_dialect::html::shown_id(&id),
+                liminal_dialect::html::shown_id(id),
                 source.page
             ));
         }

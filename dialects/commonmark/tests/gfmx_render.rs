@@ -176,10 +176,7 @@ fn pairs_follow_the_policy() {
 /// `title` pair.
 #[test]
 fn one_attribute_per_name() {
-    assert_eq!(
-        html("# H {x=1 data-x=2}\n"),
-        "<h1 data-x=\"2\">H</h1>\n"
-    );
+    assert_eq!(html("# H {x=1 data-x=2}\n"), "<h1 data-x=\"2\">H</h1>\n");
     assert_eq!(
         html("[t]{data-onclick=2 onclick=1}\n"),
         "<p><span data-onclick=\"2\">t</span></p>\n"

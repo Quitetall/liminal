@@ -865,15 +865,7 @@ impl Parser<'_> {
                 && let Some(reference) = self.refmap.get(&normalize_label(label))
             {
                 matched = Some((reference.destination.clone(), reference.title.clone()));
-                if let Some(attrs) = &reference.attrs {
-                    let size =
-                        usize::from(attrs.id.is_some()) + attrs.classes.len() + attrs.pairs.len();
-                    let left = self.reference_budget.get();
-                    if size <= left {
-                        self.reference_budget.set(left - size);
-                        reference_attrs = Some(attrs.clone());
-                    }
-                }
+                reference_attrs = self.reference_attributes(reference);
             }
         }
 
@@ -1206,6 +1198,16 @@ impl Parser<'_> {
         node_ref.end = cut;
         self.insert_after(node, tail);
         tail
+    }
+
+    /// `gfmx@1`: the attributes a link takes from its reference
+    /// definition, while the document's budget for them lasts.
+    fn reference_attributes(&self, reference: &Reference) -> Option<Box<Attributes>> {
+        let attrs = reference.attrs.as_ref()?;
+        let size = usize::from(attrs.id.is_some()) + attrs.classes.len() + attrs.pairs.len();
+        let left = self.reference_budget.get().checked_sub(size)?;
+        self.reference_budget.set(left);
+        Some(attrs.clone())
     }
 
     /// GFM: a `www.` autolink here, unless a bracket is open.

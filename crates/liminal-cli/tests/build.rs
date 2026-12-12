@@ -945,8 +945,12 @@ fn a_duplicate_id_is_printed_on_one_line() {
     assert_eq!(
         built.diagnostics,
         [
-            format!("{a}:1:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"),
-            format!("{a}:4:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"),
+            format!(
+                "{a}:1:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
+            ),
+            format!(
+                "{a}:4:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
+            ),
         ]
     );
 }

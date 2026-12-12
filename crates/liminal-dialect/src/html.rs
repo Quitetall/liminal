@@ -387,11 +387,8 @@ impl<'a> HtmlAttributes<'a> {
         }
         let mut kept: Vec<usize> = chosen.into_values().collect();
         kept.sort_unstable();
-        let mut named: Vec<Option<(Cow<'a, str>, &'a str)>> =
-            named.into_iter().map(Some).collect();
-        kept.into_iter()
-            .filter_map(|at| named[at].take())
-            .collect()
+        let mut named: Vec<Option<(Cow<'a, str>, &'a str)>> = named.into_iter().map(Some).collect();
+        kept.into_iter().filter_map(|at| named[at].take()).collect()
     }
 }
 

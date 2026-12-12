@@ -915,6 +915,18 @@ const LIST_BREAK: &str = "[//]: #";
 /// syntax needs some.
 const BARE_SPEC: &str = "{class=\"\"}";
 
+/// Write [`LIST_BREAK`] between a definition list in `out` and the one
+/// about to follow: a term right after a definition list joins it, and a
+/// link reference definition between them ends the first and reads as
+/// nothing.
+fn break_definition_lists(out: &mut Vec<String>) {
+    if out.last().is_some_and(|line| !line.is_empty()) {
+        out.push(String::new());
+    }
+    out.push(LIST_BREAK.to_owned());
+    out.push(String::new());
+}
+
 impl Writer<'_, '_> {
     /// Write a sequence of blocks as lines. Blocks are separated by a blank
     /// line unless `tight` (the blocks of an item in a tight list). Runs of
@@ -1018,14 +1030,7 @@ impl Writer<'_, '_> {
             let definitions =
                 self.flavor.ext() && group.len() == 1 && nodes[group.start].is(DEFINITION_LIST);
             if definitions && previous_definitions {
-                // A term right after a definition list joins it. A link
-                // reference definition between them ends the first, and
-                // reads as nothing.
-                if out.last().is_some_and(|line| !line.is_empty()) {
-                    out.push(String::new());
-                }
-                out.push(LIST_BREAK.to_owned());
-                out.push(String::new());
+                break_definition_lists(&mut out);
             }
             previous_definitions = definitions;
             out.extend(lines);

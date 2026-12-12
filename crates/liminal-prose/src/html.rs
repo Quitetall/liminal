@@ -69,7 +69,10 @@ fn inline(node: NodeRef<'_>, page: &mut Page<'_>, open: &str, close: &str) {
 /// `["title"]` if `node` has a title of its own, which beats an author's
 /// `title` pair; else nothing.
 fn own_title(node: NodeRef<'_>) -> &'static [&'static str] {
-    if node.str_attr("title").is_some_and(|title| !title.is_empty()) {
+    if node
+        .str_attr("title")
+        .is_some_and(|title| !title.is_empty())
+    {
         &["title"]
     } else {
         &[]

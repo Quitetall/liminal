@@ -246,5 +246,8 @@ fn reference_attributes_copied_to_links_are_bounded() {
     assert!(total <= 1 << 20, "{total}");
     assert!(total >= 4000, "{total}");
     let text = format!("{}\n\n[r]: /u {{{}}}\n", "[r] ".repeat(1000), spec(3));
-    assert_eq!(link_attributes(&liminal_commonmark::parse_gfmx(&text)), 3000);
+    assert_eq!(
+        link_attributes(&liminal_commonmark::parse_gfmx(&text)),
+        3000
+    );
 }

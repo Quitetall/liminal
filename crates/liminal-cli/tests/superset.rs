@@ -283,12 +283,11 @@ fn rendering_by_parts_reports_duplicate_ids() {
     // An id with a line ending is written with it escaped.
     let twice = "[x]{id=\"a\nb\"} [y]{id=\"a\nb\"}\n";
     let parsed = gfmx.parse(twice);
-    let (_, found) = pipeline::html_by_parts(&registry, gfmx, "input", twice, &*parsed, 64)
-        .expect("renders");
+    let (_, found) =
+        pipeline::html_by_parts(&registry, gfmx, "input", twice, &*parsed, 64).expect("renders");
     let messages: Vec<&str> = found.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(
-        messages,
-        ["id #a\\nb is given to more than one element"; 2],
+        messages, ["id #a\\nb is given to more than one element"; 2],
         "{found:?}"
     );
     let parsed = gfmx.parse("# A {#x}\n\n[b]{#y}\n");

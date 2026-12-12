@@ -401,8 +401,15 @@ fn bare_divs_and_spans_read_back() {
         assert_reads_back(&document(vec![bare_div, bare_span])),
         "::: {class=\"\"}\nx\n:::\n\n[y]{class=\"\"}\n"
     );
-    for markdown in ["::: {class=\"\"}\nx\n:::\n", "[t]{class=\"\"}\n", "[t]{id=\"\"}\n"] {
-        assert!(problems(&registry(), markdown, false).is_empty(), "{markdown:?}");
+    for markdown in [
+        "::: {class=\"\"}\nx\n:::\n",
+        "[t]{class=\"\"}\n",
+        "[t]{id=\"\"}\n",
+    ] {
+        assert!(
+            problems(&registry(), markdown, false).is_empty(),
+            "{markdown:?}"
+        );
     }
 }
 
