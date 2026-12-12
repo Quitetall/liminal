@@ -12,8 +12,8 @@
 //!
 //! One test per upstream file and per case section. A test whose syntax a
 //! track of the plan has yet to build is ignored with that track's name;
-//! the track removes the `ignore`. Only the `gfm` cases, which use none of
-//! the new syntax, run now: they show that the two normalisers agree.
+//! the track removes the `ignore`. The `gfm` cases, which use none of the
+//! new syntax, show that the two normalisers agree.
 
 #[path = "support/gfmx_norm.rs"]
 mod gfmx_norm;
@@ -182,7 +182,6 @@ fn block_cases() {
 }
 
 #[test]
-#[ignore = "track inlines"]
 fn inline_cases() {
     check_cases("inlines");
 }
@@ -194,7 +193,6 @@ fn upstream_attributes_on_blocks() {
 }
 
 #[test]
-#[ignore = "track inlines"]
 fn upstream_attributes_on_inlines() {
     check_upstream("attributes on inlines");
 }
@@ -212,7 +210,6 @@ fn upstream_fenced_divs() {
 }
 
 #[test]
-#[ignore = "track inlines"]
 fn upstream_bracketed_spans() {
     check_upstream("bracketed_spans.md");
 }
@@ -224,7 +221,6 @@ fn upstream_definition_lists() {
 }
 
 #[test]
-#[ignore = "track inlines"]
 fn upstream_math() {
     check_upstream("math.md");
 }
