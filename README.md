@@ -145,7 +145,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
+lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--receipts FILE]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -153,8 +153,9 @@ lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
 - Files are visited in sorted path order. Dot-files and dot-directories,
   directories named `target` and `SITE` itself are skipped, and symbolic
   links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset. Markdown files are read as GitHub Flavored Markdown, or with
-  `--markdown commonmark` as strict CommonMark.
+  an asset. Markdown files are read as GitHub Flavored Markdown, with
+  `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
+  as the Markdown superset.
 - Each page is written to `SITE/<path>.html` (the extension replaced). Its
   title is the `title` of its YAML front matter (GFM only), else the text of
   its first heading, else its path.
@@ -235,6 +236,7 @@ wrote.
 |---|---|---|
 | `gfm@0.29` | `.md`, `.markdown` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task list items, strikethrough, extended autolinks and the tag filter of GFM 0.29, footnotes as cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter, which renders as nothing. `docs/build/gfm-plan.md` is the plan |
 | `commonmark@0.31.2` | none: `--dialect commonmark`, or `lim build --markdown commonmark` | CommonMark as specified. Passes all 652 examples in the specification |
+| `gfmx@1` | none: `--dialect gfmx`, or `lim build --markdown gfmx` | The Markdown superset: GFM plus pandoc's attributes (`{#id .class key=value}`), fenced divs, bracketed spans, definition lists and TeX math, and GitHub's alerts, read as pandoc 3.11 reads them. In progress: today it reads exactly what GFM reads, on all 1,354 GFM and CommonMark examples, and none of the new syntax yet. `docs/build/superset-plan.md` is the plan |
 | `chess.pgn@1` | `.pgn` | Games with tags, comments, annotations and variations. Every move is checked against the rules. An illegal or ambiguous move is reported, never guessed. Chess960 is supported; other variants are read but not checked |
 | `chess.fen@1` | `.fen`, `.epd` | One position per line |
 | `text@1` | `.txt`, `.text`, and any file no other dialect claims | Paragraphs separated by blank lines. Nothing else is interpreted |
@@ -446,6 +448,8 @@ listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
   specification's examples, by John MacFarlane, CC BY-SA 4.0.
 - `dialects/commonmark/tests/data/gfm-*.json`: the GitHub Flavored Markdown
   specification's examples and cmark-gfm's extension examples, CC BY-SA 4.0.
+- `dialects/commonmark/tests/data/gfmx-cmx-0.2.8.json`: commonmark-extensions'
+  test examples, by John MacFarlane, BSD 3-Clause.
 - `dialects/commonmark/src/entities.rs`: the WHATWG list of HTML entities,
   BSD 3-Clause.
 - `crates/liminal-dialect/src/unicode/tables.rs`: Unicode character data,

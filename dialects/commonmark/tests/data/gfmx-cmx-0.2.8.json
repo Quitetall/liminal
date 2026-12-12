@@ -1,0 +1,2559 @@
+[
+ {
+  "file": "attributes.md",
+  "example": 1,
+  "start_line": 19,
+  "markdown": "# Heading {#ident .class key=\"value value\" key2=value2}\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "ident",
+     "classes": [
+      "class"
+     ],
+     "kv": [
+      [
+       "key",
+       "value value"
+      ],
+      [
+       "key2",
+       "value2"
+      ]
+     ]
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 2,
+  "start_line": 25,
+  "markdown": "Heading {#ident .class key=\"value\"}\n=====\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "ident",
+     "classes": [
+      "class"
+     ],
+     "kv": [
+      [
+       "key",
+       "value"
+      ]
+     ]
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 3,
+  "start_line": 34,
+  "markdown": "# Heading {  #ident  .class key=\"value\" }\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "ident",
+     "classes": [
+      "class"
+     ],
+     "kv": [
+      [
+       "key",
+       "value"
+      ]
+     ]
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 4,
+  "start_line": 42,
+  "markdown": "# Heading {.class1 .class2 class=\"class3\"}\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "classes": [
+      "class1",
+      "class2",
+      "class3"
+     ]
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 5,
+  "start_line": 50,
+  "markdown": "# Heading {#id1 #id2 id=\"id3\"}\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "id1"
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 6,
+  "start_line": 59,
+  "markdown": "# Foo {#bar}   \n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "bar"
+    },
+    [
+     "text",
+     "Foo"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 7,
+  "start_line": 67,
+  "markdown": "# ATX\n\nSetext\n------\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {},
+    [
+     "text",
+     "ATX"
+    ]
+   ],
+   [
+    "heading",
+    2,
+    {},
+    [
+     "text",
+     "Setext"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 8,
+  "start_line": 80,
+  "markdown": "``` {#ident .class key=\"value value\" key2=value2} \nxyz\n```\n",
+  "pandoc": [
+   [
+    "code-block",
+    {
+     "id": "ident",
+     "classes": [
+      "class"
+     ],
+     "kv": [
+      [
+       "key",
+       "value value"
+      ],
+      [
+       "key2",
+       "value2"
+      ]
+     ]
+    },
+    "xyz"
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 9,
+  "start_line": 89,
+  "markdown": "~~~~{#mycode .ruby .number-lines}\nxyz\n~~~~\n",
+  "pandoc": [
+   [
+    "code-block",
+    {
+     "id": "mycode",
+     "classes": [
+      "number-lines",
+      "ruby"
+     ]
+    },
+    "xyz"
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 10,
+  "start_line": 101,
+  "markdown": "``` {#foo} bar\nxyz\n```\n",
+  "pandoc": [
+   [
+    "code-block",
+    {
+     "classes": [
+      "{#foo}"
+     ]
+    },
+    "xyz"
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 11,
+  "start_line": 114,
+  "markdown": "``` bar {#foo}\nxyz\n```\n",
+  "pandoc": [
+   [
+    "code-block",
+    {
+     "id": "foo",
+     "classes": [
+      "bar"
+     ]
+    },
+    "xyz"
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 12,
+  "start_line": 127,
+  "markdown": "`hi`{#ident .class key=value}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "code",
+     {
+      "id": "ident",
+      "classes": [
+       "class"
+      ],
+      "kv": [
+       [
+        "key",
+        "value"
+       ]
+      ]
+     },
+     "hi"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 13,
+  "start_line": 133,
+  "markdown": "`hi` {#ident .class key=value}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "code",
+     {},
+     "hi"
+    ],
+    [
+     "span",
+     {
+      "id": "ident",
+      "classes": [
+       "class"
+      ],
+      "kv": [
+       [
+        "key",
+        "value"
+       ]
+      ]
+     },
+     [
+      "text",
+      " "
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 14,
+  "start_line": 141,
+  "markdown": "`hi`{#ident .class\nkey=value}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "code",
+     {
+      "id": "ident",
+      "classes": [
+       "class"
+      ],
+      "kv": [
+       [
+        "key",
+        "value"
+       ]
+      ]
+     },
+     "hi"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 15,
+  "start_line": 152,
+  "markdown": "{.special}\n* * * *\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "special"
+     ]
+    },
+    [
+     "hr"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 16,
+  "start_line": 159,
+  "markdown": "{#foo .special}\nbar\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "id": "foo",
+     "classes": [
+      "special"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "bar"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 17,
+  "start_line": 166,
+  "markdown": "{#foo .special}\n# Hi\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "foo",
+     "classes": [
+      "special"
+     ]
+    },
+    [
+     "text",
+     "Hi"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 18,
+  "start_line": 177,
+  "markdown": "{#id1}\n{#id2}\n# Heading {#id3}\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "id1"
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 19,
+  "start_line": 185,
+  "markdown": "{#id1}\n{#id3}\n# Heading\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "id1"
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 20,
+  "start_line": 193,
+  "markdown": "{.class1 k=1}\n{.class2 .class3 k=2}\n# Heading {.class4}\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "classes": [
+      "class1",
+      "class2",
+      "class3",
+      "class4"
+     ],
+     "kv": [
+      [
+       "k",
+       "2"
+      ]
+     ]
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 21,
+  "start_line": 206,
+  "markdown": "[foo]\n\n[foo]: bar \"title\" {#ident .centered .big}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "link",
+     {
+      "id": "ident",
+      "classes": [
+       "big",
+       "centered"
+      ]
+     },
+     "bar",
+     "title",
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 22,
+  "start_line": 217,
+  "markdown": "[foo](bar){#ident .class key=\"value value\" key2=value2}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "link",
+     {
+      "id": "ident",
+      "classes": [
+       "class"
+      ],
+      "kv": [
+       [
+        "key",
+        "value value"
+       ],
+       [
+        "key2",
+        "value2"
+       ]
+      ]
+     },
+     "bar",
+     "",
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 23,
+  "start_line": 223,
+  "markdown": "![foo](bar){#ident .centered .big}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "image",
+     {
+      "id": "ident",
+      "classes": [
+       "big",
+       "centered"
+      ]
+     },
+     "bar",
+     "",
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 24,
+  "start_line": 229,
+  "markdown": "[foo]{#ident .centered .big}\n\n[foo]: bar\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "id": "ident",
+      "classes": [
+       "big",
+       "centered"
+      ]
+     },
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 25,
+  "start_line": 237,
+  "markdown": "*hi*{.underline}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "classes": [
+       "underline"
+      ]
+     },
+     [
+      "emph",
+      [
+       "text",
+       "hi"
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 26,
+  "start_line": 246,
+  "markdown": "*hi*{.underline}{#foo}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "id": "foo",
+      "classes": [
+       "underline"
+      ]
+     },
+     [
+      "emph",
+      [
+       "text",
+       "hi"
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 27,
+  "start_line": 252,
+  "markdown": "{.special}\n{#foo}\n* * * *\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "id": "foo",
+     "classes": [
+      "special"
+     ]
+    },
+    [
+     "hr"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "attributes.md",
+  "example": 28,
+  "start_line": 262,
+  "markdown": "# Heading {key=\"v&#97;lue\" }\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "kv": [
+      [
+       "key",
+       "value"
+      ]
+     ]
+    },
+    [
+     "text",
+     "Heading"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 1,
+  "start_line": 16,
+  "markdown": "::: {#bar .foo}\nHi\n\n> A block quote.\n:::\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "id": "bar",
+     "classes": [
+      "foo"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Hi"
+     ]
+    ],
+    [
+     "quote",
+     [
+      "para",
+      [
+       "text",
+       "A block quote."
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 2,
+  "start_line": 31,
+  "markdown": ":::: {#bar .foo} \nHi\n\n> A block quote.\n::::::::::::::::::::::::: \n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "id": "bar",
+     "classes": [
+      "foo"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Hi"
+     ]
+    ],
+    [
+     "quote",
+     [
+      "para",
+      [
+       "text",
+       "A block quote."
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 3,
+  "start_line": 48,
+  "markdown": "::: {#bar .foo}\nHi\n::: {.baz}\n> A block quote.\n:::\n:::\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "id": "bar",
+     "classes": [
+      "foo"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Hi"
+     ]
+    ],
+    [
+     "div",
+     {
+      "classes": [
+       "baz"
+      ]
+     },
+     [
+      "quote",
+      [
+       "para",
+       [
+        "text",
+        "A block quote."
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 4,
+  "start_line": 69,
+  "markdown": "Paragraph text\n::: {#bar .foo}\nHi\n:::\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Paragraph text"
+    ]
+   ],
+   [
+    "div",
+    {
+     "id": "bar",
+     "classes": [
+      "foo"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Hi"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 5,
+  "start_line": 83,
+  "markdown": ":::\nHi\n:::\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     ":::"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "Hi"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     ":::"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 6,
+  "start_line": 96,
+  "markdown": "::::: {.foo}\nHi\n:::\n::::::\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "foo"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Hi"
+     ],
+     [
+      "soft-break"
+     ],
+     [
+      "text",
+      ":::"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 7,
+  "start_line": 111,
+  "markdown": "> ::: {.foo}\n> Hi\n",
+  "pandoc": [
+   [
+    "quote",
+    [
+     "div",
+     {
+      "classes": [
+       "foo"
+      ]
+     },
+     [
+      "para",
+      [
+       "text",
+       "Hi"
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "fenced_divs.md",
+  "example": 8,
+  "start_line": 126,
+  "markdown": "::: c_d\nHi\n:::\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "c_d"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Hi"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "bracketed_spans.md",
+  "example": 1,
+  "start_line": 4,
+  "markdown": "[foo]{#ident .class key=\"value value\" key2=value2}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "id": "ident",
+      "classes": [
+       "class"
+      ],
+      "kv": [
+       [
+        "key",
+        "value value"
+       ],
+       [
+        "key2",
+        "value2"
+       ]
+      ]
+     },
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "bracketed_spans.md",
+  "example": 2,
+  "start_line": 10,
+  "markdown": "[foo\n*bar*]{#ident\n.class}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "id": "ident",
+      "classes": [
+       "class"
+      ]
+     },
+     [
+      "text",
+      "foo"
+     ],
+     [
+      "soft-break"
+     ],
+     [
+      "emph",
+      [
+       "text",
+       "bar"
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "bracketed_spans.md",
+  "example": 3,
+  "start_line": 21,
+  "markdown": "[foo]\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "[foo]"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 1,
+  "start_line": 12,
+  "markdown": "apple\n:   red fruit\n\norange\n:   orange fruit\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 2,
+  "start_line": 31,
+  "markdown": "apple\n\n:   red fruit\n\norange\n\n:   orange fruit\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 3,
+  "start_line": 54,
+  "markdown": "apple\n  : red fruit\n\norange\n  : orange fruit\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 4,
+  "start_line": 71,
+  "markdown": "apple\n\n : red fruit\n\norange\n\n : orange fruit\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 5,
+  "start_line": 94,
+  "markdown": "*apple*\n\n:   red fruit\n\n    contains seeds,\n    crisp, pleasant to taste\n\n*orange*\n\n:   orange fruit\n\n        { orange code block }\n\n    > orange block quote\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "emph",
+       [
+        "text",
+        "apple"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ],
+      [
+       "para",
+       [
+        "text",
+        "contains seeds,"
+       ],
+       [
+        "soft-break"
+       ],
+       [
+        "text",
+        "crisp, pleasant to taste"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "emph",
+       [
+        "text",
+        "orange"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ],
+      [
+       "code-block",
+       {},
+       "{ orange code block }"
+      ],
+      [
+       "quote",
+       [
+        "para",
+        [
+         "text",
+         "orange block quote"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 6,
+  "start_line": 131,
+  "markdown": "term\n\n:   1. Para one\n\n       Para two\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "-",
+     [
+      "term",
+      [
+       "text",
+       "term"
+      ]
+     ],
+     [
+      "def",
+      [
+       "list",
+       [
+        "ordered",
+        1,
+        "."
+       ],
+       "loose",
+       [
+        "item",
+        null,
+        [
+         "para",
+         [
+          "text",
+          "Para one"
+         ]
+        ],
+        [
+         "para",
+         [
+          "text",
+          "Para two"
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 7,
+  "start_line": 151,
+  "markdown": "apple\n:   red fruit\n:   computer company\n\norange\n:   orange fruit\n:   telecom company\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "computer company"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "telecom company"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 8,
+  "start_line": 176,
+  "markdown": "apple\n\n:   red fruit\n\n:   computer company\n\norange\n\n:   orange fruit\n:   telecom company\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "computer company"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "telecom company"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 9,
+  "start_line": 208,
+  "markdown": "apple\n\n:   red fruit\n\n:   computer\ncompany\n\norange\n\n:   orange\nfruit\n:   telecom company\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "computer"
+       ],
+       [
+        "soft-break"
+       ],
+       [
+        "text",
+        "company"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange"
+       ],
+       [
+        "soft-break"
+       ],
+       [
+        "text",
+        "fruit"
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "telecom company"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 10,
+  "start_line": 246,
+  "markdown": "apple\n  ~ red fruit\n\norange\n  ~ orange fruit\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "apple"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "red fruit"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "orange"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "orange fruit"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 11,
+  "start_line": 265,
+  "markdown": "a\nb\\\nc\n\n:   foo\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "a"
+      ],
+      [
+       "soft-break"
+      ],
+      [
+       "text",
+       "b"
+      ],
+      [
+       "hard-break"
+      ],
+      [
+       "text",
+       "c"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "foo"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "definition_lists.md",
+  "example": 12,
+  "start_line": 285,
+  "markdown": "Foo\n\nbar\n:   baz\n\nbim\n:   bor\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Foo"
+    ]
+   ],
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "bar"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "baz"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "bim"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "bor"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 1,
+  "start_line": 6,
+  "markdown": "Let $x$ and $y$ be integers such that\n$$x=y + 2$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Let "
+    ],
+    [
+     "math",
+     "inline",
+     "x"
+    ],
+    [
+     "text",
+     " and "
+    ],
+    [
+     "math",
+     "inline",
+     "y"
+    ],
+    [
+     "text",
+     " be integers such that"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "math",
+     "display",
+     "x=y + 2"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 2,
+  "start_line": 18,
+  "markdown": "This is not math: 2000$.\nAnd neither is this $ 4 $.\nOr this $4\n$.\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "This is not math: 2000$."
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "And neither is this $ 4 $."
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "Or this $4"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "$."
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 3,
+  "start_line": 32,
+  "markdown": "This is display math:\n$$\ne=mc^2\n$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "This is display math:"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "math",
+     "display",
+     "\ne=mc^2\n"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 4,
+  "start_line": 48,
+  "markdown": "This is display math:\n$$\n\\text{Hello $x^2$}\n$$\nAnd this is inline math:\n$\\text{Hello $x$ there!}$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "This is display math:"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "math",
+     "display",
+     "\n\\text{Hello $x^2$}\n"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "And this is inline math:"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "math",
+     "inline",
+     "\\text{Hello $x$ there!}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 5,
+  "start_line": 68,
+  "markdown": "$$a $ b$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "a $ b"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 6,
+  "start_line": 77,
+  "markdown": "The cost is between \\$10 and 30$.\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "The cost is between $10 and 30$."
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 7,
+  "start_line": 86,
+  "markdown": "$\\text{\\$}$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "\\text{\\$}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 8,
+  "start_line": 94,
+  "markdown": "$b<a>c$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "b<a>c"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 9,
+  "start_line": 103,
+  "markdown": "$1$2$3\n\n$1$2$3$\n\n$1{$2$}3$\n\n$$1$$2$$3\n\n$$1$$2$$3$$\n\n$$1{$$2$$}3$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "$1$2$3"
+    ]
+   ],
+   [
+    "para",
+    [
+     "text",
+     "$1$2"
+    ],
+    [
+     "math",
+     "inline",
+     "3"
+    ]
+   ],
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "1{$2$}3"
+    ]
+   ],
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "1"
+    ],
+    [
+     "text",
+     "2$$3"
+    ]
+   ],
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "1"
+    ],
+    [
+     "text",
+     "2"
+    ],
+    [
+     "math",
+     "display",
+     "3"
+    ]
+   ],
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "1{$$2$$}3"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 10,
+  "start_line": 131,
+  "markdown": "$a%$ ignored\n+b$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "a%$ ignored\n+b"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 11,
+  "start_line": 139,
+  "markdown": "${a%} $\nb}$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "{a%} $\nb}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 12,
+  "start_line": 147,
+  "markdown": "${a%{\nb}$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "{a%{\nb}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 13,
+  "start_line": 155,
+  "markdown": "$a\\%$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "a\\%"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 14,
+  "start_line": 161,
+  "markdown": "${a\\%}$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "{a\\%}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 15,
+  "start_line": 167,
+  "markdown": "$a\\%{b$c$}$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "a\\%{b$c$}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 16,
+  "start_line": 173,
+  "markdown": "$a\\\\%$\nb$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "a\\\\%$\nb"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 17,
+  "start_line": 181,
+  "markdown": "${a\\\\%}\nb}$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "{a\\\\%}\nb}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 18,
+  "start_line": 189,
+  "markdown": "$a\\\\\\%$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "a\\\\\\%"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 19,
+  "start_line": 195,
+  "markdown": "$a%\n% } $ \\\nb$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "inline",
+     "a%\n% } $ \\\nb"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 20,
+  "start_line": 207,
+  "markdown": "$a%$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "$a%$"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 21,
+  "start_line": 213,
+  "markdown": "$$a%$$ ignored\n+b$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "a%$$ ignored\n+b"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 22,
+  "start_line": 221,
+  "markdown": "$${a%} $$\nb}$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "{a%} $$\nb}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 23,
+  "start_line": 229,
+  "markdown": "$${a%{\nb}$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "{a%{\nb}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 24,
+  "start_line": 237,
+  "markdown": "$$a\\%$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "a\\%"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 25,
+  "start_line": 243,
+  "markdown": "$${a\\%}$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "{a\\%}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 26,
+  "start_line": 249,
+  "markdown": "$$a\\%{b$$c$$}$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "a\\%{b$$c$$}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 27,
+  "start_line": 255,
+  "markdown": "$$a\\\\%$$\nb$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "a\\\\%$$\nb"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 28,
+  "start_line": 263,
+  "markdown": "$${a\\\\%}\nb}$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "{a\\\\%}\nb}"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 29,
+  "start_line": 271,
+  "markdown": "$$a\\\\\\%$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "a\\\\\\%"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 30,
+  "start_line": 277,
+  "markdown": "$$a%\n% } $$ \\\nb$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "math",
+     "display",
+     "a%\n% } $$ \\\nb"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "math.md",
+  "example": 31,
+  "start_line": 289,
+  "markdown": "$$a%$$\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "$$a%$$"
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 1,
+  "start_line": 5,
+  "markdown": "> [!NOTE]\n> Highlights information that users should take into account, even when skimming.\n",
+  "pandoc": [
+   [
+    "alert",
+    "note",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Highlights information that users should take into account, even when skimming."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 2,
+  "start_line": 22,
+  "markdown": "> [!NOTE]  \n> Highlights information that users should take into account, even when skimming.\n",
+  "pandoc": [
+   [
+    "alert",
+    "note",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Highlights information that users should take into account, even when skimming."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 3,
+  "start_line": 38,
+  "markdown": "> [!note]\n> Highlights information that users should take into account, even when skimming.\n",
+  "pandoc": [
+   [
+    "alert",
+    "note",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Highlights information that users should take into account, even when skimming."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 4,
+  "start_line": 55,
+  "markdown": "> [!NOTE]\n> Highlights information that users should take into account, even when skimming.\n>\n> Paragraph two.\n",
+  "pandoc": [
+   [
+    "alert",
+    "note",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Highlights information that users should take into account, even when skimming."
+     ]
+    ],
+    [
+     "para",
+     [
+      "text",
+      "Paragraph two."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 5,
+  "start_line": 74,
+  "markdown": "> [!TIP]\n> Optional information to help a user be more successful.\n",
+  "pandoc": [
+   [
+    "alert",
+    "tip",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Optional information to help a user be more successful."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 6,
+  "start_line": 88,
+  "markdown": "> [!IMPORTANT]\n> Crucial information necessary for users to succeed.\n",
+  "pandoc": [
+   [
+    "alert",
+    "important",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Crucial information necessary for users to succeed."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 7,
+  "start_line": 102,
+  "markdown": "> [!WARNING]\n> Critical content demanding immediate user attention due to potential risks.\n",
+  "pandoc": [
+   [
+    "alert",
+    "warning",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Critical content demanding immediate user attention due to potential risks."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "file": "alerts.md",
+  "example": 8,
+  "start_line": 116,
+  "markdown": "> [!CAUTION]\n> Negative potential consequences of an action.\n",
+  "pandoc": [
+   [
+    "alert",
+    "caution",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Negative potential consequences of an action."
+     ]
+    ]
+   ]
+  ]
+ }
+]

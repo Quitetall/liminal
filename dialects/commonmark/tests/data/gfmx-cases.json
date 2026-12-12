@@ -1,0 +1,1205 @@
+[
+ {
+  "section": "gfm",
+  "example": 1,
+  "start_line": 18,
+  "markdown": "Hello *world* and **bold** `code` [link](/url \"title\") ![alt *x*](/img.png)\nnext  line\\\nhard\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Hello "
+    ],
+    [
+     "emph",
+     [
+      "text",
+      "world"
+     ]
+    ],
+    [
+     "text",
+     " and "
+    ],
+    [
+     "strong",
+     [
+      "text",
+      "bold"
+     ]
+    ],
+    [
+     "text",
+     " "
+    ],
+    [
+     "code",
+     {},
+     "code"
+    ],
+    [
+     "text",
+     " "
+    ],
+    [
+     "link",
+     {},
+     "/url",
+     "title",
+     [
+      "text",
+      "link"
+     ]
+    ],
+    [
+     "text",
+     " "
+    ],
+    [
+     "image",
+     {},
+     "/img.png",
+     "",
+     [
+      "text",
+      "alt "
+     ],
+     [
+      "emph",
+      [
+       "text",
+       "x"
+      ]
+     ]
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "next line"
+    ],
+    [
+     "hard-break"
+    ],
+    [
+     "text",
+     "hard"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 2,
+  "start_line": 25,
+  "markdown": "- [ ] todo\n- [x] done\n    more\n",
+  "pandoc": [
+   [
+    "list",
+    "bullet",
+    "tight",
+    [
+     "item",
+     "unchecked",
+     [
+      "para",
+      [
+       "text",
+       "todo"
+      ]
+     ]
+    ],
+    [
+     "item",
+     "checked",
+     [
+      "para",
+      [
+       "text",
+       "done"
+      ],
+      [
+       "soft-break"
+      ],
+      [
+       "text",
+       "more"
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 3,
+  "start_line": 32,
+  "markdown": "3) one\n\n4) two\n   - nested\n",
+  "pandoc": [
+   [
+    "list",
+    [
+     "ordered",
+     3,
+     ")"
+    ],
+    "loose",
+    [
+     "item",
+     null,
+     [
+      "para",
+      [
+       "text",
+       "one"
+      ]
+     ]
+    ],
+    [
+     "item",
+     null,
+     [
+      "para",
+      [
+       "text",
+       "two"
+      ]
+     ],
+     [
+      "list",
+      "bullet",
+      "tight",
+      [
+       "item",
+       null,
+       [
+        "para",
+        [
+         "text",
+         "nested"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 4,
+  "start_line": 40,
+  "markdown": "| a | b |\n|:--|--:|\n| 1 | 2 |\n| 3 |\n",
+  "pandoc": [
+   [
+    "table",
+    {},
+    [
+     "left",
+     "right"
+    ],
+    [
+     [
+      [
+       "text",
+       "a"
+      ]
+     ],
+     [
+      [
+       "text",
+       "b"
+      ]
+     ]
+    ],
+    [
+     [
+      [
+       "text",
+       "1"
+      ]
+     ],
+     [
+      [
+       "text",
+       "2"
+      ]
+     ]
+    ],
+    [
+     [
+      [
+       "text",
+       "3"
+      ]
+     ],
+     []
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 5,
+  "start_line": 48,
+  "markdown": "Text[^1] and again[^1].\n\n[^1]: The note.\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Text"
+    ],
+    [
+     "note",
+     [
+      "para",
+      [
+       "text",
+       "The note."
+      ]
+     ]
+    ],
+    [
+     "text",
+     " and again"
+    ],
+    [
+     "note",
+     [
+      "para",
+      [
+       "text",
+       "The note."
+      ]
+     ]
+    ],
+    [
+     "text",
+     "."
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 6,
+  "start_line": 55,
+  "markdown": "~~gone~~ www.example.com and a@b.co\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "strike",
+     [
+      "text",
+      "gone"
+     ]
+    ],
+    [
+     "text",
+     " "
+    ],
+    [
+     "link",
+     {},
+     "http://www.example.com",
+     "",
+     [
+      "text",
+      "www.example.com"
+     ]
+    ],
+    [
+     "text",
+     " and "
+    ],
+    [
+     "link",
+     {},
+     "mailto:a@b.co",
+     "",
+     [
+      "text",
+      "a@b.co"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 7,
+  "start_line": 60,
+  "markdown": "> # Title\n>\n> ```rust extra\n> fn main() {}\n> ```\n",
+  "pandoc": [
+   [
+    "quote",
+    [
+     "heading",
+     1,
+     {},
+     [
+      "text",
+      "Title"
+     ]
+    ],
+    [
+     "code-block",
+     {
+      "classes": [
+       "rust"
+      ]
+     },
+     "fn main() {}"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 8,
+  "start_line": 69,
+  "markdown": "<div>\nraw\n</div>\n\na <span>b</span> c\n",
+  "pandoc": [
+   [
+    "html",
+    "<div>\nraw\n</div>"
+   ],
+   [
+    "para",
+    [
+     "text",
+     "a "
+    ],
+    [
+     "html",
+     "<span>"
+    ],
+    [
+     "text",
+     "b"
+    ],
+    [
+     "html",
+     "</span>"
+    ],
+    [
+     "text",
+     " c"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 9,
+  "start_line": 78,
+  "markdown": "Title\n=====\n\n***\n\n    indented\n    code\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {},
+    [
+     "text",
+     "Title"
+    ]
+   ],
+   [
+    "hr"
+   ],
+   [
+    "code-block",
+    {},
+    "indented\ncode"
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 10,
+  "start_line": 89,
+  "markdown": "---\ntitle: Front matter\n---\n# Hi\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {},
+    [
+     "text",
+     "Hi"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 11,
+  "start_line": 99,
+  "markdown": "a {b} c, $5 and $10, x^2^ and 2^10\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "a {b} c, $5 and $10, x^2^ and 2^10"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "gfm",
+  "example": 12,
+  "start_line": 104,
+  "markdown": "::: not a div\n:::\n\nTerm\n:not a definition\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "::: not a div"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     ":::"
+    ]
+   ],
+   [
+    "para",
+    [
+     "text",
+     "Term"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     ":not a definition"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 13,
+  "start_line": 118,
+  "markdown": "## Choice {.decision status=accepted}\n\nWe use SQLite.\n",
+  "pandoc": [
+   [
+    "heading",
+    2,
+    {
+     "classes": [
+      "decision"
+     ],
+     "kv": [
+      [
+       "status",
+       "accepted"
+      ]
+     ]
+    },
+    [
+     "text",
+     "Choice"
+    ]
+   ],
+   [
+    "para",
+    [
+     "text",
+     "We use SQLite."
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 14,
+  "start_line": 125,
+  "markdown": "# Database choice {#db-choice}\n\nSetext {#setext .x}\n------\n",
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {
+     "id": "db-choice"
+    },
+    [
+     "text",
+     "Database choice"
+    ]
+   ],
+   [
+    "heading",
+    2,
+    {
+     "id": "setext",
+     "classes": [
+      "x"
+     ]
+    },
+    [
+     "text",
+     "Setext"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 15,
+  "start_line": 133,
+  "markdown": "::: {.task due=2026-12-20}\nShip the parser.\n:::\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "task"
+     ],
+     "kv": [
+      [
+       "due",
+       "2026-12-20"
+      ]
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Ship the parser."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 16,
+  "start_line": 140,
+  "markdown": "::: task due=2026-12-20\nNot a div: one bare word only.\n:::\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "::: task due=2026-12-20"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "Not a div: one bare word only."
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     ":::"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 17,
+  "start_line": 147,
+  "markdown": "::: warning\nCareful.\n\n:::: {#inner .note}\nNested.\n::::\n:::\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "warning"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Careful."
+     ]
+    ],
+    [
+     "div",
+     {
+      "id": "inner",
+      "classes": [
+       "note"
+      ]
+     },
+     [
+      "para",
+      [
+       "text",
+       "Nested."
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 18,
+  "start_line": 158,
+  "markdown": "{#intro .lead}\nA paragraph in a div.\n\n{.steps}\n- one\n- two\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "id": "intro",
+     "classes": [
+      "lead"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "A paragraph in a div."
+     ]
+    ]
+   ],
+   [
+    "div",
+    {
+     "classes": [
+      "steps"
+     ]
+    },
+    [
+     "list",
+     "bullet",
+     "tight",
+     [
+      "item",
+      null,
+      [
+       "para",
+       [
+        "text",
+        "one"
+       ]
+      ]
+     ],
+     [
+      "item",
+      null,
+      [
+       "para",
+       [
+        "text",
+        "two"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 19,
+  "start_line": 168,
+  "markdown": "```py {.numbered startFrom=10}\nprint(1)\n```\n\n```{.pgn}\n1. e4 e5\n```\n",
+  "pandoc": [
+   [
+    "code-block",
+    {
+     "classes": [
+      "numbered",
+      "py"
+     ],
+     "kv": [
+      [
+       "startFrom",
+       "10"
+      ]
+     ]
+    },
+    "print(1)"
+   ],
+   [
+    "code-block",
+    {
+     "classes": [
+      "pgn"
+     ]
+    },
+    "1. e4 e5"
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 20,
+  "start_line": 179,
+  "markdown": "{#t .wide}\n| a |\n|---|\n| b |\n",
+  "pandoc": [
+   [
+    "table",
+    {
+     "id": "t",
+     "classes": [
+      "wide"
+     ]
+    },
+    [
+     "none"
+    ],
+    [
+     [
+      [
+       "text",
+       "a"
+      ]
+     ]
+    ],
+    [
+     [
+      [
+       "text",
+       "b"
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 21,
+  "start_line": 187,
+  "markdown": "Term\n: Definition one.\n: Definition two.\n\nOther term\n\n: A loose definition.\n\n  With a second paragraph.\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "Term"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "Definition one."
+       ]
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "Definition two."
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "loose",
+     [
+      "term",
+      [
+       "text",
+       "Other term"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "A loose definition."
+       ]
+      ],
+      [
+       "para",
+       [
+        "text",
+        "With a second paragraph."
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 22,
+  "start_line": 200,
+  "markdown": "> [!NOTE]\n> Useful.\n\n> [!warning]\n> Careful.\n\n{.pre}\n> [!TIP]\n> Tip.\n\n> [!NOTE] Title\n> A plain quote.\n",
+  "pandoc": [
+   [
+    "alert",
+    "note",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Useful."
+     ]
+    ]
+   ],
+   [
+    "alert",
+    "warning",
+    {},
+    [
+     "para",
+     [
+      "text",
+      "Careful."
+     ]
+    ]
+   ],
+   [
+    "alert",
+    "tip",
+    {
+     "classes": [
+      "pre"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "Tip."
+     ]
+    ]
+   ],
+   [
+    "quote",
+    [
+     "para",
+     [
+      "text",
+      "[!NOTE] Title"
+     ],
+     [
+      "soft-break"
+     ],
+     [
+      "text",
+      "A plain quote."
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 23,
+  "start_line": 216,
+  "markdown": "{#orphan}\n",
+  "deviation": "pandoc drops attributes that nothing follows; lim keeps the text, as gfm reads it",
+  "lim": [
+   [
+    "para",
+    [
+     "text",
+     "{#orphan}"
+    ]
+   ]
+  ],
+  "pandoc": []
+ },
+ {
+  "section": "inlines",
+  "example": 24,
+  "start_line": 227,
+  "markdown": "[Brian]{.person role=owner} said [text]{#t .c}.\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "classes": [
+       "person"
+      ],
+      "kv": [
+       [
+        "role",
+        "owner"
+       ]
+      ]
+     },
+     [
+      "text",
+      "Brian"
+     ]
+    ],
+    [
+     "text",
+     " said "
+    ],
+    [
+     "span",
+     {
+      "id": "t",
+      "classes": [
+       "c"
+      ]
+     },
+     [
+      "text",
+      "text"
+     ]
+    ],
+    [
+     "text",
+     "."
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 25,
+  "start_line": 232,
+  "markdown": "*a*{.x} word{.y} `code`{.rust}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "classes": [
+       "x"
+      ]
+     },
+     [
+      "emph",
+      [
+       "text",
+       "a"
+      ]
+     ]
+    ],
+    [
+     "text",
+     " "
+    ],
+    [
+     "span",
+     {
+      "classes": [
+       "y"
+      ]
+     },
+     [
+      "text",
+      "word"
+     ]
+    ],
+    [
+     "text",
+     " "
+    ],
+    [
+     "code",
+     {
+      "classes": [
+       "rust"
+      ]
+     },
+     "code"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 26,
+  "start_line": 237,
+  "markdown": "[link](https://example.com){target=_blank} ![img](i.png){width=50%}\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "link",
+     {
+      "kv": [
+       [
+        "target",
+        "_blank"
+       ]
+      ]
+     },
+     "https://example.com",
+     "",
+     [
+      "text",
+      "link"
+     ]
+    ],
+    [
+     "text",
+     " "
+    ],
+    [
+     "image",
+     {
+      "kv": [
+       [
+        "width",
+        "50%"
+       ]
+      ]
+     },
+     "i.png",
+     "",
+     [
+      "text",
+      "img"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 27,
+  "start_line": 242,
+  "markdown": "Inline $x^2 + y$ and display $$\\int_0^1 f(x)\\,dx$$, not $5 and $10.\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Inline "
+    ],
+    [
+     "math",
+     "inline",
+     "x^2 + y"
+    ],
+    [
+     "text",
+     " and display "
+    ],
+    [
+     "math",
+     "display",
+     "\\int_0^1 f(x)\\,dx"
+    ],
+    [
+     "text",
+     ", not $5 and $10."
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 28,
+  "start_line": 247,
+  "markdown": "A note[^1]{.aside}.\n\n[^1]: Its text.\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "A note"
+    ],
+    [
+     "span",
+     {
+      "classes": [
+       "aside"
+      ]
+     },
+     [
+      "note",
+      [
+       "para",
+       [
+        "text",
+        "Its text."
+       ]
+      ]
+     ]
+    ],
+    [
+     "text",
+     "."
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 29,
+  "start_line": 254,
+  "markdown": "[foo]{.a}\n\n[foo]: /url\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "span",
+     {
+      "classes": [
+       "a"
+      ]
+     },
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 30,
+  "start_line": 261,
+  "markdown": "{.b} c\n",
+  "deviation": "pandoc drops attributes with nothing before them; lim keeps the text",
+  "lim": [
+   [
+    "para",
+    [
+     "text",
+     "{.b} c"
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     " c"
+    ]
+   ]
+  ]
+ }
+]
