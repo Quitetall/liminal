@@ -11,7 +11,8 @@
 //! 2. A UTF-8 file is a page, read by the dialect that claims its extension
 //!    or else by the fallback dialect; Markdown (`.md`, `.markdown`) is read
 //!    as GitHub Flavored Markdown or, with [`Markdown::CommonMark`], as
-//!    strict CommonMark.
+//!    strict CommonMark, or, with [`Markdown::Gfmx`], as the Markdown
+//!    superset.
 //!    Any other file is an asset, copied as it is, with a note when a
 //!    dialect claims its extension.
 //! 3. Every page is lowered and resolved against the basis of its own
@@ -66,6 +67,9 @@ pub enum Markdown {
     Gfm,
     /// `commonmark@0.31.2`, strict CommonMark.
     CommonMark,
+    /// `gfmx@1`, the Markdown superset: GFM with attributes, fenced divs,
+    /// bracketed spans, definition lists, math and alerts.
+    Gfmx,
 }
 
 /// What `lim build` reads and where it writes.
@@ -984,10 +988,12 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                 else {
                     bail!("no dialect reads {}", file.path);
                 };
-                if options.markdown == Markdown::CommonMark
-                    && dialect.id() == liminal_commonmark::Gfm.id()
-                {
-                    dialect = &liminal_commonmark::CommonMark;
+                if dialect.id() == liminal_commonmark::Gfm.id() {
+                    match options.markdown {
+                        Markdown::Gfm => {}
+                        Markdown::CommonMark => dialect = &liminal_commonmark::CommonMark,
+                        Markdown::Gfmx => dialect = &liminal_commonmark::Gfmx,
+                    }
                 }
                 if fell_back {
                     diagnostics.push(format!(

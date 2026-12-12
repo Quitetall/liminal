@@ -654,8 +654,9 @@ fn front_matter_titles_gfm_pages() {
     assert!(index.contains("<td>T</td>"), "{index}");
 }
 
-/// `lim build --markdown gfm` reads Markdown as GFM, and `--markdown`
-/// takes only `commonmark` and `gfm`.
+/// `lim build --markdown gfm` reads Markdown as GFM, `--markdown gfmx` as
+/// the superset, and `--markdown` takes only `commonmark`, `gfm` and
+/// `gfmx`.
 #[test]
 fn the_markdown_option_chooses_the_dialect() {
     let root = scratch("markdown-option-src");
@@ -686,6 +687,12 @@ fn the_markdown_option_chooses_the_dialect() {
     let page = read(&commonmark, "a.html");
     assert!(page.contains("<hr />"), "{page}");
     assert!(read(&commonmark, "index.html").contains("<td>commonmark@0.31.2</td>"));
+    // The superset reads front matter as GFM does.
+    let gfmx = scratch("markdown-option-gfmx");
+    lim_build_with(&cwd, root.as_str(), gfmx.as_str(), &["--markdown", "gfmx"]);
+    let page = read(&gfmx, "a.html");
+    assert!(page.contains("<title>From front matter</title>"), "{page}");
+    assert!(read(&gfmx, "index.html").contains("<td>gfmx@1</td>"));
     let refused = Command::new(env!("CARGO_BIN_EXE_lim"))
         .current_dir(&cwd)
         .args(["build", root.as_str(), "--out"])
@@ -696,7 +703,7 @@ fn the_markdown_option_chooses_the_dialect() {
     assert_eq!(refused.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        stderr.contains("[possible values: gfm, commonmark]"),
+        stderr.contains("[possible values: gfm, commonmark, gfmx]"),
         "{stderr}"
     );
 }
