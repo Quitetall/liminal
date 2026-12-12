@@ -622,6 +622,20 @@ fn streamed_commands_exit_as_whole_ones_do() {
                 "--strict",
             ],
             bad,
+            3,
+        ),
+        (
+            &[
+                "convert",
+                "-",
+                "--dialect",
+                "pgn",
+                "--to",
+                "pgn",
+                "--accept-loss",
+                "--strict",
+            ],
+            bad,
             4,
         ),
         (

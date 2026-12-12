@@ -156,7 +156,7 @@ refuse the conversion. A loss still does.
 Some round trips are tested as laws (`crates/liminal-cli/tests/laws.rs` and
 each dialect's tests): CommonMark → graph → CommonMark renders the same HTML
 on all 652 specification examples; PGN and FEN are written back as their
-canonical text; CommonMark → Org → CommonMark keeps the HTML on the 464
+canonical text; CommonMark → Org → CommonMark keeps the HTML on the 463
 examples that lose nothing; CSV → JSON → CSV gives the canonical CSV; any
 plain text written as CommonMark renders the same.
 
@@ -231,9 +231,9 @@ its files. No clock time and no hash-map ordering reaches any output.
 | Status | Meaning |
 |---|---|
 | 0 | Done. Problems printed on standard error do not change this, unless `--strict` is given |
-| 1 | Failed: a file could not be read or written, is not UTF-8, or no dialect has that name, for example. The message says why |
+| 1 | Failed: a file could not be read or written, is not UTF-8, no dialect has that name, or `--readable` was asked of a dialect that has no readable form, for example. The message says why |
 | 2 | The command line is wrong: an unknown option, a missing argument or a value that is not allowed |
-| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written |
+| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written, except by a streamed PGN or FEN command whose output had already passed 16 MiB (see [Limits](#limits)); `-o` still writes nothing |
 | 4 | Done, with problems, under `--strict`. The output is written, the same as without `--strict` |
 | 101 | `lim` itself failed. This is a bug |
 
@@ -244,7 +244,9 @@ anything else that was not read exactly as written, a problem in an embedded
 block, a file that no dialect claims, receipts that could not be used, or, in
 `lim build`, a broken link or a `#fragment` that matches nothing. Lines that
 `lim convert` prints for loss it was told to accept with `--accept-loss` are
-not problems. A refusal (3) or failure (1) keeps its own status.
+not problems, and neither are the changes `--readable` lists. A refusal
+(3) or failure (1) keeps its own status. A streamed command (see
+[Limits](#limits)) exits the same way.
 
 ## Limits
 
