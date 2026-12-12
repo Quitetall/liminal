@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn what_is_not_utf8_stops_the_stream_where_it_is() {
-        let mut source = b"[Event \"a\"]\n1. e4 *\n\n[Event \"b\"]\n1. d4 caf".to_vec();
+        let mut source = b"[Event \"a\"]\n1. e4 *\n\n[Event \"b\"]\n1. d4 xyz".to_vec();
         source.extend_from_slice(b"\xe9 *\n");
         for block in BLOCKS {
             let reader = Trickle {
