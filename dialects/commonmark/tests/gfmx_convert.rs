@@ -109,22 +109,22 @@ fn gfm_examples() -> Vec<Example> {
     all
 }
 
-/// The 90 commonmark-extensions examples and 45 superset cases.
+/// The 90 commonmark-extensions examples and 51 superset cases.
 fn superset_examples() -> Vec<Example> {
     let mut all = examples(include_str!("data/gfmx-cmx-0.2.8.json"));
     all.extend(examples(include_str!("data/gfmx-cases.json")));
-    assert_eq!(all.len(), 135);
+    assert_eq!(all.len(), 141);
     all
 }
 
 /// Lossless GFM-to-superset conversions of the 1,354 examples: all.
 const GFM_TO_GFMX_LOSSLESS: usize = 1354;
 
-/// Lossless superset-to-GFM conversions of the 135 superset examples:
+/// Lossless superset-to-GFM conversions of the 141 superset examples:
 /// those with none of the superset's kinds or attributes.
 const GFMX_TO_GFM_LOSSLESS: usize = 29;
 
-/// Lossless superset-to-CommonMark conversions of the 135 examples: as to
+/// Lossless superset-to-CommonMark conversions of the 141 examples: as to
 /// GFM, less those with GFM's kinds.
 const GFMX_TO_COMMONMARK_LOSSLESS: usize = 22;
 

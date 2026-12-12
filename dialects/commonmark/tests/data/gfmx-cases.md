@@ -368,6 +368,73 @@ deviation: cmark-gfm continues the table with the row `: c`; pandoc ends it
 [["table", {}, ["none", "none"], [[["text", "a"]], [["text", "b"]]], [[["text", ": c"]], []]]]
 ````````````````````````````````
 
+```````````````````````````````` example
+t
+: d
+
+[r]: /u
+
+u
+: e
+.
+````````````````````````````````
+
+```````````````````````````````` example
+a[^1]
+
+t
+: d
+
+[^1]: n
+
+u
+: e
+.
+deviation: pandoc joins definition lists across a footnote definition; lim splits them there, as cmark-gfm splits a list
+[["para", ["text", "a"], ["note", ["para", ["text", "n"]]]], ["deflist", ["item", "tight", ["term", ["text", "t"]], ["def", ["para", ["text", "d"]]]]], ["deflist", ["item", "tight", ["term", ["text", "u"]], ["def", ["para", ["text", "e"]]]]]]
+````````````````````````````````
+
+```````````````````````````````` example
+{.c}
+t
+: d
+.
+deviation: pandoc drops attributes before a definition list; lim keeps them on a div around it
+[["div", {"classes": ["c"]}, ["deflist", ["item", "tight", ["term", ["text", "t"]], ["def", ["para", ["text", "d"]]]]]]]
+````````````````````````````````
+
+```````````````````````````````` example
+{.c}
+
+t
+: d
+.
+deviation: pandoc drops attributes before a definition list; lim keeps them on a div around it
+[["div", {"classes": ["c"]}, ["deflist", ["item", "tight", ["term", ["text", "t"]], ["def", ["para", ["text", "d"]]]]]]]
+````````````````````````````````
+
+```````````````````````````````` example
+- t
+
+  : a
+  : b
+.
+deviation: pandoc, in a list item after a blank line, reads a second definition marker as a lazy continuation; lim reads it as at the top level
+[["list", "bullet", "-", ["item", null, ["deflist", ["item", "loose", ["term", ["text", "t"]], ["def", ["para", ["text", "a"]]], ["def", ["para", ["text", "b"]]]]]]]]
+````````````````````````````````
+
+```````````````````````````````` example
+1. t
+
+   ~   a
+
+   u
+   ~   b
+.
+deviation: pandoc, in a list item after a definition, moves a later term out of the item; lim reads it as at the top level
+[["list", ["ordered", 1, "."], "-", ["item", null, ["deflist", ["item", "loose", ["term", ["text", "t"]], ["def", ["para", ["text", "a"]]]], ["item", "tight", ["term", ["text", "u"]], ["def", ["para", ["text", "b"]]]]]]]]
+````````````````````````````````
+
 ## inlines
 
 Attributes on inlines, bracketed spans and math (track `inlines`).

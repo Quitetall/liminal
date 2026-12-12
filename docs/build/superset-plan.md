@@ -68,18 +68,19 @@ Blocks without attributes of their own (paragraph, list, quote, hr, HTML) are wr
 ### 3.2 Constructs
 
 - **Fenced div**: indent ≤ 3, at least 3 colons, then one run or one bare word, then nothing. It interrupts paragraphs and counts toward the 128-level nesting cap. A closer is colons only, at least the opener's count; it closes the deepest open div it can, with everything inside, even a fenced code block. One line only (deviation 3).
-- **Definition list**: a line `: ` or `~ ` (indent ≤ 3) after a paragraph makes that paragraph a term. Content offsets as for list items. Tight unless a blank line separates the term from its first definition. Adjacent lists merge.
+- **Definition list**: a line `: ` or `~ ` (indent ≤ 3) after a paragraph makes that paragraph a term. Content offsets as for list items. Tight unless a blank line separates the term from its first definition. Adjacent lists merge; a link reference definition between them ends the first, as in pandoc, and so does a footnote definition (deviation 5).
 - **Math**: `$…$` (no space after the opener or before the closer, closer not followed by a digit) and `$$…$$`. `\` escapes, `{}` nest, `%` starts a comment to the line end. Linear by memoized brace groups.
 - **Alert**: `> [!NOTE]` (also TIP, IMPORTANT, WARNING, CAUTION, any case) alone on a quote's first line. The marker line is consumed; the title is not stored.
 - **Interplay with GFM**: an attribute line or div opener ends a table; `: x` after a table stays a row; `- [x]{.d}` is not a task; `[^1]{.e}` puts the attributes on the reference when it is defined; URLs swallow `{…}`, as in both references.
 
 ### 3.3 Deviations from pandoc (each pinned by a case)
 
-1. Text is never dropped: a run with nothing before it, an attribute line with no next block, `# {#e}`, a run before a reference definition.
+1. Text is never dropped: a run with nothing before it, an attribute line with no next block, `# {#e}`, a run before a reference definition. Attributes before a definition list are kept on a div around it; pandoc drops them.
 2. Attribute lines apply within their own container; runs separated by blank lines merge.
 3. Div openers and attribute lines are one line each.
 4. Repeated classes are dropped even inside `class=`.
-5. GFM wins: single-tilde strikethrough, table continuation, extended autolinks, footnote indentation, a task list mixing tasks and plain items (pandoc splits it).
+5. GFM wins: single-tilde strikethrough, table continuation, extended autolinks, footnote indentation, a task list mixing tasks and plain items (pandoc splits it), and a footnote definition ends a definition list as cmark-gfm ends a list there (pandoc joins the lists around it).
+6. A definition list in a list item reads as at the top level. pandoc, after a blank line in an item, reads a second `: b` as a lazy continuation of the first definition, and moves a later term out of the item.
 
 ## 4. The tree (foundation, done)
 
@@ -125,7 +126,7 @@ Declared classes (`Schema.classes: [ClassDecl { name, kinds, attributes }]`, che
 - `tools/gfmx-reference.py` refuses any pandoc but 3.11, reads many texts in one `pandoc lua` process, and makes pandoc's normal form. `vendor` writes `tests/data/gfmx-cmx-0.2.8.json` (90 examples of commonmark-extensions 0.2.8: attributes 28, fenced_divs 8, bracketed_spans 3, definition_lists 12, math 31, alerts 8; superscript left out) and `tests/data/gfmx-cases.json` from `tests/data/gfmx-cases.md`. `compare` and `compare-data` diff files or vendored examples against lim.
 - lim's side is one Rust normaliser over the graph, `tests/support/gfmx_norm.rs`, used by `tests/gfmx_reference.rs` and printed by `examples/gfmx_norm.rs` for the tool.
 - **Normal form.** JSON arrays headed by a name. Blocks: `para`, `heading level attrs`, `code-block attrs text` (classes include the info's first word; final newline removed), `html`, `quote`, `hr`, `list kind tightness item…` (`item task blocks`), `table attrs aligns rows`, `div attrs`, `alert type attrs`, `deflist` (`item tightness term def…`). Inlines: `text` (merged; runs of spaces and tabs are one space), `soft-break`, `hard-break`, `code attrs text`, `emph`, `strong`, `strike`, `span attrs` (underline is a span), `link`/`image attrs destination title` (destinations through `encode_uri`), `html`, `math inline|display tex`, `note blocks` (a footnote reference becomes its note). Attributes are `{id, classes, kv}`, classes and pairs sorted, pandoc's `wrapper` dropped. Plain and Para are both `para`; tightness is the list's or item's: `tight`, `loose`, or `-` with no paragraph. Front matter and footnote numbers are dropped.
-- **Measured after integration** (2026-12-12, `compare` and `compare-data`): all 90 upstream examples agree; of the 45 cases, 36 agree and 9 give their pinned deviation; `NOT_FOLLOWED` is empty and no test is ignored. Every other difference is a GFM construct where cmark-gfm 0.29.0.gfm.14 wins (deviation 5), and lim gives cmark-gfm's reading:
+- **Measured after integration** (2026-12-12, `compare` and `compare-data`): all 90 upstream examples agree; of the 51 cases, 37 agree and 14 give their pinned deviation; `NOT_FOLLOWED` is empty and no test is ignored. Every other difference is a GFM construct where cmark-gfm 0.29.0.gfm.14 wins (deviation 5), and lim gives cmark-gfm's reading:
   - Vendored GFM and CommonMark examples, 11 of 1,354, the same read as gfm or gfmx: table continuation by a line without pipes (GFM spec 202, extensions 16 where a table follows paragraph lines), single-tilde strikethrough (extensions 17, 18), extended autolink ends and `mailto:` (GFM spec 625, extensions 19), text inside `<…>` with a space or backslash that pandoc's `autolink_bare_uris` links (GFM spec 610, 614; CommonMark 602, 606), and footnote continuation indentation (extensions 23).
   - Repository Markdown, 2 of 200 files under `docs/`, `examples/`, `dialects/` and `README.md`: `gfm@0.29` in a table cell is not a GFM email autolink (its domain ends in a digit), and in the architecture specification a task list inside a block quote, which cmark-gfm 0.29 reads as plain items, and a table continued by a `@@` line. The other 198 agree.
   - Over the same 200 files, `lim compile --dialect gfmx` writes the same HTML as `--dialect gfm`, and `lim convert --to gfmx` then compiling gives the same HTML again.
@@ -151,7 +152,7 @@ Declared classes (`Schema.classes: [ClassDecl { name, kinds, attributes }]`, che
 | `id`, `class`, `attr.*` | `{#id .c k="v"}` | dropped, attribute loss | dropped, attribute loss |
 | div | `::: {…}`, fence longer than any colon line inside | raw `<div>` around the children, note | children, kind loss |
 | span | `[…]{…}` | raw `<span>`, note | children, kind loss |
-| definition list | `Term` / `: def` | rendered HTML block, note | term paragraph then blocks, kind loss |
+| definition list | `Term` / `: def`; `[//]: #` between two lists | rendered HTML block, note | term paragraph then blocks, kind loss |
 | alert | `> [!NOTE]` | `> [!NOTE]` (gfm reads a quote), note | children, kind loss |
 | math | `$…$`, `$$…$$` | `` $`…`$ `` / ```` ```math ````, note | TeX as text, kind loss |
 

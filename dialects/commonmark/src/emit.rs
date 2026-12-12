@@ -906,6 +906,11 @@ struct Writer<'e, 'a> {
     task_box: Option<&'static str>,
 }
 
+/// `gfmx@1`: a link reference definition no link uses (the emitter
+/// writes every link inline), written between two definition lists so
+/// that the second does not join the first.
+const LIST_BREAK: &str = "[//]: #";
+
 impl Writer<'_, '_> {
     /// Write a sequence of blocks as lines. Blocks are separated by a blank
     /// line unless `tight` (the blocks of an item in a tight list). Runs of
@@ -941,6 +946,7 @@ impl Writer<'_, '_> {
         let mut previous_paragraph = false;
         let mut previous_absorbs = None;
         let mut previous_unclosed = None;
+        let mut previous_definitions = false;
         for index in 0..groups.len() {
             let group = groups[index].clone();
             let lines = if is_list(&group) {
@@ -1005,6 +1011,19 @@ impl Writer<'_, '_> {
                 );
                 out.push(String::new());
             }
+            let definitions =
+                self.flavor.ext() && group.len() == 1 && nodes[group.start].is(DEFINITION_LIST);
+            if definitions && previous_definitions {
+                // A term right after a definition list joins it. A link
+                // reference definition between them ends the first, and
+                // reads as nothing.
+                if out.last().is_some_and(|line| !line.is_empty()) {
+                    out.push(String::new());
+                }
+                out.push(LIST_BREAK.to_owned());
+                out.push(String::new());
+            }
+            previous_definitions = definitions;
             out.extend(lines);
             let node = nodes[group.start];
             previous_open = group.len() == 1 && self.ends_open(node);

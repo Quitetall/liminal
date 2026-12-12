@@ -1609,9 +1609,561 @@
   ]
  },
  {
-  "section": "inlines",
+  "section": "blocks",
   "example": 39,
-  "start_line": 375,
+  "start_line": 371,
+  "markdown": "t\n: d\n\n[r]: /u\n\nu\n: e\n",
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "t"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "d"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "u"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "e"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 40,
+  "start_line": 382,
+  "markdown": "a[^1]\n\nt\n: d\n\n[^1]: n\n\nu\n: e\n",
+  "deviation": "pandoc joins definition lists across a footnote definition; lim splits them there, as cmark-gfm splits a list",
+  "lim": [
+   [
+    "para",
+    [
+     "text",
+     "a"
+    ],
+    [
+     "note",
+     [
+      "para",
+      [
+       "text",
+       "n"
+      ]
+     ]
+    ]
+   ],
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "t"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "d"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "u"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "e"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "a"
+    ],
+    [
+     "note",
+     [
+      "para",
+      [
+       "text",
+       "n"
+      ]
+     ]
+    ]
+   ],
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "t"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "d"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "u"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "e"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 41,
+  "start_line": 397,
+  "markdown": "{.c}\nt\n: d\n",
+  "deviation": "pandoc drops attributes before a definition list; lim keeps them on a div around it",
+  "lim": [
+   [
+    "div",
+    {
+     "classes": [
+      "c"
+     ]
+    },
+    [
+     "deflist",
+     [
+      "item",
+      "tight",
+      [
+       "term",
+       [
+        "text",
+        "t"
+       ]
+      ],
+      [
+       "def",
+       [
+        "para",
+        [
+         "text",
+         "d"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "t"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "d"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 42,
+  "start_line": 406,
+  "markdown": "{.c}\n\nt\n: d\n",
+  "deviation": "pandoc drops attributes before a definition list; lim keeps them on a div around it",
+  "lim": [
+   [
+    "div",
+    {
+     "classes": [
+      "c"
+     ]
+    },
+    [
+     "deflist",
+     [
+      "item",
+      "tight",
+      [
+       "term",
+       [
+        "text",
+        "t"
+       ]
+      ],
+      [
+       "def",
+       [
+        "para",
+        [
+         "text",
+         "d"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "t"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "d"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 43,
+  "start_line": 416,
+  "markdown": "- t\n\n  : a\n  : b\n",
+  "deviation": "pandoc, in a list item after a blank line, reads a second definition marker as a lazy continuation; lim reads it as at the top level",
+  "lim": [
+   [
+    "list",
+    "bullet",
+    "-",
+    [
+     "item",
+     null,
+     [
+      "deflist",
+      [
+       "item",
+       "loose",
+       [
+        "term",
+        [
+         "text",
+         "t"
+        ]
+       ],
+       [
+        "def",
+        [
+         "para",
+         [
+          "text",
+          "a"
+         ]
+        ]
+       ],
+       [
+        "def",
+        [
+         "para",
+         [
+          "text",
+          "b"
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "list",
+    "bullet",
+    "-",
+    [
+     "item",
+     null,
+     [
+      "deflist",
+      [
+       "item",
+       "loose",
+       [
+        "term",
+        [
+         "text",
+         "t"
+        ]
+       ],
+       [
+        "def",
+        [
+         "para",
+         [
+          "text",
+          "a"
+         ],
+         [
+          "soft-break"
+         ],
+         [
+          "text",
+          ": b"
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 44,
+  "start_line": 426,
+  "markdown": "1. t\n\n   ~   a\n\n   u\n   ~   b\n",
+  "deviation": "pandoc, in a list item after a definition, moves a later term out of the item; lim reads it as at the top level",
+  "lim": [
+   [
+    "list",
+    [
+     "ordered",
+     1,
+     "."
+    ],
+    "-",
+    [
+     "item",
+     null,
+     [
+      "deflist",
+      [
+       "item",
+       "loose",
+       [
+        "term",
+        [
+         "text",
+         "t"
+        ]
+       ],
+       [
+        "def",
+        [
+         "para",
+         [
+          "text",
+          "a"
+         ]
+        ]
+       ]
+      ],
+      [
+       "item",
+       "tight",
+       [
+        "term",
+        [
+         "text",
+         "u"
+        ]
+       ],
+       [
+        "def",
+        [
+         "para",
+         [
+          "text",
+          "b"
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "list",
+    [
+     "ordered",
+     1,
+     "."
+    ],
+    "-",
+    [
+     "item",
+     null,
+     [
+      "deflist",
+      [
+       "item",
+       "loose",
+       [
+        "term",
+        [
+         "text",
+         "t"
+        ]
+       ],
+       [
+        "def",
+        [
+         "para",
+         [
+          "text",
+          "a"
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "u"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "b"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 45,
+  "start_line": 442,
   "markdown": "[Brian]{.person role=owner} said [text]{#t .c}.\n",
   "pandoc": [
    [
@@ -1660,8 +2212,8 @@
  },
  {
   "section": "inlines",
-  "example": 40,
-  "start_line": 380,
+  "example": 46,
+  "start_line": 447,
   "markdown": "*a*{.x} word{.y} `code`{.rust}\n",
   "pandoc": [
    [
@@ -1715,8 +2267,8 @@
  },
  {
   "section": "inlines",
-  "example": 41,
-  "start_line": 385,
+  "example": 47,
+  "start_line": 452,
   "markdown": "[link](https://example.com){target=_blank} ![img](i.png){width=50%}\n",
   "pandoc": [
    [
@@ -1764,8 +2316,8 @@
  },
  {
   "section": "inlines",
-  "example": 42,
-  "start_line": 390,
+  "example": 48,
+  "start_line": 457,
   "markdown": "Inline $x^2 + y$ and display $$\\int_0^1 f(x)\\,dx$$, not $5 and $10.\n",
   "pandoc": [
    [
@@ -1797,8 +2349,8 @@
  },
  {
   "section": "inlines",
-  "example": 43,
-  "start_line": 395,
+  "example": 49,
+  "start_line": 462,
   "markdown": "A note[^1]{.aside}.\n\n[^1]: Its text.\n",
   "pandoc": [
    [
@@ -1834,8 +2386,8 @@
  },
  {
   "section": "inlines",
-  "example": 44,
-  "start_line": 402,
+  "example": 50,
+  "start_line": 469,
   "markdown": "[foo]{.a}\n\n[foo]: /url\n",
   "pandoc": [
    [
@@ -1857,8 +2409,8 @@
  },
  {
   "section": "inlines",
-  "example": 45,
-  "start_line": 409,
+  "example": 51,
+  "start_line": 476,
   "markdown": "{.b} c\n",
   "deviation": "pandoc drops attributes with nothing before them; lim keeps the text",
   "lim": [

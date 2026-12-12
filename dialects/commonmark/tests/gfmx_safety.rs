@@ -51,7 +51,7 @@ fn examples() -> Vec<String> {
         let examples: Vec<Example> = serde_json::from_str(json).expect("the examples parse");
         all.extend(examples.into_iter().map(|example| example.markdown));
     }
-    assert_eq!(all.len(), 672 + 30 + 652 + 90 + 45);
+    assert_eq!(all.len(), 672 + 30 + 652 + 90 + 51);
     all
 }
 

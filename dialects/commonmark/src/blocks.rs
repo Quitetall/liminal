@@ -132,6 +132,10 @@ struct Block {
     /// text followed, such as a paragraph of link reference definitions;
     /// it is read as text.
     orphan: bool,
+    /// `gfmx@1`: a definition list that a paragraph of link reference
+    /// definitions followed, so a later term starts a new list, as pandoc
+    /// reads it.
+    sealed: bool,
     /// `gfmx@1`: the block quote is an alert of this type.
     alert: Option<AlertKind>,
 }
@@ -302,6 +306,7 @@ impl<'a> Parser<'a> {
             lazy_space: false,
             attrs: Vec::new(),
             orphan: false,
+            sealed: false,
             alert: None,
         });
         self.blocks.len() - 1
@@ -473,6 +478,7 @@ impl<'a> Parser<'a> {
                 let b = &self.blocks[block];
                 if b.content_start > 0 && b.content[b.content_start..].trim().is_empty() {
                     self.orphan_before(block);
+                    self.seal_before(block);
                     self.unlink(block);
                 }
             }
@@ -1160,7 +1166,7 @@ impl<'a> Parser<'a> {
             .children
             .last()
             .copied()
-            .filter(|&last| self.blocks[last].kind == BKind::DefList);
+            .filter(|&last| self.blocks[last].kind == BKind::DefList && !self.blocks[last].sealed);
         let list = if let Some(list) = previous {
             self.blocks[list].open = true;
             list
@@ -1242,6 +1248,22 @@ impl<'a> Parser<'a> {
         let keep = b.content_start + start;
         b.content.truncate(keep);
         b.attrs.push(attrs);
+    }
+
+    /// `gfmx@1`: the paragraph `block` drops all its text (it held link
+    /// reference definitions): the definition list before it, if any, is
+    /// sealed.
+    fn seal_before(&mut self, block: usize) {
+        if !self.flavor.ext() {
+            return;
+        }
+        let siblings = &self.blocks[self.blocks[block].parent].children;
+        if let Some(at) = siblings.iter().rposition(|&child| child == block)
+            && let Some(&before) = at.checked_sub(1).and_then(|at| siblings.get(at))
+            && self.blocks[before].kind == BKind::DefList
+        {
+            self.blocks[before].sealed = true;
+        }
     }
 
     /// `gfmx@1`: the paragraph `block` drops all its text: the attribute

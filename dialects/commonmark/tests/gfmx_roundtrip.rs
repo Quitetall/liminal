@@ -171,7 +171,7 @@ fn every_superset_case_reads_back_from_its_emitted_text() {
     check_all(
         "gfmx cases",
         &examples(include_str!("data/gfmx-cases.json")),
-        45,
+        51,
     );
 }
 
