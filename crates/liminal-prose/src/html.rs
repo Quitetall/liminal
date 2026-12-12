@@ -66,6 +66,16 @@ fn inline(node: NodeRef<'_>, page: &mut Page<'_>, open: &str, close: &str) {
     page.out.push_str(close);
 }
 
+/// `["title"]` if `node` has a title of its own, which beats an author's
+/// `title` pair; else nothing.
+fn own_title(node: NodeRef<'_>) -> &'static [&'static str] {
+    if node.str_attr("title").is_some_and(|title| !title.is_empty()) {
+        &["title"]
+    } else {
+        &[]
+    }
+}
+
 /// Close the current attribute and, if there is a title, open `title="`.
 fn title(node: NodeRef<'_>, page: &mut Page<'_>) {
     if let Some(title) = node.str_attr("title")
@@ -555,7 +565,7 @@ impl HtmlBackend for ProseHtml {
                 page.out.push_str(&written);
                 title(node, page);
                 page.out.push('"');
-                HtmlAttributes::of(node).write(&mut page.out);
+                HtmlAttributes::of(node).write_except(own_title(node), &mut page.out);
                 page.out.push('>');
                 page.children(node);
                 page.out.push_str("</a>");
@@ -570,7 +580,7 @@ impl HtmlBackend for ProseHtml {
                 page.out.push_str(&written);
                 title(node, page);
                 page.out.push('"');
-                HtmlAttributes::of(node).write(&mut page.out);
+                HtmlAttributes::of(node).write_except(own_title(node), &mut page.out);
                 page.out.push_str(" />");
             }
             HTML_INLINE => raw_html(node, page, false),

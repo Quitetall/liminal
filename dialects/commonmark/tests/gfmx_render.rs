@@ -162,11 +162,45 @@ fn pairs_follow_the_policy() {
     assert_eq!(
         html(
             "[x]{onclick=\"alert(1)\" style=\"color:red\" href=h src=s lang=en dir=rtl \
-             title=\"a&quot;<b>\" width=1 height=2 role=r aria-label=a data-x=1 ONCLICK=2}\n"
+             title=\"a&quot;<b>\" width=1 height=2 role=r aria-label=a data-x=1 ONLOAD=2}\n"
         ),
-        "<p><span data-ONCLICK=\"2\" aria-label=\"a\" data-x=\"1\" dir=\"rtl\" height=\"2\" \
+        "<p><span data-ONLOAD=\"2\" aria-label=\"a\" data-x=\"1\" dir=\"rtl\" height=\"2\" \
          data-href=\"h\" lang=\"en\" data-onclick=\"alert(1)\" role=\"r\" data-src=\"s\" \
          data-style=\"color:red\" title=\"a&quot;&lt;b&gt;\" width=\"1\">x</span></p>\n"
+    );
+}
+
+/// Two pairs written under one HTML name (in any case) give one
+/// attribute: a key written as the name itself beats one that becomes it,
+/// and otherwise the first key wins. A link's or image's own title beats a
+/// `title` pair.
+#[test]
+fn one_attribute_per_name() {
+    assert_eq!(
+        html("# H {x=1 data-x=2}\n"),
+        "<h1 data-x=\"2\">H</h1>\n"
+    );
+    assert_eq!(
+        html("[t]{data-onclick=2 onclick=1}\n"),
+        "<p><span data-onclick=\"2\">t</span></p>\n"
+    );
+    assert_eq!(
+        html("[t]{x=1 X=2 Title=a title=b}\n"),
+        "<p><span Title=\"a\" data-X=\"2\">t</span></p>\n"
+    );
+    assert_eq!(
+        html("[a](x \"T\"){title=Q} ![i](y.png \"T2\"){title=Q2 lang=en}\n"),
+        "<p><a href=\"x\" title=\"T\">a</a> \
+         <img src=\"y.png\" alt=\"i\" title=\"T2\" lang=\"en\" /></p>\n"
+    );
+    assert_eq!(
+        html("[a][r]\n\n[r]: b.md \"T\" {title=Q}\n"),
+        "<p><a href=\"b.md\" title=\"T\">a</a></p>\n"
+    );
+    // With no Markdown title, the pair gives the title.
+    assert_eq!(
+        html("[a](x){title=Q}\n"),
+        "<p><a href=\"x\" title=\"Q\">a</a></p>\n"
     );
 }
 

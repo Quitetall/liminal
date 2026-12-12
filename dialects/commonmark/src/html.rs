@@ -228,7 +228,8 @@ impl Renderer {
                 escape_href(destination, &mut self.out);
                 self.title(title);
                 self.out.push('"');
-                attributes(node).write(&mut self.out);
+                let taken: &[&str] = if title.is_empty() { &[] } else { &["title"] };
+                attributes(node).write_except(taken, &mut self.out);
                 self.out.push('>');
                 self.children(node, false);
                 self.out.push_str("</a>");
@@ -242,7 +243,8 @@ impl Renderer {
                 escape_html(&alt, &mut self.out);
                 self.title(title);
                 self.out.push('"');
-                attributes(node).write(&mut self.out);
+                let taken: &[&str] = if title.is_empty() { &[] } else { &["title"] };
+                attributes(node).write_except(taken, &mut self.out);
                 self.out.push_str(" />");
             }
             Kind::HtmlInline(literal) => {

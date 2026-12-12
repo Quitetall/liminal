@@ -138,7 +138,7 @@ Declared classes (`Schema.classes: [ClassDecl { name, kinds, attributes }]`, che
 
 ## 7. HTML (track C)
 
-- Attribute writer: ` id`, ` class`, then each `attr.K` in key order as `K` or `data-K` (section 0.6), values escaped. No author attributes, no change: gfm bytes stay the same.
+- Attribute writer: ` id`, ` class`, then each `attr.K` in key order as `K` or `data-K` (section 0.6), values escaped. No author attributes, no change: gfm bytes stay the same. One attribute per HTML name (names ignore case): a key written as the name (`data-x`) beats one that becomes it (`x`), else the first key wins; a link's or image's own title beats a `title` pair. pandoc writes both.
 - heading `<h2 id class data-…>`; an explicit id is written on every page and is never slugged; on build pages it takes no slug count. code block: attributes on `<pre>`, language class on `<code>`; an embedded region with attributes is wrapped in `<div …>`. code, link, image, table: added to the element.
 - span `<span>`; a first class `kbd`, `mark` or `dfn` names the element (pandoc's rule). div `<div>` on its own lines. alert `<div class="markdown-alert markdown-alert-note">\n<p class="markdown-alert-title">Note</p>\n…</div>`. definition list `<dl>`, `<dt>…</dt>`, `<dd>\n…\n</dd>`, paragraphs bare when the item is tight. math as section 0.9, TeX escaped.
 - `pieces` writers for `div`, `definition-list` and `alert`, so long ones render in parts. `ProseHtml::ids` returns explicit ids so no slug takes one; `Rendered.duplicate_ids` feeds `lim build`'s report.

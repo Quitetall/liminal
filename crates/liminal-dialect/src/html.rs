@@ -311,6 +311,18 @@ impl<'a> HtmlAttributes<'a> {
 
     /// Append the attributes to `out`, each after a space.
     pub fn write(&self, out: &mut String) {
+        self.write_except(&[], out);
+    }
+
+    /// Append the attributes to `out`, each after a space, leaving out
+    /// pairs written under a name in `taken` (in any case): one the
+    /// element already has, such as a link's own `title`.
+    ///
+    /// Two pairs written under one name (HTML names ignore case) give one
+    /// attribute, since a browser keeps only the first: a key written as
+    /// the name itself (`data-x`) beats one that becomes it (`x`), and
+    /// otherwise the first key in key order wins.
+    pub fn write_except(&self, taken: &[&str], out: &mut String) {
         if let Some(id) = self.id.as_deref().filter(|id| !id.is_empty()) {
             out.push_str(" id=\"");
             escape_html(id, out);
@@ -326,15 +338,41 @@ impl<'a> HtmlAttributes<'a> {
             }
             out.push('"');
         }
-        for (key, value) in &self.pairs {
-            if let Some(name) = attribute_name(key) {
-                out.push(' ');
-                out.push_str(&name);
-                out.push_str("=\"");
-                escape_html(value, out);
-                out.push('"');
+        for (name, value) in self.named_pairs(taken) {
+            out.push(' ');
+            out.push_str(&name);
+            out.push_str("=\"");
+            escape_html(value, out);
+            out.push('"');
+        }
+    }
+
+    /// The pairs [`Self::write_except`] writes, in key order, each with
+    /// the name it is written under.
+    fn named_pairs(&self, taken: &[&str]) -> Vec<(Cow<'a, str>, &'a str)> {
+        let named: Vec<(Cow<'a, str>, &'a str)> = self
+            .pairs
+            .iter()
+            .filter_map(|&(key, value)| Some((attribute_name(key)?, value)))
+            .collect();
+        let mut chosen: BTreeMap<String, usize> = BTreeMap::new();
+        for (at, (name, _)) in named.iter().enumerate() {
+            if taken.iter().any(|taken| taken.eq_ignore_ascii_case(name)) {
+                continue;
+            }
+            let held = chosen.entry(name.to_ascii_lowercase()).or_insert(at);
+            // A key written as its name beats one that became it.
+            if matches!(named[*held].0, Cow::Owned(_)) && matches!(name, Cow::Borrowed(_)) {
+                *held = at;
             }
         }
+        let mut kept: Vec<usize> = chosen.into_values().collect();
+        kept.sort_unstable();
+        let mut named: Vec<Option<(Cow<'a, str>, &'a str)>> =
+            named.into_iter().map(Some).collect();
+        kept.into_iter()
+            .filter_map(|at| named[at].take())
+            .collect()
     }
 }
 
