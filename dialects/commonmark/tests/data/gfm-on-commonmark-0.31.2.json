@@ -1,0 +1,90 @@
+[
+  {
+    "example": 170,
+    "section": "HTML blocks",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;script type=\"text/javascript\">\n// JavaScript example\n\ndocument.getElementById(\"demo\").innerHTML = \"Hello JavaScript!\";\n&lt;/script>\n<p>okay</p>\n"
+  },
+  {
+    "example": 171,
+    "section": "HTML blocks",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;textarea>\n\n*foo*\n\n_bar_\n\n&lt;/textarea>\n"
+  },
+  {
+    "example": 172,
+    "section": "HTML blocks",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n&lt;/style>\n<p>okay</p>\n"
+  },
+  {
+    "example": 173,
+    "section": "HTML blocks",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;style\n  type=\"text/css\">\n\nfoo\n"
+  },
+  {
+    "example": 176,
+    "section": "HTML blocks",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;style>p{color:red;}&lt;/style>\n<p><em>foo</em></p>\n"
+  },
+  {
+    "example": 178,
+    "section": "HTML blocks",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;script>\nfoo\n&lt;/script>1. *bar*\n"
+  },
+  {
+    "example": 602,
+    "section": "Autolinks",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p>&lt;<a href=\"https://foo.bar/baz\">https://foo.bar/baz</a> bim&gt;</p>\n"
+  },
+  {
+    "example": 606,
+    "section": "Autolinks",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p>&lt;<a href=\"mailto:foo+@bar.example.com\">foo+@bar.example.com</a>&gt;</p>\n"
+  },
+  {
+    "example": 608,
+    "section": "Autolinks",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p>&lt; <a href=\"https://foo.bar\">https://foo.bar</a> &gt;</p>\n"
+  },
+  {
+    "example": 611,
+    "section": "Autolinks",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p><a href=\"https://example.com\">https://example.com</a></p>\n"
+  },
+  {
+    "example": 612,
+    "section": "Autolinks",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p><a href=\"mailto:foo@bar.example.com\">foo@bar.example.com</a></p>\n"
+  }
+]

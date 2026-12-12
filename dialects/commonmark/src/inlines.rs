@@ -1,18 +1,35 @@
 //! Inline phase: turn the text of a paragraph or heading into inline nodes
 //! (spec appendix, "Phase 2: inline structure").
+//!
+//! For GFM it also reads strikethrough (`~text~`, `~~text~~`), extended
+//! autolinks (`src/autolink.rs`) and footnote references (`[^label]`), as
+//! cmark-gfm 0.29.0.gfm.14 does. Every GFM branch is behind `gfm`.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::autolink::{self, DomainScan};
+use crate::footnote::{FootnoteMap, footnote_key};
 use crate::scan::{
     decode_entity, is_ascii_punct, is_punct, is_unicode_ws, normalize_label, normalize_uri,
     scan_html_inline, scan_link_destination, scan_link_label, scan_link_title, skip_spnl,
 };
-use crate::{Kind, Node};
+use crate::{Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
 /// Link reference definitions: normalized label → (destination, title).
 pub(crate) type RefMap = HashMap<String, (String, String)>;
+
+/// What the inline phase needs to know of the document around a leaf
+/// block.
+pub(crate) struct Context<'a> {
+    /// The document's link reference definitions.
+    pub(crate) refmap: &'a RefMap,
+    /// The document's footnote definitions (GFM).
+    pub(crate) footnotes: &'a FootnoteMap,
+    /// CommonMark, or GFM with its inline extensions.
+    pub(crate) flavor: Flavor,
+}
 
 /// Maps offsets in a leaf block's inline text back to source offsets.
 pub(crate) struct SourceMap<'a> {
@@ -45,6 +62,10 @@ impl SourceMap<'_> {
 
 const NONE: usize = usize::MAX;
 
+/// The longest run of tildes cmark-gfm reads as one; a longer run is read
+/// in runs of this length. Only runs of one or two strike through.
+const MAX_TILDES: usize = 100;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum IKind {
     Root,
@@ -57,6 +78,14 @@ enum IKind {
     Link,
     Image,
     HtmlInline,
+    /// GFM strikethrough.
+    Strike,
+    /// Source text kept as written: an unknown footnote reference. Its
+    /// text is the subject's bytes from `start` to `end`, taken only when
+    /// the tree is built, so that nested ones are copied once.
+    Raw,
+    /// A GFM footnote reference. Its literal is the definition's label.
+    FootnoteRef,
 }
 
 struct INode {
@@ -101,6 +130,12 @@ struct Parser<'a> {
     top: Option<usize>,
     brackets: Vec<Bracket>,
     refmap: &'a RefMap,
+    footnotes: &'a FootnoteMap,
+    /// GFM's inline extensions are on.
+    gfm: bool,
+    /// The last host name scan of a `www.` autolink, which later `www.`s
+    /// in the same name reuse.
+    domain: Option<DomainScan>,
     /// For each backtick run length, where the last run of that length
     /// starts. Built on first use. An opener at or after that position has
     /// no closer, which keeps code spans linear.
@@ -112,13 +147,14 @@ struct Parser<'a> {
     link_floor: usize,
 }
 
-/// Parse the inline content `subject` of one leaf block. Emphasis, links
-/// and images nested more than [`MAX_NESTING`] deep are read as their
-/// source text, and `deep` records the source offset of the first one.
+/// Parse the inline content `subject` of one leaf block, in the document
+/// `cx` describes. Emphasis, links and images nested more than
+/// [`MAX_NESTING`] deep are read as their source text, and `deep` records
+/// the source offset of the first one.
 pub(crate) fn parse(
     subject: &str,
     map: &SourceMap<'_>,
-    refmap: &RefMap,
+    cx: &Context<'_>,
     deep: &mut Option<usize>,
 ) -> Vec<Node> {
     let mut parser = Parser {
@@ -128,7 +164,10 @@ pub(crate) fn parse(
         delims: Vec::new(),
         top: None,
         brackets: Vec::new(),
-        refmap,
+        refmap: cx.refmap,
+        footnotes: cx.footnotes,
+        gfm: cx.flavor.gfm(),
+        domain: None,
         last_backtick_run: None,
         link_floor: 0,
     };
@@ -137,7 +176,7 @@ pub(crate) fn parse(
         parser.parse_inline();
     }
     parser.process_emphasis(None);
-    parser.build(0, map, 0, deep)
+    parser.build(0, map, 0, false, deep)
 }
 
 impl Parser<'_> {
@@ -234,6 +273,9 @@ impl Parser<'_> {
             b'\\' => self.parse_backslash(),
             b'`' => self.parse_backticks(),
             c @ (b'*' | b'_') => self.handle_delim(c),
+            b'~' if self.gfm => self.handle_delim(b'~'),
+            b'w' if self.gfm => self.parse_www(),
+            b':' if self.gfm => self.parse_url(),
             b'[' => {
                 self.pos += 1;
                 let node = self.push_text(start, start + 1);
@@ -241,7 +283,12 @@ impl Parser<'_> {
                 true
             }
             b'!' => {
-                if self.s.as_bytes().get(start + 1) == Some(&b'[') {
+                let bytes = self.s.as_bytes();
+                // In GFM `![^` opens no image, so its `[^` can open a
+                // footnote reference.
+                if bytes.get(start + 1) == Some(&b'[')
+                    && !(self.gfm && bytes.get(start + 2) == Some(&b'^'))
+                {
                     self.pos += 2;
                     let node = self.push_text(start, start + 2);
                     self.add_bracket(node, start + 1, true);
@@ -263,16 +310,34 @@ impl Parser<'_> {
         }
     }
 
+    /// Whether plain text ends before the byte at `at`, because a
+    /// construct may start there.
+    fn special(&self, at: usize) -> bool {
+        let bytes = self.s.as_bytes();
+        match bytes[at] {
+            b'\n' | b'`' | b'[' | b']' | b'\\' | b'!' | b'<' | b'&' | b'*' | b'_' => true,
+            b'~' => self.gfm,
+            // Only where an extended autolink can start, so that text is
+            // not cut at every `w` and `:`.
+            b'w' => {
+                self.gfm
+                    && bytes[at..].starts_with(b"www.")
+                    && (at == 0
+                        || matches!(
+                            bytes[at - 1],
+                            b' ' | b'\t' | b'\n' | b'\r' | b'*' | b'_' | b'~' | b'('
+                        ))
+            }
+            b':' => self.gfm && bytes[at..].starts_with(b"://"),
+            _ => false,
+        }
+    }
+
     fn parse_string(&mut self) -> bool {
         let bytes = self.s.as_bytes();
         let start = self.pos;
         let mut end = start;
-        while end < bytes.len()
-            && !matches!(
-                bytes[end],
-                b'\n' | b'`' | b'[' | b']' | b'\\' | b'!' | b'<' | b'&' | b'*' | b'_'
-            )
-        {
+        while end < bytes.len() && !self.special(end) {
             end += 1;
         }
         if end == start {
@@ -291,11 +356,17 @@ impl Parser<'_> {
         let mut break_start = start;
         if last != NONE && self.nodes[last].kind == IKind::Text {
             let node = &mut self.nodes[last];
-            if node.literal.ends_with(' ') {
+            // GFM trims tabs too, as cmark-gfm does, from text as the
+            // source has it; a tab written `&#9;` stays.
+            let raw = self.gfm
+                && node.end == start
+                && node.literal.as_bytes() == &self.s.as_bytes()[node.start..node.end];
+            let trimmed: &[char] = if raw { &[' ', '\t'] } else { &[' '] };
+            if node.literal.ends_with(trimmed) {
                 if node.literal.ends_with("  ") {
                     kind = IKind::HardBreak;
                 }
-                let kept = node.literal.trim_end_matches(' ').len();
+                let kept = node.literal.trim_end_matches(trimmed).len();
                 let removed = node.literal.len() - kept;
                 node.literal.truncate(kept);
                 if node.end - node.start >= removed {
@@ -384,9 +455,23 @@ impl Parser<'_> {
     fn handle_delim(&mut self, cc: u8) -> bool {
         let bytes = self.s.as_bytes();
         let start = self.pos;
-        let num = bytes[start..].iter().take_while(|&&c| c == cc).count();
-        let before = self.s[..start].chars().next_back().unwrap_or('\n');
-        let after = self.s[start + num..].chars().next().unwrap_or('\n');
+        // A run of tildes is read 100 at a time, as cmark-gfm reads it.
+        // Counting no further keeps a long run linear.
+        let most = if cc == b'~' { MAX_TILDES } else { usize::MAX };
+        let num = bytes[start..]
+            .iter()
+            .take(most)
+            .take_while(|&&c| c == cc)
+            .count();
+        let (mut before, mut after) = (&self.s[..start], &self.s[start + num..]);
+        if self.gfm && cc != b'~' {
+            // cmark-gfm looks past the strikethrough extension's tildes for
+            // the characters around `*` and `_`.
+            before = before.trim_end_matches('~');
+            after = after.trim_start_matches('~');
+        }
+        let before = before.chars().next_back().unwrap_or('\n');
+        let after = after.chars().next().unwrap_or('\n');
         let after_ws = is_unicode_ws(after);
         let after_punct = is_punct(after);
         let before_ws = is_unicode_ws(before);
@@ -403,7 +488,7 @@ impl Parser<'_> {
         };
         self.pos = start + num;
         let node = self.push_text(start, start + num);
-        if can_open || can_close {
+        if (can_open || can_close) && (cc != b'~' || num <= 2) {
             self.delims.push(Delim {
                 cc,
                 num,
@@ -453,7 +538,7 @@ impl Parser<'_> {
     }
 
     fn process_emphasis(&mut self, stack_bottom: Option<usize>) {
-        let mut openers_bottom = [stack_bottom; 14];
+        let mut openers_bottom = [stack_bottom; 17];
         let mut closer = self.first_above(stack_bottom);
         while let Some(c) = closer {
             if !self.delims[c].can_close {
@@ -463,9 +548,14 @@ impl Parser<'_> {
             let cc = self.delims[c].cc;
             let closer_can_open = self.delims[c].can_open;
             let closer_orig = self.delims[c].orig;
-            let bottom_index = if cc == b'_' { 2 } else { 8 }
-                + if closer_can_open { 3 } else { 0 }
-                + closer_orig % 3;
+            let bottom_index = if cc == b'~' {
+                // cmark-gfm keeps one bottom per tilde run length, whether
+                // the closer can open or not.
+                14 + closer_orig % 3
+            } else {
+                let base = if cc == b'_' { 2 } else { 8 };
+                base + if closer_can_open { 3 } else { 0 } + closer_orig % 3
+            };
             let mut opener = self.delims[c].prev;
             let mut found = None;
             while let Some(o) = opener {
@@ -482,7 +572,11 @@ impl Parser<'_> {
                 }
                 opener = od.prev;
             }
-            if let Some(o) = found {
+            if let Some(o) = found
+                && cc == b'~'
+            {
+                closer = self.insert_strike(o, c);
+            } else if let Some(o) = found {
                 let use_delims = if self.delims[c].num >= 2 && self.delims[o].num >= 2 {
                     2
                 } else {
@@ -547,6 +641,52 @@ impl Parser<'_> {
         }
     }
 
+    /// Strike through what lies between the tilde runs `opener` and
+    /// `closer` if they have the same length, and take both, and every
+    /// delimiter between them, off the stack, as cmark-gfm's
+    /// strikethrough extension does. Returns the delimiter after `closer`.
+    fn insert_strike(&mut self, opener: usize, closer: usize) -> Option<usize> {
+        let after = self.delims[closer].next;
+        if self.delims[opener].num == self.delims[closer].num {
+            let opener_node = self.delims[opener].node;
+            let closer_node = self.delims[closer].node;
+            let strike = self.new_node(
+                IKind::Strike,
+                String::new(),
+                self.nodes[opener_node].start,
+                self.nodes[closer_node].end,
+            );
+            let mut tmp = self.nodes[opener_node].next;
+            while tmp != NONE && tmp != closer_node {
+                let next = self.nodes[tmp].next;
+                self.unlink(tmp);
+                self.append_child(strike, tmp);
+                tmp = next;
+            }
+            self.insert_after(opener_node, strike);
+            self.unlink(opener_node);
+            self.unlink(closer_node);
+        }
+        let mut delim = Some(closer);
+        while let Some(d) = delim
+            && d != opener
+        {
+            delim = self.delims[d].prev;
+            self.remove_delim(d);
+        }
+        self.remove_delim(opener);
+        after
+    }
+
+    /// Take every delimiter above `stack_bottom` off the stack.
+    fn drop_delims(&mut self, stack_bottom: Option<usize>) {
+        while let Some(top) = self.top
+            && Some(top) != stack_bottom
+        {
+            self.remove_delim(top);
+        }
+    }
+
     fn add_bracket(&mut self, node: usize, index: usize, image: bool) {
         if let Some(last) = self.brackets.last_mut() {
             last.bracket_after = true;
@@ -555,6 +695,12 @@ impl Parser<'_> {
         // stack. Lower it, so the new opener is active; every opener below
         // it was below the floor already.
         self.link_floor = self.link_floor.min(self.brackets.len());
+        if self.gfm && !image {
+            // cmark-gfm keeps one flag for all link openers, which a new
+            // one sets back: so `[a [b](/u) [c] d](/v)` is a link holding
+            // a link, and a `[^` before a link can still close.
+            self.link_floor = 0;
+        }
         self.brackets.push(Bracket {
             node,
             prev_delim: self.top,
@@ -626,6 +772,16 @@ impl Parser<'_> {
             }
         }
 
+        if matched.is_none()
+            && self.gfm
+            && !image
+            && bytes.get(opener_index + 1) == Some(&b'^')
+            && close_at > opener_index + 2
+        {
+            self.footnote_reference(opener_node, close_at, bracket_after, prev_delim);
+            return true;
+        }
+
         let Some((destination, title)) = matched else {
             self.brackets.pop();
             self.pos = start;
@@ -654,6 +810,113 @@ impl Parser<'_> {
             self.link_floor = self.brackets.len();
         }
         true
+    }
+
+    /// GFM: `[^label]`, whose `]` at `close_at` matched no link, is a
+    /// footnote reference. It replaces everything from its `[`: a reference
+    /// if the document defines the label, else its source text as written,
+    /// which is what cmark-gfm leaves of an unknown reference (no emphasis,
+    /// code or links inside it). Delimiters inside it close nothing outside.
+    fn footnote_reference(
+        &mut self,
+        opener_node: usize,
+        close_at: usize,
+        bracket_after: bool,
+        prev_delim: Option<usize>,
+    ) {
+        let start = self.nodes[opener_node].start;
+        let end = close_at + 1;
+        // If a bracket opened after this one, a `]` closed it before this
+        // one, and no definition's label holds a `]`. Skipping the lookup
+        // keeps nested `[^` linear.
+        let label = if bracket_after {
+            None
+        } else {
+            // The block phase reads a definition's NUL as U+FFFD, and so
+            // does cmark-gfm on both sides.
+            footnote_key(&without_nul(&self.s[start + 2..close_at]))
+                .and_then(|key| self.footnotes.get(&key))
+                .cloned()
+        };
+        self.drop_delims(prev_delim);
+        let mut tmp = opener_node;
+        while tmp != NONE {
+            let next = self.nodes[tmp].next;
+            self.unlink(tmp);
+            tmp = next;
+        }
+        match label {
+            Some(label) => self.push(IKind::FootnoteRef, label, start, end),
+            None => self.push(IKind::Raw, String::new(), start, end),
+        };
+        self.brackets.pop();
+        self.pos = end;
+    }
+
+    /// GFM: a `www.` autolink here, unless a bracket is open.
+    fn parse_www(&mut self) -> bool {
+        if !self.brackets.is_empty() {
+            return false;
+        }
+        let start = self.pos;
+        let Some(end) = autolink::www(self.s, start, &mut self.domain) else {
+            return false;
+        };
+        let destination = format!("http://{}", &self.s[start..end]);
+        self.push_autolink(start..end, &destination);
+        true
+    }
+
+    /// GFM: an `http://`, `https://` or `ftp://` autolink whose `:` is
+    /// here, unless a bracket is open. Its scheme was read as text, which
+    /// gives those letters back, as cmark-gfm does.
+    fn parse_url(&mut self) -> bool {
+        if !self.brackets.is_empty() {
+            return false;
+        }
+        let colon = self.pos;
+        let Some(link) = autolink::url(self.s, colon) else {
+            return false;
+        };
+        self.unput(colon - link.start);
+        let destination = self.s[link.clone()].to_owned();
+        self.push_autolink(link, &destination);
+        true
+    }
+
+    /// Append an extended autolink: a link to `destination` whose text is
+    /// the subject's `range`.
+    fn push_autolink(&mut self, range: Range<usize>, destination: &str) {
+        let text = self.new_node(
+            IKind::Text,
+            self.s[range.clone()].to_owned(),
+            range.start,
+            range.end,
+        );
+        let link = self.push(IKind::Link, String::new(), range.start, range.end);
+        // cmark-gfm reads U+FFFD where the subject has NUL.
+        self.nodes[link].destination = normalize_uri(&destination.replace('\0', "\u{fffd}"));
+        self.append_child(link, text);
+        self.pos = range.end;
+    }
+
+    /// Take the last `n` bytes off the text at the end of the root, as
+    /// cmark-gfm's `cmark_node_unput` does. They are ASCII letters read as
+    /// plain text, so each text node's range shrinks with its literal.
+    fn unput(&mut self, mut n: usize) {
+        let mut at = self.nodes[0].last;
+        while n > 0 && at != NONE && self.nodes[at].kind == IKind::Text {
+            let node = &mut self.nodes[at];
+            let keep = node.literal.len().saturating_sub(n);
+            if !node.literal.is_char_boundary(keep) {
+                break;
+            }
+            let taken = node.literal.len() - keep;
+            n -= taken;
+            node.end = node.end.saturating_sub(taken).max(node.start);
+            node.literal.truncate(keep);
+            at = node.prev;
+        }
     }
 
     fn parse_autolink(&mut self) -> bool {
@@ -704,15 +967,22 @@ impl Parser<'_> {
     /// Convert the children of `parent`, which is nested `depth` deep, into
     /// public nodes, merging runs of adjacent text. Emphasis, links and
     /// images that would nest deeper than [`MAX_NESTING`] become their
-    /// source text.
+    /// source text. For GFM, email addresses in merged text outside links
+    /// become links, as cmark-gfm finds them after merging text.
     fn build(
         &self,
         parent: usize,
         map: &SourceMap<'_>,
         depth: usize,
+        in_link: bool,
         deep: &mut Option<usize>,
     ) -> Vec<Node> {
         let mut out: Vec<Node> = Vec::new();
+        // Where each run of merged text came from, for the email pass.
+        let mut runs = Runs {
+            on: self.gfm && !in_link && depth < MAX_NESTING,
+            list: Vec::new(),
+        };
         let mut at = self.nodes[parent].first;
         while at != NONE {
             let index = at;
@@ -720,62 +990,39 @@ impl Parser<'_> {
             at = node.next;
             let nests = matches!(
                 node.kind,
-                IKind::Emph | IKind::Strong | IKind::Link | IKind::Image
+                IKind::Emph | IKind::Strong | IKind::Strike | IKind::Link | IKind::Image
             );
             if nests && depth >= MAX_NESTING {
                 // The node's range covers its delimiters or brackets.
                 let (start, end) = (node.start, node.end);
                 let source = map.range(start, end);
                 deep.get_or_insert(source.start);
-                let text = self.s[start..end].replace('\0', "\u{fffd}");
-                match out.last_mut() {
-                    Some(Node {
-                        kind: Kind::Text(previous),
-                        span: previous_span,
-                        ..
-                    }) => {
-                        previous.push_str(&text);
-                        previous_span.end = source.end.max(previous_span.end);
-                    }
-                    _ => out.push(Node {
-                        kind: Kind::Text(text),
-                        span: source,
-                        children: Vec::new(),
-                    }),
-                }
+                runs.add(&mut out, &self.s[start..end], start..end, true, source);
                 continue;
             }
             let span = map.range(node.start, node.end);
-            let literal = || {
-                if node.literal.contains('\0') {
-                    node.literal.replace('\0', "\u{fffd}")
-                } else {
-                    node.literal.clone()
-                }
-            };
             let kind = match node.kind {
                 IKind::Root => continue,
                 IKind::Text => {
                     if node.literal.is_empty() {
                         continue;
                     }
-                    if let Some(Node {
-                        kind: Kind::Text(previous),
-                        span: previous_span,
-                        ..
-                    }) = out.last_mut()
-                    {
-                        previous.push_str(&literal());
-                        previous_span.end = span.end.max(previous_span.end);
-                        continue;
-                    }
-                    Kind::Text(literal())
+                    let range = node.start..node.end;
+                    let exact = runs.on && node.literal == self.s[range.clone()];
+                    runs.add(&mut out, &node.literal, range, exact, span);
+                    continue;
+                }
+                IKind::Raw => {
+                    let range = node.start..node.end;
+                    runs.add(&mut out, &self.s[range.clone()], range, true, span);
+                    continue;
                 }
                 IKind::SoftBreak => Kind::SoftBreak,
                 IKind::HardBreak => Kind::HardBreak,
-                IKind::Code => Kind::Code(literal()),
+                IKind::Code => Kind::Code(without_nul(&node.literal)),
                 IKind::Emph => Kind::Emph,
                 IKind::Strong => Kind::Strong,
+                IKind::Strike => Kind::Strike,
                 IKind::Link => Kind::Link {
                     destination: node.destination.clone(),
                     title: node.title.clone(),
@@ -784,15 +1031,205 @@ impl Parser<'_> {
                     destination: node.destination.clone(),
                     title: node.title.clone(),
                 },
-                IKind::HtmlInline => Kind::HtmlInline(literal()),
+                IKind::HtmlInline => Kind::HtmlInline(without_nul(&node.literal)),
+                // Track `blocks` numbers references once the whole document
+                // is read (`footnote::collect`).
+                IKind::FootnoteRef => Kind::FootnoteReference {
+                    label: without_nul(&node.literal),
+                    number: 0,
+                    occurrence: 0,
+                },
             };
+            let in_link = in_link || node.kind == IKind::Link;
             out.push(Node {
                 kind,
                 span,
-                children: self.build(index, map, depth + 1, deep),
+                children: self.build(index, map, depth + 1, in_link, deep),
             });
         }
+        // Each run holding an address is split, in one pass over `out`.
+        let split: Vec<(usize, Vec<Node>)> = runs
+            .list
+            .iter()
+            .filter_map(|(index, pieces)| Some((*index, link_emails(&out[*index], pieces, map)?)))
+            .collect();
+        if !split.is_empty() {
+            let mut split = split.into_iter().peekable();
+            let mut rebuilt = Vec::with_capacity(out.len());
+            for (index, node) in out.into_iter().enumerate() {
+                match split.next_if(|(at, _)| *at == index) {
+                    Some((_, nodes)) => rebuilt.extend(nodes),
+                    None => rebuilt.push(node),
+                }
+            }
+            out = rebuilt;
+        }
+        // NUL reads as U+FFFD (spec §2.3), once the email pass is done
+        // with the text as the source has it.
+        for node in &mut out {
+            if let Kind::Text(text) = &mut node.kind
+                && text.contains('\0')
+            {
+                *text = text.replace('\0', "\u{fffd}");
+            }
+        }
         out
+    }
+}
+
+/// `text` with NUL read as U+FFFD (spec §2.3).
+fn without_nul(text: &str) -> String {
+    if text.contains('\0') {
+        text.replace('\0', "\u{fffd}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// Part of a run of merged text, and where it came from.
+struct Piece {
+    /// Its offset in the merged text.
+    at: usize,
+    /// Its length there.
+    len: usize,
+    /// The subject range it was read from.
+    sub: Range<usize>,
+    /// It is that range's bytes as they are (not an escape or a character
+    /// reference), so offsets inside it map to the source one to one.
+    exact: bool,
+}
+
+/// The runs of merged text among one node's children: for each, its
+/// index among them and its pieces. Kept only when `on`, for GFM's email
+/// pass.
+struct Runs {
+    on: bool,
+    list: Vec<(usize, Vec<Piece>)>,
+}
+
+impl Runs {
+    /// Add `text`, read from the subject's `sub`, to `out`, merged into the
+    /// text before it if there is some.
+    fn add(
+        &mut self,
+        out: &mut Vec<Node>,
+        text: &str,
+        sub: Range<usize>,
+        exact: bool,
+        span: Range<usize>,
+    ) {
+        if let Some(Node {
+            kind: Kind::Text(previous),
+            span: previous_span,
+            ..
+        }) = out.last_mut()
+        {
+            if self.on
+                && let Some((_, pieces)) = self.list.last_mut()
+            {
+                pieces.push(Piece {
+                    at: previous.len(),
+                    len: text.len(),
+                    sub,
+                    exact,
+                });
+            }
+            previous.push_str(text);
+            previous_span.end = span.end.max(previous_span.end);
+            return;
+        }
+        if self.on {
+            let piece = Piece {
+                at: 0,
+                len: text.len(),
+                sub,
+                exact,
+            };
+            self.list.push((out.len(), vec![piece]));
+        }
+        out.push(Node {
+            kind: Kind::Text(text.to_owned()),
+            span,
+            children: Vec::new(),
+        });
+    }
+}
+
+/// The text node `run`, made of `pieces`, split around the email
+/// addresses in it, each made a link; `None` if it has none.
+fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<Node>> {
+    let Kind::Text(text) = &run.kind else {
+        return None;
+    };
+    let found = autolink::emails(text.as_bytes());
+    if found.is_empty() {
+        return None;
+    }
+    let span = run.span.clone();
+    let mut nodes = Vec::new();
+    let (mut done, mut done_source) = (0, span.start);
+    for (range, mailto) in found {
+        let start = source_at(pieces, map, range.start, false).clamp(done_source, span.end);
+        let end = source_at(pieces, map, range.end, true).clamp(start, span.end);
+        if range.start > done {
+            nodes.push(Node {
+                kind: Kind::Text(text[done..range.start].to_owned()),
+                span: done_source..start,
+                children: Vec::new(),
+            });
+        }
+        let email = &text[range.clone()];
+        let destination = if mailto {
+            normalize_uri(&format!("mailto:{email}"))
+        } else {
+            normalize_uri(email)
+        };
+        nodes.push(Node {
+            kind: Kind::Link {
+                destination,
+                title: String::new(),
+            },
+            span: start..end,
+            children: vec![Node {
+                kind: Kind::Text(email.to_owned()),
+                span: start..end,
+                children: Vec::new(),
+            }],
+        });
+        done = range.end;
+        done_source = end;
+    }
+    if done < text.len() {
+        nodes.push(Node {
+            kind: Kind::Text(text[done..].to_owned()),
+            span: done_source..span.end,
+            children: Vec::new(),
+        });
+    }
+    Some(nodes)
+}
+
+/// The source offset of offset `at` in a run of merged text made of
+/// `pieces`: where the character at `at` starts, or with `end`, where the
+/// one before it ends. Inside a piece that is not its source as written
+/// (an escape or a character reference), it snaps to the piece's start, or
+/// with `end` its end.
+fn source_at(pieces: &[Piece], map: &SourceMap<'_>, at: usize, end: bool) -> usize {
+    let index = if end {
+        pieces.partition_point(|p| p.at + p.len < at)
+    } else {
+        pieces.partition_point(|p| p.at + p.len <= at)
+    };
+    let Some(piece) = pieces.get(index).or(pieces.last()) else {
+        return 0;
+    };
+    let offset = at.clamp(piece.at, piece.at + piece.len) - piece.at;
+    match (piece.exact, end) {
+        (true, false) => map.at(piece.sub.start + offset),
+        (true, true) if offset > 0 => map.at(piece.sub.start + offset - 1) + 1,
+        (true, true) => map.at(piece.sub.start),
+        (false, false) => map.range(piece.sub.start, piece.sub.end).start,
+        (false, true) => map.range(piece.sub.start, piece.sub.end).end,
     }
 }
 
@@ -845,4 +1282,118 @@ fn scan_email_autolink(b: &[u8], pos: usize) -> Option<usize> {
         }
     }
     (b.get(i) == Some(&b'>')).then_some(i + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Footnote references against a hand-filled [`FootnoteMap`], as the
+    //! block phase fills it from the document's definitions.
+
+    use super::*;
+    use crate::outline;
+
+    /// The inline outline of `subject` read as GFM in a document that
+    /// defines `labels`.
+    fn read(subject: &str, labels: &[&str]) -> String {
+        let footnotes: FootnoteMap = labels
+            .iter()
+            .filter_map(|label| Some((footnote_key(label)?, (*label).to_owned())))
+            .collect();
+        let cx = Context {
+            refmap: &RefMap::new(),
+            footnotes: &footnotes,
+            flavor: Flavor::Gfm,
+        };
+        let map = SourceMap {
+            segs: &[(0, 0)],
+            base: 0,
+        };
+        let nodes = parse(subject, &map, &cx, &mut None);
+        let document = Node {
+            kind: Kind::Paragraph,
+            span: 0..subject.len(),
+            children: nodes,
+        };
+        outline(&document)
+    }
+
+    #[test]
+    fn a_defined_label_is_a_reference() {
+        assert_eq!(
+            read("x[^Note] y", &["note"]),
+            "paragraph 0..10\n  text 0..1 \"x\"\n  \
+             footnote-reference 1..8 label=\"note\" number=0 occurrence=0\n  text 8..10 \" y\"\n"
+        );
+        // The label is matched as written: escapes and character
+        // references are not read.
+        assert!(read("[^a&amp;]", &["a&amp;"]).contains("footnote-reference"));
+        assert!(!read("[^a&]", &["a&amp;"]).contains("footnote-reference"));
+        assert!(read("[^*a*]", &["*a*"]).contains("label=\"*a*\""));
+    }
+
+    #[test]
+    fn an_unknown_label_stays_source_text() {
+        assert_eq!(
+            read("a [^*b*] c", &["x"]),
+            "paragraph 0..10\n  text 0..10 \"a [^*b*] c\"\n"
+        );
+        // Delimiters inside close nothing outside, as in cmark-gfm.
+        assert_eq!(
+            read("*x [^a*] y*", &[]),
+            "paragraph 0..11\n  emph 0..11\n    text 1..10 \"x [^a*] y\"\n"
+        );
+        // Line breaks inside stay as written.
+        assert_eq!(
+            read("[^a  \nb] c", &[]),
+            "paragraph 0..10\n  text 0..10 \"[^a  \\nb] c\"\n"
+        );
+    }
+
+    #[test]
+    fn a_link_comes_before_a_reference() {
+        assert!(read("[^a](/u)", &["a"]).contains("link 0..8"));
+        assert_eq!(
+            read("[^a][^a]", &["a"])
+                .matches("footnote-reference")
+                .count(),
+            2
+        );
+        let read = read("[^a][]", &["a"]);
+        assert!(read.contains("footnote-reference 0..4"), "{read}");
+        assert!(read.contains("text 4..6 \"[]\""), "{read}");
+    }
+
+    #[test]
+    fn what_is_not_a_reference() {
+        for subject in ["[^]", "[\\^a]", "[&#94;a]", "[ ^a]"] {
+            assert!(
+                !read(subject, &["a", ""]).contains("footnote-reference"),
+                "{subject}"
+            );
+        }
+        // `![^` opens no image in GFM: the `!` stays, and `[^a]` refers.
+        assert_eq!(
+            read("![^a]", &["a"]),
+            "paragraph 0..5\n  text 0..1 \"!\"\n  \
+             footnote-reference 1..5 label=\"a\" number=0 occurrence=0\n"
+        );
+        // Inside link text a reference refers, and leaves the link open.
+        assert!(read("[x [^a]](/u)", &["a"]).contains("link 0..12"));
+    }
+
+    #[test]
+    fn nested_references_are_read_once() {
+        let depth = 20_000;
+        let subject = format!("{}a{}", "[^".repeat(depth), "]".repeat(depth));
+        let outline = read(&subject, &["a"]);
+        // The innermost is a reference; each one around it holds a `]`
+        // and stays text.
+        assert_eq!(outline.matches("footnote-reference").count(), 0);
+        assert!(outline.starts_with("paragraph 0..60001\n  text 0..60001 "));
+        let subject = "[^[^a]]";
+        assert_eq!(
+            read(subject, &["a"]),
+            "paragraph 0..7\n  text 0..7 \"[^[^a]]\"\n"
+        );
+    }
 }

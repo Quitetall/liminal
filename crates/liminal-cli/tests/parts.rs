@@ -92,6 +92,41 @@ fn the_commonmark_examples_render_the_same_in_parts() {
     html_is_the_same_in_parts(dialect("commonmark"), &all);
 }
 
+/// Every example of the GFM spec and of cmark-gfm's extension tests, read
+/// as gfm, alone and all together, and a long table and many footnotes,
+/// which are written from pieces.
+#[test]
+fn the_gfm_examples_render_the_same_in_parts() {
+    let mut all = String::new();
+    for file in ["gfm-spec-0.29.json", "gfm-extensions-0.29.json"] {
+        let examples: serde_json::Value =
+            serde_json::from_str(&read(&format!("dialects/commonmark/tests/data/{file}"))).unwrap();
+        for example in examples.as_array().unwrap() {
+            let markdown = example["markdown"].as_str().unwrap();
+            html_is_the_same_in_parts(dialect("gfm"), markdown);
+            all.push_str(markdown);
+            all.push_str("\n\n");
+        }
+    }
+    html_is_the_same_in_parts(dialect("gfm"), &all);
+    let mut long = String::from("---\ntitle: Long\n---\n# Long\n\n| n | *n* | n |\n|:-|:-:|-:|\n");
+    for n in 0..300 {
+        let _ = writeln!(long, "| {n} | *{n}*{} |", " | x".repeat(n % 4));
+    }
+    long.push_str("\nText");
+    for n in 0..300 {
+        let _ = write!(long, " a[^{n}] b[^{}]", n / 2);
+    }
+    long.push_str("\n\n");
+    for n in 0..300 {
+        let _ = write!(long, "[^{n}]: Note {n}.\n\n");
+        if n % 3 == 0 {
+            let _ = write!(long, "    > quoted {n}\n\n");
+        }
+    }
+    html_is_the_same_in_parts(dialect("gfm"), &long);
+}
+
 #[test]
 fn the_example_files_are_the_same_in_parts() {
     for path in [

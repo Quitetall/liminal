@@ -195,7 +195,7 @@ fn a_target_without_an_emitter_is_a_clear_error() {
 fn losses_are_listed_with_line_and_column_and_refuse_the_conversion() {
     let path = example("commonmark/hello.md");
     let refused = words(&path, false);
-    assert_eq!(refused.from, "commonmark@0.31.2");
+    assert_eq!(refused.from, "gfm@0.29");
     assert_eq!(refused.to, "words@1");
     assert!(refused.refused);
     assert!(refused.diagnostics.is_empty(), "{:?}", refused.diagnostics);

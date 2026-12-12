@@ -31,6 +31,7 @@ liminal-id.workspace = true
 liminal-jurisdiction.workspace = true
 liminal-org.workspace = true
 liminal-plaintext.workspace = true
+liminal-prose.workspace = true
 liminal-revision.workspace = true
 liminal-source.workspace = true
 serde_json.workspace = true

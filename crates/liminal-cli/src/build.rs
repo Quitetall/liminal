@@ -9,8 +9,11 @@
 //!    holding the marker of an earlier build are skipped. Symbolic links
 //!    inside the directory are not followed.
 //! 2. A UTF-8 file is a page, read by the dialect that claims its extension
-//!    or else by the fallback dialect. Any other file is an asset, copied as
-//!    it is, with a note when a dialect claims its extension.
+//!    or else by the fallback dialect; Markdown (`.md`, `.markdown`) is read
+//!    as GitHub Flavored Markdown or, with [`Markdown::CommonMark`], as
+//!    strict CommonMark.
+//!    Any other file is an asset, copied as it is, with a note when a
+//!    dialect claims its extension.
 //! 3. Every page is lowered and resolved against the basis of its own
 //!    source, and the per-page graphs are merged at the workspace basis of
 //!    every source. A shared node, such as a chess position, is one node
@@ -21,8 +24,12 @@
 //! 5. Each page is rendered with its links pointing at the target pages'
 //!    `.html` (percent-encoded), with backlinks and the shared nodes it has
 //!    in common with other pages (at most 20 pages per node; the index has
-//!    them all). `index.html` lists every page and every
-//!    node shared across files, and `graph.json` holds the merged graph.
+//!    them all). Headings get ids as GitHub gives them (see
+//!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. A
+//!    page's title is the `title` of its front matter, or else the text of
+//!    its first heading, or else its path. `index.html` lists every page
+//!    and every node shared across files, and `graph.json` holds the merged
+//!    graph.
 //!
 //! The output depends only on the directory's relative paths and contents:
 //! no time stamps, and no ordering that depends on hashing.
@@ -37,7 +44,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::workspace::{self, DebugSourceV2, MergeConflict};
 use liminal_cir::{DerivedGraph, SourceProvenance};
-use liminal_dialect::html::{Links, encode_path, escape_html, page_path, render_document};
+use liminal_dialect::html::{Links, Page, encode_path, escape_html, page_path, render_into};
 use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, NodeId, PathId, SourceId};
@@ -51,6 +58,16 @@ const MARKER: &str = ".liminal-site";
 const MARKER_TEXT: &str = "This directory was written by lim build. \
 Every build replaces its contents.\n";
 
+/// Which Markdown `lim build` reads `.md` and `.markdown` files as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Markdown {
+    /// `gfm@0.29`, GitHub Flavored Markdown, which claims those extensions.
+    #[default]
+    Gfm,
+    /// `commonmark@0.31.2`, strict CommonMark.
+    CommonMark,
+}
+
 /// What `lim build` reads and where it writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildOptions {
@@ -60,6 +77,8 @@ pub struct BuildOptions {
     pub out: Utf8PathBuf,
     /// A receipts file from an effect runner, whose results are recorded.
     pub receipts: Option<Utf8PathBuf>,
+    /// The Markdown that Markdown files are read as.
+    pub markdown: Markdown,
 }
 
 /// The result of building a site.
@@ -961,10 +980,15 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
         match String::from_utf8(bytes) {
             Ok(text) => {
-                let Some((dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name)
+                let Some((mut dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name)
                 else {
                     bail!("no dialect reads {}", file.path);
                 };
+                if options.markdown == Markdown::CommonMark
+                    && dialect.id() == liminal_commonmark::Gfm.id()
+                {
+                    dialect = &liminal_commonmark::CommonMark;
+                }
                 if fell_back {
                     diagnostics.push(format!(
                         "{}: no dialect claims this file; read as {}",
@@ -1088,9 +1112,10 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let view = GraphView::new(&graph).context("view the merged graph")?;
     let mut pages = BTreeMap::new();
     for source in &sources {
-        let title = view
-            .document_at(&source.name)
-            .and_then(first_heading)
+        let document = view.document_at(&source.name);
+        let title = document
+            .and_then(liminal_prose::front_matter_title)
+            .or_else(|| document.and_then(first_heading))
             .unwrap_or_else(|| source.name.clone());
         pages.insert(
             source.name.clone(),
@@ -1113,7 +1138,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         let Some(document) = view.document_at(&source.name) else {
             bail!("{}: no document in the merged graph", source.name);
         };
-        let body = render_document(&registry, document, Links::Site { page: &source.page }).html;
+        let mut page = Page::new(&registry, Links::Site { page: &source.page }).with_heading_ids();
+        render_into(document, &mut page);
+        let body = page.finish().html;
         let mut html = String::new();
         frame_start(&mut html, &source.page, &info.title);
         html.push_str(&body);

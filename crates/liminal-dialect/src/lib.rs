@@ -20,6 +20,7 @@ pub mod html;
 pub mod limits;
 pub mod pipeline;
 pub mod schema;
+pub mod unicode;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
