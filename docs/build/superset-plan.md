@@ -150,7 +150,7 @@ Declared classes (`Schema.classes: [ClassDecl { name, kinds, attributes }]`, che
 - `attrs::write` (done) writes `#id`/`.c` bare when they read back, else `id="…"`/`class="…"`; values always quoted with `&amp; &quot; &#10; &#13;`.
 - Text needs no new escaping: every ASCII punctuation is already escaped. The trap is a code info string ending in `{…}`, which pandoc reads as attributes whatever is escaped: reported as loss.
 - Every paragraph, heading and cell is read back with the gfmx parser, comparing inline trees.
-- Until D lands, `GFMX_EMITTER` writes as gfm under its own coverage, so every new kind and author attribute is reported lost; every other emitter reports them through coverage. `crates/liminal-cli/tests/superset.rs` checks this for every emitter `lim` has, on a graph lowered from a hand-built tree.
+- Landed: the round trip holds on all five data files and the proptests with no loss; gfm to gfmx is lossless on all 1,354 examples; gfmx to gfm is lossless on 29 and to CommonMark on 22 of the 135 superset examples (pinned in `tests/gfmx_convert.rs`). `tests/gfmx_safety.rs` holds the laws: no live disallowed tag, no `liminal.*` attribute and no event handler through any conversion. `crates/liminal-cli/tests/superset.rs` checks every emitter `lim` has: gfmx loses nothing, every other reports each new kind and author attribute.
 
 ## 9. CLI
 
