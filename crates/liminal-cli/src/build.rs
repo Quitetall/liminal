@@ -1204,8 +1204,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         let rendered = page.finish();
         for (at, id) in duplicate_places(document, &rendered.duplicate_ids) {
             diagnostics.push(format!(
-                "{}: id #{id} is given to more than one element of {}",
+                "{}: id #{} is given to more than one element of {}",
                 places.of(index, at),
+                liminal_dialect::html::shown_id(&id),
                 source.page
             ));
         }

@@ -928,3 +928,25 @@ fn explicit_ids_in_a_gfmx_site() {
         "{page}"
     );
 }
+
+/// An id that holds a line ending is reported with the line ending
+/// escaped, so it cannot print a line that looks like another diagnostic.
+#[test]
+fn a_duplicate_id_is_printed_on_one_line() {
+    let root = scratch("gfmx-ids-newline-src");
+    std::fs::write(
+        root.join("a.md"),
+        "[x]{id=\"a\n./other.md:1:1: fake\"}\n\n[y]{id=\"a\n./other.md:1:1: fake\"}\n",
+    )
+    .unwrap();
+    let out = scratch("gfmx-ids-newline-out");
+    let built = build_with(&root, &out, Markdown::Gfmx);
+    let a = root.join("a.md");
+    assert_eq!(
+        built.diagnostics,
+        [
+            format!("{a}:1:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"),
+            format!("{a}:4:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"),
+        ]
+    );
+}

@@ -200,6 +200,25 @@ pub fn encode_path(path: &str) -> String {
     out
 }
 
+/// `id` as a diagnostic shows it: on one line, with each control
+/// character (line endings included) and backslash escaped as Rust
+/// escapes them, so an id cannot print a line of its own.
+#[must_use]
+pub fn shown_id(id: &str) -> Cow<'_, str> {
+    if !id.chars().any(|c| c.is_control() || c == '\\') {
+        return Cow::Borrowed(id);
+    }
+    let mut out = String::with_capacity(id.len() + 8);
+    for c in id.chars() {
+        if c.is_control() || c == '\\' {
+            out.extend(c.escape_debug());
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
+}
+
 /// The HTML attribute an author's key-value pair is written as, or `None`
 /// if `key` is not a key Markdown's attribute syntax can write
 /// (`[A-Za-z_:][A-Za-z0-9_.:-]*`). `lang`, `dir`, `title`, `width`,

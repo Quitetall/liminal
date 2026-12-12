@@ -455,7 +455,10 @@ fn duplicate_ids(ids: &[(usize, String)]) -> Vec<Diagnostic> {
         .filter(|(_, id)| count[id.as_str()] > 1)
         .map(|(at, id)| Diagnostic {
             range: *at..*at,
-            message: format!("id #{id} is given to more than one element"),
+            message: format!(
+                "id #{} is given to more than one element",
+                crate::html::shown_id(id)
+            ),
         })
         .collect();
     found.sort_by_key(|diagnostic| diagnostic.range.start);
