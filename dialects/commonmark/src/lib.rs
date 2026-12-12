@@ -25,9 +25,21 @@
 //! branch of the parser is behind the GFM flavor, so CommonMark reads as
 //! it always has. The bar for GFM is the vendored GFM spec and extension
 //! examples (`tests/gfm_spec.rs`); `docs/build/gfm-plan.md` is the plan.
+//!
+//! It also reads `gfmx@1` ([`Gfmx`], [`parse_gfmx`]), the Markdown
+//! superset: GFM with pandoc's attributes (`{#id .class key=value}`),
+//! fenced divs, bracketed spans, definition lists, TeX math and GitHub
+//! alerts. Every GFM rule applies to it, and every new rule sits behind its
+//! own flavor, so a document that uses none of the new syntax reads as GFM
+//! reads it (`tests/gfmx_spec.rs`). `docs/build/superset-plan.md` is the
+//! plan.
 
+mod alert;
+mod attrs;
 mod autolink;
 mod blocks;
+mod deflist;
+mod div;
 mod emit;
 mod entities;
 mod footnote;
@@ -35,29 +47,39 @@ mod front_matter;
 mod html;
 mod inlines;
 mod lower;
+mod math;
 mod scan;
 mod table;
 
 use std::ops::Range;
 
-pub use emit::{CommonMarkEmitter, EMITTER, GFM_EMITTER, GfmEmitter};
+pub use attrs::Attributes;
+pub use emit::{CommonMarkEmitter, EMITTER, GFM_EMITTER, GFMX_EMITTER, GfmEmitter, GfmxEmitter};
 pub use html::{to_html, to_html_gfm};
 pub use lower::{lower, lower_gfm, lower_with};
 
-/// Which Markdown the parser reads: CommonMark, or GFM, which is
-/// CommonMark with the GFM extensions on.
+/// Which Markdown the parser reads: CommonMark; GFM, which is CommonMark
+/// with the GFM extensions on; or the superset, which is GFM with more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Flavor {
     /// `commonmark@0.31.2`.
     CommonMark,
     /// `gfm@0.29`.
     Gfm,
+    /// `gfmx@1`: GFM with the superset's extensions.
+    Gfmx,
 }
 
 impl Flavor {
-    /// Whether the GFM extensions are on.
+    /// Whether the GFM extensions are on. They are for the superset too.
     pub(crate) fn gfm(self) -> bool {
-        self == Flavor::Gfm
+        matches!(self, Flavor::Gfm | Flavor::Gfmx)
+    }
+
+    /// Whether the superset's extensions are on. Every rule that is not
+    /// GFM's starts with this check.
+    pub(crate) fn ext(self) -> bool {
+        self == Flavor::Gfmx
     }
 }
 
@@ -70,6 +92,23 @@ pub struct Node {
     pub span: Range<usize>,
     /// Ordered children.
     pub children: Vec<Node>,
+    /// The attributes the author wrote on the node, `{#id .class
+    /// key=value}`. Only `gfmx@1` reads them; CommonMark and GFM trees
+    /// never have any.
+    pub attrs: Option<Box<Attributes>>,
+}
+
+impl Node {
+    /// A node without attributes.
+    #[must_use]
+    pub fn new(kind: Kind, span: Range<usize>, children: Vec<Node>) -> Self {
+        Self {
+            kind,
+            span,
+            children,
+            attrs: None,
+        }
+    }
 }
 
 /// The kind of a [`Node`]. Block kinds come first, then inline kinds.
@@ -160,6 +199,31 @@ pub enum Kind {
     /// start of the document and the next `---` or `...` line, each line
     /// with its line ending. Always the document's first child.
     FrontMatter(String),
+    /// A `gfmx@1` fenced div (`::: name` … `:::`), or the div that an
+    /// attribute line puts around a block that cannot carry attributes
+    /// itself, such as a paragraph or a list. Its children are blocks; its
+    /// attributes are the node's [`Node::attrs`].
+    Div,
+    /// A `gfmx@1` GitHub alert: a block quote whose first line is
+    /// `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
+    /// `[!CAUTION]`. Its children are the quote's blocks after that line;
+    /// the title ("Note") is not stored.
+    Alert(AlertKind),
+    /// A `gfmx@1` definition list. Its children are
+    /// [`Kind::DefinitionItem`]s.
+    DefinitionList,
+    /// One term of a [`Kind::DefinitionList`] with its definitions: a
+    /// [`Kind::Term`], then one or more [`Kind::Definition`]s.
+    DefinitionItem {
+        /// No blank line separates the term from its first definition, so
+        /// the definitions' paragraphs render without `<p>`.
+        tight: bool,
+    },
+    /// The term of a [`Kind::DefinitionItem`]. Its children are inlines.
+    Term,
+    /// One definition (`: text`) of a [`Kind::DefinitionItem`]. Its
+    /// children are blocks.
+    Definition,
     /// Text, with escapes and character references already decoded.
     Text(String),
     /// A soft line break.
@@ -201,6 +265,57 @@ pub enum Kind {
         /// from 1.
         occurrence: u32,
     },
+    /// A `gfmx@1` bracketed span (`[text]{.class}`), or the span that
+    /// attributes put around an inline that cannot carry them itself, such
+    /// as a word or emphasis. Its children are inlines; its attributes are
+    /// the node's [`Node::attrs`].
+    Span,
+    /// `gfmx@1` TeX math: `$…$`, or `$$…$$` for display math.
+    Math {
+        /// Display math (`$$…$$`).
+        display: bool,
+        /// The TeX between the dollars, as written.
+        tex: String,
+    },
+}
+
+/// The type of a GitHub alert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlertKind {
+    /// `[!NOTE]`.
+    Note,
+    /// `[!TIP]`.
+    Tip,
+    /// `[!IMPORTANT]`.
+    Important,
+    /// `[!WARNING]`.
+    Warning,
+    /// `[!CAUTION]`.
+    Caution,
+}
+
+impl AlertKind {
+    /// Every alert type, in GitHub's order.
+    pub const ALL: [AlertKind; 5] = [
+        AlertKind::Note,
+        AlertKind::Tip,
+        AlertKind::Important,
+        AlertKind::Warning,
+        AlertKind::Caution,
+    ];
+
+    /// The type's name in lower case, as the graph's `alert.type` holds
+    /// it: `note`, `tip`, `important`, `warning` or `caution`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            AlertKind::Note => "note",
+            AlertKind::Tip => "tip",
+            AlertKind::Important => "important",
+            AlertKind::Warning => "warning",
+            AlertKind::Caution => "caution",
+        }
+    }
 }
 
 /// The alignment of a column of a GFM table, from the colons of its
@@ -263,6 +378,14 @@ impl Kind {
             Kind::FrontMatter(_) => "front-matter",
             Kind::Strike => "strike",
             Kind::FootnoteReference { .. } => "footnote-reference",
+            Kind::Div => "div",
+            Kind::Alert(_) => "alert",
+            Kind::DefinitionList => "definition-list",
+            Kind::DefinitionItem { .. } => "definition-item",
+            Kind::Term => "term",
+            Kind::Definition => "definition",
+            Kind::Span => "span",
+            Kind::Math { .. } => "math",
         }
     }
 }
@@ -286,8 +409,16 @@ pub fn parse_gfm(source: &str) -> Node {
     blocks::parse(source, Flavor::Gfm).0
 }
 
+/// Parse the Markdown superset (`gfmx@1`) into a document tree. As
+/// [`parse_gfm`], with the superset's extensions on as well.
+#[must_use]
+pub fn parse_gfmx(source: &str) -> Node {
+    blocks::parse(source, Flavor::Gfmx).0
+}
+
 /// Write an indented outline of a tree: one line per node with its kind, its
-/// source byte range and its literal text.
+/// source byte range and its literal text, and its attributes, if it has
+/// any, as `{#id .class key="value"}`.
 #[must_use]
 pub fn outline(node: &Node) -> String {
     fn walk(node: &Node, depth: usize, out: &mut String) {
@@ -342,8 +473,15 @@ pub fn outline(node: &Node) -> String {
                 out,
                 " label={label:?} number={number} occurrence={occurrence}"
             ),
+            Kind::Alert(kind) => write!(out, " type={}", kind.name()),
+            Kind::DefinitionItem { tight } => write!(out, " tight={tight}"),
+            Kind::Math { display, tex } => write!(out, " display={display} {tex:?}"),
             _ => Ok(()),
         };
+        if let Some(attributes) = &node.attrs {
+            out.push(' ');
+            attrs::write(attributes, out);
+        }
         out.push('\n');
         for child in &node.children {
             walk(child, depth + 1, out);
@@ -358,7 +496,7 @@ pub fn outline(node: &Node) -> String {
 #[derive(Debug)]
 pub struct CommonMark;
 
-/// CommonMark and GFM write `prose@1`.
+/// CommonMark, GFM and the superset write `prose@1`.
 static SCHEMAS: [&liminal_dialect::schema::Schema; 1] = [&liminal_prose::PROSE];
 
 impl liminal_dialect::Dialect for CommonMark {
@@ -430,7 +568,47 @@ impl liminal_dialect::Dialect for Gfm {
     }
 }
 
-/// A parsed CommonMark or GFM document, as the dialect contract sees it.
+/// The `gfmx@1` dialect: the Markdown superset, GitHub Flavored Markdown
+/// with pandoc's attributes, fenced divs, bracketed spans, definition
+/// lists and TeX math, and GitHub's alerts. It claims no file extension;
+/// it is chosen by name.
+#[derive(Debug)]
+pub struct Gfmx;
+
+impl liminal_dialect::Dialect for Gfmx {
+    fn id(&self) -> &'static str {
+        "gfmx@1"
+    }
+
+    fn summary(&self) -> &'static str {
+        "The Markdown superset: GitHub Flavored Markdown with attributes, fenced divs, \
+         bracketed spans, definition lists, TeX math and alerts"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
+        let (root, deep) = blocks::parse(source, Flavor::Gfmx);
+        Box::new(Document {
+            root,
+            deep,
+            flavor: Flavor::Gfmx,
+        })
+    }
+
+    fn schemas(&self) -> &'static [&'static liminal_dialect::schema::Schema] {
+        &SCHEMAS
+    }
+
+    fn emitter(&self) -> Option<&'static dyn liminal_dialect::emit::Emitter> {
+        Some(&GFMX_EMITTER)
+    }
+}
+
+/// A parsed CommonMark, GFM or superset document, as the dialect contract
+/// sees it.
 struct Document {
     root: Node,
     /// Source offset of the first opener read as text because it was nested
@@ -498,8 +676,8 @@ impl liminal_dialect::Parsed for Document {
             embed: &liminal_dialect::EmbedRequests<'_>,
             out: &mut Vec<liminal_dialect::Request>,
         ) {
-            if let Kind::CodeBlock { info, literal, .. } = &node.kind
-                && let Some(name) = info.split_ascii_whitespace().next()
+            if let Kind::CodeBlock { literal, .. } = &node.kind
+                && let Some(name) = lower::language(node)
             {
                 out.extend(embed(name, literal));
             }

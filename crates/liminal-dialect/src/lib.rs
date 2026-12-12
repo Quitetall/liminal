@@ -601,6 +601,78 @@ pub struct Link {
     pub attributes: Vec<(&'static str, HirValue)>,
 }
 
+/// The names under which lowering writes [`AuthorAttributes`]. No
+/// dialect's [`SyntaxNode::form`] writes them.
+pub mod author {
+    /// The author's id for a node, such as Markdown's `{#db-choice}`. It
+    /// becomes the node's explicit, durable identity.
+    pub const ID: &str = "id";
+    /// The author's classes for a node, a list of strings, such as
+    /// Markdown's `{.decision}`. A class says what the node means; it never
+    /// changes the node's kind.
+    pub const CLASS: &str = "class";
+    /// The prefix of each of the author's key-value pairs: `{status=done}`
+    /// becomes `attr.status`, a string. The prefix keeps them apart from
+    /// the attributes a kind has itself, such as a heading's `level`.
+    pub const PREFIX: &str = "attr.";
+
+    /// Whether `name` is one of the author's attributes: [`ID`],
+    /// [`CLASS`] or a pair under [`PREFIX`].
+    #[must_use]
+    pub fn is_author(name: &str) -> bool {
+        name == ID || name == CLASS || name.starts_with(PREFIX)
+    }
+}
+
+/// What an author wrote about a node beyond its syntax, such as Markdown's
+/// `{#id .class key=value}`. Lowering writes it after the node's own
+/// attributes: a non-empty id as [`author::ID`], the classes as
+/// [`author::CLASS`], and each pair as [`author::PREFIX`] plus its key. A
+/// pair whose key would not make an identifier is left out.
+#[derive(Debug, Clone, Copy)]
+pub struct AuthorAttributes<'a> {
+    /// The id, if one was written.
+    pub id: Option<&'a str>,
+    /// The classes, in the order written, without repeats.
+    pub classes: &'a [String],
+    /// The key-value pairs; each key at most once.
+    pub pairs: &'a [(String, String)],
+}
+
+impl AuthorAttributes<'_> {
+    /// Write these into a node's `attributes`.
+    fn lower_into(self, attributes: &mut BTreeMap<String, HirValue>) {
+        debug_assert!(
+            !attributes.contains_key(author::ID)
+                && !attributes.contains_key(author::CLASS)
+                && !attributes
+                    .keys()
+                    .any(|name| name.starts_with(author::PREFIX)),
+            "form() wrote an author attribute"
+        );
+        if let Some(id) = self.id.filter(|id| !id.is_empty()) {
+            attributes.insert(author::ID.to_owned(), HirValue::String(id.to_owned()));
+        }
+        if !self.classes.is_empty() {
+            attributes.insert(
+                author::CLASS.to_owned(),
+                HirValue::List(
+                    self.classes
+                        .iter()
+                        .map(|class| HirValue::String(class.clone()))
+                        .collect(),
+                ),
+            );
+        }
+        for (key, value) in self.pairs {
+            let name = format!("{}{key}", author::PREFIX);
+            if liminal_hir::is_ident(&name) {
+                attributes.insert(name, HirValue::String(value.clone()));
+            }
+        }
+    }
+}
+
 /// A region of a node that is written in another dialect.
 #[derive(Debug)]
 pub struct Embedded<'a> {
@@ -627,6 +699,11 @@ pub trait SyntaxNode: Sized {
     }
     /// The part of this node written in another dialect, if any.
     fn embedded(&self) -> Option<Embedded<'_>> {
+        None
+    }
+    /// What the author wrote about this node beyond its syntax, if
+    /// anything.
+    fn author_attributes(&self) -> Option<AuthorAttributes<'_>> {
         None
     }
 }
@@ -834,6 +911,9 @@ mod lowering {
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect();
             // After the assignment above, which replaces the attributes.
+            if let Some(author) = node.author_attributes() {
+                author.lower_into(&mut item.attributes);
+            }
             if let Some(name) = embedded_as {
                 item.attributes
                     .insert(reserved::EMBEDDED.to_owned(), HirValue::String(name));
@@ -1061,7 +1141,105 @@ pub fn lower_tree_part<N: SyntaxNode>(
 
 #[cfg(test)]
 mod tests {
-    use super::{marked, text_start};
+    use super::{
+        AuthorAttributes, Form, HirValue, SourceBasis, SyntaxNode, lower_tree, marked, no_embed,
+        text_start,
+    };
+
+    /// A one-node syntax tree whose node carries author attributes.
+    struct Noted {
+        own: Vec<(&'static str, HirValue)>,
+        id: Option<&'static str>,
+        classes: Vec<String>,
+        pairs: Vec<(String, String)>,
+    }
+
+    impl SyntaxNode for Noted {
+        fn span(&self) -> std::ops::Range<usize> {
+            0..1
+        }
+
+        fn children(&self) -> &[Self] {
+            &[]
+        }
+
+        fn form(&self) -> Form<'_> {
+            Form::Node {
+                name: "heading",
+                attributes: self.own.clone(),
+                literal: None,
+            }
+        }
+
+        fn author_attributes(&self) -> Option<AuthorAttributes<'_>> {
+            Some(AuthorAttributes {
+                id: self.id,
+                classes: &self.classes,
+                pairs: &self.pairs,
+            })
+        }
+    }
+
+    fn lowered(node: &Noted) -> std::collections::BTreeMap<String, HirValue> {
+        let basis = SourceBasis {
+            source: liminal_id::SourceId::from_name("doc"),
+            content_hash: liminal_id::ContentHash::of(b"x"),
+        };
+        let hir = lower_tree(std::slice::from_ref(node), basis, 1, &no_embed).unwrap();
+        hir.items[0].attributes.clone()
+    }
+
+    #[test]
+    fn author_attributes_lower_to_id_class_and_attr_pairs() {
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let attributes = lowered(&Noted {
+            own: vec![("level", HirValue::Integer(2))],
+            id: Some("db-choice"),
+            classes: vec!["decision".to_owned(), "big".to_owned()],
+            pairs: vec![
+                pair("status", "accepted"),
+                pair("level", "3"),
+                pair("liminal.shared", "true"),
+                pair(":k", "1"),
+            ],
+        });
+        let string = |s: &str| HirValue::String(s.to_owned());
+        let expected = std::collections::BTreeMap::from([
+            ("level".to_owned(), HirValue::Integer(2)),
+            ("id".to_owned(), string("db-choice")),
+            (
+                "class".to_owned(),
+                HirValue::List(vec![string("decision"), string("big")]),
+            ),
+            ("attr.status".to_owned(), string("accepted")),
+            ("attr.level".to_owned(), string("3")),
+            ("attr.liminal.shared".to_owned(), string("true")),
+            ("attr.:k".to_owned(), string("1")),
+        ]);
+        assert_eq!(attributes, expected);
+    }
+
+    #[test]
+    fn empty_author_attributes_write_nothing() {
+        let attributes = lowered(&Noted {
+            own: Vec::new(),
+            id: Some(""),
+            classes: Vec::new(),
+            pairs: Vec::new(),
+        });
+        assert!(attributes.is_empty(), "{attributes:?}");
+    }
+
+    #[test]
+    fn a_pattern_ending_in_a_star_matches_by_prefix() {
+        use crate::schema::name_matches;
+        assert!(name_matches("*", "anything"));
+        assert!(name_matches("attr.*", "attr.status"));
+        assert!(name_matches("attr.*", "attr."));
+        assert!(!name_matches("attr.*", "attributes"));
+        assert!(name_matches("level", "level"));
+        assert!(!name_matches("level", "levels"));
+    }
 
     #[test]
     fn one_leading_byte_order_mark_is_skipped_and_written_back() {

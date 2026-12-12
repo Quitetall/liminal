@@ -111,6 +111,7 @@ pub fn dialects() -> Registry {
     let mut registry = Registry::new();
     registry.register(&liminal_commonmark::CommonMark);
     registry.register(&liminal_commonmark::Gfm);
+    registry.register(&liminal_commonmark::Gfmx);
     registry.register(&liminal_chess::Pgn);
     registry.register(&liminal_chess::Fen);
     registry.register(&liminal_plaintext::Text);

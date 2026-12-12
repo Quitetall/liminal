@@ -146,6 +146,9 @@ enum Markdown {
     Gfm,
     /// Strict CommonMark 0.31.2 (`commonmark@0.31.2`).
     Commonmark,
+    /// The Markdown superset (`gfmx@1`): GFM with attributes, fenced divs,
+    /// bracketed spans, definition lists, math and alerts.
+    Gfmx,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -348,6 +351,7 @@ fn run(args: Lim) -> ExitCode {
                 markdown: match markdown {
                     Markdown::Commonmark => liminal_cli::Markdown::CommonMark,
                     Markdown::Gfm => liminal_cli::Markdown::Gfm,
+                    Markdown::Gfmx => liminal_cli::Markdown::Gfmx,
                 },
             };
             match liminal_cli::build_site(&options) {

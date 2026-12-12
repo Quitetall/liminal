@@ -4,12 +4,28 @@
 //! For GFM it also reads strikethrough (`~text~`, `~~text~~`), extended
 //! autolinks (`src/autolink.rs`) and footnote references (`[^label]`), as
 //! cmark-gfm 0.29.0.gfm.14 does. Every GFM branch is behind `gfm`.
+//!
+//! For `gfmx@1` it also reads, as pandoc 3.11 does, attributes after an
+//! inline (`*a*{.x}`, `` `c`{.rust} ``, `[l](u){#i}`), bracketed spans
+//! (`[text]{.class}`), the attributes of the link reference definition a
+//! link uses, and TeX math (`$…$`, `$$…$$`, `src/math.rs`). Every such
+//! branch is behind `ext`.
+//!
+//! A run of attributes is read where it is written and applied once
+//! emphasis and links are resolved, to the inline just before it: a code
+//! span, link, image or span takes them; anything else is wrapped in a
+//! span that takes them (pandoc's `wrapper=1`), and of text only the last
+//! word, the last run of spaces, or the last other character is wrapped.
+//! A run with nothing before it stays text (deviation 1 of the plan).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::attrs::{Attributes, Scanner};
 use crate::autolink::{self, DomainScan};
 use crate::footnote::{FootnoteMap, footnote_key};
+use crate::math::MathScanner;
 use crate::scan::{
     decode_entity, is_ascii_punct, is_punct, is_unicode_ws, normalize_label, normalize_uri,
     scan_html_inline, scan_link_destination, scan_link_label, scan_link_title, skip_spnl,
@@ -17,14 +33,37 @@ use crate::scan::{
 use crate::{Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
-/// Link reference definitions: normalized label → (destination, title).
-pub(crate) type RefMap = HashMap<String, (String, String)>;
+/// One link reference definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Reference {
+    /// The destination, percent-encoded.
+    pub(crate) destination: String,
+    /// The title, or empty.
+    pub(crate) title: String,
+    /// The attributes written after the definition (`gfmx@1`), which every
+    /// link that uses it takes after its own.
+    pub(crate) attrs: Option<Box<Attributes>>,
+}
+
+/// Link reference definitions by normalized label.
+pub(crate) type RefMap = HashMap<String, Reference>;
+
+/// `gfmx@1`: how many attributes (an id, a class or a pair each) the
+/// links of one document may take from reference definitions in all. A
+/// link past it takes none from its definition, only its own. Without it,
+/// N links to a definition with N classes hold N² of them, which every
+/// later stage copies; as `table::MAX_AUTOCOMPLETED_CELLS` bounds the
+/// cells a table fills in.
+pub(crate) const MAX_REFERENCE_ATTRIBUTES: usize = 0x8_0000;
 
 /// What the inline phase needs to know of the document around a leaf
 /// block.
 pub(crate) struct Context<'a> {
     /// The document's link reference definitions.
     pub(crate) refmap: &'a RefMap,
+    /// `gfmx@1`: how many more attributes links may take from reference
+    /// definitions (see [`MAX_REFERENCE_ATTRIBUTES`]).
+    pub(crate) reference_budget: &'a Cell<usize>,
     /// The document's footnote definitions (GFM).
     pub(crate) footnotes: &'a FootnoteMap,
     /// CommonMark, or GFM with its inline extensions.
@@ -86,6 +125,26 @@ enum IKind {
     Raw,
     /// A GFM footnote reference. Its literal is the definition's label.
     FootnoteRef,
+    /// A `gfmx@1` span: bracketed, or wrapped around an inline by the
+    /// attributes after it.
+    Span,
+    /// `gfmx@1` inline math, `$…$`. Its literal is the TeX.
+    Math,
+    /// `gfmx@1` display math, `$$…$$`. Its literal is the TeX.
+    DisplayMath,
+    /// A run of attributes, `{…}`, not yet applied to the inline before
+    /// it. None is left once the inline phase is done.
+    Attrs,
+}
+
+impl IKind {
+    /// Whether the node counts toward [`MAX_NESTING`].
+    fn nests(self) -> bool {
+        matches!(
+            self,
+            IKind::Emph | IKind::Strong | IKind::Strike | IKind::Link | IKind::Image | IKind::Span
+        )
+    }
 }
 
 struct INode {
@@ -100,6 +159,11 @@ struct INode {
     next: usize,
     first: usize,
     last: usize,
+    /// The attributes written on the node (`gfmx@1`).
+    attrs: Option<Box<Attributes>>,
+    /// A run of delimiters left as text: attributes after it wrap all of
+    /// it, not its last character.
+    whole: bool,
 }
 
 struct Delim {
@@ -130,6 +194,7 @@ struct Parser<'a> {
     top: Option<usize>,
     brackets: Vec<Bracket>,
     refmap: &'a RefMap,
+    reference_budget: &'a Cell<usize>,
     footnotes: &'a FootnoteMap,
     /// GFM's inline extensions are on.
     gfm: bool,
@@ -145,6 +210,15 @@ struct Parser<'a> {
     /// boundary, not a flag on each opener, spares each matched link a walk
     /// over the image openers left open below it.
     link_floor: usize,
+    /// The superset's inline extensions are on (`gfmx@1`).
+    ext: bool,
+    /// Reads attribute runs, built on first use.
+    attributes: Option<Scanner<'a>>,
+    /// Reads math, built on first use.
+    math: Option<MathScanner>,
+    /// The attribute runs read, in order, to apply once the subject is
+    /// read.
+    markers: Vec<usize>,
 }
 
 /// Parse the inline content `subject` of one leaf block, in the document
@@ -165,17 +239,23 @@ pub(crate) fn parse(
         top: None,
         brackets: Vec::new(),
         refmap: cx.refmap,
+        reference_budget: cx.reference_budget,
         footnotes: cx.footnotes,
         gfm: cx.flavor.gfm(),
         domain: None,
         last_backtick_run: None,
         link_floor: 0,
+        ext: cx.flavor.ext(),
+        attributes: None,
+        math: None,
+        markers: Vec::new(),
     };
     parser.new_node(IKind::Root, String::new(), 0, subject.len());
     while parser.pos < subject.len() {
         parser.parse_inline();
     }
     parser.process_emphasis(None);
+    parser.apply_attributes();
     parser.build(0, map, 0, false, deep)
 }
 
@@ -193,6 +273,8 @@ impl Parser<'_> {
             next: NONE,
             first: NONE,
             last: NONE,
+            attrs: None,
+            whole: false,
         });
         self.nodes.len() - 1
     }
@@ -274,7 +356,10 @@ impl Parser<'_> {
             b'`' => self.parse_backticks(),
             c @ (b'*' | b'_') => self.handle_delim(c),
             b'~' if self.gfm => self.handle_delim(b'~'),
-            b'w' if self.gfm => self.parse_www(),
+            // Text when no autolink starts here, so that a word starting
+            // with `w` stays one text node and attributes after it take
+            // the whole word.
+            b'w' if self.gfm => self.parse_www() || self.parse_string(),
             b':' if self.gfm => self.parse_url(),
             b'[' => {
                 self.pos += 1;
@@ -301,6 +386,8 @@ impl Parser<'_> {
             b']' => self.parse_close_bracket(),
             b'<' => self.parse_autolink() || self.parse_html_tag(),
             b'&' => self.parse_entity(),
+            b'{' if self.ext => self.parse_attributes(),
+            b'$' if self.ext => self.parse_math(),
             _ => self.parse_string(),
         };
         if !handled {
@@ -329,6 +416,7 @@ impl Parser<'_> {
                         ))
             }
             b':' => self.gfm && bytes[at..].starts_with(b"://"),
+            b'{' | b'$' => self.ext,
             _ => false,
         }
     }
@@ -488,6 +576,7 @@ impl Parser<'_> {
         };
         self.pos = start + num;
         let node = self.push_text(start, start + num);
+        self.nodes[node].whole = true;
         if (can_open || can_close) && (cc != b'~' || num <= 2) {
             self.delims.push(Delim {
                 cc,
@@ -714,8 +803,14 @@ impl Parser<'_> {
         let close_at = self.pos;
         self.pos += 1;
         let start = self.pos;
-        let Some(opener) = self.brackets.last() else {
+        if self.brackets.is_empty() {
             self.push_text(close_at, start);
+            return true;
+        }
+        if self.ext && self.bracketed_span(close_at) {
+            return true;
+        }
+        let Some(opener) = self.brackets.last() else {
             return true;
         };
         if !opener.image && self.brackets.len() - 1 < self.link_floor {
@@ -731,6 +826,7 @@ impl Parser<'_> {
         let bytes = self.s.as_bytes();
 
         let mut matched: Option<(String, String)> = None;
+        let mut reference_attrs = None;
 
         // Inline link?
         if self.peek() == Some(b'(') {
@@ -766,9 +862,10 @@ impl Parser<'_> {
                 self.pos = before_label + n;
             }
             if let Some(label) = label
-                && let Some((destination, title)) = self.refmap.get(&normalize_label(label))
+                && let Some(reference) = self.refmap.get(&normalize_label(label))
             {
-                matched = Some((destination.clone(), title.clone()));
+                matched = Some((reference.destination.clone(), reference.title.clone()));
+                reference_attrs = self.reference_attributes(reference);
             }
         }
 
@@ -794,6 +891,7 @@ impl Parser<'_> {
         let node = self.new_node(kind, String::new(), node_start, self.pos);
         self.nodes[node].destination = destination;
         self.nodes[node].title = title;
+        self.nodes[node].attrs = reference_attrs;
         let mut tmp = self.nodes[opener_node].next;
         while tmp != NONE {
             let next = self.nodes[tmp].next;
@@ -851,6 +949,265 @@ impl Parser<'_> {
         };
         self.brackets.pop();
         self.pos = end;
+    }
+
+    /// Whether the footnote reference `[^label]` whose `]` is at
+    /// `close_at` refers to a definition, as [`Self::footnote_reference`]
+    /// decides it.
+    fn defined_footnote(&self, opener: &Bracket, close_at: usize) -> bool {
+        let bytes = self.s.as_bytes();
+        let start = self.nodes[opener.node].start;
+        self.gfm
+            && !opener.image
+            && !opener.bracket_after
+            && bytes.get(opener.index + 1) == Some(&b'^')
+            && close_at > opener.index + 2
+            && footnote_key(&without_nul(&self.s[start + 2..close_at]))
+                .is_some_and(|key| self.footnotes.contains_key(&key))
+    }
+
+    /// `gfmx@1`: if a run of attributes follows the `]` at `close_at`, the
+    /// brackets it closes are a span that takes them, before any link
+    /// (pandoc's bracketed span). An image opener's `!` stays text. A
+    /// footnote reference to a definition stays a reference, and the run
+    /// wraps it.
+    fn bracketed_span(&mut self, close_at: usize) -> bool {
+        let Some(opener) = self.brackets.last() else {
+            return false;
+        };
+        if self.defined_footnote(opener, close_at) {
+            return false;
+        }
+        let (opener_node, image, prev_delim) = (opener.node, opener.image, opener.prev_delim);
+        let Some((attrs, end)) = self.attributes_at(close_at + 1) else {
+            return false;
+        };
+        let start = self.nodes[opener_node].start + usize::from(image);
+        let span = self.new_node(IKind::Span, String::new(), start, end);
+        self.nodes[span].attrs = Some(Box::new(attrs));
+        let mut tmp = self.nodes[opener_node].next;
+        while tmp != NONE {
+            let next = self.nodes[tmp].next;
+            self.unlink(tmp);
+            self.append_child(span, tmp);
+            tmp = next;
+        }
+        self.append_child(0, span);
+        self.process_emphasis(prev_delim);
+        self.brackets.pop();
+        if image {
+            let node = &mut self.nodes[opener_node];
+            node.literal.truncate(1);
+            node.end = node.start + 1;
+        } else {
+            self.unlink(opener_node);
+        }
+        self.pos = end;
+        true
+    }
+
+    /// The run of attributes at `at`, and the offset after it.
+    fn attributes_at(&mut self, at: usize) -> Option<(Attributes, usize)> {
+        let s = self.s;
+        self.attributes
+            .get_or_insert_with(|| Scanner::new(s))
+            .run(at)
+    }
+
+    /// `gfmx@1`: a run of attributes at `{`, kept as a marker until
+    /// [`Self::apply_attributes`] gives it to the inline before it.
+    fn parse_attributes(&mut self) -> bool {
+        let start = self.pos;
+        let Some((attrs, end)) = self.attributes_at(start) else {
+            return false;
+        };
+        let node = self.push(IKind::Attrs, String::new(), start, end);
+        self.nodes[node].attrs = Some(Box::new(attrs));
+        self.markers.push(node);
+        self.pos = end;
+        true
+    }
+
+    /// `gfmx@1`: math at `$`, inline or display.
+    fn parse_math(&mut self) -> bool {
+        let start = self.pos;
+        let s = self.s;
+        let found = self
+            .math
+            .get_or_insert_with(|| MathScanner::new(s))
+            .at(s, start);
+        let Some(found) = found else {
+            return false;
+        };
+        let kind = if found.display {
+            IKind::DisplayMath
+        } else {
+            IKind::Math
+        };
+        self.push(kind, s[found.tex].to_owned(), start, found.end);
+        self.pos = found.end;
+        true
+    }
+
+    /// Give each run of attributes to the inline before it, now that
+    /// emphasis and links are resolved: a code span, link, image or span
+    /// takes them, after any it has (a link's from its reference
+    /// definition come after its own); any other inline is wrapped in a
+    /// span that takes them, and of text only the last word, run of
+    /// spaces or other character. A run with nothing before it is text.
+    fn apply_attributes(&mut self) {
+        for marker in std::mem::take(&mut self.markers) {
+            // A footnote reference that was not one took its inside away.
+            if self.nodes[marker].parent == NONE {
+                continue;
+            }
+            let mut target = self.nodes[marker].prev;
+            if target == NONE {
+                self.nodes[marker].kind = IKind::Raw;
+                continue;
+            }
+            let attrs = self.nodes[marker].attrs.take().unwrap_or_default();
+            let end = self.nodes[marker].end;
+            self.unlink(marker);
+            if let Some(link) = self.trailing_email(target) {
+                target = link;
+            }
+            match self.nodes[target].kind {
+                IKind::Code | IKind::Link | IKind::Image | IKind::Span => {
+                    let node = &mut self.nodes[target];
+                    let mut own = *attrs;
+                    if let Some(earlier) = node.attrs.take() {
+                        own.merge(*earlier);
+                    }
+                    node.attrs = Some(Box::new(own));
+                    node.end = end;
+                    continue;
+                }
+                IKind::Text | IKind::Raw => target = self.split_last_token(target),
+                _ => {}
+            }
+            let start = self.nodes[target].start;
+            let span = self.new_node(IKind::Span, String::new(), start, end);
+            self.nodes[span].attrs = Some(attrs);
+            self.insert_after(target, span);
+            self.unlink(target);
+            self.append_child(span, target);
+        }
+    }
+
+    /// GFM: if the text node `node` ends in an email address that GFM
+    /// would link, outside links, make that address the link now, so that
+    /// attributes after it go to the link, as pandoc gives them. Returns
+    /// the link.
+    fn trailing_email(&mut self, node: usize) -> Option<usize> {
+        let INode {
+            kind,
+            ref literal,
+            start,
+            end,
+            whole,
+            ..
+        } = self.nodes[node];
+        let source = &self.s[start..end];
+        if !self.gfm || kind != IKind::Text || whole || literal != source {
+            return None;
+        }
+        let (range, mailto) = autolink::emails(source.as_bytes()).pop()?;
+        if range.end != source.len() || self.inside_link(node) {
+            return None;
+        }
+        let email = &source[range.clone()];
+        let destination = if mailto {
+            normalize_uri(&format!("mailto:{email}"))
+        } else {
+            normalize_uri(email)
+        };
+        let text = if range.start == 0 {
+            node
+        } else {
+            let cut = start + range.start;
+            let tail = self.new_node(IKind::Text, email.to_owned(), cut, end);
+            let head = &mut self.nodes[node];
+            head.literal.truncate(range.start);
+            head.end = cut;
+            self.insert_after(node, tail);
+            tail
+        };
+        let link_start = self.nodes[text].start;
+        let link = self.new_node(IKind::Link, String::new(), link_start, end);
+        self.nodes[link].destination = destination;
+        self.insert_after(text, link);
+        self.unlink(text);
+        self.append_child(link, text);
+        Some(link)
+    }
+
+    /// Whether `node` is inside a link, or nested deeper than links are
+    /// read.
+    fn inside_link(&self, node: usize) -> bool {
+        let mut at = self.nodes[node].parent;
+        for _ in 0..=MAX_NESTING {
+            if at == NONE {
+                return false;
+            }
+            if self.nodes[at].kind == IKind::Link {
+                return true;
+            }
+            at = self.nodes[at].parent;
+        }
+        true
+    }
+
+    /// Split the text node `node` before its last token, as pandoc's
+    /// tokenizer reads it: a word (letters and digits), a run of spaces and
+    /// tabs, or one other character. Returns the node holding that token.
+    /// Text that is not its source as written (an escape, a character
+    /// reference) or a run of delimiters is one token.
+    fn split_last_token(&mut self, node: usize) -> usize {
+        let INode {
+            kind,
+            ref literal,
+            start,
+            end,
+            whole,
+            ..
+        } = self.nodes[node];
+        let source = &self.s[start..end];
+        if whole || (kind == IKind::Text && literal != source) {
+            return node;
+        }
+        let Some(last) = source.chars().next_back() else {
+            return node;
+        };
+        let kept = if last == ' ' || last == '\t' {
+            source.trim_end_matches([' ', '\t']).len()
+        } else if last.is_alphanumeric() {
+            source.trim_end_matches(char::is_alphanumeric).len()
+        } else {
+            source.len() - last.len_utf8()
+        };
+        if kept == 0 {
+            return node;
+        }
+        let cut = start + kept;
+        let tail = self.new_node(IKind::Text, self.s[cut..end].to_owned(), cut, end);
+        let node_ref = &mut self.nodes[node];
+        if node_ref.kind == IKind::Text {
+            node_ref.literal.truncate(kept);
+        }
+        node_ref.end = cut;
+        self.insert_after(node, tail);
+        tail
+    }
+
+    /// `gfmx@1`: the attributes a link takes from its reference
+    /// definition, while the document's budget for them lasts.
+    fn reference_attributes(&self, reference: &Reference) -> Option<Box<Attributes>> {
+        let attrs = reference.attrs.as_ref()?;
+        let size = usize::from(attrs.id.is_some()) + attrs.classes.len() + attrs.pairs.len();
+        let left = self.reference_budget.get().checked_sub(size)?;
+        self.reference_budget.set(left);
+        Some(attrs.clone())
     }
 
     /// GFM: a `www.` autolink here, unless a bracket is open.
@@ -988,11 +1345,7 @@ impl Parser<'_> {
             let index = at;
             let node = &self.nodes[index];
             at = node.next;
-            let nests = matches!(
-                node.kind,
-                IKind::Emph | IKind::Strong | IKind::Strike | IKind::Link | IKind::Image
-            );
-            if nests && depth >= MAX_NESTING {
+            if node.kind.nests() && depth >= MAX_NESTING {
                 // The node's range covers its delimiters or brackets.
                 let (start, end) = (node.start, node.end);
                 let source = map.range(start, end);
@@ -1002,7 +1355,8 @@ impl Parser<'_> {
             }
             let span = map.range(node.start, node.end);
             let kind = match node.kind {
-                IKind::Root => continue,
+                // Every run of attributes was applied or made text.
+                IKind::Root | IKind::Attrs => continue,
                 IKind::Text => {
                     if node.literal.is_empty() {
                         continue;
@@ -1039,12 +1393,22 @@ impl Parser<'_> {
                     number: 0,
                     occurrence: 0,
                 },
+                IKind::Span => Kind::Span,
+                IKind::Math | IKind::DisplayMath => Kind::Math {
+                    display: node.kind == IKind::DisplayMath,
+                    tex: without_nul(&node.literal),
+                },
             };
+            let attrs = node
+                .attrs
+                .as_ref()
+                .map(|attrs| Box::new(in_source(attrs, map)));
             let in_link = in_link || node.kind == IKind::Link;
             out.push(Node {
                 kind,
                 span,
                 children: self.build(index, map, depth + 1, in_link, deep),
+                attrs,
             });
         }
         // Each run holding an address is split, in one pass over `out`.
@@ -1075,6 +1439,15 @@ impl Parser<'_> {
         }
         out
     }
+}
+
+/// `attrs` with each spec's range in the subject mapped to the source.
+fn in_source(attrs: &Attributes, map: &SourceMap<'_>) -> Attributes {
+    let mut attrs = attrs.clone();
+    for spec in &mut attrs.specs {
+        *spec = map.range(spec.start, spec.end);
+    }
+    attrs
 }
 
 /// `text` with NUL read as U+FFFD (spec §2.3).
@@ -1151,6 +1524,7 @@ impl Runs {
             kind: Kind::Text(text.to_owned()),
             span,
             children: Vec::new(),
+            attrs: None,
         });
     }
 }
@@ -1176,6 +1550,7 @@ fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<
                 kind: Kind::Text(text[done..range.start].to_owned()),
                 span: done_source..start,
                 children: Vec::new(),
+                attrs: None,
             });
         }
         let email = &text[range.clone()];
@@ -1194,7 +1569,9 @@ fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<
                 kind: Kind::Text(email.to_owned()),
                 span: start..end,
                 children: Vec::new(),
+                attrs: None,
             }],
+            attrs: None,
         });
         done = range.end;
         done_source = end;
@@ -1204,6 +1581,7 @@ fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<
             kind: Kind::Text(text[done..].to_owned()),
             span: done_source..span.end,
             children: Vec::new(),
+            attrs: None,
         });
     }
     Some(nodes)
@@ -1301,6 +1679,7 @@ mod tests {
             .collect();
         let cx = Context {
             refmap: &RefMap::new(),
+            reference_budget: &Cell::new(0),
             footnotes: &footnotes,
             flavor: Flavor::Gfm,
         };
@@ -1313,8 +1692,60 @@ mod tests {
             kind: Kind::Paragraph,
             span: 0..subject.len(),
             children: nodes,
+            attrs: None,
         };
         outline(&document)
+    }
+
+    /// The inline outline of `subject` read as `gfmx@1` in a document
+    /// whose one reference definition, `[foo]: /url`, carries the
+    /// attributes `{#ref .r k=1}`.
+    fn read_with_reference(subject: &str) -> String {
+        let (attrs, _) = Scanner::new("{#ref .r k=1}").run(0).expect("attributes");
+        let refmap: RefMap = [(
+            normalize_label("[foo]"),
+            Reference {
+                destination: "/url".to_owned(),
+                title: String::new(),
+                attrs: Some(Box::new(attrs)),
+            },
+        )]
+        .into_iter()
+        .collect();
+        let cx = Context {
+            refmap: &refmap,
+            reference_budget: &Cell::new(MAX_REFERENCE_ATTRIBUTES),
+            footnotes: &FootnoteMap::new(),
+            flavor: Flavor::Gfmx,
+        };
+        let map = SourceMap {
+            segs: &[(0, 0)],
+            base: 0,
+        };
+        let document = Node::new(
+            Kind::Paragraph,
+            0..subject.len(),
+            parse(subject, &map, &cx, &mut None),
+        );
+        outline(&document)
+    }
+
+    #[test]
+    fn a_link_takes_its_reference_attributes_after_its_own() {
+        assert_eq!(
+            read_with_reference("[foo]"),
+            "paragraph 0..5\n  link 0..5 destination=\"/url\" title=\"\" {#ref .r k=\"1\"}\n    \
+             text 1..4 \"foo\"\n"
+        );
+        assert_eq!(
+            read_with_reference("[foo][]{#own .o k=2}"),
+            "paragraph 0..20\n  link 0..20 destination=\"/url\" title=\"\" {#own .o .r k=\"1\"}\n    \
+             text 1..4 \"foo\"\n"
+        );
+        // A bracketed span comes before the reference, and a link not
+        // made from it takes nothing of it.
+        assert!(read_with_reference("[foo]{.s}").contains("span 0..9 {.s}"));
+        assert!(read_with_reference("[foo](/u)").contains("title=\"\"\n"));
     }
 
     #[test]

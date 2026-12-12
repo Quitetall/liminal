@@ -8,19 +8,52 @@
 //! `task` attribute. Raw HTML that GFM's tag filter changes gets
 //! `tagfilter = true`, which `liminal_prose::mark_tagfilter` adds after
 //! lowering, since a node alone does not know which flavor read it.
+//!
+//! The superset's kinds lower to prose kinds of the same names. The
+//! attributes an author writes, `{#id .class key=value}`, become the
+//! node's `id`, `class` and `attr.KEY` (see
+//! [`liminal_dialect::AuthorAttributes`]); a class never changes the kind.
+//! The one exception is a span whose only attribute is the class
+//! `underline`, which lowers to the `underline` kind, as pandoc's writers
+//! treat it, so that Org's underline reads back the same.
 
 use liminal_dialect::{
-    EmbedLower, Embedded, Form, HirDocument, HirError, HirValue, SourceBasis, SyntaxNode,
-    lower_tree, no_embed,
+    AuthorAttributes, EmbedLower, Embedded, Form, HirDocument, HirError, HirValue, SourceBasis,
+    SyntaxNode, lower_tree, no_embed,
 };
 
 use liminal_prose::kinds;
 
 use crate::{Kind, Node};
 
+/// Whether `node` is a span whose only attribute is the class
+/// `underline`: `[text]{.underline}`.
+pub(crate) fn is_underline(node: &Node) -> bool {
+    node.kind == Kind::Span
+        && node.attrs.as_deref().is_some_and(|attrs| {
+            attrs.id.is_none() && attrs.pairs.is_empty() && attrs.classes == ["underline"]
+        })
+}
+
+/// The name a fenced code block's text is written in: the first word of
+/// its info string, or, when it has none, its first class, as in
+/// ```` ```{.pgn} ````.
+pub(crate) fn language(node: &Node) -> Option<&str> {
+    let Kind::CodeBlock { info, .. } = &node.kind else {
+        return None;
+    };
+    info.split_ascii_whitespace().next().or_else(|| {
+        node.attrs
+            .as_deref()
+            .and_then(|attrs| attrs.classes.first())
+            .map(String::as_str)
+    })
+}
+
 /// The `prose@1` kind a node lowers to. Text lowers to a literal, and the
 /// document's children are the roots, so neither has a kind here.
-fn prose_kind(kind: &Kind) -> &'static str {
+fn prose_kind(node: &Node) -> &'static str {
+    let kind = &node.kind;
     match kind {
         Kind::Document | Kind::Text(_) => kind.name(),
         Kind::BlockQuote => kinds::BLOCK_QUOTE,
@@ -47,6 +80,15 @@ fn prose_kind(kind: &Kind) -> &'static str {
         Kind::FrontMatter(_) => kinds::FRONT_MATTER,
         Kind::Strike => kinds::STRIKE,
         Kind::FootnoteReference { .. } => kinds::FOOTNOTE_REFERENCE,
+        Kind::Div => kinds::DIV,
+        Kind::Span if is_underline(node) => kinds::UNDERLINE,
+        Kind::Span => kinds::SPAN,
+        Kind::Math { .. } => kinds::MATH,
+        Kind::Alert(_) => kinds::ALERT,
+        Kind::DefinitionList => kinds::DEFINITION_LIST,
+        Kind::DefinitionItem { .. } => kinds::DEFINITION_ITEM,
+        Kind::Term => kinds::TERM,
+        Kind::Definition => kinds::DEFINITION,
     }
 }
 
@@ -175,27 +217,43 @@ impl SyntaxNode for Node {
                 literal = Some(yaml.as_str());
                 vec![("format", text("yaml"))]
             }
+            Kind::Math { display, tex } => {
+                literal = Some(tex.as_str());
+                if *display {
+                    vec![("display", HirValue::Bool(true))]
+                } else {
+                    Vec::new()
+                }
+            }
+            Kind::Alert(kind) => vec![("type", text(kind.name()))],
+            Kind::DefinitionItem { tight } => vec![("tight", HirValue::Bool(*tight))],
             _ => Vec::new(),
         };
         Form::Node {
-            name: prose_kind(&self.kind),
+            name: prose_kind(self),
             attributes,
             literal,
         }
     }
 
+    fn author_attributes(&self) -> Option<AuthorAttributes<'_>> {
+        let attrs = self.attrs.as_deref()?;
+        if is_underline(self) {
+            return None;
+        }
+        Some(AuthorAttributes {
+            id: attrs.id.as_deref(),
+            classes: &attrs.classes,
+            pairs: &attrs.pairs,
+        })
+    }
+
     fn embedded(&self) -> Option<Embedded<'_>> {
-        let Kind::CodeBlock {
-            info,
-            literal,
-            lines,
-            ..
-        } = &self.kind
-        else {
+        let Kind::CodeBlock { literal, lines, .. } = &self.kind else {
             return None;
         };
         Some(Embedded {
-            name: info.split_ascii_whitespace().next()?,
+            name: language(self)?,
             text: literal,
             lines,
         })
