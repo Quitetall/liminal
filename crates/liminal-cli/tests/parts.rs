@@ -22,7 +22,9 @@ fn dialect(name: &str) -> &'static dyn Dialect {
 }
 
 /// The HTML of `source`, and what is found wrong in it, are the same from
-/// its parts as from the whole.
+/// its parts as from the whole. Rendering by parts also reports duplicate
+/// author ids, which lowering does not; those are left out here and tested
+/// in `tests/superset.rs`.
 fn html_is_the_same_in_parts(dialect: &'static dyn Dialect, source: &str) {
     let registry = dialects();
     let whole = pipeline::html(&registry, dialect, "input", source).expect("renders");
@@ -33,6 +35,10 @@ fn html_is_the_same_in_parts(dialect: &'static dyn Dialect, source: &str) {
             pipeline::html_by_parts(&registry, dialect, "input", source, &*parsed, size)
                 .expect("renders in parts");
         assert_eq!(parts, whole, "{} at {size}: {source:?}", dialect.id());
+        let found = found
+            .into_iter()
+            .filter(|d| !d.message.ends_with(" is given to more than one element"))
+            .collect();
         assert_eq!(
             liminal_dialect::in_source_order(parsed.diagnostics(), found),
             lowered.diagnostics,

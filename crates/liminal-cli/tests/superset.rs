@@ -8,6 +8,8 @@
 //! raw HTML or GitHub's syntax), and each author attribute as a lost
 //! attribute. The graph here is lowered from a hand-built tree.
 
+use std::fmt::Write as _;
+
 use liminal_cli::dialects;
 use liminal_commonmark::{AlertKind, Attributes, Gfmx, Kind, Node};
 use liminal_dialect::emit::{Loss, LossWhat, convert};
@@ -241,4 +243,52 @@ fn an_embedded_block_with_attributes_is_wrapped_in_a_div() {
         wrapped,
         format!("<div id=\"game\" class=\"wide\" data-k=\"v\">\n{bare}</div>\n")
     );
+}
+
+/// Rendering one part at a time, as `lim compile --to html` does, reports
+/// each element whose author's id another element is given too, at the
+/// element, whether or not the parts split a node into pieces.
+#[test]
+fn rendering_by_parts_reports_duplicate_ids() {
+    let registry = dialects();
+    let gfmx = registry.by_id("gfmx@1").expect("registered");
+    let mut source = String::from("# A {#x}\n\n::: {#x}\n");
+    for n in 0..40 {
+        let _ = write!(source, "Paragraph {n} of the div.\n\n");
+    }
+    source.push_str("A [span]{#y} and a [span]{#y}.\n:::\n\nAn [own]{#z} id.\n");
+    let starts =
+        |needle: &str| -> Vec<usize> { source.match_indices(needle).map(|(at, _)| at).collect() };
+    let mut expected: Vec<(usize, &str)> = vec![(0, "x"), (starts(":::")[0], "x")];
+    for at in starts("[span]") {
+        expected.push((at, "y"));
+    }
+    let whole = pipeline::html(&registry, gfmx, "input", &source).expect("renders");
+    for size in [64, 1 << 20] {
+        let parsed = gfmx.parse(&source);
+        let (rendered, found) =
+            pipeline::html_by_parts(&registry, gfmx, "input", &source, &*parsed, size)
+                .expect("renders");
+        assert_eq!(rendered.html, whole.html, "size {size}");
+        let found: Vec<(usize, String)> = found
+            .into_iter()
+            .map(|diagnostic| (diagnostic.range.start, diagnostic.message))
+            .collect();
+        let want: Vec<(usize, String)> = expected
+            .iter()
+            .map(|(at, id)| (*at, format!("id #{id} is given to more than one element")))
+            .collect();
+        assert_eq!(found, want, "size {size}");
+    }
+    let parsed = gfmx.parse("# A {#x}\n\n[b]{#y}\n");
+    let (_, found) = pipeline::html_by_parts(
+        &registry,
+        gfmx,
+        "input",
+        "# A {#x}\n\n[b]{#y}\n",
+        &*parsed,
+        64,
+    )
+    .expect("renders");
+    assert!(found.is_empty(), "{found:?}");
 }

@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_cir::view::{GraphView, ViewError};
+use liminal_cir::view::{GraphView, NodeRef, ViewError};
 use liminal_cir::{ResolveError, ResolveOptions, ResolvedGraph};
 use liminal_effect::{Attached, Receipt, Request};
 use liminal_hir::{HirDocument, HirError, HirValue, SourceBasis, reserved};
@@ -359,8 +359,9 @@ impl<'a> Parts<'a> {
 /// As [`html`], for `text` already parsed as `parsed`, with the graph made
 /// and rendered one part of about `size` source bytes at a time. Only one
 /// part's Human IR and graph are in memory at once, beside the syntax tree
-/// and the HTML. Returns the HTML, the same as [`html`]'s, and what the
-/// dialects of embedded regions found, in source order.
+/// and the HTML. Returns the HTML, the same as [`html`]'s, and, in source
+/// order, what the dialects of embedded regions found and each element
+/// whose author's id ([`crate::author::ID`]) another element is given too.
 ///
 /// A long node at the top of the document, such as a CSV file's table, is
 /// split when its backend can write it from pieces (see
@@ -377,6 +378,7 @@ pub fn html_by_parts(
     let backend = registry.primary_schema(dialect).map(|schema| schema.html);
     let mut page = Page::new(registry, Links::Verbatim);
     let mut diagnostics = Vec::new();
+    let mut ids = Vec::new();
     let parts = parsed.parts(size);
     let mut at = 0;
     while let Some(part) = parts.get(at) {
@@ -389,7 +391,7 @@ pub fn html_by_parts(
         }
         let found = match backend {
             Some(backend) if group.len() > 1 => {
-                in_pieces(&source, backend, group, at == 0, &mut page)?
+                in_pieces(&source, backend, group, at == 0, &mut page, &mut ids)?
             }
             _ => None,
         };
@@ -405,6 +407,7 @@ pub fn html_by_parts(
             let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
             if let Some(document) = view.documents().next() {
                 let nodes = page.content_children(document);
+                author_ids(&page, &nodes, &mut ids);
                 match backend {
                     Some(backend) if at == 0 => backend.region(&nodes, &mut page),
                     Some(backend) => backend.more(&nodes, &mut page),
@@ -414,7 +417,49 @@ pub fn html_by_parts(
         }
         at += group.len();
     }
+    diagnostics.extend(duplicate_ids(&ids));
+    diagnostics.sort_by_key(|diagnostic| diagnostic.range.start);
     Ok((page.finish(), diagnostics))
+}
+
+/// Add the author's ids given to `nodes` and the content below them to
+/// `ids`, each with where its node starts in the source.
+fn author_ids(page: &Page<'_>, nodes: &[NodeRef<'_>], ids: &mut Vec<(usize, String)>) {
+    let mut stack = nodes.to_vec();
+    while let Some(node) = stack.pop() {
+        author_id(node, ids);
+        stack.extend(page.content_children(node));
+    }
+}
+
+/// Add the author's id given to `node` itself, if it has one, to `ids`.
+fn author_id(node: NodeRef<'_>, ids: &mut Vec<(usize, String)>) {
+    if let Some(id) = node.str_attr(crate::author::ID)
+        && !id.is_empty()
+    {
+        let at = node
+            .provenance()
+            .map_or(0, |p| usize::try_from(p.range.start).unwrap_or(usize::MAX));
+        ids.push((at, id.to_owned()));
+    }
+}
+
+/// A diagnostic at each element whose id another element is given too.
+fn duplicate_ids(ids: &[(usize, String)]) -> Vec<Diagnostic> {
+    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+    for (_, id) in ids {
+        *count.entry(id.as_str()).or_default() += 1;
+    }
+    let mut found: Vec<Diagnostic> = ids
+        .iter()
+        .filter(|(_, id)| count[id.as_str()] > 1)
+        .map(|(at, id)| Diagnostic {
+            range: *at..*at,
+            message: format!("id #{id} is given to more than one element"),
+        })
+        .collect();
+    found.sort_by_key(|diagnostic| diagnostic.range.start);
+    found
 }
 
 /// Render one top-level node from `pieces`, the parts it is split into.
@@ -426,12 +471,14 @@ fn in_pieces(
     pieces: &[Part],
     first: bool,
     page: &mut Page<'_>,
+    ids: &mut Vec<(usize, String)>,
 ) -> Result<Option<Vec<Diagnostic>>, PipelineError> {
     let mut writer: Option<Box<dyn Pieces>> = None;
     loop {
         let mut diagnostics = Vec::new();
+        let mut found = Vec::new();
         let mut stands = true;
-        for piece in pieces {
+        for (index, piece) in pieces.iter().enumerate() {
             let (resolved, embedded) = source.graph(piece)?;
             diagnostics.extend(embedded);
             let view = GraphView::new(&resolved.graph).map_err(PipelineError::View)?;
@@ -454,6 +501,11 @@ fn in_pieces(
                     unset.insert(new)
                 }
             };
+            // Each piece holds the node itself with some of its children.
+            if index == 0 {
+                author_id(node, &mut found);
+            }
+            author_ids(page, &page.content_children(node), &mut found);
             stands = writer.piece(node, page);
             if !stands {
                 break;
@@ -463,6 +515,7 @@ fn in_pieces(
             return Ok(None);
         };
         if stands && writer.finish(page) {
+            ids.extend(found);
             return Ok(Some(diagnostics));
         }
     }
