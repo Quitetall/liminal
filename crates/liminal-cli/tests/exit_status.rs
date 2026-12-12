@@ -320,25 +320,55 @@ fn standard_input_without_a_dialect_exits_2() {
 }
 
 /// When the reader closes standard output early, as `head` does, `lim`
-/// exits 1 without a message: it could not write all of its output, and
-/// the reader chose that (README, Exit status).
+/// exits 1 and says why: it could not write all of its output, and a
+/// script that sees exit 1 needs to know that is the reason (README, Exit
+/// status).
 #[test]
-fn a_closed_standard_output_exits_1_quietly() {
+fn a_closed_standard_output_exits_1_and_says_so() {
     use std::fmt::Write as _;
-    use std::io::Read as _;
-    use std::process::Stdio;
     let mut text = String::new();
     for i in 0..200_000 {
         writeln!(text, "para {i}\n").unwrap();
     }
     let dir = scratch("closed-pipe", &[("big.md", &text)]);
+    closed_early(&dir, &["compile", "big.md"], None);
+
+    // A streamed command, reading standard input, says the same.
+    let mut games = String::new();
+    for i in 0..20_000 {
+        writeln!(games, "[Event \"g{i}\"]\n\n1. e4 e5 2. Nf3 Nc6 *\n").unwrap();
+    }
+    closed_early(
+        &dir,
+        &["compile", "-", "--dialect", "pgn", "--to", "canonical"],
+        Some(games.into_bytes()),
+    );
+}
+
+/// Runs `lim ARGS` in `dir`, reads 10 bytes of its output and closes it,
+/// then checks that it exits 1 and says why.
+fn closed_early(dir: &Path, args: &[&str], input: Option<Vec<u8>>) {
+    use std::io::{Read as _, Write as _};
+    use std::process::Stdio;
     let mut child = Command::new(env!("CARGO_BIN_EXE_lim"))
-        .current_dir(&dir)
-        .args(["compile", "big.md"])
+        .current_dir(dir)
+        .args(args)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let feeder = input.map(|bytes| {
+        let mut stdin = child.stdin.take().unwrap();
+        // `lim` may stop reading once its output is closed.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        })
+    });
     let mut first = [0_u8; 10];
     child.stdout.take().unwrap().read_exact(&mut first).unwrap();
     let mut report = String::new();
@@ -349,6 +379,14 @@ fn a_closed_standard_output_exits_1_quietly() {
         .read_to_string(&mut report)
         .unwrap();
     let status = child.wait().unwrap();
-    assert_eq!(status.code(), Some(1), "{report}");
-    assert_eq!(report, "");
+    if let Some(feeder) = feeder {
+        feeder.join().unwrap();
+    }
+    assert_eq!(status.code(), Some(1), "{args:?}: {report}");
+    assert_eq!(report, CLOSED, "{args:?}");
 }
+
+/// What `lim` says when standard output was closed before all of the
+/// output was written.
+const CLOSED: &str = "cannot write the output: standard output was closed \
+                      before all of it was written\n";

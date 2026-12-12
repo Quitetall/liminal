@@ -2,7 +2,7 @@
 //! `liminal_cli::compile_stream`): the same exit statuses, and the same
 //! handling of standard output and of `-o`, as for a file read whole.
 
-use std::io::{BufWriter, ErrorKind, Write};
+use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -10,7 +10,7 @@ use camino::Utf8Path;
 use liminal_cli::{CompileTarget, StreamDone, StreamFailed, StreamOptions};
 
 use crate::Output;
-use crate::print::note;
+use crate::print::{note, unwritten};
 
 /// `lim compile`, if it streams; `None` if the file is read whole instead.
 pub(crate) fn compile(
@@ -143,7 +143,7 @@ impl Counted {
             done,
             Ok(StreamDone { refused: true, .. }) | Err(StreamFailed::Input(_))
         );
-        let code = exit(done, strict, |error| standard_output(&error));
+        let code = exit(done, strict, |error| unwritten(&error));
         // Whatever was taken is on its way out: written now, or by the
         // drop of a writer that failed, which cannot be helped.
         let _ = self.out.flush();
@@ -166,14 +166,6 @@ impl Write for Counted {
 
     fn flush(&mut self) -> std::io::Result<()> {
         self.out.flush()
-    }
-}
-
-/// Why standard output could not be written, unless its reader closed it,
-/// as `head` does.
-fn standard_output(error: &std::io::Error) {
-    if error.kind() != ErrorKind::BrokenPipe {
-        note(format_args!("cannot write the output: {error}"));
     }
 }
 

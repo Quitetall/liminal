@@ -232,7 +232,7 @@ its files. No clock time and no hash-map ordering reaches any output.
 | Status | Meaning |
 |---|---|
 | 0 | Done. Problems printed on standard error do not change this, unless `--strict` is given |
-| 1 | Failed: a file could not be read or written, is not UTF-8, no dialect has that name, or `--readable` was asked of a dialect that has no readable form, for example. The message says why. There is no message when the reader of standard output closed it before all of the output was written, as `head` does |
+| 1 | Failed: a file could not be read or written, is not UTF-8, no dialect has that name, or `--readable` was asked of a dialect that has no readable form, for example. The message says why, including when the reader of standard output closed it before all of the output was written, as `head` does: `cannot write the output: standard output was closed before all of it was written` |
 | 2 | The command line is wrong: an unknown option, a missing argument or a value that is not allowed, or `-` (standard input) as `FILE` without `--dialect` |
 | 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written, except by a streamed PGN or FEN command whose output had already passed 16 MiB (see [Limits](#limits)), which then says on standard error that the output is incomplete; `-o` still writes nothing |
 | 4 | Done, with problems, under `--strict`. The output is written, the same as without `--strict` |

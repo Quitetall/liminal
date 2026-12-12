@@ -239,7 +239,7 @@ fn no_reader() -> std::io::PipeWriter {
 }
 
 /// `lim dialects | head -1` and the like: when nobody reads the output any
-/// more, the command stops quietly with status 1. It used to panic.
+/// more, the command stops with status 1 and says why. It used to panic.
 #[test]
 fn a_closed_standard_output_is_not_a_crash() {
     let dir = scratch("cli-closed-stdout");
@@ -258,7 +258,11 @@ fn a_closed_standard_output_is_not_a_crash() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(1), "{args:?}");
-        assert_eq!(stderr(&output), "", "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            "cannot write the output: standard output was closed before all of it was written\n",
+            "{args:?}"
+        );
     }
 }
 
