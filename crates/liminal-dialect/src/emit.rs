@@ -20,7 +20,9 @@ use crate::{Dialect, Registry};
 pub struct Covered {
     /// The kind.
     pub kind: &'static str,
-    /// The attributes carried; `["*"]` means all of them.
+    /// The attributes carried. A name ending in `*` carries every
+    /// attribute whose name starts with the rest (see
+    /// [`crate::schema::name_matches`]); `["*"]` means all of them.
     pub attributes: &'static [&'static str],
 }
 
@@ -197,11 +199,12 @@ pub fn coverage_loss(registry: &Registry, document: NodeRef<'_>, coverage: &Cove
         match coverage.kind(node.kind()) {
             None => losses.push(Loss::of(node, LossWhat::Kind)),
             Some(covered) => {
-                let all = covered.attributes.contains(&"*");
                 for (name, value) in node.attributes() {
                     if reserved::is_reserved(name)
-                        || all
-                        || covered.attributes.contains(&name.as_str())
+                        || covered
+                            .attributes
+                            .iter()
+                            .any(|pattern| crate::schema::name_matches(pattern, name))
                         || trivial(value)
                     {
                         continue;
