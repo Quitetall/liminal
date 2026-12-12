@@ -781,8 +781,14 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// How many block quotes and list items enclose `block`, itself
-    /// included.
+    /// How many block quotes, list items, footnote definitions, divs,
+    /// definition lists and definitions enclose `block`, itself included.
+    ///
+    /// A definition list and its definition count as two levels: one
+    /// level of definitions is three nodes deep in the tree (list, item,
+    /// definition), so counting it once would let nested definitions
+    /// build a tree half as deep again as nested list items, and the
+    /// recursive passes over it would overflow a 1 MiB stack.
     fn nesting(&self, mut block: usize) -> usize {
         let mut depth = 0;
         while block != 0 {
@@ -792,6 +798,7 @@ impl<'a> Parser<'a> {
                     | BKind::Item
                     | BKind::FootnoteDefinition
                     | BKind::Div
+                    | BKind::DefList
                     | BKind::Definition
             ) {
                 depth += 1;
