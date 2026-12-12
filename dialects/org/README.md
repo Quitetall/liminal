@@ -48,7 +48,7 @@ A zero-width space is written:
 - at the start of a line that would start a heading or bullet (`*`, `+`,
   `-`, digits and `.` or `)`), a rule, a table (`|`), fixed-width text or
   a drawer (`:`), a comment or keyword (`#` before a space or `+`), or a
-  checkbox, counter or priority (`[ ]`, `[X]`, `[-]`, `[@`, `[#`);
+  checkbox, counter or priority (`[ ]`, `[X]`, `[x]`, `[-]`, `[@`, `[#`);
 - after a `\` before a letter, `(`, `[` or `_`, which would start an
   entity or a LaTeX fragment, or before a `\` that ends the line, which
   would make a line break;
@@ -81,7 +81,9 @@ spans. Org reads some text as syntax that the subset reads as text, and
 neither emitter changes it: `a_b` and `a^b` (a subscript and a superscript
 on export, unless the `^:{}` option is set), `$…$` (a LaTeX fragment),
 timestamps, statistics cookies such as `[1/3]`, inline source blocks and
-Babel calls (`src_lang{…}`, `call_name()`), and plain URLs.
+Babel calls (`src_lang{…}`, `call_name()`), plain URLs, and the special
+strings `--`, `---` and `...` (an en dash, an em dash and an ellipsis on
+export, unless the `-:nil` option is set).
 
 ## Links
 

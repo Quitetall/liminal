@@ -139,13 +139,13 @@ fn star_is_syntax(c: char, toks: &[Tok], at: usize) -> bool {
 }
 
 /// Whether a `[` that starts a line, followed by `toks[at + 1..]`, starts
-/// a checkbox (`[ ]`, `[X]`, `[-]`), a counter (`[@`) or a priority
+/// a checkbox (`[ ]`, `[X]` or `[x]`, `[-]`), a counter (`[@`) or a priority
 /// (`[#`).
 fn bracket_is_syntax(toks: &[Tok], at: usize) -> bool {
     let mut rest = ahead(toks, at);
     match rest.next() {
         Some('@' | '#') => true,
-        Some(' ' | 'X' | '-') => rest.next() == Some(']'),
+        Some(' ' | 'X' | 'x' | '-') => rest.next() == Some(']'),
         _ => false,
     }
 }

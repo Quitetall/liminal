@@ -146,6 +146,19 @@ fn text_that_org_would_read_as_syntax_is_kept_text() {
 }
 
 #[test]
+fn checkbox_text_in_list_items_is_kept_text_in_either_case() {
+    // Org reads `[x]` as a checkbox as well as `[X]`: Emacs matches the
+    // checkbox without regard to case, and an export drops it.
+    let readable = md("- [x] lower\n- [X] upper\n- [ ] blank\n- [-] half\n");
+    assert_eq!(
+        readable.text,
+        zw("- ^[x] lower\n- ^[X] upper\n- ^[ ] blank\n- ^[-] half\n")
+    );
+    assert_eq!(readable.changes.len(), 4, "{:?}", readable.changes);
+    assert_eq!(md("\\[x] not a checkbox\n").text, zw("^[x] not a checkbox\n"));
+}
+
+#[test]
 fn text_needing_no_boundary_is_written_as_it_is() {
     for source in [
         "The path /usr/bin and ~/x, a_b, x*y, and C:\\\\1.\n",

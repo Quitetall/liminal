@@ -363,8 +363,11 @@ to 156 as GFM, whose tables and task items Org cannot carry yet.
 Org reads some text as syntax that this subset reads as text, and neither
 writer changes it: `a_b` and `a^b`, which Emacs exports as a subscript and
 a superscript unless the `^:{}` export option is set, `$…$` (a LaTeX
-fragment), timestamps, statistics cookies such as `[1/3]`, and plain URLs,
-which Emacs exports as links.
+fragment), timestamps, statistics cookies such as `[1/3]`, plain URLs,
+which Emacs exports as links, and the special strings `--`, `---` and
+`...`, which Emacs exports as an en dash, an em dash and an ellipsis
+unless the `-:nil` export option is set (so `--strict` in prose exports
+as `–strict`).
 
 ## Running things
 
