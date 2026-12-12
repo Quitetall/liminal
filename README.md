@@ -220,6 +220,15 @@ nearly all under one key, since only top-level blocks, the children of a
 top-level JSON value or CSV table, and the rows of a top-level GFM table and
 the definitions of GFM footnotes are taken apart.
 
+Raw HTML in Markdown is passed through to the output. GFM's tag filter, which
+writes the `<` of `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`,
+`<xmp>`, `<noembed>`, `<noframes>` and `<plaintext>` as `&lt;`, is not a
+sanitizer. It works as cmark-gfm's does: in inline HTML it checks only the
+start of each tag, so a `<script>` inside an inline processing instruction
+(`<?…?>`), a CDATA section or a comment closed with `--!>` stays live. Pass the
+output through an HTML sanitizer before you publish Markdown that someone else
+wrote.
+
 ## Dialects
 
 | Dialect | Files | What it does |
