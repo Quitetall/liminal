@@ -183,6 +183,10 @@ fn text_with_a_loss_is_still_written_to_read_naturally() {
     for (source, expected) in [
         ("\\* x ` y`\n", "^* x  y\n"),
         ("# TODO a ` b`\n", "* ^TODO a  b\n"),
+        // The exact text reads the two code spans as one; the readable
+        // text reads them as two, as the graph has them.
+        ("`a`/`b` with ` c`\n", "~a~^/^~b~ with  c\n"),
+        ("# `a`/`b` with ` c`\n", "* ~a~^/^~b~ with  c\n"),
     ] {
         let readable = readable_from(&registry, &CommonMark, source);
         assert_eq!(readable.text, zw(expected), "{source:?}");

@@ -142,16 +142,7 @@ pub fn convert_with(
 
     let name = pipeline::source_name(workspace, path);
     let parsed = chosen.parse(source);
-    let mut conversion = if readable {
-        Conversion::readable(registry, target)?
-    } else {
-        Conversion::new(registry, target)?
-    };
-    let emitter = if readable {
-        target.readable_emitter()
-    } else {
-        target.emitter()
-    };
+    let (mut conversion, by_parts) = start(registry, target, readable)?;
     // What the dialects of embedded regions found wrong is reported, but
     // it is not in `misread`: the region's text is carried as written, so it
     // is not a reason to doubt the file was read as written.
@@ -161,7 +152,7 @@ pub fn convert_with(
         let parts = pipeline::Parts::new(registry, chosen, &name, source, &*parsed);
         // A part at a time, so that the Human IR and the graph of a long
         // file are never in memory whole, if the emitter can write so.
-        let list = if emitter.is_some_and(Emitter::by_parts) {
+        let list = if by_parts {
             whole_roots(parsed.parts(pipeline::PART_SIZE))
         } else {
             vec![Part::whole()]
@@ -261,6 +252,24 @@ fn describe_loss(path: &Utf8Path, positions: &mut Positions<'_>, to: &str, loss:
         LossWhat::Note(_) => format!("{at}: {}", label(loss)),
         _ => format!("{at}: {} is not carried by {to}", label(loss)),
     }
+}
+
+/// Start writing in `target`, with its readable emitter if `readable`,
+/// and say whether that emitter writes a part at a time.
+fn start<'r>(
+    registry: &'r Registry,
+    target: &dyn liminal_dialect::Dialect,
+    readable: bool,
+) -> Result<(Conversion<'r>, bool)> {
+    let (conversion, emitter) = if readable {
+        (
+            Conversion::readable(registry, target)?,
+            target.readable_emitter(),
+        )
+    } else {
+        (Conversion::new(registry, target)?, target.emitter())
+    };
+    Ok((conversion, emitter.is_some_and(Emitter::by_parts)))
 }
 
 /// `losses` counted by what is lost, one line each, sorted, as

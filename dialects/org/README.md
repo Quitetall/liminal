@@ -66,11 +66,14 @@ line break. A carriage return in text is still written `\x{0D}`.
 
 Each paragraph and heading written so is read back by the subset's reader
 and used only if it gives the same inline nodes as the graph once the
-zero-width spaces are removed. Otherwise the emitter above writes it, so
-readable text is never less faithful than exact text: `tests/readable.rs`
-checks this on every example of the CommonMark specification. Each
-paragraph or heading with a zero-width space the text did not have is
-reported as a change.
+zero-width spaces are removed. When the emitter above reports a loss in
+it, such as a code span that starts with a space, it is used if it reads
+back as the exact text does, or as the graph with what was lost written
+as the emitter wrote it (a code span as its text). Otherwise the emitter
+above writes it, so readable text is never less faithful than exact text:
+`tests/readable.rs` checks this on every example of the CommonMark
+specification. Each paragraph or heading with a zero-width space the text
+did not have is reported as a change.
 
 These were checked with Emacs 31.1 and Org 9.8.7: `org-element` parses
 each form above as text, and two code spans joined by `/` as two code

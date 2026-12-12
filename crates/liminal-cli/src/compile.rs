@@ -84,6 +84,17 @@ impl Output {
     }
 }
 
+impl From<Compiled> for Streamed {
+    fn from(compiled: Compiled) -> Self {
+        Self {
+            dialect: compiled.dialect,
+            output: Output::Bytes(compiled.output),
+            diagnostics: compiled.diagnostics,
+            changes: compiled.changes,
+        }
+    }
+}
+
 /// The result of compiling one file, with its output not yet written.
 #[derive(Debug)]
 pub struct Streamed {
@@ -452,11 +463,7 @@ pub fn compile_streamed(
         CompileTarget::Canonical | CompileTarget::ReadableCanonical
     ) {
         let readable = target == CompileTarget::ReadableCanonical;
-        let compiled = canonical(&registry, workspace, path, chosen, dialect, readable)?;
-        return Ok(Streamed {
-            changes: compiled.changes,
-            ..done(Output::Bytes(compiled.output), compiled.diagnostics)
-        });
+        return Ok(canonical(&registry, workspace, path, chosen, dialect, readable)?.into());
     }
     let source = crate::source::read(path)?;
     let source = source.as_str();

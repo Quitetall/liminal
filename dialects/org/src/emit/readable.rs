@@ -75,9 +75,8 @@ fn last_char(tok: Tok) -> char {
 /// before. Only punctuation gets a zero-width space before it.
 fn may_follow_closer(tok: Option<&Tok>) -> bool {
     match tok {
-        None => true,
         Some(Tok::Text { c, .. } | Tok::Syntax(c)) => c.is_ascii_punctuation() || is_post(*c),
-        Some(_) => true,
+        _ => true,
     }
 }
 
@@ -181,7 +180,8 @@ struct Writer<'t> {
     closers: [Vec<usize>; 6],
     /// The index of the last token that writes a `]`, for `[[`.
     last_bracket: Option<usize>,
-    lines: Vec<String>,
+    /// What is written so far.
+    out: Rendered,
     /// Whether the current line is a non-empty run of digits.
     digits: bool,
     /// The markers of the markup open around the current token.
@@ -191,22 +191,20 @@ struct Writer<'t> {
     /// Whether the tokens are a heading's title, whose start is not the
     /// start of a line: only a priority (`[#`) is syntax there.
     heading: bool,
-    spaced: bool,
-    broken: bool,
 }
 
 impl Writer<'_> {
     fn line(&mut self) -> &mut String {
-        self.lines.last_mut().expect("there is always a line")
+        self.out.lines.last_mut().expect("there is always a line")
     }
 
     fn space(&mut self) {
         self.line().push(ZWSP);
-        self.spaced = true;
+        self.out.spaced = true;
     }
 
     fn push(&mut self, c: char) {
-        let line = self.lines.last_mut().expect("there is always a line");
+        let line = self.out.lines.last_mut().expect("there is always a line");
         self.digits = c.is_ascii_digit() && (self.digits || line.is_empty());
         line.push(c);
     }
@@ -219,6 +217,7 @@ impl Writer<'_> {
             .is_some_and(|before| matches!(self.toks[before], Tok::Open(_) | Tok::Describe));
         region_start
             || self
+                .out
                 .lines
                 .last()
                 .and_then(|line| line.chars().next_back())
@@ -285,9 +284,9 @@ impl Writer<'_> {
         let start = self.at_line_start();
         match c {
             '\n' => {
-                self.lines.push(String::new());
+                self.out.lines.push(String::new());
                 self.digits = false;
-                self.broken = true;
+                self.out.broken = true;
             }
             '\r' => {
                 escape(c, self.line());
@@ -374,7 +373,7 @@ impl Writer<'_> {
                         || matches!(next_char, Some(' ' | '\t'))) =>
             {
                 self.line().insert(0, ZWSP);
-                self.spaced = true;
+                self.out.spaced = true;
                 self.push(c);
             }
             _ => self.push(c),
@@ -390,23 +389,25 @@ pub(super) fn render(toks: &[Tok], heading: bool) -> Rendered {
         ends: region_ends(toks),
         closers: closers(toks),
         last_bracket: toks.iter().rposition(|&tok| first_char(tok) == ']'),
-        lines: vec![String::new()],
+        out: Rendered {
+            lines: vec![String::new()],
+            spaced: false,
+            broken: false,
+        },
         digits: false,
         open: Vec::new(),
         code: false,
         heading,
-        spaced: false,
-        broken: false,
     };
     for (at, &tok) in toks.iter().enumerate() {
         match tok {
             Tok::Soft => {
-                writer.lines.push(String::new());
+                writer.out.lines.push(String::new());
                 writer.digits = false;
             }
             Tok::Hard => {
                 writer.line().push_str("\\\\");
-                writer.lines.push(String::new());
+                writer.out.lines.push(String::new());
                 writer.digits = false;
             }
             Tok::Open(c) => {
@@ -446,11 +447,7 @@ pub(super) fn render(toks: &[Tok], heading: bool) -> Rendered {
         }
     }
     if toks.last() == Some(&Tok::Hard) {
-        writer.lines.pop();
+        writer.out.lines.pop();
     }
-    Rendered {
-        lines: writer.lines,
-        spaced: writer.spaced,
-        broken: writer.broken,
-    }
+    writer.out
 }

@@ -629,8 +629,18 @@ enum Like<'s> {
     Graph,
     /// What the exact text reads back as, when that is not the graph:
     /// readable text is never less faithful than exact text, and the
-    /// losses the exact text reports stay true of it.
-    Exact(&'s Subject),
+    /// losses the exact text reports stay true of it. Or else the graph
+    /// with the `lost` nodes as they were written (see
+    /// [`Writer::written_events`]), which loses only what the exact text
+    /// reports.
+    Exact {
+        /// The exact text.
+        exact: &'s Subject,
+        /// The nodes the exact text reports lost.
+        lost: &'s [NodeRef<'s>],
+        /// Whether the text is a heading's title.
+        heading: bool,
+    },
 }
 
 /// The events `subject` reads back as, without zero-width spaces, or
@@ -1127,9 +1137,92 @@ impl<'v> Writer<'_, '_> {
     fn reads_like(&self, nodes: &[NodeRef<'_>], subject: &Subject, like: Like<'_>) -> bool {
         match like {
             Like::Graph => self.reads_back(nodes, subject, true),
-            Like::Exact(exact) => read_without_spaces(exact)
-                .is_some_and(|exact| Some(exact) == read_without_spaces(subject)),
+            Like::Exact {
+                exact,
+                lost,
+                heading,
+            } => {
+                let Some(read) = read_without_spaces(subject) else {
+                    return false;
+                };
+                read_without_spaces(exact).is_some_and(|exact| exact == read) || {
+                    let mut written = Vec::new();
+                    self.written_events(nodes, lost, false, heading, &mut written)
+                        && without_spaces(written) == read
+                }
+            }
         }
+    }
+
+    /// The events of inline graph nodes as [`Writer::inline`] writes them
+    /// when `lost` are the nodes it could not write: a code span as its
+    /// text, empty markup as nothing, a link inside a link's text or with
+    /// no destination as its text, and in a `heading` a line break as a
+    /// space. `link` says whether they are a link's text. `false` if a lost node is written in a way that cannot be
+    /// told without reading it back (a link whose destination or text
+    /// reads back differently).
+    fn written_events(
+        &self,
+        nodes: &[NodeRef<'_>],
+        lost: &[NodeRef<'_>],
+        link: bool,
+        heading: bool,
+        out: &mut Vec<Event>,
+    ) -> bool {
+        for &node in nodes {
+            if let Some(text) = node.literal() {
+                push_text(out, text);
+                continue;
+            }
+            let is_lost = lost.contains(&node);
+            let children = || self.out.content_children(node);
+            match node.kind() {
+                SOFT_BREAK | HARD_BREAK if heading => push_text(out, " "),
+                SOFT_BREAK => out.push(Event::Soft),
+                HARD_BREAK => out.push(Event::Hard),
+                CODE if is_lost => push_text(out, node.own_literal().unwrap_or("")),
+                CODE => out.push(Event::Code(node.own_literal().unwrap_or("").to_owned())),
+                EMPH | STRONG | STRIKE | UNDERLINE if is_lost => {}
+                EMPH | STRONG | STRIKE | UNDERLINE => {
+                    let kind = match node.kind() {
+                        EMPH => Kind::Emph,
+                        STRONG => Kind::Strong,
+                        STRIKE => Kind::Strike,
+                        _ => Kind::Underline,
+                    };
+                    out.push(Event::Open(kind.name()));
+                    if !self.written_events(&children(), lost, link, heading, out) {
+                        return false;
+                    }
+                    out.push(Event::Close);
+                }
+                LINK if is_lost => {
+                    let destination = node.str_attr("destination").unwrap_or("");
+                    if !(link || destination.is_empty())
+                        || !self.written_events(&children(), lost, link, heading, out)
+                    {
+                        return false;
+                    }
+                }
+                LINK => {
+                    let destination = node.str_attr("destination").unwrap_or("");
+                    out.push(Event::Link(destination.to_owned()));
+                    if !self.written_events(&children(), lost, true, heading, out) {
+                        return false;
+                    }
+                    out.push(Event::Close);
+                }
+                IMAGE => push_text(out, &alt_text(node)),
+                HTML_INLINE => push_text(out, node.own_literal().unwrap_or("")),
+                FOOTNOTE_REFERENCE => push_text(out, &footnote_mark(node)),
+                _ => {
+                    if !self.written_events(&children(), lost, link, heading, out) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// A paragraph's tokens written to read naturally, if they read back
@@ -1178,7 +1271,13 @@ impl<'v> Writer<'_, '_> {
         }
         let subject = Subject::new(lines.iter().map(|line| (0, line.as_str())));
         let readable = if self.readable {
-            self.readable_paragraph(owner, nodes, &toks, Like::Exact(&subject))
+            let lost: Vec<NodeRef<'_>> = lost.iter().map(|&(node, _)| node).collect();
+            let target = Like::Exact {
+                exact: &subject,
+                lost: &lost,
+                heading: false,
+            };
+            self.readable_paragraph(owner, nodes, &toks, target)
         } else {
             None
         };
@@ -1197,7 +1296,7 @@ impl<'v> Writer<'_, '_> {
         children: &[NodeRef<'v>],
         toks: &[Tok],
         head: &Head<'_>,
-        like: Like<'_>,
+        target: Like<'_>,
         exact: &str,
     ) -> Option<String> {
         let rendered = readable::render(toks, true);
@@ -1221,9 +1320,9 @@ impl<'v> Writer<'_, '_> {
         let line = head.line(&title);
         let stars = heading(&line).unwrap_or(0);
         let parts = split_heading(&line[stars..]);
-        let (todo, tags) = match like {
+        let (todo, tags) = match target {
             Like::Graph => (head.todo, head.tags.to_vec()),
-            Like::Exact(_) => {
+            Like::Exact { .. } => {
                 let parts = split_heading(&exact[heading(exact).unwrap_or(0)..]);
                 (parts.todo, parts.tags)
             }
@@ -1232,7 +1331,7 @@ impl<'v> Writer<'_, '_> {
             return None;
         }
         let written = &line[stars + parts.title.start..stars + parts.title.end];
-        if !self.reads_like(children, &Subject::new([(0, written)]), like) {
+        if !self.reads_like(children, &Subject::new([(0, written)]), target) {
             return None;
         }
         self.changed(node, spaced, false);
@@ -1320,7 +1419,13 @@ impl<'v> Writer<'_, '_> {
         let title = &line[stars + parts.title.start..stars + parts.title.end];
         let subject = Subject::new([(0, title)]);
         let readable = if self.readable {
-            self.readable_heading(node, &children, &toks, &head, Like::Exact(&subject), &line)
+            let lost: Vec<NodeRef<'_>> = lost.iter().map(|&(node, _)| node).collect();
+            let target = Like::Exact {
+                exact: &subject,
+                lost: &lost,
+                heading: true,
+            };
+            self.readable_heading(node, &children, &toks, &head, target, &line)
         } else {
             None
         };
