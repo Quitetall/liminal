@@ -97,7 +97,7 @@ block whose region was not lowered by another dialect renders as code.
 ## Converting between dialects
 
 ```sh
-lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [-o PATH]
+lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [--readable] [-o PATH]
 ```
 
 `lim convert` reads the file into the graph and writes the graph with the
@@ -134,6 +134,16 @@ refused, with exit status 2, if anything would be lost: if the emitter cannot
 carry something, or if reading the file reported any problem (such as nesting
 past the limit below, or an Org heading deeper than level 6), since then the
 graph is not exactly what the file says.
+
+By default the text is written to read back exactly: read again, it gives
+the same graph. `--readable`, on `lim convert` and `lim compile --to
+canonical`, writes text that reads naturally instead, where the dialect has
+such a form; today only Org does (see [Org escapes](#org-escapes)). For any
+other target it is an error that names the dialect. What is written to read
+naturally is listed on standard error like a loss, as `path:line:col:
+<kind>: <note>`, and counted as `path: <count> changed: <kind>: <note>`, so
+you know that text no longer reads back exactly; but these changes do not
+refuse the conversion. A loss still does.
 
 Some round trips are tested as laws (`crates/liminal-cli/tests/laws.rs` and
 each dialect's tests): CommonMark → graph → CommonMark renders the same HTML
@@ -273,7 +283,31 @@ read as markup, it uses these Org entities, each checked against Emacs's
 Any other ASCII character that needs escaping, such as `[`, `]`, `#`, `-`, `\`,
 or a space at the start or end of a line, is written `\x{HH}` with two
 hexadecimal digits. This is an extension of Liminal's subset, not Org syntax:
-Org itself shows `\x{5B}` as written. See `dialects/org/README.md`.
+Emacs reads `\x{5B}` as a LaTeX fragment and shows it as written. See
+`dialects/org/README.md`.
+
+These escapes make the text read back exactly, but they do not read well
+in Emacs. With `--readable`, the Org writer uses the escape the Org manual
+recommends instead, a zero-width space (U+200B): `* not a heading` is
+written with one before the `*`, and `[[1,2]]` as `[`, U+200B, `[1,2]]`. It
+also puts one where markup needs a boundary that the text lacks: Markdown
+`` `a`/`b` `` becomes `~a~`, U+200B, `/`, U+200B, `~b~`, which the exact
+writer cannot write at all. Emacs gives U+200B whitespace syntax in an Org
+buffer, so it ends or blocks markup as a space does, and Liminal's Org
+reader does the same. A marker gets one only where it could pair, so
+`/usr/bin` and `snake_case` are written as they are. A paragraph or
+heading whose readable form does not read back as the graph, but for its
+zero-width spaces, is written exactly instead. The zero-width spaces stay
+in the text when it is read back, by Emacs or by `lim`; that is the
+change each paragraph or heading reports. On this repository's 192
+`docs/` Markdown files, readable Org has no `\x{HH}` escape and no entity
+from the table above.
+
+Org reads some text as syntax that this subset reads as text, and neither
+writer changes it: `a_b` and `a^b`, which Emacs exports as a subscript and
+a superscript unless the `^:{}` export option is set, `$…$` (a LaTeX
+fragment), timestamps, statistics cookies such as `[1/3]`, and plain URLs,
+which Emacs exports as links.
 
 ## Running things
 

@@ -12,7 +12,7 @@ pub use compile::{
     CompileTarget, Compiled, NoCanonicalForm, Output, Streamed, compile_file, compile_file_with,
     compile_in, compile_streamed, dialects,
 };
-pub use convert::{Converted, convert_file, convert_in};
+pub use convert::{ConvertOptions, Converted, convert_file, convert_in, convert_with};
 pub use effects::{requests_for, run_directly};
 
 pub use format::{
