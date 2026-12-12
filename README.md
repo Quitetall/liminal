@@ -168,13 +168,18 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--receipts FILE]
   heading whose text leaves nothing, such as `## !!!`, gets no id, but
   counts: the next such heading gets `-1`. No heading takes a footnote's
   id: `# fn 1` on a page with footnote 1 gets `fn-1-1`. `lim compile`
-  writes no ids.
+  writes no heading ids.
+- An id an author writes in the Markdown superset (`# X {#b}`, `[s]{#b}`)
+  is written on every page as it is, and no heading's id takes it: `# B`
+  then `# X {#b}` gives `b-1` and `b`. A link such as `other.md#b` finds it.
+  An id given to two elements of a page, or one a footnote also has, is a
+  diagnostic at each element that has it.
 - Links
   between pages, such as `[notes](notes/opening.md)` or, in Org,
   `[[file:notes/opening.org][notes]]`, become `liminal.links-to` relations
   and point at the target's `.html`. A link to a missing local file is a
   diagnostic, and so is a `#fragment` that matches no `id` of the page it
-  names: a heading's, a footnote's, or one written in raw HTML. Org heading
+  names: a heading's, a footnote's, an author's, or one written in raw HTML. Org heading
   links (`[[*Heading]]`, `file:PATH::search`) are not resolved yet: they are
   left as written, with a diagnostic that says so. See
   `dialects/org/README.md`.
@@ -236,7 +241,7 @@ wrote.
 |---|---|---|
 | `gfm@0.29` | `.md`, `.markdown` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task list items, strikethrough, extended autolinks and the tag filter of GFM 0.29, footnotes as cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter, which renders as nothing. `docs/build/gfm-plan.md` is the plan |
 | `commonmark@0.31.2` | none: `--dialect commonmark`, or `lim build --markdown commonmark` | CommonMark as specified. Passes all 652 examples in the specification |
-| `gfmx@1` | none: `--dialect gfmx`, or `lim build --markdown gfmx` | The Markdown superset: GFM plus pandoc's attributes (`{#id .class key=value}`), fenced divs, bracketed spans, definition lists and TeX math, and GitHub's alerts, read as pandoc 3.11 reads them. In progress: today it reads exactly what GFM reads, on all 1,354 GFM and CommonMark examples, and none of the new syntax yet. `docs/build/superset-plan.md` is the plan |
+| `gfmx@1` | none: `--dialect gfmx`, or `lim build --markdown gfmx` | The Markdown superset: GFM plus pandoc's attributes (`{#id .class key=value}`), fenced divs, bracketed spans, definition lists and TeX math, and GitHub's alerts, read as pandoc 3.11 reads them. A file without the new syntax reads and renders exactly as GFM, on all 1,354 GFM and CommonMark examples. See [The Markdown superset](#the-markdown-superset); `docs/build/superset-plan.md` is the plan |
 | `chess.pgn@1` | `.pgn` | Games with tags, comments, annotations and variations. Every move is checked against the rules. An illegal or ambiguous move is reported, never guessed. Chess960 is supported; other variants are read but not checked |
 | `chess.fen@1` | `.fen`, `.epd` | One position per line |
 | `text@1` | `.txt`, `.text`, and any file no other dialect claims | Paragraphs separated by blank lines. Nothing else is interpreted |
@@ -254,6 +259,33 @@ and Org share the `prose@1` schema (`crates/liminal-prose`), which is why they
 convert into each other; Org adds `org.todo` and `org.tags` on headings, and
 uses `strike` and `underline`, which CommonMark cannot write. The chess
 dialects share `chess@1`, and JSON and CSV share `data@1`.
+
+### The Markdown superset
+
+`gfmx@1` is GFM with these additions, written as pandoc's
+`commonmark_x` writes them. A class never changes what a node is:
+`## Choice {.decision status=accepted}` is a heading with the class
+`decision` and the pair `attr.status`.
+
+| Written | HTML |
+|---|---|
+| `{#id .class key=value}` after a heading, code block info, inline code, link, image or span, or on a line of its own before a block | ` id="id" class="class" data-key="value"` on the element; a block that takes no attributes, such as a paragraph, gets a `<div>` around it |
+| `::: {.note}` … `:::` | `<div class="note">`, on lines of its own |
+| `[text]{.c}` | `<span class="c">text</span>`; a first class `kbd`, `mark` or `dfn` names the element instead, and exactly `[text]{.underline}` is `<u>` |
+| `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` | GitHub's markup: `<div class="markdown-alert markdown-alert-note">` with `<p class="markdown-alert-title">Note</p>` |
+| `Term` then `: Definition` | `<dl>`, `<dt>`, `<dd>`; the definition's paragraphs have no `<p>` when no blank line comes before it |
+| `$x^2$`, `$$\sum x$$` | `<span class="math inline">\(x^2\)</span>`, `<span class="math display">\[\sum x\]</span>`, which MathJax and KaTeX's auto-render read; pages load no script, so without one the TeX shows as text |
+
+A key-value pair is written as `data-KEY`, except `lang`, `dir`, `title`,
+`width`, `height`, `role`, `aria-*` and `data-*`, which keep their names. So
+`onclick`, `style`, `href` and `src` are never written as themselves, and no
+key becomes an event handler. An id is the node's durable identity in the
+graph; in `lim build` it is the element's id on its page (see below).
+
+Superscript, subscript, smart punctuation, emoji, fancy list markers,
+```` ```math ````, `` $`…`$ ``, raw attributes and pandoc's heading ids are left
+out, as are text pandoc drops: a stray `{#x}` stays text. The plan lists every
+difference from pandoc.
 
 ### Org escapes
 
