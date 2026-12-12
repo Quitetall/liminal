@@ -324,9 +324,13 @@ fn standard_input_without_a_dialect_exits_2() {
 /// the reader chose that (README, Exit status).
 #[test]
 fn a_closed_standard_output_exits_1_quietly() {
+    use std::fmt::Write as _;
     use std::io::Read as _;
     use std::process::Stdio;
-    let text: String = (0..200_000).map(|i| format!("para {i}\n\n")).collect();
+    let mut text = String::new();
+    for i in 0..200_000 {
+        writeln!(text, "para {i}\n").unwrap();
+    }
     let dir = scratch("closed-pipe", &[("big.md", &text)]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_lim"))
         .current_dir(&dir)

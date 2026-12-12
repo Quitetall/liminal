@@ -279,7 +279,6 @@ fn main() -> ExitCode {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 /// Exit 2, saying why, if `file` is standard input and no dialect is
 /// named: it has no extension to choose one by.
 fn needs_dialect(file: &camino::Utf8Path, dialect: Option<&str>) -> Option<ExitCode> {
@@ -289,6 +288,7 @@ fn needs_dialect(file: &camino::Utf8Path, dialect: Option<&str>) -> Option<ExitC
     })
 }
 
+#[allow(clippy::too_many_lines)]
 fn run(args: Lim) -> ExitCode {
     match args.cmd {
         Cmd::Check => {
