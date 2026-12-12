@@ -155,7 +155,10 @@ fn checkbox_text_in_list_items_is_kept_text_in_either_case() {
         zw("- ^[x] lower\n- ^[X] upper\n- ^[ ] blank\n- ^[-] half\n")
     );
     assert_eq!(readable.changes.len(), 4, "{:?}", readable.changes);
-    assert_eq!(md("\\[x] not a checkbox\n").text, zw("^[x] not a checkbox\n"));
+    assert_eq!(
+        md("\\[x] not a checkbox\n").text,
+        zw("^[x] not a checkbox\n")
+    );
 }
 
 #[test]
