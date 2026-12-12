@@ -9,6 +9,12 @@
 //! examples expect, byte for byte, and GFM's kinds (tables, task items,
 //! strikethrough, footnotes, the tag filter) as cmark-gfm 0.29.0.gfm.14
 //! renders them.
+//!
+//! The Markdown superset (`gfmx@1`) adds divs, spans, alerts, definition
+//! lists and math, and lets an author put an id, classes and key-value
+//! pairs on some kinds ([`AUTHOR_ATTRIBUTES`]). Until track `render` of
+//! `docs/build/superset-plan.md` gives them their HTML, the new kinds
+//! render their children, and math its TeX as text.
 
 pub mod footnotes;
 mod front_matter;
@@ -87,7 +93,41 @@ pub mod kinds {
     /// Markdown file; attribute `format` (`yaml`); the text is its
     /// literal. It renders as nothing.
     pub const FRONT_MATTER: &str = "front-matter";
+    /// A division of blocks: a Markdown fenced div (`::: {.note}`), or the
+    /// div an attribute line puts around a block. Its children are blocks.
+    pub const DIV: &str = "div";
+    /// A span of inlines: a Markdown bracketed span (`[text]{.c}`), or the
+    /// span attributes put around a word or other inline. Its children
+    /// are inlines.
+    pub const SPAN: &str = "span";
+    /// A GitHub alert (`> [!NOTE]`); attribute `type`: `note`, `tip`,
+    /// `important`, `warning` or `caution`. Its children are blocks; the
+    /// title is implied by the type.
+    pub const ALERT: &str = "alert";
+    /// A definition list. Its children are [`DEFINITION_ITEM`]s.
+    pub const DEFINITION_LIST: &str = "definition-list";
+    /// A term with its definitions: one [`TERM`], then one or more
+    /// [`DEFINITION`]s; attribute `tight`: the definitions' paragraphs
+    /// render without `<p>`.
+    pub const DEFINITION_ITEM: &str = "definition-item";
+    /// The term of a [`DEFINITION_ITEM`]. Its children are inlines.
+    pub const TERM: &str = "term";
+    /// One definition of a [`DEFINITION_ITEM`]. Its children are blocks.
+    pub const DEFINITION: &str = "definition";
+    /// TeX math; the TeX is its literal. Attribute `display`, written only
+    /// when true, for display math.
+    pub const MATH: &str = "math";
 }
+
+/// The attributes an author may put on a heading, code block, code span,
+/// link, image, table, div, span or alert (see
+/// [`liminal_dialect::author`]): an id, a list of classes, and string
+/// pairs under `attr.`.
+pub const AUTHOR_ATTRIBUTES: &[AttrDecl] = &[
+    attr("id", AttrType::String, false),
+    attr("class", AttrType::StringList, false),
+    attr("attr.*", AttrType::String, false),
+];
 
 const fn attr(name: &'static str, ty: AttrType, required: bool) -> AttrDecl {
     AttrDecl { name, ty, required }
@@ -113,6 +153,9 @@ const TAGFILTER: &[AttrDecl] = &[attr("tagfilter", AttrType::Bool, false)];
 const LINK_ATTRIBUTES: &[AttrDecl] = &[
     attr("destination", AttrType::String, true),
     attr("title", AttrType::String, true),
+    attr("id", AttrType::String, false),
+    attr("class", AttrType::StringList, false),
+    attr("attr.*", AttrType::String, false),
 ];
 
 /// The `prose@1` schema.
@@ -121,7 +164,12 @@ pub static PROSE: Schema = Schema {
     kinds: &[
         kind(
             kinds::HEADING,
-            &[attr("level", AttrType::Integer, true)],
+            &[
+                attr("level", AttrType::Integer, true),
+                attr("id", AttrType::String, false),
+                attr("class", AttrType::StringList, false),
+                attr("attr.*", AttrType::String, false),
+            ],
             false,
             None,
         ),
@@ -150,6 +198,9 @@ pub static PROSE: Schema = Schema {
             &[
                 attr("info", AttrType::String, true),
                 attr("fenced", AttrType::Bool, false),
+                attr("id", AttrType::String, false),
+                attr("class", AttrType::StringList, false),
+                attr("attr.*", AttrType::String, false),
             ],
             true,
             None,
@@ -157,7 +208,7 @@ pub static PROSE: Schema = Schema {
         kind(kinds::HTML_BLOCK, TAGFILTER, true, None),
         kind(kinds::SOFT_BREAK, &[], false, None),
         kind(kinds::HARD_BREAK, &[], false, None),
-        kind(kinds::CODE, &[], true, None),
+        kind(kinds::CODE, AUTHOR_ATTRIBUTES, true, None),
         kind(kinds::EMPH, &[], false, None),
         kind(kinds::STRONG, &[], false, None),
         kind(kinds::LINK, LINK_ATTRIBUTES, false, Some("destination")),
@@ -167,7 +218,12 @@ pub static PROSE: Schema = Schema {
         kind(kinds::UNDERLINE, &[], false, None),
         kind(
             kinds::TABLE,
-            &[attr("align", AttrType::StringList, true)],
+            &[
+                attr("align", AttrType::StringList, true),
+                attr("id", AttrType::String, false),
+                attr("class", AttrType::StringList, false),
+                attr("attr.*", AttrType::String, false),
+            ],
             false,
             None,
         ),
@@ -205,6 +261,34 @@ pub static PROSE: Schema = Schema {
             true,
             None,
         ),
+        kind(kinds::DIV, AUTHOR_ATTRIBUTES, false, None),
+        kind(kinds::SPAN, AUTHOR_ATTRIBUTES, false, None),
+        kind(
+            kinds::ALERT,
+            &[
+                attr("type", AttrType::String, true),
+                attr("id", AttrType::String, false),
+                attr("class", AttrType::StringList, false),
+                attr("attr.*", AttrType::String, false),
+            ],
+            false,
+            None,
+        ),
+        kind(kinds::DEFINITION_LIST, &[], false, None),
+        kind(
+            kinds::DEFINITION_ITEM,
+            &[attr("tight", AttrType::Bool, true)],
+            false,
+            None,
+        ),
+        kind(kinds::TERM, &[], false, None),
+        kind(kinds::DEFINITION, &[], false, None),
+        kind(
+            kinds::MATH,
+            &[attr("display", AttrType::Bool, false)],
+            true,
+            None,
+        ),
     ],
     relations: &[],
     extensions: &[],
@@ -220,7 +304,10 @@ mod tests {
         for decl in PROSE.kinds {
             assert!(liminal_hir::is_ident(decl.name), "{}", decl.name);
             for attribute in decl.attributes {
-                assert!(liminal_hir::is_ident(attribute.name), "{}", attribute.name);
+                // A pattern such as `attr.*` must be an identifier before
+                // its star.
+                let name = attribute.name.strip_suffix('*').unwrap_or(attribute.name);
+                assert!(liminal_hir::is_ident(name), "{}", attribute.name);
             }
         }
     }
