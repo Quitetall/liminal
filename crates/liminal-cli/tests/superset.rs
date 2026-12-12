@@ -1,10 +1,12 @@
 //! The Markdown superset (`gfmx@1`) and every other dialect `lim` knows.
 //!
-//! Until each emitter learns the superset's kinds and author attributes
-//! (track `emit` of `docs/build/superset-plan.md` for the Markdown
-//! emitters), every emitter must report them lost rather than drop them
-//! silently. The graph here is lowered from a hand-built tree, since the
-//! parser does not read the new syntax yet.
+//! The superset's emitter carries every kind the superset adds and the
+//! author's attributes (track `emit` of `docs/build/superset-plan.md`).
+//! Every other emitter must report them lost rather than drop them
+//! silently: each new kind as a lost kind, or with a note on the node
+//! where the emitter writes it some other way (GFM and CommonMark write
+//! raw HTML or GitHub's syntax), and each author attribute as a lost
+//! attribute. The graph here is lowered from a hand-built tree.
 
 use liminal_cli::dialects;
 use liminal_commonmark::{AlertKind, Attributes, Gfmx, Kind, Node};
@@ -106,8 +108,8 @@ fn lost_kinds(losses: &[Loss]) -> Vec<&str> {
         .collect()
 }
 
-#[test]
-fn every_emitter_reports_the_superset_lost() {
+/// The superset tree's graph, written by `dialect`'s emitter.
+fn converted(dialect: &dyn Dialect) -> (String, Vec<Loss>) {
     let registry = dialects();
     let name = "superset.md";
     let tree = superset_tree();
@@ -117,6 +119,12 @@ fn every_emitter_reports_the_superset_lost() {
     let resolved = pipeline::resolve(&Gfmx, name, &hir, &workspace).expect("the tree resolves");
     let view = GraphView::new(&resolved.graph).expect("a view");
     let document = view.documents().next().expect("one document");
+    convert(&registry, document, dialect).expect("an emitter")
+}
+
+#[test]
+fn every_emitter_writes_the_superset_or_reports_it_lost() {
+    let registry = dialects();
     let mut emitters = 0;
     for dialect in registry.all() {
         let Some(emitter) = dialect.emitter() else {
@@ -124,11 +132,23 @@ fn every_emitter_reports_the_superset_lost() {
         };
         emitters += 1;
         assert_eq!(emitter.coverage().dialect, dialect.id());
-        let (_, losses) = convert(&registry, document, *dialect).expect("an emitter");
+        let (text, losses) = converted(*dialect);
+        if dialect.id() == "gfmx@1" {
+            assert!(losses.is_empty(), "gfmx@1 loses {losses:?}\n{text}");
+            continue;
+        }
         let kinds = lost_kinds(&losses);
         for kind in NEW_KINDS {
+            // A node of a kind the emitter covers, written as something
+            // else, carries a note; its children may be covered by it.
+            let noted = losses.iter().any(|loss| {
+                matches!(loss.what, LossWhat::Note(_))
+                    && (loss.kind == *kind
+                        || (loss.kind == "definition-list" && kind.starts_with("definition"))
+                        || (loss.kind == "definition-list" && *kind == "term"))
+            });
             assert!(
-                kinds.contains(kind),
+                kinds.contains(kind) || noted,
                 "{}: {kind} is not reported lost: {losses:?}",
                 dialect.id()
             );
@@ -146,6 +166,35 @@ fn every_emitter_reports_the_superset_lost() {
         }
     }
     assert!(emitters >= 8, "{emitters} emitters");
+}
+
+#[test]
+fn the_superset_emitter_writes_its_syntax() {
+    let (text, _) = converted(&Gfmx);
+    assert_eq!(
+        text,
+        "## Choice {#db-choice .decision status=\"accepted\"}\n\n\
+         ::: {.note}\na [Brian]{.person}$x^2$\n:::\n\n\
+         > [!WARNING]\n> careful\n\n\
+         term\n: meaning\n"
+    );
+}
+
+/// Org and plain text keep what the superset's kinds hold: a div's and an
+/// alert's blocks, a span's text, math's TeX, and a definition list's
+/// term and then its definition.
+#[test]
+fn org_and_text_keep_the_text_of_the_superset_kinds() {
+    let registry = dialects();
+    for id in ["org@0.1", "text@1"] {
+        let dialect = registry.by_id(id).expect("registered");
+        let (text, _) = converted(dialect);
+        for part in ["Choice", "a Brianx^2", "careful", "term", "meaning"] {
+            assert!(text.contains(part), "{id}: {part:?} is not in {text:?}");
+        }
+        let term = text.find("term").expect("the term");
+        assert!(text[term..].contains("meaning"), "{id}: {text:?}");
+    }
 }
 
 /// `gfmx@1` claims no file extension: Markdown files are GFM unless asked.
