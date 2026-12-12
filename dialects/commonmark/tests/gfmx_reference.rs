@@ -261,7 +261,7 @@ fn sections_match_the_data() {
         );
     }
     let cases = cases();
-    assert_eq!(cases.len(), 30);
+    assert_eq!(cases.len(), 45);
     let sections: BTreeSet<&str> = cases.iter().map(|case| case.section.as_str()).collect();
     assert_eq!(sections, BTreeSet::from(["blocks", "gfm", "inlines"]));
     for case in &cases {

@@ -220,6 +220,154 @@ deviation: pandoc drops attributes that nothing follows; lim keeps the text, as 
 [["para", ["text", "{#orphan}"]]]
 ````````````````````````````````
 
+A closer goes to the deepest open div it can close, with everything
+open inside it; a line a closer cannot reach is text.
+
+```````````````````````````````` example
+::::: {.a}
+::: {.b}
+x
+::::
+y
+:::::
+.
+````````````````````````````````
+
+```````````````````````````````` example
+::: {.a}
+```
+:::
+```
+.
+````````````````````````````````
+
+```````````````````````````````` example
+::: {.a}
+> ::: {.b}
+> x
+:::
+z
+.
+````````````````````````````````
+
+```````````````````````````````` example
+::: {.a}
+- x
+
+  :::
+after
+.
+````````````````````````````````
+
+Attributes and the blocks around them.
+
+```````````````````````````````` example
+a
+{#x}
+---
+
+# A # {#b}
+.
+````````````````````````````````
+
+```````````````````````````````` example
+- a
+{.x}
+- b
+.
+````````````````````````````````
+
+```````````````````````````````` example
+a|b
+-|-
+::: c
+x
+:::
+.
+````````````````````````````````
+
+```````````````````````````````` example
+Foo
+
+bar
+: baz
+
+bim
+: bor
+
+T
+:
+.
+````````````````````````````````
+
+Where lim keeps what pandoc drops, or reads as gfm reads (section 3.3 of
+the plan).
+
+```````````````````````````````` example
+# {#e}
+.
+deviation: pandoc reads an empty heading with the id e; lim keeps the text, as gfm reads it
+[["heading", 1, {}, ["text", "{#e}"]]]
+````````````````````````````````
+
+```````````````````````````````` example
+{.a}
+[foo]: /url
+
+[foo]
+.
+deviation: pandoc gives attributes before a link reference definition to the next block; lim keeps the text
+[["para", ["text", "{.a}"]], ["para", ["link", {}, "/url", "", ["text", "foo"]]]]
+````````````````````````````````
+
+```````````````````````````````` example
+{#x}
+[^1]: note
+
+Text[^1]
+.
+deviation: pandoc drops attributes before a footnote definition; lim keeps the text
+[["para", ["text", "{#x}"]], ["para", ["text", "Text"], ["note", ["para", ["text", "note"]]]]]
+````````````````````````````````
+
+```````````````````````````````` example
+{.a}
+
+{.b}
+
+para
+.
+deviation: pandoc keeps only the last of attribute lines separated by blank lines; lim merges them
+[["div", {"classes": ["a", "b"]}, ["para", ["text", "para"]]]]
+````````````````````````````````
+
+```````````````````````````````` example
+> {.a}
+
+x
+.
+deviation: pandoc gives an attribute line to the next block outside its container; lim keeps it as text in its container
+[["quote", ["para", ["text", "{.a}"]]], ["para", ["text", "x"]]]
+````````````````````````````````
+
+```````````````````````````````` example
+{k="a
+b"}
+para
+.
+deviation: pandoc reads an attribute line over two lines; lim reads one line only, and keeps the text
+[["para", ["text", "{k=\"a"], ["soft-break"], ["text", "b\"}"], ["soft-break"], ["text", "para"]]]
+````````````````````````````````
+
+```````````````````````````````` example
+a|b
+-|-
+: c
+.
+deviation: cmark-gfm continues the table with the row `: c`; pandoc ends it
+[["table", {}, ["none", "none"], [[["text", "a"]], [["text", "b"]]], [[["text", ": c"]], []]]]
+````````````````````````````````
+
 ## inlines
 
 Attributes on inlines, bracketed spans and math (track `inlines`).

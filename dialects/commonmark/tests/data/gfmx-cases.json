@@ -931,9 +931,687 @@
   "pandoc": []
  },
  {
-  "section": "inlines",
+  "section": "blocks",
   "example": 24,
-  "start_line": 227,
+  "start_line": 226,
+  "markdown": "::::: {.a}\n::: {.b}\nx\n::::\ny\n:::::\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "a"
+     ]
+    },
+    [
+     "div",
+     {
+      "classes": [
+       "b"
+      ]
+     },
+     [
+      "para",
+      [
+       "text",
+       "x"
+      ]
+     ]
+    ],
+    [
+     "para",
+     [
+      "text",
+      "y"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 25,
+  "start_line": 236,
+  "markdown": "::: {.a}\n```\n:::\n```\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "a"
+     ]
+    },
+    [
+     "code-block",
+     {},
+     ""
+    ]
+   ],
+   [
+    "code-block",
+    {},
+    ""
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 26,
+  "start_line": 244,
+  "markdown": "::: {.a}\n> ::: {.b}\n> x\n:::\nz\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "a"
+     ]
+    },
+    [
+     "quote",
+     [
+      "div",
+      {
+       "classes": [
+        "b"
+       ]
+      },
+      [
+       "para",
+       [
+        "text",
+        "x"
+       ],
+       [
+        "soft-break"
+       ],
+       [
+        "text",
+        ":::"
+       ],
+       [
+        "soft-break"
+       ],
+       [
+        "text",
+        "z"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 27,
+  "start_line": 253,
+  "markdown": "::: {.a}\n- x\n\n  :::\nafter\n",
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "a"
+     ]
+    },
+    [
+     "list",
+     "bullet",
+     "tight",
+     [
+      "item",
+      null,
+      [
+       "para",
+       [
+        "text",
+        "x"
+       ]
+      ]
+     ]
+    ]
+   ],
+   [
+    "para",
+    [
+     "text",
+     "after"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 28,
+  "start_line": 264,
+  "markdown": "a\n{#x}\n---\n\n# A # {#b}\n",
+  "pandoc": [
+   [
+    "heading",
+    2,
+    {
+     "id": "x"
+    },
+    [
+     "text",
+     "a"
+    ]
+   ],
+   [
+    "heading",
+    1,
+    {
+     "id": "b"
+    },
+    [
+     "text",
+     "A #"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 29,
+  "start_line": 273,
+  "markdown": "- a\n{.x}\n- b\n",
+  "pandoc": [
+   [
+    "list",
+    "bullet",
+    "tight",
+    [
+     "item",
+     null,
+     [
+      "para",
+      [
+       "text",
+       "a"
+      ]
+     ]
+    ]
+   ],
+   [
+    "div",
+    {
+     "classes": [
+      "x"
+     ]
+    },
+    [
+     "list",
+     "bullet",
+     "tight",
+     [
+      "item",
+      null,
+      [
+       "para",
+       [
+        "text",
+        "b"
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 30,
+  "start_line": 280,
+  "markdown": "a|b\n-|-\n::: c\nx\n:::\n",
+  "pandoc": [
+   [
+    "table",
+    {},
+    [
+     "none",
+     "none"
+    ],
+    [
+     [
+      [
+       "text",
+       "a"
+      ]
+     ],
+     [
+      [
+       "text",
+       "b"
+      ]
+     ]
+    ]
+   ],
+   [
+    "div",
+    {
+     "classes": [
+      "c"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "x"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 31,
+  "start_line": 289,
+  "markdown": "Foo\n\nbar\n: baz\n\nbim\n: bor\n\nT\n:\n",
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Foo"
+    ]
+   ],
+   [
+    "deflist",
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "bar"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "baz"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "tight",
+     [
+      "term",
+      [
+       "text",
+       "bim"
+      ]
+     ],
+     [
+      "def",
+      [
+       "para",
+       [
+        "text",
+        "bor"
+       ]
+      ]
+     ]
+    ],
+    [
+     "item",
+     "-",
+     [
+      "term",
+      [
+       "text",
+       "T"
+      ]
+     ],
+     [
+      "def"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 32,
+  "start_line": 306,
+  "markdown": "# {#e}\n",
+  "deviation": "pandoc reads an empty heading with the id e; lim keeps the text, as gfm reads it",
+  "lim": [
+   [
+    "heading",
+    1,
+    {},
+    [
+     "text",
+     "{#e}"
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "heading",
+    1,
+    {}
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 33,
+  "start_line": 313,
+  "markdown": "{.a}\n[foo]: /url\n\n[foo]\n",
+  "deviation": "pandoc gives attributes before a link reference definition to the next block; lim keeps the text",
+  "lim": [
+   [
+    "para",
+    [
+     "text",
+     "{.a}"
+    ]
+   ],
+   [
+    "para",
+    [
+     "link",
+     {},
+     "/url",
+     "",
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "para",
+    [
+     "link",
+     {},
+     "/url",
+     "",
+     [
+      "text",
+      "foo"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 34,
+  "start_line": 323,
+  "markdown": "{#x}\n[^1]: note\n\nText[^1]\n",
+  "deviation": "pandoc drops attributes before a footnote definition; lim keeps the text",
+  "lim": [
+   [
+    "para",
+    [
+     "text",
+     "{#x}"
+    ]
+   ],
+   [
+    "para",
+    [
+     "text",
+     "Text"
+    ],
+    [
+     "note",
+     [
+      "para",
+      [
+       "text",
+       "note"
+      ]
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "para",
+    [
+     "text",
+     "Text"
+    ],
+    [
+     "note",
+     [
+      "para",
+      [
+       "text",
+       "note"
+      ]
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 35,
+  "start_line": 333,
+  "markdown": "{.a}\n\n{.b}\n\npara\n",
+  "deviation": "pandoc keeps only the last of attribute lines separated by blank lines; lim merges them",
+  "lim": [
+   [
+    "div",
+    {
+     "classes": [
+      "a",
+      "b"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "para"
+     ]
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "div",
+    {
+     "classes": [
+      "b"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "para"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 36,
+  "start_line": 344,
+  "markdown": "> {.a}\n\nx\n",
+  "deviation": "pandoc gives an attribute line to the next block outside its container; lim keeps it as text in its container",
+  "lim": [
+   [
+    "quote",
+    [
+     "para",
+     [
+      "text",
+      "{.a}"
+     ]
+    ]
+   ],
+   [
+    "para",
+    [
+     "text",
+     "x"
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "quote"
+   ],
+   [
+    "div",
+    {
+     "classes": [
+      "a"
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "x"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 37,
+  "start_line": 353,
+  "markdown": "{k=\"a\nb\"}\npara\n",
+  "deviation": "pandoc reads an attribute line over two lines; lim reads one line only, and keeps the text",
+  "lim": [
+   [
+    "para",
+    [
+     "text",
+     "{k=\"a"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "b\"}"
+    ],
+    [
+     "soft-break"
+    ],
+    [
+     "text",
+     "para"
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "div",
+    {
+     "kv": [
+      [
+       "k",
+       "a\nb"
+      ]
+     ]
+    },
+    [
+     "para",
+     [
+      "text",
+      "para"
+     ]
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "blocks",
+  "example": 38,
+  "start_line": 362,
+  "markdown": "a|b\n-|-\n: c\n",
+  "deviation": "cmark-gfm continues the table with the row `: c`; pandoc ends it",
+  "lim": [
+   [
+    "table",
+    {},
+    [
+     "none",
+     "none"
+    ],
+    [
+     [
+      [
+       "text",
+       "a"
+      ]
+     ],
+     [
+      [
+       "text",
+       "b"
+      ]
+     ]
+    ],
+    [
+     [
+      [
+       "text",
+       ": c"
+      ]
+     ],
+     []
+    ]
+   ]
+  ],
+  "pandoc": [
+   [
+    "table",
+    {},
+    [
+     "none",
+     "none"
+    ],
+    [
+     [
+      [
+       "text",
+       "a"
+      ]
+     ],
+     [
+      [
+       "text",
+       "b"
+      ]
+     ]
+    ]
+   ],
+   [
+    "para",
+    [
+     "text",
+     ": c"
+    ]
+   ]
+  ]
+ },
+ {
+  "section": "inlines",
+  "example": 39,
+  "start_line": 375,
   "markdown": "[Brian]{.person role=owner} said [text]{#t .c}.\n",
   "pandoc": [
    [
@@ -982,8 +1660,8 @@
  },
  {
   "section": "inlines",
-  "example": 25,
-  "start_line": 232,
+  "example": 40,
+  "start_line": 380,
   "markdown": "*a*{.x} word{.y} `code`{.rust}\n",
   "pandoc": [
    [
@@ -1037,8 +1715,8 @@
  },
  {
   "section": "inlines",
-  "example": 26,
-  "start_line": 237,
+  "example": 41,
+  "start_line": 385,
   "markdown": "[link](https://example.com){target=_blank} ![img](i.png){width=50%}\n",
   "pandoc": [
    [
@@ -1086,8 +1764,8 @@
  },
  {
   "section": "inlines",
-  "example": 27,
-  "start_line": 242,
+  "example": 42,
+  "start_line": 390,
   "markdown": "Inline $x^2 + y$ and display $$\\int_0^1 f(x)\\,dx$$, not $5 and $10.\n",
   "pandoc": [
    [
@@ -1119,8 +1797,8 @@
  },
  {
   "section": "inlines",
-  "example": 28,
-  "start_line": 247,
+  "example": 43,
+  "start_line": 395,
   "markdown": "A note[^1]{.aside}.\n\n[^1]: Its text.\n",
   "pandoc": [
    [
@@ -1156,8 +1834,8 @@
  },
  {
   "section": "inlines",
-  "example": 29,
-  "start_line": 254,
+  "example": 44,
+  "start_line": 402,
   "markdown": "[foo]{.a}\n\n[foo]: /url\n",
   "pandoc": [
    [
@@ -1179,8 +1857,8 @@
  },
  {
   "section": "inlines",
-  "example": 30,
-  "start_line": 261,
+  "example": 45,
+  "start_line": 409,
   "markdown": "{.b} c\n",
   "deviation": "pandoc drops attributes with nothing before them; lim keeps the text",
   "lim": [
