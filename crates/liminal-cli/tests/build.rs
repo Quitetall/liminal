@@ -887,3 +887,44 @@ fn pages_that_share_a_node_list_some_of_the_others() {
     assert!(read(&out, "p05.html").contains(" and <a href=\"index.html\">9 more</a></li>"));
     assert_eq!(listed("index.html").len(), 30, "the index lists every page");
 }
+
+/// With `--markdown gfmx`, an author's id is a page's id: it beats a
+/// heading's slug (`# B` then `# X {#b}` gives `b-1` and `b`), a link
+/// from another page to it resolves, and one given twice is reported at
+/// each element that has it, as is one a footnote also has.
+#[test]
+fn explicit_ids_in_a_gfmx_site() {
+    let root = scratch("gfmx-ids-src");
+    std::fs::write(
+        root.join("a.md"),
+        "# B\n\n# X {#b}\n\n::: {#choice .decision status=done}\nText[^1]\n:::\n\n\
+         [d]{#twice} and [e]{#twice} and [f]{#fn-1}\n\n[^1]: Note.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("c.md"),
+        "[to](a.md#choice) [slug](a.md#b-1) [none](a.md#nope)\n",
+    )
+    .unwrap();
+    let out = scratch("gfmx-ids-out");
+    let built = build_with(&root, &out, Markdown::Gfmx);
+    let (a, c) = (root.join("a.md"), root.join("c.md"));
+    assert_eq!(
+        built.diagnostics,
+        [
+            format!("{a}:9:1: id #twice is given to more than one element of a.html"),
+            format!("{a}:9:17: id #twice is given to more than one element of a.html"),
+            format!("{a}:9:33: id #fn-1 is given to more than one element of a.html"),
+            format!("{c}:1:36: link fragment #nope matches nothing in a.html"),
+        ]
+    );
+    let page = read(&out, "a.html");
+    assert!(
+        page.contains("<h1 id=\"b-1\">B</h1>\n<h1 id=\"b\">X</h1>\n"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<div id=\"choice\" class=\"decision\" data-status=\"done\">\n<p>Text"),
+        "{page}"
+    );
+}

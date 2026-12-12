@@ -12,9 +12,11 @@
 //!
 //! The Markdown superset (`gfmx@1`) adds divs, spans, alerts, definition
 //! lists and math, and lets an author put an id, classes and key-value
-//! pairs on some kinds ([`AUTHOR_ATTRIBUTES`]). Until track `render` of
-//! `docs/build/superset-plan.md` gives them their HTML, the new kinds
-//! render their children, and math its TeX as text.
+//! pairs on some kinds ([`AUTHOR_ATTRIBUTES`]). [`PROSE_HTML`] writes
+//! them as `docs/build/superset-plan.md` section 7 says: a div as `<div>`,
+//! an alert with GitHub's markup, a definition list as `<dl>`, math as
+//! `<span class="math inline">\(…\)</span>`, and an author's pairs as
+//! `data-KEY` unless the key is on a short safe list.
 
 pub mod footnotes;
 mod front_matter;
@@ -22,7 +24,7 @@ mod html;
 mod tagfilter;
 
 pub use front_matter::front_matter_title;
-pub use html::{PROSE_HTML, ProseHtml};
+pub use html::{PROSE_HTML, ProseHtml, alert_title, math_html, span_element};
 pub use liminal_dialect::html::{encode_uri, escape_href, escape_html};
 pub use tagfilter::{mark_tagfilter, tagfilter_block, tagfilter_inline};
 
