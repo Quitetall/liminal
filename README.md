@@ -301,7 +301,9 @@ zero-width spaces, is written exactly instead. The zero-width spaces stay
 in the text when it is read back, by Emacs or by `lim`; that is the
 change each paragraph or heading reports. On this repository's 192
 `docs/` Markdown files, readable Org has no `\x{HH}` escape and no entity
-from the table above.
+from the table above, except in code spans that quote them; refusals
+fall from 124 to 102 when the files are read as CommonMark, and from 160
+to 156 as GFM, whose tables and task items Org cannot carry yet.
 
 Org reads some text as syntax that this subset reads as text, and neither
 writer changes it: `a_b` and `a^b`, which Emacs exports as a subscript and
