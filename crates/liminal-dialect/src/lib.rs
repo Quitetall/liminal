@@ -138,6 +138,14 @@ pub trait Dialect: Sync {
     fn emitter(&self) -> Option<&'static dyn Emitter> {
         None
     }
+
+    /// An emitter that writes a graph as text that reads naturally, if the
+    /// dialect has one: where [`Dialect::emitter`] writes an escape so the
+    /// text reads back exactly, it writes what a person would. What it
+    /// writes so is reported with [`emit::Emission::change`].
+    fn readable_emitter(&self) -> Option<&'static dyn Emitter> {
+        None
+    }
 }
 
 /// A run of a document's content that is lowered on its own: some of its

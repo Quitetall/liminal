@@ -56,6 +56,10 @@ enum Cmd {
         /// Exit 4 if any problem was reported, after writing the output.
         #[arg(long)]
         strict: bool,
+        /// With `--to canonical`: write text that reads naturally rather
+        /// than text that reads back exactly (Org only).
+        #[arg(long)]
+        readable: bool,
     },
     /// Rewrite one file in another dialect, through the graph. Anything the
     /// other dialect cannot carry is listed, and the conversion is refused
@@ -77,6 +81,11 @@ enum Cmd {
         /// the output. Accepted loss is not a problem.
         #[arg(long)]
         strict: bool,
+        /// Write text that reads naturally rather than text that reads back
+        /// exactly (Org only). What is written so is listed, but does not
+        /// refuse the conversion.
+        #[arg(long)]
+        readable: bool,
         /// Write the output to this file instead of standard output. It may
         /// not be the source file. An existing file keeps its permissions,
         /// and a symbolic link is written through.
@@ -318,8 +327,14 @@ fn run(args: Lim) -> ExitCode {
             dialect,
             receipts,
             strict,
+            readable,
         } => {
             let target = match to {
+                Target::Canonical if readable => liminal_cli::CompileTarget::ReadableCanonical,
+                _ if readable => {
+                    note("lim compile: --readable needs --to canonical");
+                    return ExitCode::from(2);
+                }
                 Target::Html => liminal_cli::CompileTarget::Html,
                 Target::Tree => liminal_cli::CompileTarget::Tree,
                 Target::Hir => liminal_cli::CompileTarget::Hir,
@@ -334,8 +349,8 @@ fn run(args: Lim) -> ExitCode {
                 receipts.as_deref(),
             ) {
                 Ok(compiled) => {
-                    for diagnostic in &compiled.diagnostics {
-                        note(diagnostic);
+                    for line in compiled.diagnostics.iter().chain(&compiled.changes) {
+                        note(line);
                     }
                     let written = print::result(|out| compiled.output.write_to(out));
                     strictly(written, strict, &compiled.diagnostics)
@@ -361,13 +376,17 @@ fn run(args: Lim) -> ExitCode {
             dialect,
             accept_loss,
             strict,
+            readable,
             output,
         } => convert(
             &args.workspace,
             &file,
             &to,
             dialect.as_deref(),
-            accept_loss,
+            liminal_cli::ConvertOptions {
+                accept_loss,
+                readable,
+            },
             output.as_deref(),
             strict,
         ),
@@ -443,19 +462,19 @@ fn run(args: Lim) -> ExitCode {
     }
 }
 
-/// `lim convert`: diagnostics, losses and the count of each kind of loss
-/// to standard error, the text to standard output or to `output` (see
-/// [`Output`]). Exit 3 when the conversion is refused for loss, in writing
-/// the text or already in reading the file; nothing is
-/// written then. `output` is checked before anything is read or written.
-/// With `strict`, exit 4 after writing the text if reading the file
-/// reported any problem.
+/// `lim convert`: diagnostics, losses, changes (with `--readable`) and the
+/// count of each kind of loss and change to standard error, the text to
+/// standard output or to `output` (see [`Output`]). Exit 3 when the
+/// conversion is refused for loss, in writing the text or already in
+/// reading the file; nothing is written then. `output` is checked before
+/// anything is read or written. With `strict`, exit 4 after writing the
+/// text if reading the file reported any problem.
 fn convert(
     workspace: &camino::Utf8Path,
     file: &camino::Utf8Path,
     to: &str,
     dialect: Option<&str>,
-    accept_loss: bool,
+    options: liminal_cli::ConvertOptions,
     output: Option<&camino::Utf8Path>,
     strict: bool,
 ) -> ExitCode {
@@ -469,7 +488,7 @@ fn convert(
     };
     let registry = liminal_cli::dialects();
     let converted =
-        match liminal_cli::convert_in(&registry, workspace, file, to, dialect, accept_loss) {
+        match liminal_cli::convert_with(&registry, workspace, file, to, dialect, options) {
             Ok(converted) => converted,
             Err(error) => {
                 note(format_args!("{error:#}"));
@@ -480,6 +499,7 @@ fn convert(
         .diagnostics
         .iter()
         .chain(&converted.losses)
+        .chain(&converted.changes)
         .chain(&converted.summary)
     {
         note(line);
