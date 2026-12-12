@@ -22,6 +22,11 @@
 //! such text is reported. So is raw HTML that GFM's tag filter would
 //! change, and footnotes that would read back with other numbers.
 //!
+//! The superset's emitter writes as the GFM emitter does, for now: until
+//! track `emit` of `docs/build/superset-plan.md` teaches it attributes,
+//! divs, spans, definition lists, alerts and math, its coverage is GFM's,
+//! so each of those, and every author attribute, is reported lost.
+//!
 //! CommonMark has none of GFM's kinds. Its emitter writes a table, the
 //! footnotes and each footnote reference as the raw HTML the prose backend
 //! renders, and a task item's box as a raw `<input>` tag, and reports each
@@ -71,6 +76,16 @@ pub struct GfmEmitter;
 /// The GFM emitter, as [`liminal_dialect::Dialect::emitter`] returns it.
 pub static GFM_EMITTER: GfmEmitter = GfmEmitter;
 
+/// Writes `prose@1` documents as `gfmx@1` text, the Markdown superset.
+/// For now it writes what the GFM emitter writes, and reports the
+/// superset's kinds and author attributes as lost.
+#[derive(Debug)]
+pub struct GfmxEmitter;
+
+/// The superset's emitter, as [`liminal_dialect::Dialect::emitter`]
+/// returns it.
+pub static GFMX_EMITTER: GfmxEmitter = GfmxEmitter;
+
 const LINK_ATTRIBUTES: &[&str] = &["destination", "title"];
 
 static COVERAGE: Coverage = Coverage {
@@ -80,6 +95,11 @@ static COVERAGE: Coverage = Coverage {
 
 static GFM_COVERAGE: Coverage = Coverage {
     dialect: "gfm@0.29",
+    kinds: GFM_COVERED,
+};
+
+static GFMX_COVERAGE: Coverage = Coverage {
+    dialect: "gfmx@1",
     kinds: GFM_COVERED,
 };
 
@@ -208,6 +228,16 @@ impl Emitter for GfmEmitter {
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
         emit_markdown(document, out, Flavor::Gfm);
+    }
+}
+
+impl Emitter for GfmxEmitter {
+    fn coverage(&self) -> &'static Coverage {
+        &GFMX_COVERAGE
+    }
+
+    fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
+        emit_markdown(document, out, Flavor::Gfmx);
     }
 }
 
@@ -580,11 +610,13 @@ fn paragraph_html(inlines: Vec<Node>, flavor: Flavor) -> String {
         kind: Kind::Paragraph,
         span: 0..0,
         children: inlines,
+        attrs: None,
     };
     let document = Node {
         kind: Kind::Document,
         span: 0..0,
         children: vec![paragraph],
+        attrs: None,
     };
     if flavor.gfm() {
         crate::to_html_gfm(&document)
@@ -1612,6 +1644,7 @@ impl Writer<'_, '_> {
             kind,
             span: 0..0,
             children: Vec::new(),
+            attrs: None,
         };
         let gfm = self.flavor.gfm();
         for &node in nodes {
@@ -1678,6 +1711,7 @@ impl Writer<'_, '_> {
                 kind,
                 span: 0..0,
                 children: inner,
+                attrs: None,
             });
         }
     }

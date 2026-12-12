@@ -1246,6 +1246,7 @@ impl<'a> Parser<'a> {
             kind,
             span: block.start..block.end,
             children,
+            attrs: None,
         }
     }
 }
@@ -1514,7 +1515,11 @@ fn parse_reference(text: &str, refmap: &mut RefMap) -> usize {
     if label.is_empty() {
         return 0;
     }
-    refmap.entry(label).or_insert((destination, title));
+    refmap.entry(label).or_insert(inlines::Reference {
+        destination,
+        title,
+        attrs: None,
+    });
     end
 }
 

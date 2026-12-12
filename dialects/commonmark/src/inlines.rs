@@ -17,8 +17,21 @@ use crate::scan::{
 use crate::{Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
-/// Link reference definitions: normalized label → (destination, title).
-pub(crate) type RefMap = HashMap<String, (String, String)>;
+/// One link reference definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Reference {
+    /// The destination, percent-encoded.
+    pub(crate) destination: String,
+    /// The title, or empty.
+    pub(crate) title: String,
+    /// The attributes written after the definition (`gfmx@1`), which every
+    /// link that uses it takes after its own. Track `blocks` fills it and
+    /// track `inlines` applies it.
+    pub(crate) attrs: Option<Box<crate::Attributes>>,
+}
+
+/// Link reference definitions by normalized label.
+pub(crate) type RefMap = HashMap<String, Reference>;
 
 /// What the inline phase needs to know of the document around a leaf
 /// block.
@@ -766,9 +779,9 @@ impl Parser<'_> {
                 self.pos = before_label + n;
             }
             if let Some(label) = label
-                && let Some((destination, title)) = self.refmap.get(&normalize_label(label))
+                && let Some(reference) = self.refmap.get(&normalize_label(label))
             {
-                matched = Some((destination.clone(), title.clone()));
+                matched = Some((reference.destination.clone(), reference.title.clone()));
             }
         }
 
@@ -1045,6 +1058,7 @@ impl Parser<'_> {
                 kind,
                 span,
                 children: self.build(index, map, depth + 1, in_link, deep),
+                attrs: None,
             });
         }
         // Each run holding an address is split, in one pass over `out`.
@@ -1151,6 +1165,7 @@ impl Runs {
             kind: Kind::Text(text.to_owned()),
             span,
             children: Vec::new(),
+            attrs: None,
         });
     }
 }
@@ -1176,6 +1191,7 @@ fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<
                 kind: Kind::Text(text[done..range.start].to_owned()),
                 span: done_source..start,
                 children: Vec::new(),
+                attrs: None,
             });
         }
         let email = &text[range.clone()];
@@ -1194,7 +1210,9 @@ fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<
                 kind: Kind::Text(email.to_owned()),
                 span: start..end,
                 children: Vec::new(),
+                attrs: None,
             }],
+            attrs: None,
         });
         done = range.end;
         done_source = end;
@@ -1204,6 +1222,7 @@ fn link_emails(run: &Node, pieces: &[Piece], map: &SourceMap<'_>) -> Option<Vec<
             kind: Kind::Text(text[done..].to_owned()),
             span: done_source..span.end,
             children: Vec::new(),
+            attrs: None,
         });
     }
     Some(nodes)
@@ -1313,6 +1332,7 @@ mod tests {
             kind: Kind::Paragraph,
             span: 0..subject.len(),
             children: nodes,
+            attrs: None,
         };
         outline(&document)
     }

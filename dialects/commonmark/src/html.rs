@@ -10,6 +10,11 @@
 //! [`to_html_gfm`] also applies GFM's tag filter to raw HTML. Footnotes are
 //! written with `liminal_prose::footnotes`, as the graph's renderer writes
 //! them.
+//!
+//! The superset's kinds render their children, and math its TeX as text,
+//! as the graph's renderer does until track `render` of
+//! `docs/build/superset-plan.md` gives them their HTML. A span that lowers
+//! to `underline` renders as `<u>`, as the graph's does.
 
 use liminal_prose::footnotes;
 
@@ -80,7 +85,15 @@ impl Renderer {
     #[allow(clippy::too_many_lines)] // found by clippy 1.97; left as it is in this change
     fn node(&mut self, node: &Node, tight: bool) {
         match &node.kind {
-            Kind::Document => self.children(node, false),
+            Kind::Span if crate::lower::is_underline(node) => self.inline(node, "<u>", "</u>"),
+            Kind::Document
+            | Kind::Div
+            | Kind::Alert(_)
+            | Kind::DefinitionList
+            | Kind::DefinitionItem { .. }
+            | Kind::Term
+            | Kind::Definition
+            | Kind::Span => self.children(node, false),
             Kind::BlockQuote => self.container(node, "<blockquote>", "</blockquote>", false),
             Kind::List {
                 ordered,
@@ -232,6 +245,7 @@ impl Renderer {
                 i64::from(*occurrence),
                 &mut self.out,
             ),
+            Kind::Math { tex, .. } => escape_html(tex, &mut self.out),
         }
     }
 
