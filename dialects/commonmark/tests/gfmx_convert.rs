@@ -341,3 +341,33 @@ fn math_is_written_as_github_writes_it() {
         );
     }
 }
+
+/// A div written as raw `<div>` whose last block is raw HTML that only
+/// its end marker closes (`<pre>`, `<!--`) would read back with the
+/// `</div>` and everything after it inside that HTML: the HTML block is
+/// reported.
+#[test]
+fn an_unclosed_html_block_at_the_end_of_a_div_is_reported() {
+    let registry = registry();
+    for markdown in [
+        "::: a\n<pre>\nx\n:::\n\nAfter *para*\n\n# Heading\n",
+        "::: a\n<!-- draft\n:::\n\nAfter\n",
+    ] {
+        for to in [&Gfm as &'static dyn Dialect, &CommonMark] {
+            let (text, losses) = convert_text(&registry, &Gfmx, to, markdown);
+            assert!(
+                losses.iter().any(|loss| loss.kind == "html-block"
+                    && matches!(&loss.what, LossWhat::Note(note) if note.contains("has no end"))),
+                "{} {markdown:?}: {:?}\n{text}",
+                to.id(),
+                losses
+            );
+        }
+    }
+    // A closed one is not.
+    let (_, losses) = convert_text(&registry, &Gfmx, &Gfm, "::: a\n<pre>\nx\n</pre>\n:::\n");
+    assert!(
+        !losses.iter().any(|loss| loss.kind == "html-block"),
+        "{losses:?}"
+    );
+}

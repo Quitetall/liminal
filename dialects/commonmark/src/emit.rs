@@ -1141,6 +1141,16 @@ impl Writer<'_, '_> {
             "a div is written as raw HTML <div> and </div> around its blocks, which read back \
              as html-block",
         );
+        if let Some(&last) = children.last()
+            && last.is(HTML_BLOCK)
+            && let Some(html) = self.open_end(last)
+        {
+            self.emission.lose(
+                html,
+                "this HTML block has no end, so the </div> written after it, and what follows, \
+                 read back inside it",
+            );
+        }
         if inner.is_empty() {
             return vec!["<div>".to_owned(), "</div>".to_owned()];
         }
