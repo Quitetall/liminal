@@ -505,8 +505,9 @@ mod tests {
         let debug = to_debug_v2(&graph, sources(&paths));
         let compact = serialize_debug_v2_compact(&debug).unwrap();
         let pretty = serialize_debug_v2(&debug).unwrap();
-        assert_eq!(compact.iter().filter(|&&byte| byte == b'\n').count(), 1);
-        assert_eq!(compact.last(), Some(&b'\n'));
+        let (last, line) = compact.split_last().unwrap();
+        assert_eq!(*last, b'\n');
+        assert!(!line.contains(&b'\n'));
         assert!(compact.len() < pretty.len());
         let back: DebugGraphV2 = serde_json::from_slice(&compact).unwrap();
         assert_eq!(back, debug);
