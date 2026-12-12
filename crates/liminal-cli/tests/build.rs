@@ -46,6 +46,7 @@ fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
     build_site(&BuildOptions {
         root: root.to_owned(),
         out: out.to_owned(),
+        graph: false,
         receipts: None,
         markdown,
     })
@@ -220,17 +221,53 @@ fn the_index_lists_every_page_and_the_shared_position() {
     )));
 }
 
+/// With `graph`, the site holds the merged graph as `graph.json`: valid v2
+/// debug JSON, written compactly on one line.
 #[test]
 fn graph_json_is_a_valid_v2_graph() {
     let out = scratch("graph");
-    let built = build(&site_root(), &out);
-    let graph: DebugGraphV2 = serde_json::from_str(&read(&out, "graph.json")).unwrap();
+    let built = build_site(&BuildOptions {
+        root: site_root(),
+        out: out.clone(),
+        graph: true,
+        receipts: None,
+        markdown: Markdown::CommonMark,
+    })
+    .unwrap();
+    let text = read(&out, "graph.json");
+    assert_eq!(text.matches('\n').count(), 1, "graph.json is one line");
+    assert!(text.ends_with("}\n"));
+    let graph: DebugGraphV2 = serde_json::from_str(&text).unwrap();
     assert_eq!(validate_debug_graph_v2(&graph), Ok(()));
     assert_eq!(graph.schema_version, 2);
     assert_eq!(graph.sources.len(), 5);
     assert_eq!(graph.nodes, built.graph.nodes);
     assert_eq!(graph.relations, built.graph.relations);
     assert_eq!(graph.basis, built.graph.basis);
+}
+
+/// Without `--graph` the site has no `graph.json`, and nothing else in it
+/// changes or refers to the graph: the site is the `--graph` site without
+/// that one file. A rebuild without `--graph` removes the old one.
+#[test]
+fn graph_json_is_written_only_when_asked() {
+    let repo = repo();
+    let plain = scratch("graph-plain");
+    let with = scratch("graph-with");
+    lim_build(&repo, "examples/site", plain.as_str());
+    lim_build_with(&repo, "examples/site", with.as_str(), &["--graph"]);
+    let plain_files = tree(plain.as_std_path());
+    let mut with_files = tree(with.as_std_path());
+    assert!(!plain_files.contains_key("graph.json"));
+    assert!(with_files.remove("graph.json").is_some());
+    assert_eq!(plain_files, with_files);
+    for (name, bytes) in &plain_files {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains("graph.json"), "{name} names graph.json");
+    }
+
+    lim_build(&repo, "examples/site", with.as_str());
+    assert_eq!(tree(with.as_std_path()), plain_files);
 }
 
 #[test]
@@ -313,14 +350,16 @@ fn builds_are_byte_identical_across_runs_and_spellings() {
     let second = scratch("same-2");
     let third = scratch("same-3");
     let repo = repo();
-    lim_build(&repo, "examples/site", first.as_str());
-    lim_build(&repo, "./examples/site", second.as_str());
+    let graph = ["--graph"];
+    lim_build_with(&repo, "examples/site", first.as_str(), &graph);
+    lim_build_with(&repo, "./examples/site", second.as_str(), &graph);
     let elsewhere = scratch("same-cwd");
     let absolute = repo.join("examples/site");
-    lim_build(
+    lim_build_with(
         elsewhere.as_std_path(),
         absolute.to_str().unwrap(),
         third.as_str(),
+        &graph,
     );
     let one = tree(first.as_std_path());
     assert!(one.contains_key(".liminal-site"));
@@ -337,6 +376,7 @@ fn an_unmarked_directory_with_files_is_not_written_into() {
     let error = build_site(&BuildOptions {
         root: site_root(),
         out: out.clone(),
+        graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
     })
@@ -387,6 +427,7 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
         build_site(&BuildOptions {
             root: root.clone(),
             out: root.clone(),
+            graph: false,
             receipts: None,
             markdown: Markdown::CommonMark,
         })
@@ -398,6 +439,7 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
     let error = build_site(&BuildOptions {
         root: root.to_owned(),
         out: out.to_owned(),
+        graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
     })
@@ -753,6 +795,44 @@ fn every_collision_is_listed() {
     );
     assert!(error.contains("rename"), "{error}");
     assert!(!out.join("index.html").exists());
+}
+
+/// An input file named `graph.json` collides with the merged graph only
+/// with `--graph`, and the hint then says that `--graph` writes it.
+#[test]
+fn a_graph_json_input_collides_only_with_graph() {
+    let root = scratch("graph-collide-src");
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    std::fs::write(root.join("graph.json"), b"\xff\xfe").unwrap();
+    let out = scratch("graph-collide-out");
+    let error = build_site(&BuildOptions {
+        root: root.clone(),
+        out: out.clone(),
+        graph: true,
+        receipts: None,
+        markdown: Markdown::CommonMark,
+    })
+    .unwrap_err();
+    let error = format!("{error:#}");
+    assert!(
+        error.contains("graph.json and the merged graph would both be written to graph.json"),
+        "{error}"
+    );
+    assert!(
+        error.contains("--graph writes the merged graph to graph.json"),
+        "{error}"
+    );
+    assert!(!out.join("index.html").exists());
+
+    let out = scratch("graph-collide-plain");
+    build(&root, &out);
+    assert_eq!(std::fs::read(out.join("graph.json")).unwrap(), b"\xff\xfe");
+    let other = scratch("graph-collide-other");
+    std::fs::write(other.join("r.md"), "# R\n").unwrap();
+    std::fs::write(other.join("r.json"), "{}\n").unwrap();
+    let error = build_err(&other, &scratch("graph-collide-other-out"));
+    assert!(error.contains("would both be written"), "{error}");
+    assert!(!error.contains("--graph"), "{error}");
 }
 
 /// Finding 9: a file a dialect claims that is not UTF-8 gets a note.

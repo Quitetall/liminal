@@ -28,8 +28,9 @@
 //!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. A
 //!    page's title is the `title` of its front matter, or else the text of
 //!    its first heading, or else its path. `index.html` lists every page
-//!    and every node shared across files, and `graph.json` holds the merged
-//!    graph.
+//!    and every node shared across files. With [`BuildOptions::graph`],
+//!    `graph.json` holds the merged graph as compact debug JSON; no page
+//!    refers to it.
 //!
 //! The output depends only on the directory's relative paths and contents:
 //! no time stamps, and no ordering that depends on hashing.
@@ -75,6 +76,9 @@ pub struct BuildOptions {
     pub root: Utf8PathBuf,
     /// The directory to write the site to.
     pub out: Utf8PathBuf,
+    /// Also write the merged graph to `graph.json` in the site, as compact
+    /// debug JSON on one line. No page refers to it.
+    pub graph: bool,
     /// A receipts file from an effect runner, whose results are recorded.
     pub receipts: Option<Utf8PathBuf>,
     /// The Markdown that Markdown files are read as.
@@ -90,8 +94,55 @@ pub struct Built {
     pub assets: Vec<Utf8PathBuf>,
     /// Problems found, one line each.
     pub diagnostics: Vec<String>,
+    /// The files the diagnostics are in, by name relative to the directory
+    /// read.
+    pub files_with_problems: BTreeSet<String>,
+    /// How many of the diagnostics are in no one file: a file skipped for
+    /// its name, receipts no page asks for, or a shared node that differs
+    /// between pages.
+    pub problems_in_no_file: usize,
     /// The merged graph of every page.
     pub graph: DerivedGraph,
+}
+
+impl Built {
+    /// The line that counts the problems, for after them: `3 problems in 2
+    /// of 193 files`, where 193 is every file read, pages and assets. With
+    /// problems in no one file it is `3 problems: 2 in 1 of 193 files, 1
+    /// not in any one file`, or `1 problem, not in any one file`. `None`
+    /// when there were no problems.
+    #[must_use]
+    pub fn summary(&self) -> Option<String> {
+        summary(
+            self.diagnostics.len(),
+            self.problems_in_no_file,
+            self.files_with_problems.len(),
+            self.pages.len() + self.assets.len(),
+        )
+    }
+}
+
+/// See [`Built::summary`]: `problems`, `in_no_file` of them in no one file,
+/// the rest in `files` of the `read` files.
+fn summary(problems: usize, in_no_file: usize, files: usize, read: usize) -> Option<String> {
+    let counted = |count: usize, noun: &str| {
+        if count == 1 {
+            format!("1 {noun}")
+        } else {
+            format!("{count} {noun}s")
+        }
+    };
+    let in_files = problems.saturating_sub(in_no_file);
+    let all = counted(problems, "problem");
+    let read = counted(read, "file");
+    match (in_files, in_no_file) {
+        (0, 0) => None,
+        (_, 0) => Some(format!("{all} in {files} of {read}")),
+        (0, _) => Some(format!("{all}, not in any one file")),
+        _ => Some(format!(
+            "{all}: {in_files} in {files} of {read}, {in_no_file} not in any one file"
+        )),
+    }
 }
 
 /// One UTF-8 source of the site.
@@ -590,6 +641,12 @@ fn page_sections(
     }
 }
 
+/// Where `--graph` writes the merged graph in the site.
+const GRAPH_JSON: &str = "graph.json";
+
+/// The source [`Outputs`] names for the merged graph.
+const MERGED_GRAPH: &str = "the merged graph";
+
 /// The site's files, by output path: their bytes and the source each came
 /// from, to name every source when two or more write the same file.
 #[derive(Default)]
@@ -630,11 +687,27 @@ impl Outputs {
                 rest.join(", ")
             ));
         }
-        lines.push(
-            "hint: rename one of the files that collide, or move it to another directory, \
-             so that each writes a page of its own"
-                .to_owned(),
-        );
+        if self
+            .collisions
+            .values()
+            .any(|sources| sources.iter().any(|from| from == MERGED_GRAPH))
+        {
+            lines.push(format!(
+                "hint: --graph writes the merged graph to {GRAPH_JSON}; leave out --graph, \
+                 or rename or move the input file {GRAPH_JSON}"
+            ));
+        }
+        if self
+            .collisions
+            .values()
+            .any(|sources| sources.iter().all(|from| from != MERGED_GRAPH))
+        {
+            lines.push(
+                "hint: rename one of the files that collide, or move it to another directory, \
+                 so that each writes a page of its own"
+                    .to_owned(),
+            );
+        }
         bail!("{}", lines.join("\n"))
     }
 }
@@ -976,7 +1049,10 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 
     let mut sources = Vec::new();
     let mut asset_files = Vec::new();
-    for file in walk(root, skip.as_deref(), &mut diagnostics)? {
+    let walked = walk(root, skip.as_deref(), &mut diagnostics)?;
+    let mut in_no_file = diagnostics.len();
+    let mut in_file = BTreeSet::new();
+    for file in walked {
         let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
         match String::from_utf8(bytes) {
             Ok(text) => {
@@ -995,6 +1071,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                         file.path,
                         dialect.id()
                     ));
+                    in_file.insert(file.name.clone());
                 }
                 sources.push(Source {
                     page: page_path(&file.name),
@@ -1009,6 +1086,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                         "{}: not UTF-8; copied as an asset, not rendered",
                         file.path
                     ));
+                    in_file.insert(file.name.clone());
                 }
                 asset_files.push((file.name, error.into_bytes()));
             }
@@ -1024,6 +1102,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let mut graphs = Vec::with_capacity(sources.len());
     let mut asked = BTreeSet::new();
     for source in &sources {
+        let before = diagnostics.len();
         let graph = resolve_page(
             &registry,
             root,
@@ -1032,6 +1111,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             &mut asked,
             &mut diagnostics,
         )?;
+        if diagnostics.len() > before {
+            in_file.insert(source.name.clone());
+        }
         graphs.push(graph);
     }
     if let Some(receipts) = &receipts {
@@ -1043,6 +1125,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             diagnostics.push(format!(
                 "{root}: receipts for work no page asks for: {unasked}"
             ));
+            in_no_file += 1;
         }
     }
 
@@ -1057,6 +1140,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         diagnostics.push(format!(
             "{root}: shared node {node} differs between pages; the one from {kept} is kept"
         ));
+        in_no_file += 1;
     }
 
     let by_name: BTreeMap<&str, usize> = sources
@@ -1107,6 +1191,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let mut places = Places::new(root, &sources);
     for (page, at, destination, problem) in broken {
         diagnostics.push(format!("{}: {problem}{destination}", places.of(page, at)));
+        in_file.insert(sources[page].name.clone());
     }
 
     let view = GraphView::new(&graph).context("view the merged graph")?;
@@ -1171,16 +1256,19 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         outputs.add(name.clone(), bytes, &name);
         written_assets.push(Utf8PathBuf::from(name));
     }
-    let debug_sources = sources
-        .iter()
-        .map(|source| DebugSourceV2 {
-            holder: JurisdictionKey::Path(PathId(source.name.clone().into())),
-            source: pipeline::source_basis(&source.name, source.text.as_bytes()),
-        })
-        .collect();
-    let json = workspace::serialize_debug_v2(&workspace::to_debug_v2(&graph, debug_sources))
-        .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
-    outputs.add("graph.json".to_owned(), json, "the merged graph");
+    if options.graph {
+        let debug_sources = sources
+            .iter()
+            .map(|source| DebugSourceV2 {
+                holder: JurisdictionKey::Path(PathId(source.name.clone().into())),
+                source: pipeline::source_basis(&source.name, source.text.as_bytes()),
+            })
+            .collect();
+        let json =
+            workspace::serialize_debug_v2_compact(&workspace::to_debug_v2(&graph, debug_sources))
+                .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
+        outputs.add(GRAPH_JSON.to_owned(), json, MERGED_GRAPH);
+    }
     drop(view);
     outputs.check()?;
 
@@ -1196,6 +1284,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             places.of(page, at),
             sources[target].page
         ));
+        in_file.insert(sources[page].name.clone());
     }
 
     let out = &options.out;
@@ -1212,6 +1301,8 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         pages: written_pages,
         assets: written_assets,
         diagnostics,
+        files_with_problems: in_file,
+        problems_in_no_file: in_no_file,
         graph,
     })
 }
@@ -1219,6 +1310,31 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_summary_counts_problems_and_the_files_they_are_in() {
+        assert_eq!(summary(0, 0, 0, 193), None);
+        assert_eq!(
+            summary(3, 0, 2, 193).as_deref(),
+            Some("3 problems in 2 of 193 files")
+        );
+        assert_eq!(
+            summary(1, 0, 1, 1).as_deref(),
+            Some("1 problem in 1 of 1 file")
+        );
+        assert_eq!(
+            summary(3, 1, 1, 193).as_deref(),
+            Some("3 problems: 2 in 1 of 193 files, 1 not in any one file")
+        );
+        assert_eq!(
+            summary(1, 1, 0, 5).as_deref(),
+            Some("1 problem, not in any one file")
+        );
+        assert_eq!(
+            summary(2, 2, 0, 0).as_deref(),
+            Some("2 problems, not in any one file")
+        );
+    }
 
     #[test]
     fn schemes_and_network_paths_are_not_local() {

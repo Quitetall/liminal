@@ -385,7 +385,7 @@ fn canonical_output_is_refused_when_reading_lost_something() {
         ("a.org", "Org cannot write this code span"),
     ] {
         let output = lim_in(&dir, &["compile", file, "--to", "canonical"]);
-        assert_eq!(output.status.code(), Some(2), "{file}: {}", stderr(&output));
+        assert_eq!(output.status.code(), Some(3), "{file}: {}", stderr(&output));
         assert!(output.stdout.is_empty(), "{file}");
         assert!(
             stderr(&output).contains(says),
@@ -671,7 +671,7 @@ fn diagnostics_of_an_embedded_region_are_reported_in_the_host() {
     let output = lim_in(&dir, &["compile", "g.pgn", "--to", "canonical"]);
     assert_eq!(
         output.status.code(),
-        Some(2),
+        Some(3),
         "the guest's own file is refused"
     );
     std::fs::remove_dir_all(&dir).unwrap();
@@ -721,6 +721,7 @@ fn a_second_receipt_for_a_request_is_reported() {
         let built = build_site(&BuildOptions {
             root: dir.join("src"),
             out: dir.join("site"),
+            graph: false,
             receipts: Some(file.clone()),
             markdown: Markdown::CommonMark,
         })

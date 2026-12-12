@@ -33,6 +33,7 @@ fn org_file_links_are_local_links() {
     let built = build_site(&BuildOptions {
         root: root.clone(),
         out: out.clone(),
+        graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
     })
@@ -89,6 +90,7 @@ fn searches_are_org_links_only() {
     let built = build_site(&BuildOptions {
         root: root.clone(),
         out: scratch("md-out"),
+        graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
     })
@@ -118,6 +120,7 @@ fn fragments_name_org_heading_ids() {
     let built = build_site(&BuildOptions {
         root: root.clone(),
         out: out.clone(),
+        graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
     })

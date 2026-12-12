@@ -34,8 +34,13 @@ pub struct Converted {
     /// `path:line:col: <kind>: <note>` for what the emitter reports itself.
     /// Without a source position the line starts `path: `.
     pub losses: Vec<String>,
+    /// What a readable emitter wrote to read naturally, so that it does not
+    /// read back exactly, one line each, in source order, as
+    /// `path:line:col: <kind>: <note>`. Changes do not refuse a conversion.
+    pub changes: Vec<String>,
     /// The losses counted by what is lost, one line each, sorted, as
-    /// `path: <count> lost: <kind>[.<attr>]`.
+    /// `path: <count> lost: <kind>[.<attr>]`, then the changes counted the
+    /// same way, as `path: <count> changed: <kind>: <note>`.
     pub summary: Vec<String>,
     /// Problems the source dialect found, as `path:line:column: message`.
     pub diagnostics: Vec<String>,
@@ -86,6 +91,41 @@ pub fn convert_in(
     from: Option<&str>,
     accept_loss: bool,
 ) -> Result<Converted> {
+    let options = ConvertOptions {
+        accept_loss,
+        readable: false,
+    };
+    convert_with(registry, workspace, path, to, from, options)
+}
+
+/// How [`convert_with`] writes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConvertOptions {
+    /// Write the text even if something is lost (`--accept-loss`).
+    pub accept_loss: bool,
+    /// Write with the target dialect's readable emitter (`--readable`),
+    /// whose changes are listed in [`Converted::changes`].
+    pub readable: bool,
+}
+
+/// As [`convert_in`], with `options`.
+///
+/// # Errors
+///
+/// As [`convert_file`], or if `options.readable` is set and the target
+/// dialect has no readable emitter.
+pub fn convert_with(
+    registry: &Registry,
+    workspace: &Utf8Path,
+    path: &Utf8Path,
+    to: &str,
+    from: Option<&str>,
+    options: ConvertOptions,
+) -> Result<Converted> {
+    let ConvertOptions {
+        accept_loss,
+        readable,
+    } = options;
     let target = dialect_named(registry, to)?;
     if target.emitter().is_none() {
         bail!(
@@ -93,13 +133,16 @@ pub fn convert_in(
             emit::NoEmitter(target.id())
         );
     }
+    if readable && target.readable_emitter().is_none() {
+        bail!("{}", no_readable_form(registry, target.id()));
+    }
     let chosen = choose_dialect(registry, path, from)?;
     let source = crate::source::read(path)?;
     let source = source.as_str();
 
-    let name = pipeline::source_name(workspace, path);
+    let name = crate::source::name(workspace, path);
     let parsed = chosen.parse(source);
-    let mut conversion = Conversion::new(registry, target)?;
+    let (mut conversion, by_parts) = start(registry, target, readable)?;
     // What the dialects of embedded regions found wrong is reported, but
     // it is not in `misread`: the region's text is carried as written, so it
     // is not a reason to doubt the file was read as written.
@@ -109,7 +152,7 @@ pub fn convert_in(
         let parts = pipeline::Parts::new(registry, chosen, &name, source, &*parsed);
         // A part at a time, so that the Human IR and the graph of a long
         // file are never in memory whole, if the emitter can write so.
-        let list = if target.emitter().is_some_and(Emitter::by_parts) {
+        let list = if by_parts {
             whole_roots(parsed.parts(pipeline::PART_SIZE))
         } else {
             vec![Part::whole()]
@@ -138,6 +181,7 @@ pub fn convert_in(
     }
     let own = parsed.diagnostics();
     drop(parsed);
+    let changes = conversion.take_changes();
     let (text, losses) = conversion.finish();
 
     let mut positions = Positions::new(source);
@@ -159,10 +203,15 @@ pub fn convert_in(
         .collect();
 
     let to = target.id();
-    let summary = summarize(path, &losses);
+    let mut summary = summarize(path, "lost", &losses);
+    summary.extend(summarize(path, "changed", &changes));
     let losses = losses
         .iter()
         .map(|loss| describe_loss(path, &mut positions, to, loss))
+        .collect::<Vec<_>>();
+    let changes = changes
+        .iter()
+        .map(|change| describe_loss(path, &mut positions, to, change))
         .collect::<Vec<_>>();
     let lossy = !losses.is_empty() || !misread.is_empty();
     let converted = Converted {
@@ -171,6 +220,7 @@ pub fn convert_in(
         output: text.into_bytes(),
         refused: !accept_loss && lossy,
         losses,
+        changes,
         summary,
         diagnostics,
         misread,
@@ -180,7 +230,7 @@ pub fn convert_in(
 
 /// What is lost, without where: `kind`, `kind.attr`, `kind relation name`
 /// or `kind: note`.
-fn label(loss: &Loss) -> String {
+pub(crate) fn label(loss: &Loss) -> String {
     match &loss.what {
         LossWhat::Kind => loss.kind.clone(),
         LossWhat::Attribute(name) => format!("{}.{name}", loss.kind),
@@ -204,13 +254,49 @@ fn describe_loss(path: &Utf8Path, positions: &mut Positions<'_>, to: &str, loss:
     }
 }
 
-fn summarize(path: &Utf8Path, losses: &[Loss]) -> Vec<String> {
+/// Start writing in `target`, with its readable emitter if `readable`,
+/// and say whether that emitter writes a part at a time.
+fn start<'r>(
+    registry: &'r Registry,
+    target: &dyn liminal_dialect::Dialect,
+    readable: bool,
+) -> Result<(Conversion<'r>, bool)> {
+    let (conversion, emitter) = if readable {
+        (
+            Conversion::readable(registry, target)?,
+            target.readable_emitter(),
+        )
+    } else {
+        (Conversion::new(registry, target)?, target.emitter())
+    };
+    Ok((conversion, emitter.is_some_and(Emitter::by_parts)))
+}
+
+/// `losses` counted by what is lost, one line each, sorted, as
+/// `path: <count> <verb>: <label>`.
+fn summarize(path: &Utf8Path, verb: &str, losses: &[Loss]) -> Vec<String> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for loss in losses {
         *counts.entry(label(loss)).or_default() += 1;
     }
     counts
         .into_iter()
-        .map(|(label, count)| format!("{path}: {count} lost: {label}"))
+        .map(|(label, count)| format!("{path}: {count} {verb}: {label}"))
         .collect()
+}
+
+/// Why `--readable` is refused for dialect `id`, naming the dialects it
+/// can be used with.
+pub(crate) fn no_readable_form(registry: &Registry, id: &'static str) -> String {
+    let readable: Vec<&str> = registry
+        .all()
+        .iter()
+        .filter(|dialect| dialect.readable_emitter().is_some())
+        .map(|dialect| dialect.id())
+        .collect();
+    format!(
+        "{}; --readable is for {}",
+        emit::NoReadableForm(id),
+        readable.join(", ")
+    )
 }

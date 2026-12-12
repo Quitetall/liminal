@@ -57,6 +57,14 @@ chooses the output:
 version (`commonmark`, `chess.pgn@1`), or a file extension it claims (`md`,
 `pgn`, `fen`, `txt`).
 
+`FILE` may be `-`, for standard input. It has no extension, so `--dialect`
+must name its dialect, and messages call it `-`. A PGN or FEN dump of any
+size can be piped through (see [Limits](#limits)):
+
+```sh
+zstdcat lichess_db.pgn.zst | lim compile - --dialect pgn --to canonical > games.pgn
+```
+
 Input must be UTF-8. One leading byte order mark is ignored, by `compile`,
 `convert`, `effects` and `build` alike; source byte ranges still count it,
 so they are offsets into the file. Output that would start with U+FEFF as
@@ -97,7 +105,7 @@ block whose region was not lowered by another dialect renders as code.
 ## Converting between dialects
 
 ```sh
-lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [-o PATH]
+lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [--readable] [--strict] [-o PATH]
 ```
 
 `lim convert` reads the file into the graph and writes the graph with the
@@ -106,14 +114,15 @@ target dialect's emitter. Anything in the graph the target cannot carry is a
 `path:line:col: <kind>[.<attribute>] is not carried by <dialect>`, or
 `path:line:col: <kind>: <note>` when the emitter explains, followed by a count
 of each kind of loss. If anything is lost, the conversion is refused with exit
-status 2 and nothing is written, unless `--accept-loss` is given. So is the
+status 3 and nothing is written, unless `--accept-loss` is given. So is the
 conversion of a file that was not read exactly as written, because something
 may be lost already: JSON Lines, where everything after the first value is
 ignored, an illegal chess move, a ragged CSV row, or nesting past the limit
 below. Those problems are the diagnostics on standard error; problems inside
 an embedded block, whose text is carried as written, do not count. The output
 goes to standard output, or to `-o PATH` through a temporary file that is then
-renamed. `-o` may not name the source file, however it is spelled or linked;
+renamed. `-o -` is standard output, as `-` for `FILE` is standard input; write
+`-o ./-` for a file named `-`. `-o` may not name the source file, however it is spelled or linked;
 `lim` refuses before writing anything. If `PATH` is a symbolic link, the file
 it names is replaced and the link kept. An existing file keeps its
 permissions, and one that may not be written is refused, not replaced.
@@ -130,22 +139,32 @@ paragraphs). From Org: `=verbatim=` and `~code~` (both are written
 one standard spelling for each.
 
 `lim compile --to canonical` is a conversion to the file's own dialect that is
-refused, with exit status 2, if anything would be lost: if the emitter cannot
+refused, with exit status 3, if anything would be lost: if the emitter cannot
 carry something, or if reading the file reported any problem (such as nesting
 past the limit below, or an Org heading deeper than level 6), since then the
 graph is not exactly what the file says.
 
+By default the text is written to read back exactly: read again, it gives
+the same graph. `--readable`, on `lim convert` and `lim compile --to
+canonical`, writes text that reads naturally instead, where the dialect has
+such a form; today only Org does (see [Org escapes](#org-escapes)). For any
+other target it is an error that names the dialect. What is written to read
+naturally is listed on standard error like a loss, as `path:line:col:
+<kind>: <note>`, and counted as `path: <count> changed: <kind>: <note>`, so
+you know that text no longer reads back exactly; but these changes do not
+refuse the conversion. A loss still does.
+
 Some round trips are tested as laws (`crates/liminal-cli/tests/laws.rs` and
 each dialect's tests): CommonMark → graph → CommonMark renders the same HTML
 on all 652 specification examples; PGN and FEN are written back as their
-canonical text; CommonMark → Org → CommonMark keeps the HTML on the 464
+canonical text; CommonMark → Org → CommonMark keeps the HTML on the 463
 examples that lose nothing; CSV → JSON → CSV gives the canonical CSV; any
 plain text written as CommonMark renders the same.
 
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
+lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE] [--graph] [--strict]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -182,9 +201,19 @@ lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
   lists the other pages it shares nodes with, at most 20 for each node (the
   index lists them all), and its backlinks.
 - `index.html` lists every page and every node shared by two or more files.
-  `graph.json` holds the merged graph.
+- With `--graph`, `graph.json` holds the merged graph as debug JSON, written
+  compactly on one line. It is for tools: no page links to it or needs it,
+  and its format will change. Without `--graph` it is not written.
 - `lim build` refuses to write into a directory that is not empty unless an
   earlier build left its `.liminal-site` marker there.
+
+Problems go to standard error, one line each, and do not stop the build. When
+there were any, one more line counts them: `3 problems in 2 of 193 files`,
+where 193 is every file read, pages and assets. A problem that is in no one
+file, such as receipts for work no page asks for, is counted apart:
+`3 problems: 2 in 1 of 193 files, 1 not in any one file`. A build without
+problems prints nothing. With `--strict` the build exits 4 when there were
+problems, after writing the site (see [Exit status](#exit-status)).
 
 `examples/site` is a small example: a Markdown note, a PGN game and a FEN
 position that all reach the same mating position.
@@ -198,6 +227,28 @@ give the same graph. Graph ids are derived from that name and the content; the
 transaction of a build is derived from the sorted names and content hashes of
 its files. No clock time and no hash-map ordering reaches any output.
 
+## Exit status
+
+| Status | Meaning |
+|---|---|
+| 0 | Done. Problems printed on standard error do not change this, unless `--strict` is given |
+| 1 | Failed: a file could not be read or written, is not UTF-8, no dialect has that name, or `--readable` was asked of a dialect that has no readable form, for example. The message says why, including when the reader of standard output closed it before all of the output was written, as `head` does: `cannot write the output: standard output was closed before all of it was written` |
+| 2 | The command line is wrong: an unknown option, a missing argument or a value that is not allowed, or `-` (standard input) as `FILE` without `--dialect` |
+| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written, except by a streamed PGN or FEN command whose output had already passed 16 MiB (see [Limits](#limits)), which then says on standard error that the output is incomplete; `-o` still writes nothing |
+| 4 | Done, with problems, under `--strict`. The output is written, the same as without `--strict` |
+| 101 | `lim` itself failed. This is a bug |
+
+`--strict` is an option of `lim compile`, `lim convert` and `lim build`, for
+scripts and CI. It makes the command exit 4 when it printed any problem
+(`path:line:column: message`): an illegal chess move, a ragged CSV row or
+anything else that was not read exactly as written, a problem in an embedded
+block, a file that no dialect claims, receipts that could not be used, or, in
+`lim build`, a broken link or a `#fragment` that matches nothing. Lines that
+`lim convert` prints for loss it was told to accept with `--accept-loss` are
+not problems, and neither are the changes `--readable` lists. A refusal
+(3) or failure (1) keeps its own status. A streamed command (see
+[Limits](#limits)) exits the same way.
+
 ## Limits
 
 Every parser caps syntactic nesting at 128 levels
@@ -209,16 +260,32 @@ may nest 4 deep, and the graph may be at most 768 `contains` levels deep.
 `lim` runs its commands on a thread with an 8 MiB stack; the hostile-input
 tests run on 1 MiB.
 
-A file is read whole, and its syntax tree, about 30 times the size of a PGN or
-CSV file, stays in memory while it is compiled. So `lim compile` to HTML takes
-about 110 MB for a 3.4 MB PGN file and 840 MB for a 24 MB CSV file, and a
-database dump of many gigabytes has to be split first. The other outputs of a
-long file need more, some 200 to 400 times its size: `--to graph` and `--to
-hir`, `lim build`, HTML with `--receipts`, and text in any dialect but PGN and
-FEN. So does one very long list or block, or a JSON document whose values are
-nearly all under one key, since only top-level blocks, the children of a
-top-level JSON value or CSV table, and the rows of a top-level GFM table and
-the definitions of GFM footnotes are taken apart.
+PGN and FEN are read a few games or lines at a time, from a file or from
+standard input, by `lim compile` to HTML or `--to canonical` and by `lim
+convert` to PGN or FEN. Memory then depends on the longest game or line, not
+on the input. Piping 4.6 GB of generated Lichess-style games (9.8 million)
+through `lim compile - --dialect pgn --to canonical` peaked at 31 MiB, as
+200 MB did (28 MiB); a 20 MB PGN file read whole took 472 MiB.
+
+The output is the same as when the file is read whole. So are the messages,
+as long as the output and messages come to less than 16 MiB, which are held
+back until the end. Past that they are written as they are made: a
+conversion refused for loss, or an input found not to be UTF-8, then stops
+partway, after part of the output has been written (the exit status says so,
+and a last line on standard error says that the output on standard output is
+incomplete; `-o` still writes nothing), and diagnostics and losses are printed together
+as they are found, not all diagnostics first.
+
+Every other input is read whole, and its syntax tree, about 30 times the size
+of a PGN or CSV file, stays in memory while it is compiled. So `lim compile`
+to HTML takes about 840 MB for a 24 MB CSV file. The other outputs of a long
+file need more, some 200 to 400 times its size: `--to graph` and `--to hir`
+(of PGN and FEN too), `lim build`, HTML with `--receipts`, and text in any
+dialect but PGN and FEN. `--to tree` reads a PGN or FEN file whole too. So does
+one very long list or block, or a JSON document whose values are nearly all
+under one key, since only top-level blocks, the children of a top-level JSON
+value or CSV table, and the rows of a top-level GFM table and the definitions
+of GFM footnotes are taken apart.
 
 Raw HTML in Markdown is passed through to the output. GFM's tag filter, which
 writes the `<` of `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`,
@@ -273,7 +340,36 @@ read as markup, it uses these Org entities, each checked against Emacs's
 Any other ASCII character that needs escaping, such as `[`, `]`, `#`, `-`, `\`,
 or a space at the start or end of a line, is written `\x{HH}` with two
 hexadecimal digits. This is an extension of Liminal's subset, not Org syntax:
-Org itself shows `\x{5B}` as written. See `dialects/org/README.md`.
+Emacs reads `\x{5B}` as a LaTeX fragment and shows it as written. See
+`dialects/org/README.md`.
+
+These escapes make the text read back exactly, but they do not read well
+in Emacs. With `--readable`, the Org writer uses the escape the Org manual
+recommends instead, a zero-width space (U+200B): `* not a heading` is
+written with one before the `*`, and `[[1,2]]` as `[`, U+200B, `[1,2]]`. It
+also puts one where markup needs a boundary that the text lacks: Markdown
+`` `a`/`b` `` becomes `~a~`, U+200B, `/`, U+200B, `~b~`, which the exact
+writer cannot write at all. Emacs gives U+200B whitespace syntax in an Org
+buffer, so it ends or blocks markup as a space does, and Liminal's Org
+reader does the same. A marker gets one only where it could pair, so
+`/usr/bin` and `snake_case` are written as they are. A paragraph or
+heading whose readable form does not read back as the graph, but for its
+zero-width spaces, is written exactly instead. The zero-width spaces stay
+in the text when it is read back, by Emacs or by `lim`; that is the
+change each paragraph or heading reports. On this repository's 192
+`docs/` Markdown files, readable Org has no `\x{HH}` escape and no entity
+from the table above, except in code spans that quote them; refusals
+fall from 124 to 102 when the files are read as CommonMark, and from 160
+to 156 as GFM, whose tables and task items Org cannot carry yet.
+
+Org reads some text as syntax that this subset reads as text, and neither
+writer changes it: `a_b` and `a^b`, which Emacs exports as a subscript and
+a superscript unless the `^:{}` export option is set, `$…$` (a LaTeX
+fragment), timestamps, statistics cookies such as `[1/3]`, plain URLs,
+which Emacs exports as links, and the special strings `--`, `---` and
+`...`, which Emacs exports as an en dash, an em dash and an ellipsis
+unless the `-:nil` export option is set (so `--strict` in prose exports
+as `–strict`).
 
 ## Running things
 

@@ -118,7 +118,7 @@ while IFS= read -r f; do
   else
     timeout 60 "$L" compile --to canonical --dialect gfm "$f" > "$tmp/canonical.md" 2>/dev/null
     rc=$?
-    if [ "$rc" = 2 ]; then
+    if [ "$rc" = 3 ]; then
       r=loss
     elif [ "$rc" != 0 ]; then
       r=fail

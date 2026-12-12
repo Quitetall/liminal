@@ -6,14 +6,19 @@ mod convert;
 mod effects;
 mod format;
 mod source;
+mod stream;
 
 pub use build::{BuildOptions, Built, Markdown, build_site};
 pub use compile::{
     CompileTarget, Compiled, NoCanonicalForm, Output, Streamed, compile_file, compile_file_with,
     compile_in, compile_streamed, dialects,
 };
-pub use convert::{Converted, convert_file, convert_in};
+pub use convert::{ConvertOptions, Converted, convert_file, convert_in, convert_with};
 pub use effects::{requests_for, run_directly};
+pub use stream::{
+    HOLD, StreamDone, StreamFailed, StreamOptions, compile_stream, convert_stream,
+    take_largest_held,
+};
 
 pub use format::{
     FormatOutcome, check_workspace, expand_workspace, format_workspace,

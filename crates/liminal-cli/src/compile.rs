@@ -23,6 +23,10 @@ pub enum CompileTarget {
     /// when the dialect has no emitter or the conversion would lose
     /// something.
     Canonical,
+    /// As [`CompileTarget::Canonical`], written by the dialect's readable
+    /// emitter (`--to canonical --readable`): what it writes to read
+    /// naturally is listed as changes, which do not refuse it.
+    ReadableCanonical,
 }
 
 /// The result of compiling one file.
@@ -34,6 +38,10 @@ pub struct Compiled {
     pub output: Vec<u8>,
     /// Problems the dialect found, as `path:line:column: message`.
     pub diagnostics: Vec<String>,
+    /// For [`CompileTarget::ReadableCanonical`], what was written to read
+    /// naturally, as [`crate::Converted::changes`] has it, then counted as
+    /// in [`crate::Converted::summary`]. Empty otherwise.
+    pub changes: Vec<String>,
 }
 
 /// What `lim compile` writes, before it is written. A graph is serialized
@@ -76,6 +84,17 @@ impl Output {
     }
 }
 
+impl From<Compiled> for Streamed {
+    fn from(compiled: Compiled) -> Self {
+        Self {
+            dialect: compiled.dialect,
+            output: Output::Bytes(compiled.output),
+            diagnostics: compiled.diagnostics,
+            changes: compiled.changes,
+        }
+    }
+}
+
 /// The result of compiling one file, with its output not yet written.
 #[derive(Debug)]
 pub struct Streamed {
@@ -85,11 +104,13 @@ pub struct Streamed {
     pub output: Output,
     /// Problems the dialect found, as `path:line:column: message`.
     pub diagnostics: Vec<String>,
+    /// What was written to read naturally, as [`Compiled::changes`].
+    pub changes: Vec<String>,
 }
 
 /// Why `lim compile --to canonical` wrote nothing: reading the file
 /// reported problems, so the text was not read exactly as written, or the
-/// dialect's emitter cannot carry everything that was read. `lim` exits 2
+/// dialect's emitter cannot carry everything that was read. `lim` exits 3
 /// for it, as for a conversion refused for loss.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoCanonicalForm {
@@ -223,7 +244,8 @@ pub(crate) fn dialect_named(registry: &Registry, name: &str) -> Result<&'static 
 }
 
 /// The dialect named by `dialect`, or else the one that claims the file's
-/// extension, or else the fallback dialect.
+/// extension, or else the fallback dialect. Standard input has no
+/// extension: it needs `dialect`.
 pub(crate) fn choose_dialect(
     registry: &Registry,
     path: &Utf8Path,
@@ -231,6 +253,11 @@ pub(crate) fn choose_dialect(
 ) -> Result<&'static dyn Dialect> {
     match dialect {
         Some(name) => dialect_named(registry, name),
+        None if crate::source::is_stdin(path) => {
+            bail!(
+                "reading standard input (`-`) needs --dialect: name the dialect (see `lim dialects`)"
+            )
+        }
         None => registry
             .for_file_name_or_fallback(path.as_str())
             .map(|(dialect, _)| dialect)
@@ -277,8 +304,9 @@ fn requests(
         .collect()
 }
 
-/// The file converted to its own dialect, through the graph. It is refused
-/// when the dialect has no emitter, when reading the file reported any
+/// The file converted to its own dialect, through the graph, by its
+/// readable emitter if `readable` is set. It is refused when the dialect
+/// has no emitter, or no readable one, when reading the file reported any
 /// problem (then the graph is not what the file says, and its canonical
 /// form would not be faithful), or when the emitter cannot carry everything
 /// in the graph. The last two are a [`NoCanonicalForm`].
@@ -288,12 +316,23 @@ fn canonical(
     path: &Utf8Path,
     chosen: &'static dyn Dialect,
     dialect: Option<&str>,
+    readable: bool,
 ) -> Result<Compiled> {
     if chosen.emitter().is_none() {
         bail!("{} has no canonical form: it has no emitter", chosen.id());
     }
+    if readable && chosen.readable_emitter().is_none() {
+        bail!(
+            "{}",
+            crate::convert::no_readable_form(registry, chosen.id())
+        );
+    }
+    let options = crate::convert::ConvertOptions {
+        accept_loss: false,
+        readable,
+    };
     let converted =
-        crate::convert::convert_in(registry, workspace, path, chosen.id(), dialect, false)?;
+        crate::convert::convert_with(registry, workspace, path, chosen.id(), dialect, options)?;
     if !converted.misread.is_empty() {
         let mut lines = vec![format!(
             "{path}: no canonical form: it was not read exactly as written, \
@@ -310,10 +349,20 @@ fn canonical(
         lines.extend(converted.losses);
         return Err(NoCanonicalForm { lines }.into());
     }
+    let mut changes = converted.changes;
+    if !changes.is_empty() {
+        changes.extend(
+            converted
+                .summary
+                .into_iter()
+                .filter(|line| line.contains(" changed: ")),
+        );
+    }
     Ok(Compiled {
         dialect: chosen.id(),
         output: converted.output,
         diagnostics: converted.diagnostics,
+        changes,
     })
 }
 
@@ -384,6 +433,7 @@ pub fn compile_in(
         dialect: streamed.dialect,
         output: streamed.output.into_bytes()?,
         diagnostics: streamed.diagnostics,
+        changes: streamed.changes,
     })
 }
 
@@ -412,10 +462,14 @@ pub fn compile_streamed(
         dialect: dialect_id,
         output,
         diagnostics,
+        changes: Vec::new(),
     };
-    if target == CompileTarget::Canonical {
-        let compiled = canonical(&registry, workspace, path, chosen, dialect)?;
-        return Ok(done(Output::Bytes(compiled.output), compiled.diagnostics));
+    if matches!(
+        target,
+        CompileTarget::Canonical | CompileTarget::ReadableCanonical
+    ) {
+        let readable = target == CompileTarget::ReadableCanonical;
+        return Ok(canonical(&registry, workspace, path, chosen, dialect, readable)?.into());
     }
     let source = crate::source::read(path)?;
     let source = source.as_str();
@@ -425,7 +479,7 @@ pub fn compile_streamed(
         .into_iter()
         .collect();
     let answered = receipts.map(|receipts| (requests(&registry, &*parsed), receipts));
-    let name = pipeline::source_name(workspace, path);
+    let name = crate::source::name(workspace, path);
     let mut positions = Positions::new(source);
     if target == CompileTarget::Tree || (target == CompileTarget::Html && answered.is_none()) {
         let (output, found) = if target == CompileTarget::Tree {
@@ -586,6 +640,7 @@ mod tests {
             Utf8Path::new("a.mute"),
             &Mute,
             None,
+            false,
         )
         .expect_err("refused");
         assert_eq!(
