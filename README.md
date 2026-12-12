@@ -220,14 +220,17 @@ tests run on 1 MiB.
 PGN and FEN are read a few games or lines at a time, from a file or from
 standard input, by `lim compile` to HTML or `--to canonical` and by `lim
 convert` to PGN or FEN. Memory then depends on the longest game or line, not
-on the input: MEASURED. The output is the same as when the file is read
-whole, and so are the messages, as long as the output and messages come to
-less than 16 MiB, which are held back until the end. Past that they are
-written as they are made. A conversion refused for loss, or an input found
-not to be UTF-8, then stops partway, after part of the output has been
-written (the exit status says so; `-o` still writes nothing), and
-diagnostics and losses are printed together as they are found, not all
-diagnostics first.
+on the input. Piping 4.6 GB of generated Lichess-style games (9.8 million)
+through `lim compile - --dialect pgn --to canonical` peaked at 31 MiB, as
+200 MB did (28 MiB); a 20 MB PGN file read whole took 472 MiB.
+
+The output is the same as when the file is read whole. So are the messages,
+as long as the output and messages come to less than 16 MiB, which are held
+back until the end. Past that they are written as they are made: a
+conversion refused for loss, or an input found not to be UTF-8, then stops
+partway, after part of the output has been written (the exit status says so;
+`-o` still writes nothing), and diagnostics and losses are printed together
+as they are found, not all diagnostics first.
 
 Every other input is read whole, and its syntax tree, about 30 times the size
 of a PGN or CSV file, stays in memory while it is compiled. So `lim compile`
