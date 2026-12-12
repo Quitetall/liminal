@@ -85,7 +85,7 @@ pub(crate) fn convert(
         }
     };
     Some(exit(done, |error| {
-        note(format_args!("{}: {error}", output.given))
+        note(format_args!("{}: {error}", output.given));
     }))
 }
 
@@ -143,7 +143,7 @@ impl Temporary {
     fn keep(mut self, output: &Output) -> Result<(), StreamFailed> {
         let kept = self
             .file()
-            .and_then(|file| file.flush())
+            .and_then(Write::flush)
             .and_then(|()| match &output.permissions {
                 Some(permissions) => std::fs::set_permissions(&self.path, permissions.clone()),
                 None => Ok(()),

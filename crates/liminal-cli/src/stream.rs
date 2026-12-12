@@ -252,11 +252,11 @@ impl Source<'_> {
             let (text, resolving, losses) = match &mut conversion {
                 None => {
                     if let Some(document) = document {
-                        let nodes = page.content_children(document);
+                        let children = page.content_children(document);
                         match backend {
-                            Some(backend) if first => backend.region(&nodes, &mut page),
-                            Some(backend) => backend.more(&nodes, &mut page),
-                            None => nodes.into_iter().for_each(|node| page.node(node)),
+                            Some(backend) if first => backend.region(&children, &mut page),
+                            Some(backend) => backend.more(&children, &mut page),
+                            None => children.into_iter().for_each(|node| page.node(node)),
                         }
                     }
                     (std::mem::take(&mut page.out), Vec::new(), Vec::new())
@@ -351,6 +351,15 @@ impl Held {
     }
 }
 
+/// The kinds of problem that refuse an output.
+#[derive(Debug, Default, Clone, Copy)]
+struct Problems {
+    /// The input was not read exactly as written.
+    misread: bool,
+    /// Something is lost.
+    lossy: bool,
+}
+
 /// Where a streamed command's output and lines go: held back, or written.
 struct Sink<'a> {
     job: Job,
@@ -362,17 +371,16 @@ struct Sink<'a> {
     /// Whether output and lines are written as they come.
     live: bool,
     held: Held,
-    /// Whether the input was not read exactly as written.
-    misread: bool,
-    /// Whether anything is lost.
-    lossy: bool,
+    /// Whether the input was not read exactly as written, and whether
+    /// anything is lost.
+    found: Problems,
     /// Each kind of loss, counted.
     counts: BTreeMap<String, usize>,
     /// Whether any text has been taken, so the start of the text is known.
     begun: bool,
     /// Whether the reason for a refused canonical form has been said, for
-    /// what was misread and for what is lost.
-    said: (bool, bool),
+    /// each kind of problem.
+    said: Problems,
     diagnostics: usize,
 }
 
@@ -394,11 +402,10 @@ impl<'a> Sink<'a> {
             notes,
             live: false,
             held: Held::default(),
-            misread: false,
-            lossy: false,
+            found: Problems::default(),
             counts: BTreeMap::new(),
             begun: false,
-            said: (false, false),
+            said: Problems::default(),
             diagnostics: 0,
         }
     }
@@ -411,8 +418,10 @@ impl<'a> Sink<'a> {
     fn refused(&self) -> bool {
         match self.job {
             Job::Html => false,
-            Job::Canonical => self.misread || self.lossy,
-            Job::Convert { accept_loss } => !accept_loss && (self.misread || self.lossy),
+            Job::Canonical => self.found.misread || self.found.lossy,
+            Job::Convert { accept_loss } => {
+                !accept_loss && (self.found.misread || self.found.lossy)
+            }
         }
     }
 
@@ -441,16 +450,14 @@ impl<'a> Sink<'a> {
         text: String,
     ) -> Result<(), StreamFailed> {
         self.diagnostics += diagnostics.len() + resolving.len();
-        self.misread |= found > 0 || !resolving.is_empty();
-        self.lossy |= !losses.is_empty();
-        let text = match self.job {
-            Job::Html => text,
-            // The text read back must start as written (see `marked`).
-            Job::Canonical | Job::Convert { .. } if !self.begun && !text.is_empty() => {
-                self.begun = true;
-                liminal_dialect::marked(text)
-            }
-            Job::Canonical | Job::Convert { .. } => text,
+        self.found.misread |= found > 0 || !resolving.is_empty();
+        self.found.lossy |= !losses.is_empty();
+        // The text read back must start as written (see `marked`).
+        let text = if self.job != Job::Html && !self.begun && !text.is_empty() {
+            self.begun = true;
+            liminal_dialect::marked(text)
+        } else {
+            text
         };
         let refused = self.refused();
         if self.live {
@@ -496,8 +503,8 @@ impl<'a> Sink<'a> {
             return;
         }
         if !(diagnostics.is_empty() && resolving.is_empty()) {
-            if !self.said.0 {
-                self.said.0 = true;
+            if !self.said.misread {
+                self.said.misread = true;
                 let line = self.misread_line();
                 self.note(&line);
             }
@@ -505,8 +512,8 @@ impl<'a> Sink<'a> {
             self.notes(resolving);
         }
         if !losses.is_empty() {
-            if !self.said.1 {
-                self.said.1 = true;
+            if !self.said.lossy {
+                self.said.lossy = true;
                 let line = self.lossy_line();
                 self.note(&line);
             }
@@ -548,12 +555,12 @@ impl<'a> Sink<'a> {
                 self.write(&held.text)?;
             }
             Job::Canonical if !self.live => {
-                if self.misread {
+                if self.found.misread {
                     let line = self.misread_line();
                     self.note(&line);
                     self.notes(&held.diagnostics);
                     self.notes(&held.resolving);
-                } else if self.lossy {
+                } else if self.found.lossy {
                     let line = self.lossy_line();
                     self.note(&line);
                     self.notes(&held.losses);
@@ -569,10 +576,10 @@ impl<'a> Sink<'a> {
                 self.notes(&summary);
                 if refused {
                     let mut why = Vec::new();
-                    if self.misread {
+                    if self.found.misread {
                         why.push("it was not read exactly as written".to_owned());
                     }
-                    if self.lossy {
+                    if self.found.lossy {
                         why.push(format!("{} cannot carry everything in it", self.to));
                     }
                     let line = format!(

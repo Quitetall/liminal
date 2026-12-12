@@ -443,6 +443,9 @@ fn largest(path: &Utf8Path, text: &str, run: &dyn Fn(&Utf8Path) -> Run) -> Held 
     }
 }
 
+/// A streamed command run on the file at a path.
+type Streamed = dyn Fn(&Utf8Path) -> Run;
+
 /// The largest graph, the most input and the most output held do not grow
 /// with the input, and neither the input nor the output is held whole.
 #[test]
@@ -458,7 +461,7 @@ fn what_a_stream_holds_does_not_grow_with_it() {
     let canonical =
         move |path: &Utf8Path| stream_compile(path, CompileTarget::Canonical, None, options);
     let fen = move |path: &Utf8Path| stream_convert(path, "fen", None, false, options);
-    let runs: [(&str, &str, &dyn Fn(&Utf8Path) -> Run); 3] = [
+    let runs: [(&str, &str, &Streamed); 3] = [
         ("games.pgn", game, &html),
         ("games.pgn", game, &canonical),
         ("records.fen", record, &fen),
