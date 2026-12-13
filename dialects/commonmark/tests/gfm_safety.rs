@@ -220,6 +220,7 @@ fn node(kind: Kind, children: Vec<Node>) -> Node {
         kind,
         span: 0..0,
         children,
+        attrs: None,
     }
 }
 

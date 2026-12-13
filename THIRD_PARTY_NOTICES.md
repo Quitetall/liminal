@@ -8,9 +8,9 @@ crate. They contain material taken
 from other projects and remain under those projects' licenses. This repository
 does not relicense them under Apache-2.0.
 
-1. Five files in the CommonMark dialect, the CommonMark and GitHub Flavored
-   Markdown specifications' examples and the HTML entity table, and the
-   Unicode tables in `liminal-dialect`.
+1. Six files in the CommonMark dialect, the CommonMark and GitHub Flavored
+   Markdown specifications' examples, commonmark-extensions' examples and
+   the HTML entity table, and the Unicode tables in `liminal-dialect`.
 2. Eight corpus files used by the conformance suite.
 
 ## The CommonMark dialect (`dialects/commonmark`)
@@ -55,6 +55,32 @@ is unaffected.
 **These files are themselves licensed under CC BY-SA 4.0.** They are test
 data read by `tests/gfm_spec.rs` and are not compiled into the crate.
 
+### `tests/data/gfmx-cmx-0.2.8.json`
+
+- **Work:** the test examples of *commonmark-extensions* 0.2.8, the
+  Markdown extension library pandoc 3.11 uses, by John MacFarlane.
+  Copyright 2018-2021 John MacFarlane (the package's `copyright` field);
+  the package's `LICENSE` file reads "Copyright Author name here (c)
+  2018".
+- **Source:** the Hackage package
+  <https://hackage.haskell.org/package/commonmark-extensions-0.2.8>,
+  `commonmark-extensions-0.2.8.tar.gz` (SHA-256
+  `df949d0942dbc133724c38e4035ef77e29a4db679313ce08773e46a534a7d940`),
+  files `test/attributes.md`, `test/fenced_divs.md`,
+  `test/bracketed_spans.md`, `test/definition_lists.md`, `test/math.md`
+  and `test/alerts.md`.
+- **License:** the BSD 3-Clause License. See
+  [`LICENSES/BSD-3-Clause-commonmark-extensions.txt`](LICENSES/BSD-3-Clause-commonmark-extensions.txt),
+  upstream's `LICENSE`, byte for byte.
+- **Changes:** `dialects/commonmark/tools/gfmx-reference.py` extracted the
+  examples' Markdown into JSON, as upstream's tests read them (`→` becomes
+  a tab), and added to each pandoc 3.11's reading of it in the normal form
+  of `docs/build/superset-plan.md`. Upstream's expected HTML was not
+  copied. No example's Markdown was edited.
+
+It is test data read by `tests/gfmx_spec.rs` and `tests/gfmx_reference.rs`
+and is not compiled into the crate.
+
 ### `src/entities.rs`
 
 - **Work:** the list of HTML named character references, from the HTML
@@ -80,7 +106,8 @@ data read by `tests/gfm_spec.rs` and are not compiled into the crate.
   replaces `dialects/commonmark/src/punct.rs`, which held P and S together.
 
 The CommonMark examples and the two tables were checked against upstream on
-2026-12-03, and the GFM files on 2026-12-10.
+2026-12-03, the GFM files on 2026-12-10, and the commonmark-extensions
+examples on 2026-12-11.
 
 ## The BLUT cookbook (`integrations/blut-cookbook`)
 

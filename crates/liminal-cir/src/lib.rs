@@ -849,31 +849,42 @@ pub fn resolve_with(
         symbols.remove(duplicate);
     }
     let effective_attributes = EffectiveAttributes::new(hir);
+    // Shared nodes and the rest claim ids separately, so an id an author
+    // writes, such as Markdown's `{#chess.position:k}`, cannot cost a
+    // shared node its id. A name that both claim resolves to the shared
+    // node: `false` sorts first, so the shared claim is inserted last.
     symbols.clear();
-    duplicates.clear();
+    let mut claims = BTreeMap::<(bool, String), HirId>::new();
+    let mut duplicates = BTreeSet::<(bool, String)>::new();
     for (item_id, attributes) in effective_attributes.iter() {
-        if let Some(HirValue::String(id)) = attributes.get("id")
-            && symbols.insert(id.clone(), item_id).is_some()
-        {
-            duplicates.insert(id.clone());
+        if let Some(HirValue::String(id)) = attributes.get("id") {
+            let claim = (is_shared(attributes), id.clone());
+            if claims.insert(claim.clone(), item_id).is_some() {
+                duplicates.insert(claim);
+            }
         }
     }
     for duplicate in &duplicates {
-        symbols.remove(duplicate);
+        claims.remove(duplicate);
+    }
+    for ((_, id), item_id) in claims {
+        symbols.insert(id, item_id);
     }
     let mut diagnostics = hir
         .items
         .iter()
         .filter_map(|item| {
-            match effective_attributes
-                .get(item.id)
-                .and_then(|attrs| attrs.get("id"))
-            {
-                Some(HirValue::String(id)) if duplicates.contains(id) => Some(ResolveDiagnostic {
-                    code: ResolveDiagnosticCode::DuplicateExplicitId,
-                    subject: Some(item.id),
-                    message: format!("duplicate explicit id {id:?}"),
-                }),
+            let attributes = effective_attributes.get(item.id)?;
+            match attributes.get("id") {
+                Some(HirValue::String(id))
+                    if duplicates.contains(&(is_shared(attributes), id.clone())) =>
+                {
+                    Some(ResolveDiagnostic {
+                        code: ResolveDiagnosticCode::DuplicateExplicitId,
+                        subject: Some(item.id),
+                        message: format!("duplicate explicit id {id:?}"),
+                    })
+                }
                 _ => None,
             }
         })
@@ -952,11 +963,13 @@ pub fn resolve_with(
             continue;
         };
         let attributes = effective_attributes.get(item.id).unwrap_or(&NO_ATTRIBUTES);
+        let shared = is_shared(attributes);
         let explicit = match attributes.get("id") {
-            Some(HirValue::String(id)) if !duplicates.contains(id) => Some(id.as_str()),
+            Some(HirValue::String(id)) if !duplicates.contains(&(shared, id.clone())) => {
+                Some(id.as_str())
+            }
             _ => None,
         };
-        let shared = matches!(attributes.get(reserved::SHARED), Some(HirValue::Bool(true)));
         let id = match explicit {
             Some(name) if shared => shared_node_id(name),
             Some(name) => explicit_node_id(source.source, name),
@@ -1232,6 +1245,11 @@ fn payload_for(
 
 /// No attributes.
 static NO_ATTRIBUTES: BTreeMap<String, HirValue> = BTreeMap::new();
+
+/// Whether `attributes` mark their node shared (`liminal.shared: true`).
+fn is_shared(attributes: &BTreeMap<String, HirValue>) -> bool {
+    matches!(attributes.get(reserved::SHARED), Some(HirValue::Bool(true)))
+}
 
 /// The effective attributes of each item: its own, and for a name it does
 /// not have, the value the first `AttributeAssignment` to it gives. An id
@@ -2740,6 +2758,59 @@ mod resolve_bounds {
             graph.nodes.iter().any(|n| n.id == id)
         };
         assert!(named(&a, "a.md") && named(&b, "b.md"));
+    }
+
+    /// An author's id that spells a shared node's id costs neither node its
+    /// identity. Two author nodes with one id still both lose theirs.
+    #[test]
+    fn an_author_id_cannot_take_a_shared_nodes_id() {
+        let name = "chess.position:k";
+        let shared = [
+            ("id", HirValue::String(name.into())),
+            (reserved::SHARED, HirValue::Bool(true)),
+        ];
+        let author = [("id", HirValue::String(name.into()))];
+        let items = vec![
+            item(0, node("game"), &[], &[]),
+            item(1, node("chess.position"), &shared, &[]),
+            item(2, node("heading"), &author, &[]),
+        ];
+        let (hir, basis) = document("a.md", items, &[0, 1, 2]);
+        let resolved = resolve(&hir, &basis).unwrap();
+        let graph = &resolved.graph;
+        let author_id = explicit_node_id(SourceId::from_name("a.md"), name);
+        for id in [shared_node_id(name), author_id] {
+            let node = graph
+                .nodes
+                .iter()
+                .find(|n| n.id == id)
+                .expect("explicit id");
+            assert!(node.flags.contains(NodeFlags::HAS_DURABLE_ID));
+        }
+        assert!(
+            !resolved
+                .diagnostics
+                .iter()
+                .any(|d| d.code == ResolveDiagnosticCode::DuplicateExplicitId),
+            "{:?}",
+            resolved.diagnostics
+        );
+
+        let items = vec![
+            item(0, node("heading"), &author, &[]),
+            item(1, node("heading"), &author, &[]),
+        ];
+        let (hir, basis) = document("a.md", items, &[0, 1]);
+        let resolved = resolve(&hir, &basis).unwrap();
+        assert!(!resolved.graph.nodes.iter().any(|n| n.id == author_id));
+        assert_eq!(
+            resolved
+                .diagnostics
+                .iter()
+                .filter(|d| d.code == ResolveDiagnosticCode::DuplicateExplicitId)
+                .count(),
+            2
+        );
     }
 
     #[test]

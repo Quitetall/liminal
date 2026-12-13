@@ -44,6 +44,7 @@ impl Tree {
             kind,
             span: start..self.at,
             children,
+            attrs: None,
         }
     }
 
@@ -58,6 +59,7 @@ impl Tree {
             kind: Kind::Text(text.to_owned()),
             span: start..self.at,
             children: Vec::new(),
+            attrs: None,
         }
     }
 
@@ -102,6 +104,7 @@ impl Tree {
             },
             span: start..self.at,
             children: Vec::new(),
+            attrs: None,
         }
     }
 

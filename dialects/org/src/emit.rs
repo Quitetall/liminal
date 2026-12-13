@@ -28,6 +28,12 @@
 //! Each paragraph and heading is read back as it was written, and a loss
 //! is reported when its markup reads back differently: Org cannot write
 //! every graph, for instance markup inside a word.
+//!
+//! The Markdown superset's kinds are written as what they hold: a div or
+//! alert as its blocks, a definition list as each term's paragraph and
+//! then the blocks of its definitions, a span as its text and math as its
+//! TeX, in the paragraph it is in. Coverage reports each kind lost, and
+//! every author attribute (`id`, `class`, `attr.*`).
 
 use std::fmt::Write as _;
 
@@ -35,8 +41,8 @@ use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
     BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HEADING,
-    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG,
-    THEMATIC_BREAK, UNDERLINE,
+    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE,
+    STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::inline::{
@@ -203,6 +209,8 @@ fn is_inline(node: NodeRef<'_>) -> bool {
                 | STRIKE
                 | UNDERLINE
                 | FOOTNOTE_REFERENCE
+                | SPAN
+                | MATH
         )
 }
 

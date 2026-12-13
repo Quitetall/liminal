@@ -22,7 +22,9 @@ fn dialect(name: &str) -> &'static dyn Dialect {
 }
 
 /// The HTML of `source`, and what is found wrong in it, are the same from
-/// its parts as from the whole.
+/// its parts as from the whole. Rendering by parts also reports duplicate
+/// author ids, which lowering does not; those are left out here and tested
+/// in `tests/superset.rs`.
 fn html_is_the_same_in_parts(dialect: &'static dyn Dialect, source: &str) {
     let registry = dialects();
     let whole = pipeline::html(&registry, dialect, "input", source).expect("renders");
@@ -33,6 +35,10 @@ fn html_is_the_same_in_parts(dialect: &'static dyn Dialect, source: &str) {
             pipeline::html_by_parts(&registry, dialect, "input", source, &*parsed, size)
                 .expect("renders in parts");
         assert_eq!(parts, whole, "{} at {size}: {source:?}", dialect.id());
+        let found = found
+            .into_iter()
+            .filter(|d| !d.message.ends_with(" is given to more than one element"))
+            .collect();
         assert_eq!(
             liminal_dialect::in_source_order(parsed.diagnostics(), found),
             lowered.diagnostics,
@@ -125,6 +131,42 @@ fn the_gfm_examples_render_the_same_in_parts() {
         }
     }
     html_is_the_same_in_parts(dialect("gfm"), &long);
+}
+
+/// Every example of the superset's data, read as gfmx, alone and all
+/// together, and a long div, alert and definition list, which are written
+/// from pieces.
+#[test]
+fn the_gfmx_examples_render_the_same_in_parts() {
+    let mut all = String::new();
+    for file in ["gfmx-cmx-0.2.8.json", "gfmx-cases.json"] {
+        let examples: serde_json::Value =
+            serde_json::from_str(&read(&format!("dialects/commonmark/tests/data/{file}"))).unwrap();
+        for example in examples.as_array().unwrap() {
+            let markdown = example["markdown"].as_str().unwrap();
+            html_is_the_same_in_parts(dialect("gfmx"), markdown);
+            all.push_str(markdown);
+            all.push_str("\n\n");
+        }
+    }
+    html_is_the_same_in_parts(dialect("gfmx"), &all);
+    let mut long = String::from("::: {#all .wrap}\n");
+    for n in 0..200 {
+        let _ = write!(long, "Paragraph {n} [x]{{.k}} $a_{n}$.\n\n");
+    }
+    long.push_str(":::\n\n> [!NOTE]\n");
+    for n in 0..200 {
+        let _ = write!(long, "> Note {n}.\n>\n");
+    }
+    long.push('\n');
+    for n in 0..200 {
+        let _ = write!(long, "Term {n}\n: Def {n}\n\n");
+    }
+    html_is_the_same_in_parts(dialect("gfmx"), &long);
+    // An embedded block with attributes, wrapped in a div, inside a div.
+    let embedded =
+        "::: {.games}\n```pgn {#g .wide k=v}\n1. e4 e5 *\n```\n\n```pgn\n1. d4 *\n```\n:::\n";
+    html_is_the_same_in_parts(dialect("gfmx"), embedded);
 }
 
 #[test]

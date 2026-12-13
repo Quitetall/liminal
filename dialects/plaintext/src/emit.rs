@@ -19,7 +19,7 @@ use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
     CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HTML_BLOCK, HTML_INLINE,
-    IMAGE, LINK, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    IMAGE, LINK, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::fold;
@@ -214,7 +214,9 @@ impl Emitter for TextEmitter {
                     writer.end(out);
                 }
                 THEMATIC_BREAK => writer.end(out),
-                EMPH | STRONG | STRIKE | UNDERLINE | LINK | IMAGE => {
+                // The superset's span and math are their text: math its
+                // TeX. Coverage reports both kinds lost.
+                EMPH | STRONG | STRIKE | UNDERLINE | LINK | IMAGE | SPAN | MATH => {
                     stack.extend(out.content_children(node).into_iter().rev().map(Step::Node));
                 }
                 kind => {

@@ -22,6 +22,29 @@
 //! such text is reported. So is raw HTML that GFM's tag filter would
 //! change, and footnotes that would read back with other numbers.
 //!
+//! The superset's emitter, `gfmx@1`, writes as the GFM emitter does, and
+//! also writes what an author wrote about a node, its `id`, `class` and
+//! `attr.KEY`, as one spec, `{#id .class key="value"}`: after a heading's
+//! text, in a code block's opening fence, after a code span, link, image
+//! or bracketed span, and on a line of its own before a table, an alert,
+//! or a heading that has no text or is written over two lines. A div is
+//! a fenced div, `::: {…}`, whose fence is longer than any run of colons
+//! inside it; a span is `[…]{…}`, underline `[…]{.underline}`; math is
+//! `$…$` or `$$…$$`; an alert is `> [!NOTE]` and its blocks; a definition
+//! list is each term's paragraph followed by its definitions, `: …`. Each
+//! paragraph, heading and cell is read back as `gfmx@1`. A div or span
+//! with no attributes is written with `{class=""}`, which reads back as
+//! none. TeX that would not read back between dollars as the math it
+//! renders to is written as raw HTML and reported.
+//!
+//! GFM and CommonMark have none of the superset's kinds. Their emitters
+//! write a div as raw `<div>` and `</div>` around its blocks, a span as
+//! raw `<span>` and `</span>`, an alert as GitHub writes it, `> [!NOTE]`
+//! starting a block quote, math as GitHub's `` $`…`$ ``, or a fenced
+//! `math` code block for display math alone in a paragraph, and a
+//! definition list as the raw HTML it renders to, and report each in
+//! those words. Coverage reports the author's attributes lost.
+//!
 //! CommonMark has none of GFM's kinds. Its emitter writes a table, the
 //! footnotes and each footnote reference as the raw HTML the prose backend
 //! renders, and a task item's box as a raw `<input>` tag, and reports each
@@ -33,21 +56,24 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
-use liminal_dialect::HirValue;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
+use liminal_dialect::{HirValue, author};
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES,
-    FRONT_MATTER, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH,
-    SOFT_BREAK, STRIKE, STRONG, TABLE, TABLE_CELL, TABLE_ROW, THEMATIC_BREAK, UNDERLINE,
+    ALERT, BLOCK_QUOTE, CODE, CODE_BLOCK, DEFINITION, DEFINITION_ITEM, DEFINITION_LIST, DIV, EMPH,
+    FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES, FRONT_MATTER, HARD_BREAK, HEADING,
+    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE,
+    STRONG, TABLE, TABLE_CELL, TABLE_ROW, TERM, THEMATIC_BREAK, UNDERLINE,
 };
 use liminal_prose::{tagfilter_block, tagfilter_inline};
 
+use crate::attrs::{Attributes, Scanner};
 use crate::blocks::{html_block_closes, html_block_opens};
 use crate::footnote::{FootnoteMap, footnote_key};
 use crate::inlines::{self, RefMap, SourceMap};
+use crate::math::MathScanner;
 use crate::scan::{escape_href, escape_html, is_punct, is_unicode_ws, normalize_uri};
-use crate::{Flavor, Kind, Node};
+use crate::{AlertKind, Flavor, Kind, Node};
 
 /// The text kind of the pipeline.
 const LITERAL: &str = "literal";
@@ -71,6 +97,16 @@ pub struct GfmEmitter;
 /// The GFM emitter, as [`liminal_dialect::Dialect::emitter`] returns it.
 pub static GFM_EMITTER: GfmEmitter = GfmEmitter;
 
+/// Writes `prose@1` documents as `gfmx@1` text, the Markdown superset:
+/// GFM, with the author's attributes, fenced divs, bracketed spans,
+/// definition lists, math and alerts.
+#[derive(Debug)]
+pub struct GfmxEmitter;
+
+/// The superset's emitter, as [`liminal_dialect::Dialect::emitter`]
+/// returns it.
+pub static GFMX_EMITTER: GfmxEmitter = GfmxEmitter;
+
 const LINK_ATTRIBUTES: &[&str] = &["destination", "title"];
 
 static COVERAGE: Coverage = Coverage {
@@ -82,6 +118,15 @@ static GFM_COVERAGE: Coverage = Coverage {
     dialect: "gfm@0.29",
     kinds: GFM_COVERED,
 };
+
+static GFMX_COVERAGE: Coverage = Coverage {
+    dialect: "gfmx@1",
+    kinds: GFMX_COVERED,
+};
+
+/// The attributes an author writes, `{#id .class key=value}`: `id`,
+/// `class` and every `attr.KEY`.
+const AUTHOR: &[&str] = &[author::ID, author::CLASS, "attr.*"];
 
 const fn covered(kind: &'static str, attributes: &'static [&'static str]) -> Covered {
     Covered { kind, attributes }
@@ -119,6 +164,64 @@ const GFM_COVERED: &[Covered] = &[
     covered(FOOTNOTE_REFERENCE, &["label", "number", "occurrence"]),
     covered(FOOTNOTE_DEFINITION, &["label", "number", "references"]),
     covered(FOOTNOTES, &[]),
+    // The superset's kinds, which both write as raw HTML or as GitHub
+    // writes them, and report as lost in those words.
+    covered(DIV, &[]),
+    covered(SPAN, &[]),
+    covered(MATH, &["display"]),
+    covered(ALERT, &["type"]),
+    covered(DEFINITION_LIST, &[]),
+    covered(DEFINITION_ITEM, &["tight"]),
+    covered(TERM, &[]),
+    covered(DEFINITION, &[]),
+    covered(FRONT_MATTER, &["format"]),
+];
+
+/// What `gfmx@1` text carries: GFM's kinds, the superset's, and the
+/// author's attributes on the kinds that take them.
+const GFMX_COVERED: &[Covered] = &[
+    covered(LITERAL, &[]),
+    covered(HEADING, &["level", author::ID, author::CLASS, "attr.*"]),
+    covered(PARAGRAPH, &[]),
+    covered(LIST, &["ordered", "tight", "start", "marker"]),
+    covered(ITEM, &["task"]),
+    covered(BLOCK_QUOTE, &[]),
+    covered(THEMATIC_BREAK, &[]),
+    covered(
+        CODE_BLOCK,
+        &["info", "fenced", author::ID, author::CLASS, "attr.*"],
+    ),
+    covered(HTML_BLOCK, &["tagfilter"]),
+    covered(SOFT_BREAK, &[]),
+    covered(HARD_BREAK, &[]),
+    covered(CODE, AUTHOR),
+    covered(EMPH, &[]),
+    covered(STRONG, &[]),
+    covered(
+        LINK,
+        &["destination", "title", author::ID, author::CLASS, "attr.*"],
+    ),
+    covered(
+        IMAGE,
+        &["destination", "title", author::ID, author::CLASS, "attr.*"],
+    ),
+    covered(HTML_INLINE, &["tagfilter"]),
+    covered(STRIKE, &[]),
+    covered(UNDERLINE, &[]),
+    covered(TABLE, &["align", author::ID, author::CLASS, "attr.*"]),
+    covered(TABLE_ROW, &["header"]),
+    covered(TABLE_CELL, &[]),
+    covered(FOOTNOTE_REFERENCE, &["label", "number", "occurrence"]),
+    covered(FOOTNOTE_DEFINITION, &["label", "number", "references"]),
+    covered(FOOTNOTES, &[]),
+    covered(DIV, AUTHOR),
+    covered(SPAN, AUTHOR),
+    covered(MATH, &["display"]),
+    covered(ALERT, &["type", author::ID, author::CLASS, "attr.*"]),
+    covered(DEFINITION_LIST, &[]),
+    covered(DEFINITION_ITEM, &["tight"]),
+    covered(TERM, &[]),
+    covered(DEFINITION, &[]),
     covered(FRONT_MATTER, &["format"]),
 ];
 
@@ -211,6 +314,16 @@ impl Emitter for GfmEmitter {
     }
 }
 
+impl Emitter for GfmxEmitter {
+    fn coverage(&self) -> &'static Coverage {
+        &GFMX_COVERAGE
+    }
+
+    fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
+        emit_markdown(document, out, Flavor::Gfmx);
+    }
+}
+
 /// Whether nodes of `kind` sit inside a paragraph or heading.
 fn is_inline(node: NodeRef<'_>) -> bool {
     node.literal().is_some()
@@ -227,6 +340,8 @@ fn is_inline(node: NodeRef<'_>) -> bool {
                 | STRIKE
                 | UNDERLINE
                 | FOOTNOTE_REFERENCE
+                | SPAN
+                | MATH
         )
 }
 
@@ -580,11 +695,13 @@ fn paragraph_html(inlines: Vec<Node>, flavor: Flavor) -> String {
         kind: Kind::Paragraph,
         span: 0..0,
         children: inlines,
+        attrs: None,
     };
     let document = Node {
         kind: Kind::Document,
         span: 0..0,
         children: vec![paragraph],
+        attrs: None,
     };
     if flavor.gfm() {
         crate::to_html_gfm(&document)
@@ -620,12 +737,194 @@ fn has_break(node: NodeRef<'_>) -> bool {
     false
 }
 
+/// Whether `key` can be written as an attribute's key, `key="…"`, and
+/// read back as a pair: pandoc's grammar for keys, other than `id` and
+/// `class`, which would read back as the id or classes.
+fn key_ok(key: &str) -> bool {
+    let mut chars = key.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '_' | ':'))
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-'))
+        && key != "id"
+        && key != "class"
+}
+
+/// Whether `attributes`, written as one spec, read back as themselves.
+fn reads_back_as(attributes: &Attributes) -> bool {
+    let mut written = String::new();
+    crate::attrs::write(attributes, &mut written);
+    Scanner::new(&written)
+        .run(0)
+        .is_some_and(|(mut read, end)| {
+            read.specs.clear();
+            end == written.len() && read == *attributes
+        })
+}
+
+/// What an author wrote about `node` (its `id`, `class` and `attr.KEY`)
+/// that a spec can carry so that it reads back, and the names of what it
+/// cannot.
+fn author_attributes(node: NodeRef<'_>) -> (Attributes, Vec<String>) {
+    let mut kept = Attributes::default();
+    let mut dropped = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (name, value) in node.attributes() {
+        if name == author::ID {
+            match value {
+                HirValue::String(id) if !id.is_empty() => {
+                    let one = Attributes {
+                        id: Some(id.clone()),
+                        ..Attributes::default()
+                    };
+                    if reads_back_as(&one) {
+                        kept.id = Some(id.clone());
+                    } else {
+                        dropped.push(name.clone());
+                    }
+                }
+                _ => dropped.push(name.clone()),
+            }
+        } else if name == author::CLASS {
+            let HirValue::List(items) = value else {
+                dropped.push(name.clone());
+                continue;
+            };
+            for item in items {
+                match item {
+                    HirValue::String(class) if seen.insert(class.as_str()) => {
+                        let one = Attributes {
+                            classes: vec![class.clone()],
+                            ..Attributes::default()
+                        };
+                        if reads_back_as(&one) {
+                            kept.classes.push(class.clone());
+                        } else {
+                            dropped.push(format!("{name} {class:?}"));
+                        }
+                    }
+                    HirValue::String(_) => {}
+                    _ => dropped.push(name.clone()),
+                }
+            }
+        } else if let Some(key) = name.strip_prefix(author::PREFIX) {
+            match value {
+                HirValue::String(text) if key_ok(key) => {
+                    kept.pairs.push((key.to_owned(), text.clone()));
+                }
+                _ => dropped.push(name.clone()),
+            }
+        }
+    }
+    (kept, dropped)
+}
+
+/// The longest run of `:` at the start of any of `lines`, after the
+/// spaces, tabs and `>` of the containers they are in: the colons a fenced
+/// div around them must outnumber. A run anywhere else in a line is
+/// counted too, which is never too few.
+fn colon_runs(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .map(|line| longest_run(line, ':'))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Whether `tex` can be written between dollars, `$…$` or `$$…$$`, and
+/// read back as the same math: the reader finds exactly that span, and
+/// the lines it is written over are neither blank nor start with
+/// whitespace, which the block phase would strip.
+fn math_writable(tex: &str, display: bool) -> bool {
+    let dollars = if display { "$$" } else { "$" };
+    let written = format!("{dollars}{tex}{dollars}");
+    if tex.contains('\r')
+        || written
+            .split('\n')
+            .skip(1)
+            .any(|line| line.trim_matches([' ', '\t']).is_empty() || line.starts_with([' ', '\t']))
+    {
+        return false;
+    }
+    MathScanner::new(&written)
+        .at(&written, 0)
+        .is_some_and(|found| {
+            found.display == display
+                && found.tex == (dollars.len()..written.len() - dollars.len())
+                && found.end == written.len()
+        })
+}
+
+/// The raw HTML around math's text, as [`liminal_prose::math_html`]
+/// writes it.
+fn math_html_parts(display: bool) -> (&'static str, &'static str) {
+    if display {
+        ("<span class=\"math display\">", "</span>")
+    } else {
+        ("<span class=\"math inline\">", "</span>")
+    }
+}
+
+/// The text inside the raw HTML of math: its TeX between `\(` and `\)`,
+/// or `\[` and `\]`.
+fn math_text(tex: &str, display: bool) -> String {
+    if display {
+        format!("\\[{tex}\\]")
+    } else {
+        format!("\\({tex}\\)")
+    }
+}
+
+/// A tree node with no children or attributes, for reading back.
+fn leaf(kind: Kind) -> Node {
+    Node::new(kind, 0..0, Vec::new())
+}
+
+/// Add `text` to the end of `out`, merged with text already there.
+fn push_text(out: &mut Vec<Node>, text: &str) {
+    if let Some(Node {
+        kind: Kind::Text(previous),
+        ..
+    }) = out.last_mut()
+    {
+        previous.push_str(text);
+    } else {
+        out.push(leaf(Kind::Text(text.to_owned())));
+    }
+}
+
+/// The alert type `name` is, if it is one.
+fn alert_kind(name: &str) -> Option<AlertKind> {
+    AlertKind::ALL.into_iter().find(|kind| kind.name() == name)
+}
+
 struct Writer<'e, 'a> {
     emission: &'e mut Emission<'a>,
     flavor: Flavor,
     /// A task item's box, written by CommonMark as raw HTML at the start of
     /// the next paragraph: the item's first.
     task_box: Option<&'static str>,
+}
+
+/// `gfmx@1`: a link reference definition no link uses (the emitter
+/// writes every link inline), written between two definition lists so
+/// that the second does not join the first.
+const LIST_BREAK: &str = "[//]: #";
+
+/// `gfmx@1`: the attributes of a div or span that has none, since the
+/// syntax needs some.
+const BARE_SPEC: &str = "{class=\"\"}";
+
+/// Write [`LIST_BREAK`] between a definition list in `out` and the one
+/// about to follow: a term right after a definition list joins it, and a
+/// link reference definition between them ends the first and reads as
+/// nothing.
+fn break_definition_lists(out: &mut Vec<String>) {
+    if out.last().is_some_and(|line| !line.is_empty()) {
+        out.push(String::new());
+    }
+    out.push(LIST_BREAK.to_owned());
+    out.push(String::new());
 }
 
 impl Writer<'_, '_> {
@@ -663,6 +962,7 @@ impl Writer<'_, '_> {
         let mut previous_paragraph = false;
         let mut previous_absorbs = None;
         let mut previous_unclosed = None;
+        let mut previous_definitions = false;
         for index in 0..groups.len() {
             let group = groups[index].clone();
             let lines = if is_list(&group) {
@@ -712,7 +1012,27 @@ impl Writer<'_, '_> {
                      so that what follows is not read into it, which makes the list loose",
                 );
                 out.push(String::new());
+            } else if tight
+                && self.flavor.ext()
+                && out.last().is_some_and(|line| !line.is_empty())
+                && (lines[0].starts_with('{')
+                    || (group.len() == 1 && nodes[group.start].is(DEFINITION_LIST)))
+            {
+                // An attribute line, or a definition list's term, right
+                // after a line of text would be read into its paragraph.
+                self.emission.lose(
+                    nodes[group.start],
+                    "a blank line is written before this in its tight list item, \
+                     so that the line before does not take it in, which makes the list loose",
+                );
+                out.push(String::new());
             }
+            let definitions =
+                self.flavor.ext() && group.len() == 1 && nodes[group.start].is(DEFINITION_LIST);
+            if definitions && previous_definitions {
+                break_definition_lists(&mut out);
+            }
+            previous_definitions = definitions;
             out.extend(lines);
             let node = nodes[group.start];
             previous_open = group.len() == 1 && self.ends_open(node);
@@ -729,7 +1049,7 @@ impl Writer<'_, '_> {
     /// writes for a table or footnotes reads everything up to a blank line.
     fn absorbs(&self, node: NodeRef<'_>) -> bool {
         if self.flavor.gfm() {
-            node.is(TABLE)
+            node.is(TABLE) || (self.flavor.ext() && node.is(DEFINITION_LIST))
         } else {
             matches!(
                 node.kind(),
@@ -773,6 +1093,213 @@ impl Writer<'_, '_> {
             .then_some(node)
     }
 
+    /// The author's attributes of `node` as one spec, `{#id .class
+    /// key="value"}`, or nothing if it has none or the text is not
+    /// `gfmx@1`. What cannot be written so that it reads back is left out
+    /// and reported.
+    fn spec(&mut self, node: NodeRef<'_>) -> String {
+        if !self.flavor.ext() {
+            return String::new();
+        }
+        let (attributes, dropped) = author_attributes(node);
+        for name in dropped {
+            self.emission.lose(
+                node,
+                format!("the attribute {name} cannot be written so that it reads back as itself"),
+            );
+        }
+        let mut out = String::new();
+        crate::attrs::write(&attributes, &mut out);
+        out
+    }
+
+    /// `spec`, or in `gfmx@1` for a div or span with no attributes an
+    /// empty class, which reads back as none.
+    fn bare_spec(&self, spec: String) -> String {
+        if spec.is_empty() && self.flavor.ext() {
+            BARE_SPEC.to_owned()
+        } else {
+            spec
+        }
+    }
+
+    /// Write a div. In `gfmx@1` it is a fenced div whose fence has more
+    /// colons than any line inside it, `{class=""}` if it has no
+    /// attributes. In GFM and CommonMark it is raw `<div>` and `</div>`
+    /// around its blocks, each on a line of its own with a blank line
+    /// between it and the blocks.
+    fn div(&mut self, node: NodeRef<'_>) -> Vec<String> {
+        let spec = self.spec(node);
+        let spec = self.bare_spec(spec);
+        let children = self.emission.content_children(node);
+        let inner = self.blocks(&children, false);
+        if !spec.is_empty() {
+            let fence = ":".repeat((colon_runs(&inner) + 1).max(3));
+            let mut lines = Vec::with_capacity(inner.len() + 2);
+            lines.push(format!("{fence} {spec}"));
+            lines.extend(inner);
+            lines.push(fence);
+            return lines;
+        }
+        self.emission.lose(
+            node,
+            "a div is written as raw HTML <div> and </div> around its blocks, which read back \
+             as html-block",
+        );
+        if let Some(&last) = children.last()
+            && last.is(HTML_BLOCK)
+            && let Some(html) = self.open_end(last)
+        {
+            self.emission.lose(
+                html,
+                "this HTML block has no end, so the </div> written after it, and what follows, \
+                 read back inside it",
+            );
+        }
+        if inner.is_empty() {
+            return vec!["<div>".to_owned(), "</div>".to_owned()];
+        }
+        let mut lines = Vec::with_capacity(inner.len() + 4);
+        lines.push("<div>".to_owned());
+        lines.push(String::new());
+        lines.extend(inner);
+        lines.push(String::new());
+        lines.push("</div>".to_owned());
+        lines
+    }
+
+    /// Write an alert as GitHub writes it: a block quote whose first line
+    /// is `[!NOTE]` (or another type), then its blocks. In `gfmx@1` its
+    /// attributes go on a line of their own before it; GFM and CommonMark
+    /// read it back as a block quote.
+    fn alert(&mut self, node: NodeRef<'_>) -> Vec<String> {
+        let name = node.str_attr("type").unwrap_or("");
+        let kind = alert_kind(name).unwrap_or_else(|| {
+            self.emission.lose(
+                node,
+                format!("an alert of type `{name}` is written as a note"),
+            );
+            AlertKind::Note
+        });
+        if !self.flavor.ext() {
+            self.emission.lose(
+                node,
+                "an alert is written as GitHub writes one, a block quote whose first line is \
+                 its type, which reads back as block-quote",
+            );
+        }
+        let spec = self.spec(node);
+        let children = self.emission.content_children(node);
+        let inner = self.blocks(&children, false);
+        let mut lines = Vec::with_capacity(inner.len() + 2);
+        if !spec.is_empty() {
+            lines.push(spec);
+        }
+        lines.push(format!("> [!{}]", kind.name().to_ascii_uppercase()));
+        lines.extend(inner.into_iter().map(|line| {
+            if line.is_empty() {
+                ">".to_owned()
+            } else {
+                format!("> {line}")
+            }
+        }));
+        lines
+    }
+
+    /// Write a `gfmx@1` definition list: its items, a blank line between
+    /// each.
+    fn definition_list(&mut self, node: NodeRef<'_>) -> Vec<String> {
+        let mut lines = Vec::new();
+        for item in self.emission.content_children(node) {
+            let written = if item.is(DEFINITION_ITEM) {
+                self.definition_item(item)
+            } else {
+                self.emission.lose(
+                    item,
+                    "a definition list holds something other than items; it is written as \
+                     a block between them",
+                );
+                self.blocks(&[item], false)
+            };
+            if written.is_empty() {
+                continue;
+            }
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.extend(written);
+        }
+        lines
+    }
+
+    /// Write one definition item: the term's paragraph, then each
+    /// definition, `: ` before its first line and two spaces before the
+    /// others. A blank line comes between the term and the first
+    /// definition if the item is loose, and between definitions.
+    fn definition_item(&mut self, item: NodeRef<'_>) -> Vec<String> {
+        let tight = item.bool_attr("tight") != Some(false);
+        let children = self.emission.content_children(item);
+        let mut rest = children.as_slice();
+        let mut lines = match rest.split_first() {
+            Some((term, after)) if term.is(TERM) => {
+                rest = after;
+                let inlines = self.emission.content_children(*term);
+                self.paragraph(*term, &inlines)
+            }
+            _ => {
+                self.emission.lose(
+                    item,
+                    "a definition item with no term is written with an empty one",
+                );
+                vec!["\u{c}".to_owned()]
+            }
+        };
+        if rest.is_empty() {
+            self.emission.lose(
+                item,
+                "a definition item with no definition reads back as a paragraph",
+            );
+        }
+        for (index, definition) in rest.iter().enumerate() {
+            let body = if definition.is(DEFINITION) {
+                let blocks = self.emission.content_children(*definition);
+                self.blocks(&blocks, false)
+            } else {
+                self.emission.lose(
+                    *definition,
+                    "a definition item holds something other than a term and definitions; \
+                     it is written as a definition",
+                );
+                self.blocks(&[*definition], false)
+            };
+            if index > 0 || !tight {
+                lines.push(String::new());
+            }
+            let mut body = body.into_iter();
+            match body.next() {
+                None => lines.push(":".to_owned()),
+                Some(first) => {
+                    if first.starts_with([' ', '\t']) {
+                        self.emission.lose(
+                            *definition,
+                            "a definition whose first line starts with whitespace may not \
+                             read back as written",
+                        );
+                    }
+                    lines.push(format!(": {first}"));
+                }
+            }
+            lines.extend(body.map(|line| {
+                if line.is_empty() {
+                    line
+                } else {
+                    format!("  {line}")
+                }
+            }));
+        }
+        lines
+    }
+
     /// Write one block, or one run of inline nodes as a paragraph, other
     /// than a list.
     fn group(
@@ -786,11 +1313,38 @@ impl Writer<'_, '_> {
             return self.paragraph(node, &nodes[group]);
         }
         let gfm = self.flavor.gfm();
+        let ext = self.flavor.ext();
         match node.kind() {
             PARAGRAPH => {
                 let children = self.emission.content_children(node);
+                if let [math] = children.as_slice()
+                    && !ext
+                    && math.is(MATH)
+                    && math.bool_attr("display") == Some(true)
+                {
+                    return self.math_block(*math);
+                }
                 self.paragraph(node, &children)
             }
+            DIV => self.div(node),
+            ALERT => self.alert(node),
+            DEFINITION_LIST if ext => self.definition_list(node),
+            DEFINITION_ITEM if ext => {
+                self.emission.lose(
+                    node,
+                    "a definition item outside a definition list reads back in one",
+                );
+                self.definition_item(node)
+            }
+            TERM | DEFINITION if ext => {
+                self.emission.lose(
+                    node,
+                    "a term or definition outside a definition item is written as its blocks",
+                );
+                let children = self.emission.content_children(node);
+                self.blocks(&children, tight)
+            }
+            DEFINITION_LIST | DEFINITION_ITEM | TERM | DEFINITION => self.raw_block(node),
             HEADING => self.heading(node),
             THEMATIC_BREAK => vec!["___".to_owned()],
             CODE_BLOCK => self.code_block(node),
@@ -907,18 +1461,29 @@ impl Writer<'_, '_> {
                 format!("heading level {level} is written as {clamped}"),
             );
         }
+        let spec = self.spec(node);
         let children = self.emission.content_children(node);
         let text = self.inline_text(node, &children, false, true);
+        // The attributes end an ATX heading's text, after a space, or go
+        // on a line of their own before a heading with no text (`# {#a}`
+        // is text) or one written over two lines.
+        let mut lines = Vec::new();
+        if !spec.is_empty() && (text.is_empty() || text.contains('\n')) {
+            lines.push(spec.clone());
+        }
         if !text.contains('\n') {
             let hashes = "#".repeat(usize::try_from(clamped).unwrap_or(1));
-            return if text.is_empty() {
-                vec![hashes]
+            lines.push(if text.is_empty() {
+                hashes
+            } else if spec.is_empty() {
+                format!("{hashes} {text}")
             } else {
-                vec![format!("{hashes} {text}")]
-            };
+                format!("{hashes} {text} {spec}")
+            });
+            return lines;
         }
         if clamped <= 2 {
-            let mut lines = Self::continuation_lines(&text, self.flavor);
+            lines.extend(Self::continuation_lines(&text, self.flavor));
             lines.push(if clamped == 1 { "===" } else { "---" }.to_owned());
             return lines;
         }
@@ -928,7 +1493,8 @@ impl Writer<'_, '_> {
         );
         let text = self.inline_text(node, &children, true, false);
         let hashes = "#".repeat(usize::try_from(clamped).unwrap_or(1));
-        vec![format!("{hashes} {}", text.replace('\n', " "))]
+        lines.push(format!("{hashes} {}", text.replace('\n', " ")));
+        lines
     }
 
     fn code_block(&mut self, node: NodeRef<'_>) -> Vec<String> {
@@ -943,6 +1509,18 @@ impl Writer<'_, '_> {
         // ends.
         let mut opening = fence.clone();
         escape_text(info, true, true, &mut opening);
+        let spec = self.spec(node);
+        if !spec.is_empty() {
+            opening.push(' ');
+            opening.push_str(&spec);
+        }
+        if self.flavor.ext() && info.trim_end().ends_with('}') {
+            self.emission.lose(
+                node,
+                "pandoc reads an info string that ends with `}` as attributes, whatever is \
+                 escaped, so this code block reads back otherwise there",
+            );
+        }
         let mut lines = vec![opening];
         if code.contains('\r') {
             self.emission
@@ -1040,12 +1618,17 @@ impl Writer<'_, '_> {
     fn raw_block(&mut self, node: NodeRef<'_>) -> Vec<String> {
         let what = match node.kind() {
             TABLE => "a table is",
+            DEFINITION_LIST => "a definition list is",
+            DEFINITION_ITEM => "a definition item is",
+            TERM => "a term is",
+            DEFINITION => "a definition is",
             TABLE_ROW => "a table row is",
             TABLE_CELL => "a table cell is",
             FOOTNOTES => "the footnotes are",
             _ => "a footnote is",
         };
         let html = self.emission.render_html(node);
+        self.emission.written_as_html(node);
         let filtered = tagfilter_block(&html);
         let (lines, changed) = raw_lines(&filtered);
         let mut message = format!("{what} written as raw HTML, which reads back as html-block");
@@ -1116,6 +1699,10 @@ impl Writer<'_, '_> {
         let mut rows = self.emission.content_children(node).into_iter().peekable();
         let header = rows.next_if(|row| row.is(TABLE_ROW) && row.bool_attr("header") == Some(true));
         let mut lines = Vec::new();
+        let spec = self.spec(node);
+        if !spec.is_empty() {
+            lines.push(spec);
+        }
         if let Some(row) = header {
             lines.push(self.row(row, columns, true));
         } else {
@@ -1608,26 +2195,17 @@ impl Writer<'_, '_> {
     /// A graph's inline nodes as a syntax tree, so that the HTML they render
     /// to can be compared with that of the text written for them.
     fn tree(&self, nodes: &[NodeRef<'_>], single_line: bool, out: &mut Vec<Node>) {
-        let leaf = |kind: Kind| Node {
-            kind,
-            span: 0..0,
-            children: Vec::new(),
-        };
         let gfm = self.flavor.gfm();
+        let ext = self.flavor.ext();
         for &node in nodes {
+            if self.superset_tree(node, single_line, out) {
+                continue;
+            }
             let text = self.as_text(node).or_else(|| {
                 (single_line && (node.is(SOFT_BREAK) || node.is(HARD_BREAK))).then_some(" ")
             });
             if let Some(text) = text {
-                if let Some(Node {
-                    kind: Kind::Text(previous),
-                    ..
-                }) = out.last_mut()
-                {
-                    previous.push_str(text);
-                } else {
-                    out.push(leaf(Kind::Text(text.to_owned())));
-                }
+                push_text(out, text);
                 continue;
             }
             let children: Vec<NodeRef<'_>> = node.children().collect();
@@ -1674,11 +2252,84 @@ impl Writer<'_, '_> {
             ) {
                 self.tree(&children, single_line, &mut inner);
             }
+            let attrs = matches!(kind, Kind::Code(_) | Kind::Link { .. } | Kind::Image { .. })
+                .then(|| author_attributes(node).0)
+                .filter(|attributes| ext && !attributes.is_empty())
+                .map(Box::new);
             out.push(Node {
                 kind,
                 span: 0..0,
                 children: inner,
+                attrs,
             });
+        }
+    }
+
+    /// Add the tree of `node` to `out` if it is one of the superset's
+    /// inline kinds (math, a span, and in `gfmx@1` underline), as it is
+    /// written; returns whether it was.
+    fn superset_tree(&self, node: NodeRef<'_>, single_line: bool, out: &mut Vec<Node>) -> bool {
+        let ext = self.flavor.ext();
+        let raw = |html: &str| leaf(Kind::HtmlInline(html.to_owned()));
+        match node.kind() {
+            MATH => {
+                let tex = node.own_literal().unwrap_or("");
+                let display = node.bool_attr("display") == Some(true);
+                if !ext {
+                    push_text(out, "$");
+                    if tex.is_empty() || tex.contains(['\n', '\r']) {
+                        out.push(raw("<code>"));
+                        push_text(out, tex);
+                        out.push(raw("</code>"));
+                    } else {
+                        out.push(leaf(Kind::Code(tex.to_owned())));
+                    }
+                    push_text(out, "$");
+                } else if math_writable(tex, display) {
+                    out.push(leaf(Kind::Math {
+                        display,
+                        tex: tex.to_owned(),
+                    }));
+                } else {
+                    let (open, close) = math_html_parts(display);
+                    out.push(raw(open));
+                    push_text(out, &math_text(tex, display));
+                    out.push(raw(close));
+                }
+                true
+            }
+            SPAN | UNDERLINE if ext => {
+                let attributes = if node.is(UNDERLINE) {
+                    Attributes {
+                        classes: vec!["underline".to_owned()],
+                        ..Attributes::default()
+                    }
+                } else {
+                    author_attributes(node).0
+                };
+                let children: Vec<NodeRef<'_>> = node.children().collect();
+                let mut inner = Vec::new();
+                self.tree(&children, single_line, &mut inner);
+                if attributes.is_empty() {
+                    out.push(raw("<span>"));
+                    out.extend(inner);
+                    out.push(raw("</span>"));
+                } else {
+                    let mut span = leaf(Kind::Span);
+                    span.children = inner;
+                    span.attrs = Some(Box::new(attributes));
+                    out.push(span);
+                }
+                true
+            }
+            SPAN => {
+                let children: Vec<NodeRef<'_>> = node.children().collect();
+                out.push(raw("<span>"));
+                self.tree(&children, single_line, out);
+                out.push(raw("</span>"));
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1706,6 +2357,7 @@ impl Writer<'_, '_> {
         }
         let cx = inlines::Context {
             refmap: &RefMap::new(),
+            reference_budget: &std::cell::Cell::new(0),
             footnotes: &footnotes,
             flavor: self.flavor,
         };
@@ -1777,6 +2429,40 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// Write `text`, the literal at `nodes[index]`, escaped.
+    fn text(
+        &self,
+        text: &str,
+        nodes: &[NodeRef<'_>],
+        index: usize,
+        context: Context,
+        out: &mut String,
+    ) {
+        let line_start = Self::starts_line(nodes, index, context);
+        let line_end = Self::ends_line(nodes, index, context);
+        // A digit right after math would keep its closing `$`
+        // from closing it, so it is written as a reference.
+        let after_math = self.flavor.ext()
+            && index > 0
+            && nodes[index - 1].is(MATH)
+            && text.starts_with(|c: char| c.is_ascii_digit());
+        let mut chars = text.chars();
+        if after_math && let Some(digit) = chars.next() {
+            push_reference(digit, out);
+        }
+        escape_text(chars.as_str(), line_start && !after_math, line_end, out);
+        // Before a line break, the reader trims the spaces of the
+        // last text, character references included; one more space
+        // is written for it to trim.
+        if line_end
+            && text.ends_with(' ')
+            && !context.single_line
+            && nodes.get(index + 1).is_some_and(|next| next.is(SOFT_BREAK))
+        {
+            out.push_str("&#32;");
+        }
+    }
+
     fn inlines(&mut self, nodes: &[NodeRef<'_>], context: Context, out: &mut String) {
         let start = out.len();
         for (index, &node) in nodes.iter().enumerate() {
@@ -1796,19 +2482,7 @@ impl Writer<'_, '_> {
                          so it is written as text, which shows it as GFM does",
                     );
                 }
-                let line_start = Self::starts_line(nodes, index, context);
-                let line_end = Self::ends_line(nodes, index, context);
-                escape_text(text, line_start, line_end, out);
-                // Before a line break, the reader trims the spaces of the
-                // last text, character references included; one more space
-                // is written for it to trim.
-                if line_end
-                    && text.ends_with(' ')
-                    && !context.single_line
-                    && nodes.get(index + 1).is_some_and(|next| next.is(SOFT_BREAK))
-                {
-                    out.push_str("&#32;");
-                }
+                self.text(text, nodes, index, context, out);
                 continue;
             }
             match node.kind() {
@@ -1832,7 +2506,18 @@ impl Writer<'_, '_> {
                         out.push_str("\\\n");
                     }
                 }
-                CODE => Self::code_span(node.own_literal().unwrap_or(""), before, out),
+                CODE => {
+                    let spec = self.spec(node);
+                    let span = Self::code_span(node.own_literal().unwrap_or(""), before, out);
+                    if span {
+                        out.push_str(&spec);
+                    } else if !spec.is_empty() {
+                        self.emission.lose(
+                            node,
+                            "this code is written as raw HTML <code>, which cannot take attributes",
+                        );
+                    }
+                }
                 HTML_INLINE => {
                     let html = node.own_literal().unwrap_or("");
                     if self.flavor.gfm()
@@ -1843,17 +2528,24 @@ impl Writer<'_, '_> {
                     }
                     out.push_str(html);
                 }
+                UNDERLINE if self.flavor.ext() => {
+                    self.bracketed(node, "{.underline}", context, out);
+                }
                 EMPH | STRONG | STRIKE | UNDERLINE => {
                     let after = self.next_edge(nodes, index, context);
                     self.emphasis(node, before, after, context, out);
                 }
+                SPAN => self.span(node, context, out),
+                MATH => self.math(node, out),
                 LINK => self.link(node, context, out),
                 IMAGE => {
+                    let spec = self.spec(node);
                     self.lose_marks_in_alt(node);
                     out.push_str("![");
                     escape_text(&alt_text(node), false, false, out);
                     out.push(']');
                     self.destination(node, out);
+                    out.push_str(&spec);
                 }
                 FOOTNOTE_REFERENCE => self.footnote_reference(node, out),
                 _ => {
@@ -1917,7 +2609,15 @@ impl Writer<'_, '_> {
     /// would end the outer one, so it is written as raw tags.
     fn link(&mut self, node: NodeRef<'_>, context: Context, out: &mut String) {
         let children = self.emission.content_children(node);
+        let spec = self.spec(node);
         if context.in_link {
+            if !spec.is_empty() {
+                self.emission.lose(
+                    node,
+                    "a link inside a link's text is written as raw HTML <a>, which cannot \
+                     take attributes",
+                );
+            }
             let destination = node.str_attr("destination").unwrap_or("");
             out.push_str("<a href=\"");
             escape_href(destination, out);
@@ -1948,6 +2648,105 @@ impl Writer<'_, '_> {
         self.inlines(&children, inner, out);
         out.push(']');
         self.destination(node, out);
+        out.push_str(&spec);
+    }
+
+    /// Write `node`'s children in brackets, then `spec`: a `gfmx@1`
+    /// bracketed span.
+    fn bracketed(&mut self, node: NodeRef<'_>, spec: &str, context: Context, out: &mut String) {
+        let children = self.emission.content_children(node);
+        out.push('[');
+        let inner = Context {
+            before: Edge::Char('['),
+            after: Edge::Char(']'),
+            block: false,
+            ..context
+        };
+        self.inlines(&children, inner, out);
+        out.push(']');
+        out.push_str(spec);
+    }
+
+    /// Write a span: in `gfmx@1` a bracketed span, `{class=""}` if it has
+    /// no attributes; in GFM and CommonMark raw `<span>` and `</span>`
+    /// around its children.
+    fn span(&mut self, node: NodeRef<'_>, context: Context, out: &mut String) {
+        let spec = self.spec(node);
+        let spec = self.bare_spec(spec);
+        if !spec.is_empty() {
+            self.bracketed(node, &spec, context, out);
+            return;
+        }
+        self.emission.lose(
+            node,
+            "a span is written as raw HTML <span>…</span>, which reads back as html-inline",
+        );
+        let children = self.emission.content_children(node);
+        out.push_str("<span>");
+        let inner = Context {
+            before: Edge::Char('>'),
+            after: Edge::Char('<'),
+            block: false,
+            ..context
+        };
+        self.inlines(&children, inner, out);
+        out.push_str("</span>");
+    }
+
+    /// Write math: in `gfmx@1`, between dollars where it reads back, else
+    /// as the raw HTML it renders to with its TeX as text; in GFM and
+    /// CommonMark as GitHub writes it, `` $`…`$ ``.
+    fn math(&mut self, node: NodeRef<'_>, out: &mut String) {
+        let tex = node.own_literal().unwrap_or("");
+        let display = node.bool_attr("display") == Some(true);
+        if !self.flavor.ext() {
+            self.emission.lose(
+                node,
+                "math is written as GitHub writes it, $`…`$, which reads back as text and code",
+            );
+            out.push('$');
+            Self::code_span(tex, Edge::Char('$'), out);
+            out.push('$');
+            return;
+        }
+        if math_writable(tex, display) {
+            let dollars = if display { "$$" } else { "$" };
+            out.push_str(dollars);
+            out.push_str(tex);
+            out.push_str(dollars);
+            return;
+        }
+        self.emission.lose(
+            node,
+            "this TeX would not read back between dollars; it is written as the raw HTML \
+             math renders to, which reads back as html-inline and text",
+        );
+        let (open, close) = math_html_parts(display);
+        out.push_str(open);
+        escape_text(&math_text(tex, display), false, false, out);
+        out.push_str(close);
+    }
+
+    /// Write display math alone in a paragraph, for GFM and CommonMark, as
+    /// GitHub writes it: a fenced code block whose info string is `math`.
+    fn math_block(&mut self, math: NodeRef<'_>) -> Vec<String> {
+        self.emission.lose(
+            math,
+            "display math is written as GitHub writes it, a fenced `math` code block, \
+             which reads back as code-block",
+        );
+        let tex = math.own_literal().unwrap_or("");
+        if tex.contains('\r') {
+            self.emission
+                .lose(math, "a carriage return in a code block ends a line");
+        }
+        let fence = "`".repeat((longest_run(tex, '`') + 1).max(3));
+        let mut lines = vec![format!("{fence}math")];
+        if !tex.is_empty() {
+            lines.extend(tex.split('\n').map(str::to_owned));
+        }
+        lines.push(fence);
+        lines
     }
 
     /// Write emphasis or strike-through with delimiters if they read back,
@@ -2012,12 +2811,14 @@ impl Writer<'_, '_> {
     /// backtick would merge with it, and an empty span or one with a line
     /// ending cannot be written as one, so those are written as raw
     /// `<code>` tags around escaped text.
-    fn code_span(code: &str, before: Edge, out: &mut String) {
+    ///
+    /// Returns whether it was written as a code span.
+    fn code_span(code: &str, before: Edge, out: &mut String) -> bool {
         if code.is_empty() || code.contains(['\n', '\r']) || before == Edge::Char('`') {
             out.push_str("<code>");
             escape_text(code, false, false, out);
             out.push_str("</code>");
-            return;
+            return false;
         }
         let fence = "`".repeat(longest_run(code, '`') + 1);
         let all_spaces = code.bytes().all(|b| b == b' ');
@@ -2033,6 +2834,7 @@ impl Writer<'_, '_> {
             out.push(' ');
         }
         out.push_str(&fence);
+        true
     }
 
     /// Write `(<destination> "title")` for a link or image.

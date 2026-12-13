@@ -41,9 +41,9 @@ pub trait HtmlBackend: Sync {
     }
 
     /// The ids this backend gives elements of a document whose top-level
-    /// nodes are `nodes`, other than headings: a footnote's, for one. On a
-    /// page with heading ids, [`render_into`] keeps them from every
-    /// heading.
+    /// nodes are `nodes`, other than headings' slugs: a footnote's, or an
+    /// id an author wrote, each as many times as it is given. On a page
+    /// with heading ids, [`render_into`] keeps them from every heading.
     fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
         let _ = (nodes, page);
         Vec::new()
@@ -92,6 +92,10 @@ pub struct Rendered {
     pub html: String,
     /// Kinds no schema renders; their children were rendered in their place.
     pub unrendered: BTreeSet<String>,
+    /// On a page with heading ids, the ids other than headings' slugs
+    /// (see [`HtmlBackend::ids`]) that are given to more than one element,
+    /// such as an author's `{#x}` written twice.
+    pub duplicate_ids: BTreeSet<String>,
 }
 
 /// HTML being written for one document.
@@ -106,6 +110,7 @@ pub struct Page<'a> {
     /// With heading ids on, every id given so far, each with the number of
     /// times a heading has asked for it as its slug and found it taken.
     heading_ids: Option<BTreeMap<String, u32>>,
+    duplicate_ids: BTreeSet<String>,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -193,6 +198,198 @@ pub fn encode_path(path: &str) -> String {
         }
     }
     out
+}
+
+/// `id` as a diagnostic shows it: on one line, with each control
+/// character (line endings included) and backslash escaped as Rust
+/// escapes them, so an id cannot print a line of its own.
+#[must_use]
+pub fn shown_id(id: &str) -> Cow<'_, str> {
+    if !id.chars().any(|c| c.is_control() || c == '\\') {
+        return Cow::Borrowed(id);
+    }
+    let mut out = String::with_capacity(id.len() + 8);
+    for c in id.chars() {
+        if c.is_control() || c == '\\' {
+            out.extend(c.escape_debug());
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// The HTML attribute an author's key-value pair is written as, or `None`
+/// if `key` is not a key Markdown's attribute syntax can write
+/// (`[A-Za-z_:][A-Za-z0-9_.:-]*`). `lang`, `dir`, `title`, `width`,
+/// `height`, `role`, `aria-*` and `data-*` keep their names (in any case);
+/// every other key is written as `data-` and the key. So no key becomes an
+/// event handler such as `onclick`, or `style`, `href` or `src`.
+#[must_use]
+pub fn attribute_name(key: &str) -> Option<Cow<'_, str>> {
+    let bytes = key.as_bytes();
+    let first = *bytes.first()?;
+    if !(first.is_ascii_alphabetic() || matches!(first, b'_' | b':'))
+        || !bytes
+            .iter()
+            .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
+    {
+        return None;
+    }
+    let lower = key.to_ascii_lowercase();
+    let kept = matches!(
+        lower.as_str(),
+        "lang" | "dir" | "title" | "width" | "height" | "role"
+    ) || lower.starts_with("aria-")
+        || lower.starts_with("data-");
+    Some(if kept {
+        Cow::Borrowed(key)
+    } else {
+        Cow::Owned(format!("data-{key}"))
+    })
+}
+
+/// The attributes an element is written with for what an author wrote
+/// about its node (see [`crate::author`]): ` id`, then ` class`, then each
+/// pair in key order, named by [`attribute_name`]. Values are escaped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HtmlAttributes<'a> {
+    /// The id; an empty one is not written.
+    pub id: Option<Cow<'a, str>>,
+    /// The classes, in order; empty ones are not written.
+    pub classes: Vec<Cow<'a, str>>,
+    /// The key-value pairs, keys without [`crate::author::PREFIX`], in
+    /// key order.
+    pub pairs: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> HtmlAttributes<'a> {
+    /// The author's attributes of a graph node: its `id`, `class` and
+    /// `attr.*`.
+    #[must_use]
+    pub fn of(node: NodeRef<'a>) -> Self {
+        let id = node.str_attr(crate::author::ID).map(Cow::Borrowed);
+        let classes = match node.attr(crate::author::CLASS) {
+            Some(crate::HirValue::List(values)) => values
+                .iter()
+                .filter_map(|value| match value {
+                    crate::HirValue::String(class) => Some(Cow::Borrowed(class.as_str())),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let pairs = node
+            .attributes()
+            .iter()
+            .filter_map(|(name, value)| {
+                let key = name.strip_prefix(crate::author::PREFIX)?;
+                match value {
+                    crate::HirValue::String(value) => Some((key, value.as_str())),
+                    _ => None,
+                }
+            })
+            .collect();
+        Self { id, classes, pairs }
+    }
+
+    /// The attributes of a syntax node's [`crate::AuthorAttributes`], as
+    /// [`HtmlAttributes::of`] finds them on the node lowering makes of it:
+    /// a pair lowering leaves out is left out, and the pairs are in key
+    /// order.
+    #[must_use]
+    pub fn from_author(author: crate::AuthorAttributes<'a>) -> Self {
+        let mut pairs: Vec<(&str, &str)> = author
+            .pairs
+            .iter()
+            .filter(|(key, _)| liminal_hir::is_ident(&format!("{}{key}", crate::author::PREFIX)))
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        pairs.sort_unstable();
+        Self {
+            id: author.id.map(Cow::Borrowed),
+            classes: author
+                .classes
+                .iter()
+                .map(|class| Cow::Borrowed(class.as_str()))
+                .collect(),
+            pairs,
+        }
+    }
+
+    /// Whether there is nothing to write.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.id.as_deref().is_none_or(str::is_empty)
+            && self.classes.iter().all(|class| class.is_empty())
+            && self
+                .pairs
+                .iter()
+                .all(|(key, _)| attribute_name(key).is_none())
+    }
+
+    /// Append the attributes to `out`, each after a space.
+    pub fn write(&self, out: &mut String) {
+        self.write_except(&[], out);
+    }
+
+    /// Append the attributes to `out`, each after a space, leaving out
+    /// pairs written under a name in `taken` (in any case): one the
+    /// element already has, such as a link's own `title`.
+    ///
+    /// Two pairs written under one name (HTML names ignore case) give one
+    /// attribute, since a browser keeps only the first: a key written as
+    /// the name itself (`data-x`) beats one that becomes it (`x`), and
+    /// otherwise the first key in key order wins.
+    pub fn write_except(&self, taken: &[&str], out: &mut String) {
+        if let Some(id) = self.id.as_deref().filter(|id| !id.is_empty()) {
+            out.push_str(" id=\"");
+            escape_html(id, out);
+            out.push('"');
+        }
+        let mut classes = self.classes.iter().filter(|class| !class.is_empty());
+        if let Some(first) = classes.next() {
+            out.push_str(" class=\"");
+            escape_html(first, out);
+            for class in classes {
+                out.push(' ');
+                escape_html(class, out);
+            }
+            out.push('"');
+        }
+        for (name, value) in self.named_pairs(taken) {
+            out.push(' ');
+            out.push_str(&name);
+            out.push_str("=\"");
+            escape_html(value, out);
+            out.push('"');
+        }
+    }
+
+    /// The pairs [`Self::write_except`] writes, in key order, each with
+    /// the name it is written under.
+    fn named_pairs(&self, taken: &[&str]) -> Vec<(Cow<'a, str>, &'a str)> {
+        let named: Vec<(Cow<'a, str>, &'a str)> = self
+            .pairs
+            .iter()
+            .filter_map(|&(key, value)| Some((attribute_name(key)?, value)))
+            .collect();
+        let mut chosen: BTreeMap<String, usize> = BTreeMap::new();
+        for (at, (name, _)) in named.iter().enumerate() {
+            if taken.iter().any(|taken| taken.eq_ignore_ascii_case(name)) {
+                continue;
+            }
+            let held = chosen.entry(name.to_ascii_lowercase()).or_insert(at);
+            // A key written as its name beats one that became it.
+            if matches!(named[*held].0, Cow::Owned(_)) && matches!(name, Cow::Borrowed(_)) {
+                *held = at;
+            }
+        }
+        let mut kept: Vec<usize> = chosen.into_values().collect();
+        kept.sort_unstable();
+        let mut named: Vec<Option<(Cow<'a, str>, &'a str)>> = named.into_iter().map(Some).collect();
+        kept.into_iter().filter_map(|at| named[at].take()).collect()
+    }
 }
 
 /// The slug of a heading whose text is `text`, as GitHub makes it: the
@@ -287,6 +484,7 @@ impl<'a> Page<'a> {
             depth: 0,
             unrendered: BTreeSet::new(),
             heading_ids: None,
+            duplicate_ids: BTreeSet::new(),
         }
     }
 
@@ -456,6 +654,7 @@ impl<'a> Page<'a> {
         Rendered {
             html: self.out,
             unrendered: self.unrendered,
+            duplicate_ids: self.duplicate_ids,
         }
     }
 }
@@ -481,14 +680,21 @@ pub fn render_document(registry: &Registry, document: NodeRef<'_>, links: Links<
 /// new page: for a page made in some other way, such as
 /// [`Page::with_heading_ids`]. On such a page, the ids the document's
 /// backend gives other elements ([`HtmlBackend::ids`]) are reserved first,
-/// so that no heading takes one.
+/// so that no heading takes one, and those it gives more than once are
+/// [`Rendered::duplicate_ids`].
 pub fn render_into(document: NodeRef<'_>, page: &mut Page<'_>) {
     let nodes = page.content_children(document);
     match document_schema(page.registry, document) {
         Some(schema) => {
             if page.heading_ids() {
+                let mut seen = BTreeSet::new();
                 for id in schema.html.ids(&nodes, page) {
-                    page.reserve_id(id);
+                    if seen.contains(&id) {
+                        page.duplicate_ids.insert(id);
+                    } else {
+                        seen.insert(id.clone());
+                        page.reserve_id(id);
+                    }
                 }
             }
             schema.html.region(&nodes, page);

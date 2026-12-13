@@ -11,7 +11,8 @@
 //! 2. A UTF-8 file is a page, read by the dialect that claims its extension
 //!    or else by the fallback dialect; Markdown (`.md`, `.markdown`) is read
 //!    as GitHub Flavored Markdown or, with [`Markdown::CommonMark`], as
-//!    strict CommonMark.
+//!    strict CommonMark, or, with [`Markdown::Gfmx`], as the Markdown
+//!    superset.
 //!    Any other file is an asset, copied as it is, with a note when a
 //!    dialect claims its extension.
 //! 3. Every page is lowered and resolved against the basis of its own
@@ -25,7 +26,11 @@
 //!    `.html` (percent-encoded), with backlinks and the shared nodes it has
 //!    in common with other pages (at most 20 pages per node; the index has
 //!    them all). Headings get ids as GitHub gives them (see
-//!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. A
+//!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. An
+//!    id an author wrote (`{#id}` in the Markdown superset) is written as
+//!    it is and no slug takes it; one given to more than one element of a
+//!    page, or that a footnote also has, is a diagnostic at each element
+//!    that has it. A
 //!    page's title is the `title` of its front matter, or else the text of
 //!    its first heading, or else its path. `index.html` lists every page
 //!    and every node shared across files, and `graph.json` holds the merged
@@ -43,7 +48,7 @@ use anyhow::{Context, Result, bail};
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::workspace::{self, DebugSourceV2, MergeConflict};
-use liminal_cir::{DerivedGraph, SourceProvenance};
+use liminal_cir::{DerivedGraph, ResolveDiagnosticCode, SourceProvenance};
 use liminal_dialect::html::{Links, Page, encode_path, escape_html, page_path, render_into};
 use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_hir::reserved;
@@ -66,6 +71,9 @@ pub enum Markdown {
     Gfm,
     /// `commonmark@0.31.2`, strict CommonMark.
     CommonMark,
+    /// `gfmx@1`, the Markdown superset: GFM with attributes, fenced divs,
+    /// bracketed spans, definition lists, math and alerts.
+    Gfmx,
 }
 
 /// What `lim build` reads and where it writes.
@@ -246,6 +254,35 @@ impl<'s> Places<'s> {
         let (line, column) = positions.of(at);
         format!("{}:{line}:{column}", self.root.join(&source.name))
     }
+}
+
+/// Where each content node of `document` whose author's id is one of
+/// `duplicates` starts, with the id, in source order.
+fn duplicate_places<'v>(
+    document: NodeRef<'v>,
+    duplicates: &BTreeSet<String>,
+) -> Vec<(usize, &'v str)> {
+    let mut found = Vec::new();
+    if duplicates.is_empty() {
+        return found;
+    }
+    let mut stack: Vec<NodeRef<'v>> = document.children().collect();
+    while let Some(node) = stack.pop() {
+        if node.is_shared() {
+            continue;
+        }
+        if let Some(id) = node.str_attr(liminal_dialect::author::ID)
+            && duplicates.contains(id)
+        {
+            let at = node
+                .provenance()
+                .map_or(0, |p| usize::try_from(p.range.start).unwrap_or(usize::MAX));
+            found.push((at, id));
+        }
+        stack.extend(node.children());
+    }
+    found.sort_unstable();
+    found
 }
 
 /// Whether a link destination starts with a URI scheme, such as `https:`.
@@ -744,10 +781,32 @@ fn resolve_page(
     )]);
     let resolved = pipeline::resolve(source.dialect, &source.name, &lowered.hir, &basis)
         .with_context(|| format!("resolve {display}"))?;
+    // An author's id given twice is reported where the page is rendered,
+    // with the place of each element that has it.
+    let shared = |subject: Option<liminal_hir::HirId>| {
+        subject
+            .and_then(|id| {
+                let items = &lowered.hir.items;
+                items
+                    .binary_search_by_key(&id, |item| item.id)
+                    .ok()
+                    .map(|at| &items[at])
+            })
+            .is_some_and(|item| {
+                matches!(
+                    item.attributes.get(reserved::SHARED),
+                    Some(liminal_hir::HirValue::Bool(true))
+                )
+            })
+    };
     diagnostics.extend(
         resolved
             .diagnostics
             .iter()
+            .filter(|diagnostic| {
+                diagnostic.code != ResolveDiagnosticCode::DuplicateExplicitId
+                    || shared(diagnostic.subject)
+            })
             .map(|diagnostic| format!("{display}: {}", diagnostic.message)),
     );
     Ok(resolved.graph)
@@ -984,10 +1043,12 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                 else {
                     bail!("no dialect reads {}", file.path);
                 };
-                if options.markdown == Markdown::CommonMark
-                    && dialect.id() == liminal_commonmark::Gfm.id()
-                {
-                    dialect = &liminal_commonmark::CommonMark;
+                if dialect.id() == liminal_commonmark::Gfm.id() {
+                    match options.markdown {
+                        Markdown::Gfm => {}
+                        Markdown::CommonMark => dialect = &liminal_commonmark::CommonMark,
+                        Markdown::Gfmx => dialect = &liminal_commonmark::Gfmx,
+                    }
                 }
                 if fell_back {
                     diagnostics.push(format!(
@@ -1133,14 +1194,23 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let mut ids = Vec::with_capacity(sources.len());
     let mut written_pages = Vec::new();
     let mut has_index = false;
-    for source in &sources {
+    for (index, source) in sources.iter().enumerate() {
         let info = &pages[&source.name];
         let Some(document) = view.document_at(&source.name) else {
             bail!("{}: no document in the merged graph", source.name);
         };
         let mut page = Page::new(&registry, Links::Site { page: &source.page }).with_heading_ids();
         render_into(document, &mut page);
-        let body = page.finish().html;
+        let rendered = page.finish();
+        for (at, id) in duplicate_places(document, &rendered.duplicate_ids) {
+            diagnostics.push(format!(
+                "{}: id #{} is given to more than one element of {}",
+                places.of(index, at),
+                liminal_dialect::html::shown_id(id),
+                source.page
+            ));
+        }
+        let body = rendered.html;
         let mut html = String::new();
         frame_start(&mut html, &source.page, &info.title);
         html.push_str(&body);
