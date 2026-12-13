@@ -22,7 +22,11 @@ use serde::Deserialize;
 
 /// The number of specification examples that convert to Org with no loss,
 /// as measured when the law was written. It may never decrease.
-const LOSSLESS_MIN: usize = 464;
+///
+/// It was 464 until the reader counted U+00A0 beside a marker as
+/// whitespace, as Emacs does: example 333 (`` `\u{a0}b\u{a0}` ``) was
+/// written `~\u{a0}b\u{a0}~`, which Emacs does not read as code.
+const LOSSLESS_MIN: usize = 463;
 
 const CORPUS: &[(&str, &str)] = &[
     ("notes.org", include_str!("../../../examples/org/notes.org")),

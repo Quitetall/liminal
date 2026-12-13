@@ -34,7 +34,12 @@ use proptest::prelude::*;
 /// The number of specification examples that go to Org and back to
 /// CommonMark with no loss either way, as measured when the law was
 /// written. It may never decrease.
-const MD_ORG_MD_MIN: usize = 464;
+///
+/// It was 464 until the Org reader counted U+00A0 beside a marker as
+/// whitespace, as Emacs does: example 333 (`` `\u{a0}b\u{a0}` ``) was
+/// written `~\u{a0}b\u{a0}~`, which Emacs does not read as code, so it is
+/// now reported as a loss.
+const MD_ORG_MD_MIN: usize = 463;
 
 /// Org corpus sections where a list follows another `-` list. CommonMark
 /// writes the second list with `*` bullets, since `-` would continue the

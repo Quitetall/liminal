@@ -69,7 +69,7 @@ while IFS= read -r f; do
     # round-trip: the gfmx emitter's text, read back.
     timeout 60 "$L" compile --to canonical --dialect gfmx "$f" > "$tmp/canonical.md" 2>/dev/null
     rc=$?
-    if [ "$rc" = 2 ]; then
+    if [ "$rc" = 3 ]; then
       r=loss
     elif [ "$rc" != 0 ]; then
       r=fail
@@ -83,7 +83,7 @@ while IFS= read -r f; do
     # from-gfm: the file read as gfm, written as gfmx, read back.
     timeout 60 "$L" convert --dialect gfm --to gfmx "$f" > "$tmp/from-gfm.md" 2>/dev/null
     rc=$?
-    if [ "$rc" = 2 ]; then
+    if [ "$rc" = 3 ]; then
       c=loss
     elif [ "$rc" != 0 ]; then
       c=fail

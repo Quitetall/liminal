@@ -9,6 +9,9 @@
 //! one of `-('"{`, and is followed by a character that is not whitespace.
 //! A closing marker follows a character that is not whitespace, and comes
 //! at the end of the region or before whitespace or one of `-.,;:!?')}["\`.
+//! Whitespace here is what Emacs gives whitespace syntax in an Org buffer
+//! (see [`is_space`]), so a zero-width space (U+200B) ends or blocks
+//! markup as a space does.
 //! Markup ends at the first valid closing marker after its opener, wherever
 //! that is, as Org's regular expressions do. Whether a marker can close
 //! inside a region depends only on its neighbours, so the closing markers
@@ -26,14 +29,34 @@ pub(crate) fn is_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
-/// Whether a marker after `b` may open markup.
-pub(crate) fn is_pre(b: u8) -> bool {
-    is_ws(b) || b"-('\"{".contains(&b)
+/// Whitespace, as Org's `[:space:]` sees it beside markup: ASCII
+/// whitespace as [`is_ws`] has it, and the characters Emacs gives
+/// whitespace syntax in an Org buffer, U+00A0, U+2000 to U+200B, U+202F,
+/// U+205F and U+3000 (listed with Emacs 31.1 and Org 9.8.7). So a
+/// zero-width space (U+200B) can end markup, or keep a marker from
+/// opening or closing it.
+pub(crate) fn is_space(c: char) -> bool {
+    match u8::try_from(c).ok().filter(u8::is_ascii) {
+        Some(b) => is_ws(b),
+        None => matches!(
+            c,
+            '\u{a0}' | '\u{2000}'..='\u{200b}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+        ),
+    }
 }
 
-/// Whether a marker before `b` may close markup.
-pub(crate) fn is_post(b: u8) -> bool {
-    is_ws(b) || b"-.,;:!?')}[\"\\".contains(&b)
+/// Whether a marker after `c` may open markup.
+pub(crate) fn is_pre(c: char) -> bool {
+    is_space(c) || matches!(c, '-' | '(' | '\'' | '"' | '{')
+}
+
+/// Whether a marker before `c` may close markup.
+pub(crate) fn is_post(c: char) -> bool {
+    is_space(c)
+        || matches!(
+            c,
+            '-' | '.' | ',' | ';' | ':' | '!' | '?' | '\'' | ')' | '}' | '[' | '"' | '\\'
+        )
 }
 
 /// The markup markers, in the order of [`Inlines::closers`].
@@ -307,6 +330,12 @@ struct Inlines<'a> {
     deep: Option<usize>,
 }
 
+/// The character of `text` that ends at byte offset `at`, a character
+/// boundary.
+fn char_before(text: &str, at: usize) -> Option<char> {
+    text[..at].chars().next_back()
+}
+
 /// The first offset in `sorted` at or after `from`, if it is before
 /// `before`.
 fn first(sorted: &[usize], from: usize, before: usize) -> Option<usize> {
@@ -326,9 +355,8 @@ impl<'a> Inlines<'a> {
         let mut backslashes = 0;
         for (at, &b) in bytes.iter().enumerate() {
             if let Some(index) = MARKERS.iter().position(|&marker| marker == b)
-                && at > 0
-                && !is_ws(bytes[at - 1])
-                && bytes.get(at + 1).is_none_or(|&next| is_post(next))
+                && char_before(&subject.text, at).is_some_and(|c| !is_space(c))
+                && subject.text[at + 1..].chars().next().is_none_or(is_post)
             {
                 closers[index].push(at);
             }
@@ -372,18 +400,23 @@ impl<'a> Inlines<'a> {
     /// `start..end`.
     fn emphasis(&self, at: usize, start: usize, end: usize) -> Option<usize> {
         let b = self.bytes;
+        let text = &self.subject.text;
         let index = MARKERS.iter().position(|&marker| marker == b[at])?;
-        if at > start && !is_pre(b[at - 1]) {
+        if at > start && !char_before(text, at).is_some_and(is_pre) {
             return None;
         }
-        if at + 1 >= end || is_ws(b[at + 1]) {
+        if at + 1 >= end || text[at + 1..].chars().next().is_none_or(is_space) {
             return None;
         }
         // The region's last character may close whatever follows it: its
         // end counts as the end of a line.
         let last = end - 1;
-        first(&self.closers[index], at + 2, last)
-            .or_else(|| (last >= at + 2 && b[last] == b[at] && !is_ws(b[last - 1])).then_some(last))
+        first(&self.closers[index], at + 2, last).or_else(|| {
+            (last >= at + 2
+                && b[last] == b[at]
+                && char_before(text, last).is_some_and(|c| !is_space(c)))
+            .then_some(last)
+        })
     }
 
     /// A link starting at `at`, which holds `[[`: where it ends, its
@@ -593,5 +626,34 @@ mod tests {
         );
         assert_eq!(shape(&read("a\\\\\nb \\\\")), "a<br>b <br>");
         assert_eq!(shape(&read("a\\\\\\")), "a\\\\\\");
+    }
+
+    /// Emacs gives the zero-width space, the no-break space and the other
+    /// Unicode spaces whitespace syntax in an Org buffer, so they count as
+    /// whitespace beside a marker. Checked with Emacs 31.1 and Org 9.8.7.
+    #[test]
+    fn unicode_spaces_are_whitespace_beside_markers() {
+        let zw = '\u{200B}';
+        assert_eq!(
+            shape(&read(&format!("~a~{zw}/{zw}~b~"))),
+            format!("<code>a</code>{zw}/{zw}<code>b</code>")
+        );
+        assert_eq!(shape(&read("~a~/~b~")), "<code>a~/~b</code>");
+        assert_eq!(
+            shape(&read(&format!("*a*{zw}x x{zw}*b*"))),
+            format!("<strong>a</strong>{zw}x x{zw}<strong>b</strong>")
+        );
+        assert_eq!(
+            shape(&read(&format!("/{zw}a/ *{zw}b* *a{zw}*"))),
+            format!("/{zw}a/ *{zw}b* *a{zw}*")
+        );
+        assert_eq!(
+            shape(&read("x\u{a0}*a*\u{3000}y")),
+            "x\u{a0}<strong>a</strong>\u{3000}y"
+        );
+        assert_eq!(
+            shape(&read(&format!("*a{zw}*b*"))),
+            format!("<strong>a{zw}*b</strong>")
+        );
     }
 }

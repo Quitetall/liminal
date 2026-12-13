@@ -70,6 +70,34 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
     (games, cap(parser.diagnostics))
 }
 
+/// The game that starts at `at` of `source`, its diagnostics, before any
+/// cap, and the offset where reading it stopped, where the next game is
+/// looked for: for reading a file a game at a time. `source` holds the
+/// game and at least the character before it, if there is one; the game's
+/// ranges are offsets into `source`. `reported_nesting` says whether a
+/// variation nested too deep has been reported in the file yet, and is
+/// updated.
+///
+/// The game is the one [`parse`] reads there unless reading it stopped at
+/// the end of `source`: only then could more text after `source` change
+/// it.
+pub(crate) fn game_at(
+    source: &str,
+    at: usize,
+    reported_nesting: &mut bool,
+) -> (Node, Vec<Diagnostic>, usize) {
+    let mut parser = Parser {
+        source,
+        bytes: source.as_bytes(),
+        at,
+        diagnostics: Vec::new(),
+        reported_nesting: *reported_nesting,
+    };
+    let game = parser.game();
+    *reported_nesting = parser.reported_nesting;
+    (game, parser.diagnostics, parser.at)
+}
+
 /// The first [`fen::MAX_DIAGNOSTICS`](crate::fen::MAX_DIAGNOSTICS)
 /// diagnostics in source order, then, if there were more, a note at the
 /// first one left out.

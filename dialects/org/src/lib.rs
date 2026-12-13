@@ -28,7 +28,8 @@
 //! - **Thematic breaks**: a line of five or more `-`.
 //! - **Markup**: `*bold*`, `/italic/`, `_underline_`, `+strike+`,
 //!   `=verbatim=` and `~code~`, under Org's rules for the characters that
-//!   may come before and after a marker.
+//!   may come before and after a marker. Whitespace there is what Emacs
+//!   counts as whitespace, which includes the zero-width space (U+200B).
 //! - **Links**: `[[target][description]]` and `[[target]]`. A target
 //!   `file:PATH`, Org's file link, is read as the local path `PATH` when
 //!   `PATH` is relative (it does not start with `/`, `~`, `#` or `*` and
@@ -40,8 +41,8 @@
 //! - **Escapes.** Org has no backslash escape. The subset reads the Org
 //!   entities in [`ESCAPES`], such as `\star{}` for `*`, as the characters
 //!   they stand for. As an extension of its own, it also reads `\x{HH}`,
-//!   two hexadecimal digits, as the ASCII character with that code. Org
-//!   itself shows `\x{HH}` as written.
+//!   two hexadecimal digits, as the ASCII character with that code. Emacs
+//!   reads `\x{HH}` as a LaTeX fragment and shows it as written.
 //!
 //! Anything else is text: other `#+` lines, comments, tables, drawers,
 //! footnotes, plain URLs, subscripts, timestamps and entities not in
@@ -49,7 +50,9 @@
 //!
 //! The dialect writes `prose@1` kinds and the [`ORG`] schema's heading
 //! attributes, so the prose HTML backend renders it, and [`OrgEmitter`]
-//! writes a prose graph back as Org. Parsing caps the nesting of lists,
+//! writes a prose graph back as Org. [`ReadableOrgEmitter`] writes it to
+//! read naturally in Emacs instead, with zero-width spaces (U+200B) where
+//! the other writes escapes. Parsing caps the nesting of lists,
 //! quotes and markup at [`MAX_NESTING`](liminal_dialect::limits::MAX_NESTING)
 //! levels; deeper openers are read as text.
 
@@ -71,7 +74,7 @@ use liminal_dialect::{
 use liminal_prose::kinds;
 use liminal_prose::{PROSE, PROSE_HTML};
 
-pub use emit::{ORG_EMITTER, OrgEmitter};
+pub use emit::{ORG_EMITTER, OrgEmitter, READABLE_ORG_EMITTER, ReadableOrgEmitter};
 
 /// The Org entities the subset reads as escapes, with the character each
 /// stands for. Each name is an entity of Org's `org-entities.el` (checked
@@ -154,6 +157,10 @@ impl Dialect for Org {
 
     fn emitter(&self) -> Option<&'static dyn Emitter> {
         Some(&ORG_EMITTER)
+    }
+
+    fn readable_emitter(&self) -> Option<&'static dyn Emitter> {
+        Some(&READABLE_ORG_EMITTER)
     }
 }
 

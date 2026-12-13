@@ -382,7 +382,7 @@ fn pgn_to_commonmark_is_refused_unless_loss_is_accepted() {
     }
     let file = "examples/chess/opera.pgn";
     let refused = lim(&["convert", file, "--to", "commonmark"]);
-    assert_eq!(refused.status.code(), Some(2), "{}", stderr(&refused));
+    assert_eq!(refused.status.code(), Some(3), "{}", stderr(&refused));
     assert!(refused.stdout.is_empty());
     let report = stderr(&refused);
     assert!(
@@ -468,7 +468,7 @@ fn output_goes_to_standard_output_or_to_the_named_file() {
         "-o",
         refused_out.to_str().unwrap(),
     ]);
-    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(refused.status.code(), Some(3));
     assert!(refused.stdout.is_empty());
     assert!(!refused_out.exists());
     std::fs::write(&refused_out, b"kept").unwrap();
@@ -480,7 +480,7 @@ fn output_goes_to_standard_output_or_to_the_named_file() {
         "-o",
         refused_out.to_str().unwrap(),
     ]);
-    assert_eq!(again.status.code(), Some(2));
+    assert_eq!(again.status.code(), Some(3));
     assert_eq!(std::fs::read(&refused_out).unwrap(), b"kept");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -755,7 +755,7 @@ fn a_file_not_read_as_written_is_refused_unless_loss_is_accepted() {
         let to = name.rsplit_once('.').unwrap().1;
         let refused = lim_in(&dir, &["convert", name, "--to", to, "-o", "out"]);
         let report = stderr(&refused);
-        assert_eq!(refused.status.code(), Some(2), "{name}: {report}");
+        assert_eq!(refused.status.code(), Some(3), "{name}: {report}");
         assert!(report.contains(problem), "{name}: {report}");
         assert!(
             report.contains("not converted: it was not read exactly as written"),

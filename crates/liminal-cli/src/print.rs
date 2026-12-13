@@ -11,9 +11,19 @@ pub(crate) fn note(line: impl Display) {
     let _ = writeln!(std::io::stderr().lock(), "{line}");
 }
 
+/// Says on standard error why standard output could not be written,
+/// including that its reader closed it early, as `head` does: a script
+/// that sees exit 1 needs to know that was the reason.
+pub(crate) fn unwritten(error: &std::io::Error) {
+    if error.kind() == ErrorKind::BrokenPipe {
+        note("cannot write the output: standard output was closed before all of it was written");
+    } else {
+        note(format_args!("cannot write the output: {error}"));
+    }
+}
+
 /// Writes a command's result to standard output. Exit 1 if not all of it was
-/// written, with the reason on standard error unless it is that the reader
-/// closed the pipe, as `head` does.
+/// written, with the reason on standard error ([`unwritten`]).
 pub(crate) fn result(
     write: impl FnOnce(&mut BufWriter<std::io::StdoutLock<'static>>) -> std::io::Result<()>,
 ) -> ExitCode {
@@ -21,9 +31,7 @@ pub(crate) fn result(
     match write(&mut out).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            if error.kind() != ErrorKind::BrokenPipe {
-                note(format_args!("cannot write the output: {error}"));
-            }
+            unwritten(&error);
             ExitCode::from(1)
         }
     }
