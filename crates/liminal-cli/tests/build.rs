@@ -49,6 +49,7 @@ fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
         graph: false,
         receipts: None,
         markdown,
+        exclude: Vec::new(),
     })
     .unwrap()
 }
@@ -232,6 +233,7 @@ fn graph_json_is_a_valid_v2_graph() {
         graph: true,
         receipts: None,
         markdown: Markdown::CommonMark,
+        exclude: Vec::new(),
     })
     .unwrap();
     let text = read(&out, "graph.json");
@@ -379,6 +381,7 @@ fn an_unmarked_directory_with_files_is_not_written_into() {
         graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
+        exclude: Vec::new(),
     })
     .unwrap_err();
     assert!(error.to_string().contains("refusing to write"), "{error}");
@@ -430,6 +433,7 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
             graph: false,
             receipts: None,
             markdown: Markdown::CommonMark,
+            exclude: Vec::new(),
         })
         .is_err()
     );
@@ -442,6 +446,7 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
         graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
+        exclude: Vec::new(),
     })
     .unwrap_err();
     format!("{error:#}")
@@ -782,6 +787,8 @@ fn gfm_footnotes_and_tables_in_a_site() {
 }
 
 /// Findings 8 and 38: every collision is listed at once, with a hint.
+/// `report.json` beside `report.md` moves to `report.json.html`, which
+/// `report.json.md` writes too.
 #[test]
 fn every_collision_is_listed() {
     let root = scratch("collide-src");
@@ -789,15 +796,20 @@ fn every_collision_is_listed() {
         std::fs::create_dir_all(root.join(dir)).unwrap();
         std::fs::write(root.join(dir).join("report.md"), "# R\n").unwrap();
         std::fs::write(root.join(dir).join("report.json"), "{\"r\":1}\n").unwrap();
+        std::fs::write(root.join(dir).join("report.json.md"), "# J\n").unwrap();
     }
     let out = scratch("collide-out");
     let error = build_err(&root, &out);
     assert!(
-        error.contains("x/report.json and x/report.md would both be written to x/report.html"),
+        error.contains(
+            "x/report.json and x/report.json.md would both be written to x/report.json.html"
+        ),
         "{error}"
     );
     assert!(
-        error.contains("y/report.json and y/report.md would both be written to y/report.html"),
+        error.contains(
+            "y/report.json and y/report.json.md would both be written to y/report.json.html"
+        ),
         "{error}"
     );
     assert!(error.contains("rename"), "{error}");
@@ -818,6 +830,7 @@ fn a_graph_json_input_collides_only_with_graph() {
         graph: true,
         receipts: None,
         markdown: Markdown::CommonMark,
+        exclude: Vec::new(),
     })
     .unwrap_err();
     let error = format!("{error:#}");
@@ -837,6 +850,7 @@ fn a_graph_json_input_collides_only_with_graph() {
     let other = scratch("graph-collide-other");
     std::fs::write(other.join("r.md"), "# R\n").unwrap();
     std::fs::write(other.join("r.json"), "{}\n").unwrap();
+    std::fs::write(other.join("r.json.md"), "# J\n").unwrap();
     let error = build_err(&other, &scratch("graph-collide-other-out"));
     assert!(error.contains("would both be written"), "{error}");
     assert!(!error.contains("--graph"), "{error}");
@@ -1033,4 +1047,131 @@ fn a_duplicate_id_is_printed_on_one_line() {
             ),
         ]
     );
+}
+
+/// Files that would write the same page each get one: the document keeps
+/// `X.html` and the others keep their extension, and links follow them.
+#[test]
+fn same_name_files_each_get_a_page() {
+    let root = scratch("same-name-src");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    let files = [
+        (
+            "index.md",
+            "# Index\n\n[data](r.json) [doc](r.md) [q](sub/q.json)\n",
+        ),
+        ("r.md", "# R\n\n[back](index.md)\n"),
+        ("r.json", "{\"r\": 1}\n"),
+        ("sub/q.json", "{\"q\": 1}\n"),
+        ("sub/q.md", "# Q\n"),
+        ("t.json", "{\"t\": 1}\n"),
+        ("t.csv", "a,b\n1,2\n"),
+        ("u.md", "# U md\n"),
+        ("u.org", "* U org\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let out = scratch("same-name-out");
+    let built = build(&root, &out);
+    assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+    let mut pages: Vec<String> = built.pages.iter().map(ToString::to_string).collect();
+    pages.sort();
+    assert_eq!(
+        pages,
+        [
+            "index.html",
+            "r.html",
+            "r.json.html",
+            "sub/q.html",
+            "sub/q.json.html",
+            "t.html",
+            "t.json.html",
+            "u.html",
+            "u.org.html",
+        ]
+    );
+    assert!(
+        read(&out, "r.html").contains("<h1"),
+        "the document keeps r.html"
+    );
+    assert!(
+        read(&out, "u.html").contains("U md"),
+        "the first by name keeps u.html"
+    );
+    assert!(read(&out, "u.org.html").contains("U org"));
+    let index = read(&out, "index.html");
+    let links = hrefs(&index);
+    for href in ["r.json.html", "r.html", "sub/q.json.html"] {
+        assert!(links.contains(&href), "{href} in {links:?}");
+    }
+    assert!(hrefs(&read(&out, "sub/q.json.html")).contains(&"../index.html"));
+}
+
+/// `--exclude` leaves out what it matches, by name at any depth or by
+/// path from the directory read, and names a pattern that matches nothing.
+#[test]
+fn exclude_leaves_out_what_it_matches() {
+    let root = scratch("exclude-src");
+    for dir in ["a/generated", "b/generated", "drafts"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let files = [
+        ("index.md", "# Index\n"),
+        ("a/generated/w.md", "# W\n"),
+        ("a/generated/w.json", "{}\n"),
+        ("b/generated/v.json", "{}\n"),
+        ("b/keep.json", "{}\n"),
+        ("drafts/d.md", "# D\n"),
+        ("logo.png", "png"),
+    ];
+    for (name, text) in files {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let out = scratch("exclude-out");
+    let built = build_site(&BuildOptions {
+        root: root.clone(),
+        out: out.clone(),
+        graph: false,
+        receipts: None,
+        markdown: Markdown::Gfm,
+        exclude: vec![
+            "**/generated/*.json".to_owned(),
+            "drafts".to_owned(),
+            "*.png".to_owned(),
+            "nothing/*".to_owned(),
+        ],
+    })
+    .unwrap();
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{root}: --exclude nothing/* matched no file or directory"
+        )]
+    );
+    let mut pages: Vec<String> = built.pages.iter().map(ToString::to_string).collect();
+    pages.sort();
+    assert_eq!(pages, ["a/generated/w.html", "b/keep.html", "index.html"]);
+    assert!(built.assets.is_empty(), "{:?}", built.assets);
+    assert!(!out.join("drafts").exists());
+    assert!(!read(&out, "index.html").contains("drafts"));
+}
+
+/// `lim build --exclude` may be given more than once.
+#[test]
+fn the_exclude_option_repeats() {
+    let root = scratch("exclude-cli-src");
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    std::fs::write(root.join("a.json"), "{}\n").unwrap();
+    std::fs::write(root.join("b.json"), "{}\n").unwrap();
+    let out = scratch("exclude-cli-out");
+    lim_build_with(
+        &repo(),
+        root.as_str(),
+        out.as_str(),
+        &["--exclude", "a.json", "--exclude", "./b.json"],
+    );
+    assert!(out.join("a.html").is_file());
+    assert!(!out.join("a.json.html").exists());
+    assert!(!out.join("b.html").exists());
 }

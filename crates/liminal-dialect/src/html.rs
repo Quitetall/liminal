@@ -82,6 +82,10 @@ pub enum Links<'a> {
     Site {
         /// This page's output path, relative to the site root.
         page: &'a str,
+        /// The pages not at [`page_path`] of their source, by source path:
+        /// when two sources would share a page, all but one keep their
+        /// extension (`report.json.html`).
+        renamed: &'a BTreeMap<String, String>,
     },
 }
 
@@ -614,7 +618,7 @@ impl<'a> Page<'a> {
     /// `#fragment` as written.
     #[must_use]
     pub fn href<'s>(&self, link: NodeRef<'_>, destination: &'s str) -> Cow<'s, str> {
-        let Links::Site { page } = self.links else {
+        let Links::Site { page, renamed } = self.links else {
             return Cow::Borrowed(destination);
         };
         let target = link
@@ -625,7 +629,10 @@ impl<'a> Page<'a> {
         let Some(target) = target else {
             return Cow::Borrowed(destination);
         };
-        let mut url = encode_path(&relative_url(page, &page_path(target)));
+        let target = renamed
+            .get(target)
+            .map_or_else(|| page_path(target), Clone::clone);
+        let mut url = encode_path(&relative_url(page, &target));
         if let Some(at) = destination.find(['?', '#']) {
             url.push_str(&destination[at..]);
         }
