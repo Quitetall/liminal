@@ -14,6 +14,9 @@ extend-ignore-re = [
   # Chess moves in standard algebraic notation (`Nd2`, `Ba4`, `Ng1-f3`) appear
   # in the chess dialect's tests; a piece letter plus a square is not a word.
   "\\b[KQRBN][a-h]?[1-8]?x?[a-h][1-8]\\b",
+  # Unicode's general category Nd (decimal number), named in the Unicode
+  # tables and their generator.
+  "\\bNd\\b",
   # `café` with its last letter written as an escape (`caf\xe9`, `caf\u{e9}`,
   # `caf%C3%A9`), in tests of non-ASCII and non-UTF-8 input.
   "\\b[Cc]af(\\\\x|\\\\u|%C3)",
@@ -58,4 +61,6 @@ extend-exclude = [
   "dialects/commonmark/src/entities.rs",
   # The CommonMark 0.31.2 spec examples, copied verbatim from the spec.
   "dialects/commonmark/tests/data/spec-*.json",
+  # The GFM 0.29 spec and extension examples, copied verbatim from cmark-gfm.
+  "dialects/commonmark/tests/data/gfm-*.json",
 ]

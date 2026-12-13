@@ -2,13 +2,16 @@
 //! container and leaf blocks (spec appendix, "Phase 1: block structure").
 
 use std::collections::HashMap;
+use std::ops::Range;
 
+use crate::footnote::{FootnoteMap, footnote_key};
 use crate::inlines::{self, RefMap, SourceMap};
 use crate::scan::{
     is_space_or_tab, normalize_label, scan_close_tag, scan_link_destination, scan_link_label,
     scan_link_title, scan_open_tag, skip_spnl, unescape,
 };
-use crate::{Kind, Node};
+use crate::table;
+use crate::{Alignment, Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
 const CODE_INDENT: usize = 4;
@@ -24,6 +27,28 @@ enum BKind {
     ThematicBreak,
     CodeBlock,
     HtmlBlock,
+    /// GFM front matter: always closed, the document's first child.
+    FrontMatter,
+    /// A GFM table: a paragraph whose last line turned out to be a header
+    /// row. Its children are rows, which are always closed.
+    Table,
+    /// A row of a GFM table.
+    TableRow,
+    /// A cell of a GFM table row: its text, ready for the inline phase.
+    TableCell,
+    /// A GFM footnote definition; its label is in `info`.
+    FootnoteDefinition,
+}
+
+/// What a GFM table keeps while it takes rows.
+#[derive(Debug, Default)]
+struct TableData {
+    alignments: Vec<Alignment>,
+    /// Rows so far, the header included.
+    rows: usize,
+    /// Cells written in those rows, at most one per column each. The rest
+    /// of `rows * columns` are padded with empty cells when rendered.
+    cells: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -65,7 +90,22 @@ struct Block {
     fence_offset: usize,
     html_type: u8,
     level: u8,
+    /// A fenced code block's info string, or a footnote definition's label.
     info: String,
+    /// A GFM task list item: whether its box is checked.
+    task: Option<bool>,
+    /// A GFM table's columns and counts.
+    table: TableData,
+    /// A GFM table row is the header row.
+    header: bool,
+    /// A paragraph that GFM has tried, and failed, to read as a table
+    /// header. cmark-gfm does not try it again, which keeps a long
+    /// paragraph of delimiter-like lines linear.
+    table_visited: bool,
+    /// The paragraph's last line was a lazy continuation line with
+    /// whitespace before its text. cmark-gfm keeps that whitespace in the
+    /// paragraph's text, and it can make a cell of a table header.
+    lazy_space: bool,
 }
 
 enum Cont {
@@ -101,14 +141,34 @@ struct Parser<'a> {
     blank: bool,
     partially_consumed_tab: bool,
     refmap: RefMap,
+    /// GFM footnote definitions, filled as they are finalized.
+    footnotes: FootnoteMap,
+    /// CommonMark, or GFM with its extensions.
+    flavor: Flavor,
     /// Source offset of the first opener read as text because it was nested
     /// deeper than [`MAX_NESTING`].
     deep: Option<usize>,
+    /// The current line had whitespace between the prefixes of the
+    /// containers it continued and its text.
+    lead_space: bool,
+    /// A GFM table header was read on the current line.
+    table_header_line: bool,
 }
 
 /// Parse a whole document. Also returns the source offset of the first
 /// opener that was read as text because it was nested too deeply, if any.
-pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
+pub(crate) fn parse(source: &str, flavor: Flavor) -> (Node, Option<usize>) {
+    let parser = block_phase(source, flavor);
+    let mut deep = parser.deep;
+    let mut root = parser.build(0, &mut deep);
+    if parser.flavor.gfm() {
+        crate::footnote::collect(&mut root);
+    }
+    (root, deep)
+}
+
+/// Read every line of `source` into finished blocks.
+fn block_phase(source: &str, flavor: Flavor) -> Parser<'_> {
     let mut parser = Parser {
         blocks: Vec::new(),
         tip: 0,
@@ -128,11 +188,27 @@ pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
         blank: false,
         partially_consumed_tab: false,
         refmap: HashMap::new(),
+        footnotes: FootnoteMap::new(),
+        flavor,
         deep: None,
+        lead_space: false,
+        table_header_line: false,
     };
     parser.new_block(BKind::Document, 0, 0);
     let bytes = source.as_bytes();
     let mut at = liminal_dialect::text_start(source);
+    if parser.flavor.gfm()
+        && let Some(found) = crate::front_matter::find(source, at)
+    {
+        let block = parser.new_block(BKind::FrontMatter, 0, at);
+        let b = &mut parser.blocks[block];
+        b.open = false;
+        b.end = found.end;
+        b.content = found.text;
+        parser.blocks[0].children.push(block);
+        parser.prev_line_end = found.end;
+        at = found.next;
+    }
     while at < bytes.len() {
         let mut end = at;
         while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b'\r' {
@@ -150,9 +226,7 @@ pub(crate) fn parse(source: &str) -> (Node, Option<usize>) {
         parser.finalize(parser.tip, parser.prev_line_end);
     }
     parser.finalize(0, source.len());
-    let mut deep = parser.deep;
-    let root = parser.build(0, &mut deep);
-    (root, deep)
+    parser
 }
 
 impl<'a> Parser<'a> {
@@ -179,6 +253,11 @@ impl<'a> Parser<'a> {
             html_type: 0,
             level: 0,
             info: String::new(),
+            task: None,
+            table: TableData::default(),
+            header: false,
+            table_visited: false,
+            lazy_space: false,
         });
         self.blocks.len() - 1
     }
@@ -276,7 +355,9 @@ impl<'a> Parser<'a> {
 
     fn can_contain(parent: BKind, child: BKind) -> bool {
         match parent {
-            BKind::Document | BKind::BlockQuote | BKind::Item => child != BKind::Item,
+            BKind::Document | BKind::BlockQuote | BKind::Item | BKind::FootnoteDefinition => {
+                child != BKind::Item
+            }
             BKind::List => child == BKind::Item,
             _ => false,
         }
@@ -357,8 +438,15 @@ impl<'a> Parser<'a> {
                 }
             }
             BKind::HtmlBlock => {
+                // The literal drops the last line ending, which the
+                // renderers write back unless the literal already ends with
+                // one. A block of kind 1 to 5 can end with blank lines, and
+                // cmark-gfm writes every one of them, so GFM keeps the last
+                // line ending of such a block. CommonMark drops it, as it
+                // always has.
+                let keep = self.flavor.gfm();
                 let b = &mut self.blocks[block];
-                if b.content.ends_with('\n') {
+                if !(keep && b.content.ends_with("\n\n")) && b.content.ends_with('\n') {
                     b.content.pop();
                 }
             }
@@ -382,10 +470,22 @@ impl<'a> Parser<'a> {
                 }
                 self.blocks[block].list.tight = tight;
             }
+            BKind::FootnoteDefinition => {
+                let b = &mut self.blocks[block];
+                if b.children.is_empty() {
+                    b.end = b.last_nonblank_end;
+                }
+                let label = &self.blocks[block].info;
+                if let Some(key) = footnote_key(label) {
+                    self.footnotes.entry(key).or_insert_with(|| label.clone());
+                }
+            }
             _ => {}
         }
-        if matches!(self.blocks[block].kind, BKind::List | BKind::Item)
-            && let Some(&last) = self.blocks[block].children.last()
+        if matches!(
+            self.blocks[block].kind,
+            BKind::List | BKind::Item | BKind::FootnoteDefinition
+        ) && let Some(&last) = self.blocks[block].children.last()
         {
             self.blocks[block].end = self.blocks[last].end;
         }
@@ -436,7 +536,35 @@ impl<'a> Parser<'a> {
                     Cont::Failed
                 }
             }
-            BKind::Heading | BKind::ThematicBreak => Cont::Failed,
+            BKind::Heading
+            | BKind::ThematicBreak
+            | BKind::FrontMatter
+            | BKind::TableRow
+            | BKind::TableCell => Cont::Failed,
+            // cmark-gfm continues a table on any line that has a cell,
+            // whatever its indent; a block that starts on the line closes
+            // the table.
+            BKind::Table => {
+                if table::split_row(&self.line[self.next_nonspace..])
+                    .is_some_and(|cells| !cells.is_empty())
+                {
+                    Cont::Matched
+                } else {
+                    Cont::Failed
+                }
+            }
+            // A footnote definition continues on a line indented four
+            // columns, and on an empty line; a line of spaces ends it.
+            BKind::FootnoteDefinition => {
+                if self.indent >= CODE_INDENT {
+                    self.advance_offset(CODE_INDENT, true);
+                    Cont::Matched
+                } else if self.line.is_empty() {
+                    Cont::Matched
+                } else {
+                    Cont::Failed
+                }
+            }
             BKind::CodeBlock => {
                 let (fenced, fence_char, fence_len, fence_offset) = {
                     let b = &self.blocks[container];
@@ -560,7 +688,10 @@ impl<'a> Parser<'a> {
     fn nesting(&self, mut block: usize) -> usize {
         let mut depth = 0;
         while block != 0 {
-            if matches!(self.blocks[block].kind, BKind::BlockQuote | BKind::Item) {
+            if matches!(
+                self.blocks[block].kind,
+                BKind::BlockQuote | BKind::Item | BKind::FootnoteDefinition
+            ) {
                 depth += 1;
             }
             block = self.blocks[block].parent;
@@ -671,7 +802,9 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // Setext heading.
+        // Setext heading. A paragraph that was only link reference
+        // definitions is no heading.
+        let mut underline = false;
         if !self.indented
             && container_kind == BKind::Paragraph
             && matches!(first, Some(b'=' | b'-'))
@@ -679,7 +812,8 @@ impl<'a> Parser<'a> {
             let marker = first.unwrap_or(b'=');
             let rest = &bytes[self.next_nonspace..];
             let run = rest.iter().take_while(|&&c| c == marker).count();
-            if rest[run..].iter().all(|&c| is_space_or_tab(c)) {
+            underline = rest[run..].iter().all(|&c| is_space_or_tab(c));
+            if underline {
                 self.close_unmatched_blocks();
                 self.take_reference_definitions(container);
                 let block = &mut self.blocks[container];
@@ -705,6 +839,28 @@ impl<'a> Parser<'a> {
                 self.advance_to_line_end();
                 return Start::Leaf;
             }
+        }
+
+        // GFM footnote definition.
+        if self.flavor.gfm()
+            && !self.indented
+            && let Some((label_end, opening)) =
+                scan_footnote_definition(&bytes[self.next_nonspace..])
+        {
+            if may_nest {
+                let start = self.next_nonspace;
+                let label = clean(&line[start + 2..start + label_end]);
+                self.close_unmatched_blocks();
+                let block = self.add_child(BKind::FootnoteDefinition, start);
+                let line_end = self.line_end();
+                let b = &mut self.blocks[block];
+                b.info = label;
+                b.last_nonblank_end = line_end;
+                self.advance_next_nonspace();
+                self.advance_offset(opening, false);
+                return Start::Container;
+            }
+            self.too_deep();
         }
 
         // List item.
@@ -741,7 +897,156 @@ impl<'a> Parser<'a> {
             return Start::Leaf;
         }
 
+        // GFM tables and task list items, which cmark-gfm's extensions try
+        // after every other block start. A setext underline under a
+        // paragraph of link reference definitions starts nothing in
+        // cmark-gfm, so it is no delimiter row either.
+        if self.flavor.gfm() {
+            match container_kind {
+                BKind::Paragraph if !self.indented && !underline => {
+                    if let Some(start) = self.try_table_header(container) {
+                        return start;
+                    }
+                }
+                BKind::Table if !self.indented && !self.blank => {
+                    if let Some(start) = self.try_table_row(container) {
+                        return start;
+                    }
+                }
+                BKind::Item => self.try_task(container),
+                _ => {}
+            }
+        }
+
         Start::None
+    }
+
+    /// GFM: read the line as the delimiter row of a table whose header row
+    /// is the last line of the paragraph `container`, as cmark-gfm's
+    /// `try_opening_table_header` does. The paragraph becomes the table,
+    /// and the lines before its last, if any, a new paragraph before it,
+    /// whose text keeps no link reference definitions and loses the
+    /// backslash of each `\|`.
+    fn try_table_header(&mut self, container: usize) -> Option<Start> {
+        let line: &'a str = self.line;
+        let line = &line[self.next_nonspace..];
+        if self.blocks[container].table_visited || !table::is_delimiter_row(line) {
+            return None;
+        }
+        let delimiters = table::split_row(line)?;
+        let b = &self.blocks[container];
+        let found = table::header_row(&b.content[b.content_start..], b.lazy_space);
+        let Some((last_line, cells)) = found.filter(|(_, cells)| cells.len() == delimiters.len())
+        else {
+            self.blocks[container].table_visited = true;
+            return None;
+        };
+        let alignments = delimiters
+            .iter()
+            .map(|range| table::alignment(&line[range.clone()]))
+            .collect();
+        let b = &mut self.blocks[container];
+        let content = std::mem::take(&mut b.content);
+        let segs = std::mem::take(&mut b.segs);
+        let header_at = b.content_start + last_line;
+        let header_source = table::source_at(&segs, header_at);
+        if last_line > 0 {
+            let (text, map) =
+                table::unescape_pipes_mapped(&content, b.content_start..header_at, &segs);
+            let (parent, start) = (b.parent, b.start);
+            let prefix = self.new_block(BKind::Paragraph, parent, start);
+            let p = &mut self.blocks[prefix];
+            p.open = false;
+            p.end = table::source_at(&segs, header_at - 1);
+            p.content = text;
+            p.segs = map;
+            let siblings = &mut self.blocks[parent].children;
+            siblings.insert(siblings.len() - 1, prefix);
+        }
+        let b = &mut self.blocks[container];
+        b.kind = BKind::Table;
+        b.start = header_source;
+        b.content_start = 0;
+        b.table = TableData {
+            alignments,
+            rows: 1,
+            cells: cells.len(),
+        };
+        let header_line = &content[header_at..content.len() - 1];
+        let row = self.new_block(BKind::TableRow, container, header_source);
+        let r = &mut self.blocks[row];
+        r.open = false;
+        r.header = true;
+        r.end = header_source + header_line.len();
+        self.blocks[container].children.push(row);
+        for range in cells {
+            self.table_cell(row, header_line, header_source, range);
+        }
+        self.advance_to_line_end();
+        self.table_header_line = true;
+        Some(Start::Leaf)
+    }
+
+    /// GFM: read the line as a body row of the table `container`, as
+    /// cmark-gfm's `try_opening_table_row` does. Cells past the table's
+    /// columns are dropped. Once the table has padded more than
+    /// [`table::MAX_AUTOCOMPLETED_CELLS`] missing cells, it takes no more
+    /// rows.
+    fn try_table_row(&mut self, container: usize) -> Option<Start> {
+        let data = &self.blocks[container].table;
+        let columns = data.alignments.len();
+        let padded = columns.saturating_mul(data.rows).saturating_sub(data.cells);
+        if padded > table::MAX_AUTOCOMPLETED_CELLS {
+            return None;
+        }
+        let line: &'a str = self.line;
+        let line = &line[self.next_nonspace..];
+        let cells = table::split_row(line).filter(|cells| !cells.is_empty())?;
+        let source = self.line_start + self.next_nonspace;
+        let row = self.new_block(BKind::TableRow, container, source);
+        let line_end = self.line_end();
+        let r = &mut self.blocks[row];
+        r.open = false;
+        r.end = line_end;
+        self.blocks[container].children.push(row);
+        let written = cells.len().min(columns);
+        for range in cells.into_iter().take(written) {
+            self.table_cell(row, line, source, range);
+        }
+        let data = &mut self.blocks[container].table;
+        data.rows += 1;
+        data.cells += written;
+        self.advance_to_line_end();
+        Some(Start::Leaf)
+    }
+
+    /// Add a cell to the table row `row`: `line[range]`, where `line`
+    /// starts at offset `source` of the source.
+    fn table_cell(&mut self, row: usize, line: &str, source: usize, range: Range<usize>) {
+        let (text, map) = table::unescape_pipes_mapped(line, range.clone(), &[(0, source)]);
+        let cell = self.new_block(BKind::TableCell, row, source + range.start);
+        let c = &mut self.blocks[cell];
+        c.open = false;
+        c.end = source + range.end;
+        c.content = text;
+        c.segs = map;
+        self.blocks[row].children.push(cell);
+    }
+
+    /// GFM: make the item `container` a task list item if its line reads
+    /// as one, as cmark-gfm's `open_tasklist_item` does: the line, from its
+    /// very start, is spaces, a list marker, spaces, `[ ]`, `[x]` or
+    /// `[X]`, and a space. Then the box is skipped, and the item is checked
+    /// if `[x]` or `[X]` appears anywhere on the line. The rest of the line
+    /// is the item's text; no other block starts on it.
+    fn try_task(&mut self, container: usize) {
+        if !is_task_line(self.line) {
+            return;
+        }
+        let checked = self.line.contains("[x]") || self.line.contains("[X]");
+        self.blocks[container].task = Some(checked);
+        self.advance_offset(3, false);
+        self.find_next_nonspace();
     }
 
     fn incorporate_line(&mut self, line: &'a str, line_start: usize) {
@@ -751,6 +1056,7 @@ impl<'a> Parser<'a> {
         self.column = 0;
         self.blank = false;
         self.partially_consumed_tab = false;
+        self.lead_space = false;
         self.line_number += 1;
         self.line = line;
         self.line_start = line_start;
@@ -787,6 +1093,7 @@ impl<'a> Parser<'a> {
                     matched_leaf = true;
                 }
                 Start::None => {
+                    self.lead_space = self.next_nonspace > self.offset;
                     self.advance_next_nonspace();
                     break;
                 }
@@ -796,6 +1103,7 @@ impl<'a> Parser<'a> {
         if !self.all_closed && !self.blank && self.blocks[self.tip].kind == BKind::Paragraph {
             // Lazy paragraph continuation.
             self.add_line();
+            self.blocks[self.tip].lazy_space = self.lead_space;
             return;
         }
 
@@ -824,10 +1132,17 @@ impl<'a> Parser<'a> {
             }
             up = self.blocks[up].parent;
         }
+        // cmark-gfm reads the rest of a table header's line as blank, so
+        // a table with no body rows ends with a blank line, and makes the
+        // list around it loose.
+        if std::mem::take(&mut self.table_header_line) {
+            self.blocks[container].last_line_blank = true;
+        }
 
         match kind {
             BKind::Paragraph | BKind::CodeBlock | BKind::HtmlBlock => {
                 self.add_line();
+                self.blocks[container].lazy_space = false;
                 let html_type = self.blocks[container].html_type;
                 if kind == BKind::HtmlBlock
                     && (1..=5).contains(&html_type)
@@ -868,7 +1183,21 @@ impl<'a> Parser<'a> {
                     block.list.bullet
                 },
             },
-            BKind::Item => Kind::Item,
+            BKind::Item => match block.task {
+                Some(checked) => Kind::TaskItem { checked },
+                None => Kind::Item,
+            },
+            BKind::Table => Kind::Table {
+                alignments: block.table.alignments.clone(),
+            },
+            BKind::TableRow => Kind::TableRow {
+                header: block.header,
+            },
+            BKind::FootnoteDefinition => Kind::FootnoteDefinition {
+                label: block.info.clone(),
+                number: 0,
+                references: 0,
+            },
             BKind::ThematicBreak => Kind::ThematicBreak,
             BKind::CodeBlock => Kind::CodeBlock {
                 info: block.info.clone(),
@@ -882,22 +1211,34 @@ impl<'a> Parser<'a> {
                     .collect(),
             },
             BKind::HtmlBlock => Kind::HtmlBlock(clean(&block.content)),
-            BKind::Paragraph | BKind::Heading => {
+            BKind::FrontMatter => Kind::FrontMatter(clean(&block.content)),
+            BKind::Paragraph | BKind::Heading | BKind::TableCell => {
                 // ASCII whitespace is trimmed, as cmark does; other
-                // Unicode whitespace, such as U+00A0, is content.
+                // Unicode whitespace, such as U+00A0, is content. A table
+                // cell's text is already trimmed as cmark-gfm trims it.
+                let trim: &[char] = if block.kind == BKind::TableCell {
+                    &[]
+                } else {
+                    &INLINE_TRIM
+                };
                 let raw = &block.content[block.content_start..];
-                let subject = raw.trim_start_matches(INLINE_TRIM);
+                let subject = raw.trim_start_matches(trim);
                 let lead = raw.len() - subject.len();
-                let subject = subject.trim_end_matches(INLINE_TRIM);
+                let subject = subject.trim_end_matches(trim);
                 let map = SourceMap {
                     segs: &block.segs,
                     base: block.content_start + lead,
                 };
-                children = inlines::parse(subject, &map, &self.refmap, deep);
-                if block.kind == BKind::Paragraph {
-                    Kind::Paragraph
-                } else {
-                    Kind::Heading { level: block.level }
+                let cx = inlines::Context {
+                    refmap: &self.refmap,
+                    footnotes: &self.footnotes,
+                    flavor: self.flavor,
+                };
+                children = inlines::parse(subject, &map, &cx, deep);
+                match block.kind {
+                    BKind::Paragraph => Kind::Paragraph,
+                    BKind::Heading => Kind::Heading { level: block.level },
+                    _ => Kind::TableCell,
                 }
             }
         };
@@ -928,6 +1269,77 @@ fn starts_list_marker(rest: &[u8]) -> bool {
         _ => return false,
     };
     matches!(rest.get(marker_len), None | Some(b' ' | b'\t'))
+}
+
+/// A space character of cmark-gfm's extension scanners: space, tab,
+/// vertical tab or form feed.
+fn is_spacechar(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | 0x0b | 0x0c)
+}
+
+/// Whether a line reads as cmark-gfm's task list scanner requires, from
+/// the line's very start: space characters, a list marker (`-`, `+`, `*`,
+/// or digits and any one character), space characters, `[ ]`, `[x]` or
+/// `[X]`, and a space character. Because the scan starts at the line's
+/// start, an item opened after a block quote marker or another list
+/// marker on the same line is not a task.
+fn is_task_line(line: &str) -> bool {
+    let b = line.as_bytes();
+    let lead = b.iter().take_while(|&&c| is_spacechar(c)).count();
+    match b.get(lead) {
+        Some(b'-' | b'+' | b'*') => spaced_box(b, lead + 1),
+        Some(c) if c.is_ascii_digit() => {
+            let digits = b[lead..].iter().take_while(|c| c.is_ascii_digit()).count();
+            let end = lead + digits;
+            // The "any one character" is the last digit, or the character
+            // after the digits.
+            (digits > 1 && spaced_box(b, end))
+                || line[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| spaced_box(b, end + c.len_utf8()))
+        }
+        _ => false,
+    }
+}
+
+/// Space characters, then `[ ]`, `[x]` or `[X]`, then a space character,
+/// at `at`.
+fn spaced_box(b: &[u8], at: usize) -> bool {
+    let spaces = b[at..].iter().take_while(|&&c| is_spacechar(c)).count();
+    let at = at + spaces;
+    spaces > 0
+        && b.get(at) == Some(&b'[')
+        && matches!(b.get(at + 1), Some(b' ' | b'x' | b'X'))
+        && b.get(at + 2) == Some(&b']')
+        && b.get(at + 3).is_some_and(|&c| is_spacechar(c))
+}
+
+/// GFM: the opening of a footnote definition at the start of `rest`, as
+/// cmark-gfm's `scan_footnote_definition` reads it: `[^`, a label of one
+/// or more characters other than `]`, space, tab and line endings, `]:`,
+/// and spaces or tabs. Returns where the label ends and the opening's
+/// length.
+fn scan_footnote_definition(rest: &[u8]) -> Option<(usize, usize)> {
+    if !rest.starts_with(b"[^") {
+        return None;
+    }
+    let label_end = 2 + rest[2..]
+        .iter()
+        .take_while(|&&c| !matches!(c, b']' | b' ' | b'\t' | b'\r' | b'\n'))
+        .count();
+    if label_end == 2 || !rest[label_end..].starts_with(b"]:") {
+        return None;
+    }
+    let after = label_end + 2;
+    Some((
+        label_end,
+        after
+            + rest[after..]
+                .iter()
+                .take_while(|&&c| is_space_or_tab(c))
+                .count(),
+    ))
 }
 
 /// Replace NUL with U+FFFD (spec §2.3).
@@ -1104,4 +1516,74 @@ fn parse_reference(text: &str, refmap: &mut RefMap) -> usize {
     }
     refmap.entry(label).or_insert((destination, title));
     end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The footnote definitions the block phase finds.
+    fn footnotes(source: &str) -> Vec<(String, String)> {
+        let mut map: Vec<(String, String)> = block_phase(source, Flavor::Gfm)
+            .footnotes
+            .into_iter()
+            .collect();
+        map.sort();
+        map
+    }
+
+    #[test]
+    fn footnote_definitions_fill_the_map_as_they_end() {
+        assert_eq!(
+            footnotes("[^Foo]: a\n[^foo]: b\n\n- [^x y]: c\n- [^\u{b}]: d\n> [^Bar]: e\n"),
+            [
+                ("BAR".to_owned(), "Bar".to_owned()),
+                ("FOO".to_owned(), "Foo".to_owned()),
+            ]
+        );
+        // The inner definition ends first, so its label is the one kept.
+        assert_eq!(
+            footnotes("[^a]: x\n    [^A]: y\n"),
+            [("A".to_owned(), "A".to_owned())]
+        );
+        assert_eq!(footnotes("[^a]: x").len(), 1);
+        assert!(
+            block_phase("[^a]: x", Flavor::CommonMark)
+                .footnotes
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn task_lines() {
+        for yes in [
+            "- [ ] a",
+            "* [x] a",
+            "+ [X] a",
+            "  - [ ]\t",
+            "1. [ ] a",
+            "1) [x] a",
+            "12 [ ] a",
+            "1\u{e9} [ ] a",
+            "-\t[ ]\x0ba",
+            "1  [ ] a",
+        ] {
+            assert!(is_task_line(yes), "{yes:?}");
+        }
+        for no in [
+            "- [ ]",
+            "-[ ] a",
+            "- [y] a",
+            "- [  ] a",
+            "> - [ ] a",
+            "- - [ ] a",
+            "1 [ ] a",
+            "1.[ ] a",
+            "a [ ] b",
+            "",
+            "1",
+        ] {
+            assert!(!is_task_line(no), "{no:?}");
+        }
+    }
 }

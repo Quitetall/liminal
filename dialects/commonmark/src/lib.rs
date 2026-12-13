@@ -17,21 +17,49 @@
 //!
 //! The bar for this crate is the specification's own 652 examples
 //! (`tests/spec.rs`, and through the graph `tests/graph.rs`).
+//!
+//! The same parser also reads `gfm@0.29`, GitHub Flavored Markdown
+//! ([`Gfm`], [`parse_gfm`]): CommonMark 0.31.2 with GFM's tables, task list
+//! items, strikethrough, extended autolinks and tag filter, footnotes as
+//! cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter. Every GFM
+//! branch of the parser is behind the GFM flavor, so CommonMark reads as
+//! it always has. The bar for GFM is the vendored GFM spec and extension
+//! examples (`tests/gfm_spec.rs`); `docs/build/gfm-plan.md` is the plan.
 
+mod autolink;
 mod blocks;
 mod emit;
 mod entities;
+mod footnote;
+mod front_matter;
 mod html;
 mod inlines;
 mod lower;
-mod punct;
 mod scan;
+mod table;
 
 use std::ops::Range;
 
-pub use emit::{CommonMarkEmitter, EMITTER};
-pub use html::to_html;
-pub use lower::{lower, lower_with};
+pub use emit::{CommonMarkEmitter, EMITTER, GFM_EMITTER, GfmEmitter};
+pub use html::{to_html, to_html_gfm};
+pub use lower::{lower, lower_gfm, lower_with};
+
+/// Which Markdown the parser reads: CommonMark, or GFM, which is
+/// CommonMark with the GFM extensions on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Flavor {
+    /// `commonmark@0.31.2`.
+    CommonMark,
+    /// `gfm@0.29`.
+    Gfm,
+}
+
+impl Flavor {
+    /// Whether the GFM extensions are on.
+    pub(crate) fn gfm(self) -> bool {
+        self == Flavor::Gfm
+    }
+}
 
 /// One node of a parsed CommonMark document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,8 +113,53 @@ pub enum Kind {
         /// of the code.
         lines: Vec<(usize, usize)>,
     },
-    /// A raw HTML block.
+    /// A raw HTML block: its lines, without the last line ending, which
+    /// the renderers write back. GFM keeps that line ending when the
+    /// block's last line is blank, so that the block renders every blank
+    /// line it took in, as cmark-gfm renders them.
     HtmlBlock(String),
+    /// A GFM table. Its children are [`Kind::TableRow`]s: the header row,
+    /// then the body rows.
+    Table {
+        /// The alignment of each column. Its length is the number of
+        /// columns.
+        alignments: Vec<Alignment>,
+    },
+    /// A row of a [`Kind::Table`]. Its children are [`Kind::TableCell`]s:
+    /// the cells written, never more than the table has columns. A shorter
+    /// row is padded with empty cells when it is rendered.
+    TableRow {
+        /// The header row, whose cells render as `<th>`.
+        header: bool,
+    },
+    /// A cell of a [`Kind::TableRow`]. Its children are inlines.
+    TableCell,
+    /// A GFM task list item: a list item whose text starts with `[ ]`,
+    /// `[x]` or `[X]`. Otherwise it is a [`Kind::Item`].
+    TaskItem {
+        /// The box is checked.
+        checked: bool,
+    },
+    /// The definitions of the footnotes a GFM document references, in
+    /// number order. The parser moves them here, as cmark-gfm moves them to
+    /// the end of the document, and makes this the document's last child;
+    /// its span is the hull of its children's. Definitions nothing
+    /// references are dropped, as link reference definitions are.
+    Footnotes,
+    /// A footnote definition (`[^label]: text`), a child of
+    /// [`Kind::Footnotes`]. Its children are blocks.
+    FootnoteDefinition {
+        /// The label as the definition writes it.
+        label: String,
+        /// The footnote's number: the order of its first reference, from 1.
+        number: u32,
+        /// How many references point at it; at least 1.
+        references: u32,
+    },
+    /// GFM front matter: the YAML text between a `---` line at the very
+    /// start of the document and the next `---` or `...` line, each line
+    /// with its line ending. Always the document's first child.
+    FrontMatter(String),
     /// Text, with escapes and character references already decoded.
     Text(String),
     /// A soft line break.
@@ -115,6 +188,47 @@ pub enum Kind {
     },
     /// Raw inline HTML.
     HtmlInline(String),
+    /// GFM strikethrough: `~text~` or `~~text~~`.
+    Strike,
+    /// A GFM footnote reference (`[^label]`) to a definition that exists.
+    FootnoteReference {
+        /// The label of the definition it refers to, as the definition
+        /// writes it.
+        label: String,
+        /// The footnote's number.
+        number: u32,
+        /// Which reference to this footnote this is, in document order,
+        /// from 1.
+        occurrence: u32,
+    },
+}
+
+/// The alignment of a column of a GFM table, from the colons of its
+/// delimiter row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alignment {
+    /// `---`: no `align` attribute.
+    None,
+    /// `:--`.
+    Left,
+    /// `:-:`.
+    Center,
+    /// `--:`.
+    Right,
+}
+
+impl Alignment {
+    /// The value of the HTML `align` attribute and of the graph's `align`
+    /// list: `none`, `left`, `center` or `right`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Alignment::None => "none",
+            Alignment::Left => "left",
+            Alignment::Center => "center",
+            Alignment::Right => "right",
+        }
+    }
 }
 
 impl Kind {
@@ -140,6 +254,15 @@ impl Kind {
             Kind::Link { .. } => "link",
             Kind::Image { .. } => "image",
             Kind::HtmlInline(_) => "html-inline",
+            Kind::Table { .. } => "table",
+            Kind::TableRow { .. } => "table-row",
+            Kind::TableCell => "table-cell",
+            Kind::TaskItem { .. } => "task-item",
+            Kind::Footnotes => "footnotes",
+            Kind::FootnoteDefinition { .. } => "footnote-definition",
+            Kind::FrontMatter(_) => "front-matter",
+            Kind::Strike => "strike",
+            Kind::FootnoteReference { .. } => "footnote-reference",
         }
     }
 }
@@ -153,7 +276,14 @@ impl Kind {
 /// nested deeper than that are read as their source text.
 #[must_use]
 pub fn parse(source: &str) -> Node {
-    blocks::parse(source).0
+    blocks::parse(source, Flavor::CommonMark).0
+}
+
+/// Parse GitHub Flavored Markdown (`gfm@0.29`) into a document tree. As
+/// [`parse`], with the GFM extensions on.
+#[must_use]
+pub fn parse_gfm(source: &str) -> Node {
+    blocks::parse(source, Flavor::Gfm).0
 }
 
 /// Write an indented outline of a tree: one line per node with its kind, its
@@ -180,12 +310,38 @@ pub fn outline(node: &Node) -> String {
                 ..
             } => write!(out, " ordered={ordered} start={start} tight={tight}"),
             Kind::CodeBlock { info, literal, .. } => write!(out, " info={info:?} {literal:?}"),
-            Kind::HtmlBlock(s) | Kind::Text(s) | Kind::Code(s) | Kind::HtmlInline(s) => {
+            Kind::HtmlBlock(s)
+            | Kind::Text(s)
+            | Kind::Code(s)
+            | Kind::HtmlInline(s)
+            | Kind::FrontMatter(s) => {
                 write!(out, " {s:?}")
             }
             Kind::Link { destination, title } | Kind::Image { destination, title } => {
                 write!(out, " destination={destination:?} title={title:?}")
             }
+            Kind::Table { alignments } => {
+                let names: Vec<&str> = alignments.iter().map(|a| a.name()).collect();
+                write!(out, " align={}", names.join(","))
+            }
+            Kind::TableRow { header } => write!(out, " header={header}"),
+            Kind::TaskItem { checked } => write!(out, " checked={checked}"),
+            Kind::FootnoteDefinition {
+                label,
+                number,
+                references,
+            } => write!(
+                out,
+                " label={label:?} number={number} references={references}"
+            ),
+            Kind::FootnoteReference {
+                label,
+                number,
+                occurrence,
+            } => write!(
+                out,
+                " label={label:?} number={number} occurrence={occurrence}"
+            ),
             _ => Ok(()),
         };
         out.push('\n');
@@ -202,7 +358,7 @@ pub fn outline(node: &Node) -> String {
 #[derive(Debug)]
 pub struct CommonMark;
 
-/// CommonMark writes `prose@1`.
+/// CommonMark and GFM write `prose@1`.
 static SCHEMAS: [&liminal_dialect::schema::Schema; 1] = [&liminal_prose::PROSE];
 
 impl liminal_dialect::Dialect for CommonMark {
@@ -215,12 +371,16 @@ impl liminal_dialect::Dialect for CommonMark {
     }
 
     fn extensions(&self) -> &'static [&'static str] {
-        &["md", "markdown"]
+        &[]
     }
 
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
-        let (root, deep) = blocks::parse(source);
-        Box::new(Document { root, deep })
+        let (root, deep) = blocks::parse(source, Flavor::CommonMark);
+        Box::new(Document {
+            root,
+            deep,
+            flavor: Flavor::CommonMark,
+        })
     }
 
     fn schemas(&self) -> &'static [&'static liminal_dialect::schema::Schema] {
@@ -232,12 +392,51 @@ impl liminal_dialect::Dialect for CommonMark {
     }
 }
 
-/// A parsed CommonMark document, as the dialect contract sees it.
+/// The `gfm@0.29` dialect: GitHub Flavored Markdown. It claims `.md` and
+/// `.markdown`, so it is how Markdown files are read unless
+/// `commonmark@0.31.2` is chosen by name.
+#[derive(Debug)]
+pub struct Gfm;
+
+impl liminal_dialect::Dialect for Gfm {
+    fn id(&self) -> &'static str {
+        "gfm@0.29"
+    }
+
+    fn summary(&self) -> &'static str {
+        "GitHub Flavored Markdown: CommonMark 0.31.2 with GFM tables, task lists, \
+         strikethrough, autolinks and tag filter, footnotes and YAML front matter"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["md", "markdown"]
+    }
+
+    fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
+        let (root, deep) = blocks::parse(source, Flavor::Gfm);
+        Box::new(Document {
+            root,
+            deep,
+            flavor: Flavor::Gfm,
+        })
+    }
+
+    fn schemas(&self) -> &'static [&'static liminal_dialect::schema::Schema] {
+        &SCHEMAS
+    }
+
+    fn emitter(&self) -> Option<&'static dyn liminal_dialect::emit::Emitter> {
+        Some(&GFM_EMITTER)
+    }
+}
+
+/// A parsed CommonMark or GFM document, as the dialect contract sees it.
 struct Document {
     root: Node,
     /// Source offset of the first opener read as text because it was nested
     /// too deeply.
     deep: Option<usize>,
+    flavor: Flavor,
 }
 
 impl liminal_dialect::Parsed for Document {
@@ -264,7 +463,11 @@ impl liminal_dialect::Parsed for Document {
         source_len: u64,
         embed: &liminal_dialect::EmbedLower<'_>,
     ) -> Result<liminal_dialect::HirDocument, liminal_dialect::HirError> {
-        lower_with(&self.root, basis, source_len, embed)
+        let mut hir = lower_with(&self.root, basis, source_len, embed)?;
+        if self.flavor.gfm() {
+            liminal_prose::mark_tagfilter(&mut hir);
+        }
+        Ok(hir)
     }
 
     fn parts(&self, size: usize) -> Vec<liminal_dialect::Part> {
@@ -278,7 +481,12 @@ impl liminal_dialect::Parsed for Document {
         source_len: u64,
         embed: &liminal_dialect::EmbedLower<'_>,
     ) -> Result<liminal_dialect::HirDocument, liminal_dialect::HirError> {
-        liminal_dialect::lower_tree_part(&self.root.children, part, basis, source_len, embed)
+        let mut hir =
+            liminal_dialect::lower_tree_part(&self.root.children, part, basis, source_len, embed)?;
+        if self.flavor.gfm() {
+            liminal_prose::mark_tagfilter(&mut hir);
+        }
+        Ok(hir)
     }
 
     fn requests(

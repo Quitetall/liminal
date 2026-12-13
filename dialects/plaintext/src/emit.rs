@@ -4,7 +4,8 @@
 //! literals are written as they are and its line breaks as line endings.
 //! Any other block (a heading, a list item, a quote, a code block) is
 //! written as its text in a paragraph of its own; any other inline node is
-//! written as its text. A node of a kind that is not `prose@1`'s, such as
+//! written as its text, and a footnote reference as its number in
+//! brackets. A node of a kind that is not `prose@1`'s, such as
 //! a data value, is a block too, so the texts of two values are not run
 //! together. Those kinds are reported as lost by the coverage
 //! check, so the emitter reports only what that check cannot see: a hard
@@ -17,8 +18,8 @@
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    CODE, CODE_BLOCK, EMPH, HARD_BREAK, HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH,
-    SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HTML_BLOCK, HTML_INLINE,
+    IMAGE, LINK, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::fold;
@@ -172,9 +173,11 @@ impl Emitter for TextEmitter {
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
         let mut writer = Writer::new();
+        // Front matter (GFM's) is not text; coverage reports it lost.
         let mut stack: Vec<Step<'_>> = out
             .content_children(document)
             .into_iter()
+            .filter(|node| !node.is(FRONT_MATTER))
             .rev()
             .map(Step::Node)
             .collect();
@@ -199,6 +202,12 @@ impl Emitter for TextEmitter {
             match node.kind() {
                 SOFT_BREAK | HARD_BREAK => writer.line_break(node, out),
                 CODE | HTML_INLINE => writer.other(node.own_literal().unwrap_or("")),
+                // A footnote reference is its number in brackets, as HTML
+                // shows it, in the paragraph it is in.
+                FOOTNOTE_REFERENCE => writer.other(&match node.int_attr("number") {
+                    Some(number) => format!("[{number}]"),
+                    None => format!("[{}]", node.str_attr("label").unwrap_or("")),
+                }),
                 CODE_BLOCK | HTML_BLOCK => {
                     writer.end(out);
                     writer.other(node.own_literal().unwrap_or(""));

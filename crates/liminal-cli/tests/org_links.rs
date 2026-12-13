@@ -1,9 +1,10 @@
 //! `lim build` over Org pages: Org's `file:` links to local files become
-//! links between pages, and a missing target is reported.
+//! links between pages, a missing target is reported, and headings get ids
+//! that a `#fragment` can name.
 
 use camino::Utf8PathBuf;
 use liminal_cir::view::GraphView;
-use liminal_cli::{BuildOptions, build_site};
+use liminal_cli::{BuildOptions, Markdown, build_site};
 use liminal_hir::reserved;
 
 /// A fresh, empty scratch directory for one test.
@@ -33,6 +34,7 @@ fn org_file_links_are_local_links() {
         root: root.clone(),
         out: out.clone(),
         receipts: None,
+        markdown: Markdown::CommonMark,
     })
     .unwrap();
     assert_eq!(
@@ -55,8 +57,9 @@ fn org_file_links_are_local_links() {
         "{page}"
     );
     assert!(page.contains("<a href=\"nope.org\">missing</a>"), "{page}");
-    // A search is kept as written: resolving it needs heading ids. It is not
-    // called broken, since the heading may well be there.
+    // A search is kept as written: resolving it means finding the heading
+    // by its text, which `lim build` does not do yet, though headings have
+    // ids. It is not called broken, since the heading may well be there.
     assert!(page.contains("<a href=\"*Home\">heading</a>"), "{page}");
     assert!(
         page.contains("<a href=\"file:sub/page.org::*Page\">search</a>"),
@@ -87,6 +90,7 @@ fn searches_are_org_links_only() {
         root: root.clone(),
         out: scratch("md-out"),
         receipts: None,
+        markdown: Markdown::CommonMark,
     })
     .unwrap();
     assert_eq!(
@@ -95,5 +99,48 @@ fn searches_are_org_links_only() {
             "{}:1:1: broken local link to *Home",
             root.join("a.md")
         )]
+    );
+}
+
+/// Org headings have ids in pages, and a link to one with a `#fragment`,
+/// in the same file or another, is checked as any fragment is.
+#[test]
+fn fragments_name_org_heading_ids() {
+    let root = scratch("ids-src");
+    std::fs::write(
+        root.join("a.org"),
+        "* First\n- [[#second-heading][here]]\n- [[file:b.org#other][there]]\n- [[#nope]]\n\
+         ** TODO Second heading :tag:\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("b.org"), "* Other\n").unwrap();
+    let out = scratch("ids-out");
+    let built = build_site(&BuildOptions {
+        root: root.clone(),
+        out: out.clone(),
+        receipts: None,
+        markdown: Markdown::CommonMark,
+    })
+    .unwrap();
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:4:3: link fragment #nope matches nothing in a.html",
+            root.join("a.org")
+        )]
+    );
+    let page = std::fs::read_to_string(out.join("a.html")).unwrap();
+    assert!(page.contains("<h1 id=\"first\">First</h1>"), "{page}");
+    assert!(
+        page.contains("<h2 id=\"second-heading\">Second heading</h2>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<a href=\"#second-heading\">here</a>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<a href=\"b.html#other\">there</a>"),
+        "{page}"
     );
 }

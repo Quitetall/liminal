@@ -2,7 +2,6 @@
 //! the block and inline phases share.
 
 use crate::entities::ENTITIES;
-use crate::punct::PUNCT_RANGES;
 
 /// ASCII punctuation, the set a backslash may escape (spec §2.4).
 pub(crate) fn is_ascii_punct(b: u8) -> bool {
@@ -11,21 +10,7 @@ pub(crate) fn is_ascii_punct(b: u8) -> bool {
 
 /// Unicode punctuation for flanking rules: general categories P and S (spec §2.1).
 pub(crate) fn is_punct(c: char) -> bool {
-    if c.is_ascii() {
-        return c.is_ascii_punctuation();
-    }
-    let cp = c as u32;
-    PUNCT_RANGES
-        .binary_search_by(|&(lo, hi)| {
-            if cp < lo {
-                std::cmp::Ordering::Greater
-            } else if cp > hi {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        })
-        .is_ok()
+    liminal_dialect::unicode::is_punctuation_or_symbol(c)
 }
 
 /// Unicode whitespace for flanking rules (spec §2.1).
@@ -111,25 +96,7 @@ pub(crate) fn unescape(s: &str) -> String {
 
 /// Percent-encode a link destination. `%` itself is kept, so existing
 /// escapes survive.
-pub(crate) fn normalize_uri(s: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let b = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c.is_ascii_alphanumeric() || b";/?:@&=+$,-_.!~*'()#%".contains(&c) {
-            out.push(c as char);
-        } else {
-            out.push('%');
-            out.push(HEX[(c >> 4) as usize] as char);
-            out.push(HEX[(c & 15) as usize] as char);
-        }
-        i += 1;
-    }
-    out
-}
-
+pub(crate) use liminal_dialect::html::encode_uri as normalize_uri;
 pub(crate) use liminal_prose::{escape_href, escape_html};
 
 /// Normalize a link label (given with its brackets) for matching (spec §6.3).

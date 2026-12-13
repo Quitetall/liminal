@@ -145,6 +145,16 @@ impl<'a> Emission<'a> {
         Some((name, host.own_literal().unwrap_or("")))
     }
 
+    /// The HTML `node` renders to, by the backends of the registered
+    /// schemas, with link destinations as written. An emitter whose dialect
+    /// has no syntax for a node can write this as raw HTML instead.
+    #[must_use]
+    pub fn render_html(&self, node: NodeRef<'_>) -> String {
+        let mut page = crate::html::Page::new(self.registry, crate::html::Links::Verbatim);
+        page.node(node);
+        page.finish().html
+    }
+
     /// The text and the losses the emitter reported.
     #[must_use]
     pub fn into_parts(self) -> (String, Vec<Loss>) {

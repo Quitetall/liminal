@@ -7,7 +7,7 @@ mod effects;
 mod format;
 mod source;
 
-pub use build::{BuildOptions, Built, build_site};
+pub use build::{BuildOptions, Built, Markdown, build_site};
 pub use compile::{
     CompileTarget, Compiled, NoCanonicalForm, Output, Streamed, compile_file, compile_file_with,
     compile_in, compile_streamed, dialects,

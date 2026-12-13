@@ -1,0 +1,6800 @@
+[
+  {
+    "example": 1,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 368,
+    "end_line": 373,
+    "markdown": "\tfoo\tbaz\t\tbim\n",
+    "html": "<pre><code>foo\tbaz\t\tbim\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 2,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 375,
+    "end_line": 380,
+    "markdown": "  \tfoo\tbaz\t\tbim\n",
+    "html": "<pre><code>foo\tbaz\t\tbim\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 3,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 382,
+    "end_line": 389,
+    "markdown": "    a\ta\n    ὐ\ta\n",
+    "html": "<pre><code>a\ta\nὐ\ta\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 4,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 395,
+    "end_line": 406,
+    "markdown": "  - foo\n\n\tbar\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 5,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 408,
+    "end_line": 420,
+    "markdown": "- foo\n\n\t\tbar\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<pre><code>  bar\n</code></pre>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 6,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 431,
+    "end_line": 438,
+    "markdown": ">\t\tfoo\n",
+    "html": "<blockquote>\n<pre><code>  foo\n</code></pre>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 7,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 440,
+    "end_line": 449,
+    "markdown": "-\t\tfoo\n",
+    "html": "<ul>\n<li>\n<pre><code>  foo\n</code></pre>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 8,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 452,
+    "end_line": 459,
+    "markdown": "    foo\n\tbar\n",
+    "html": "<pre><code>foo\nbar\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 9,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 461,
+    "end_line": 477,
+    "markdown": " - foo\n   - bar\n\t - baz\n",
+    "html": "<ul>\n<li>foo\n<ul>\n<li>bar\n<ul>\n<li>baz</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 10,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 479,
+    "end_line": 483,
+    "markdown": "#\tFoo\n",
+    "html": "<h1>Foo</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 11,
+    "section": "Tabs",
+    "extension": null,
+    "start_line": 485,
+    "end_line": 489,
+    "markdown": "*\t*\t*\t\n",
+    "html": "<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 12,
+    "section": "Precedence",
+    "extension": null,
+    "start_line": 512,
+    "end_line": 520,
+    "markdown": "- `one\n- two`\n",
+    "html": "<ul>\n<li>`one</li>\n<li>two`</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 13,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 551,
+    "end_line": 559,
+    "markdown": "***\n---\n___\n",
+    "html": "<hr />\n<hr />\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 14,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 564,
+    "end_line": 568,
+    "markdown": "+++\n",
+    "html": "<p>+++</p>\n",
+    "needs": []
+  },
+  {
+    "example": 15,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 571,
+    "end_line": 575,
+    "markdown": "===\n",
+    "html": "<p>===</p>\n",
+    "needs": []
+  },
+  {
+    "example": 16,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 580,
+    "end_line": 588,
+    "markdown": "--\n**\n__\n",
+    "html": "<p>--\n**\n__</p>\n",
+    "needs": []
+  },
+  {
+    "example": 17,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 593,
+    "end_line": 601,
+    "markdown": " ***\n  ***\n   ***\n",
+    "html": "<hr />\n<hr />\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 18,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 606,
+    "end_line": 611,
+    "markdown": "    ***\n",
+    "html": "<pre><code>***\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 19,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 614,
+    "end_line": 620,
+    "markdown": "Foo\n    ***\n",
+    "html": "<p>Foo\n***</p>\n",
+    "needs": []
+  },
+  {
+    "example": 20,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 625,
+    "end_line": 629,
+    "markdown": "_____________________________________\n",
+    "html": "<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 21,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 634,
+    "end_line": 638,
+    "markdown": " - - -\n",
+    "html": "<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 22,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 641,
+    "end_line": 645,
+    "markdown": " **  * ** * ** * **\n",
+    "html": "<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 23,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 648,
+    "end_line": 652,
+    "markdown": "-     -      -      -\n",
+    "html": "<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 24,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 657,
+    "end_line": 661,
+    "markdown": "- - - -    \n",
+    "html": "<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 25,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 666,
+    "end_line": 676,
+    "markdown": "_ _ _ _ a\n\na------\n\n---a---\n",
+    "html": "<p>_ _ _ _ a</p>\n<p>a------</p>\n<p>---a---</p>\n",
+    "needs": []
+  },
+  {
+    "example": 26,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 682,
+    "end_line": 686,
+    "markdown": " *-*\n",
+    "html": "<p><em>-</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 27,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 691,
+    "end_line": 703,
+    "markdown": "- foo\n***\n- bar\n",
+    "html": "<ul>\n<li>foo</li>\n</ul>\n<hr />\n<ul>\n<li>bar</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 28,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 708,
+    "end_line": 716,
+    "markdown": "Foo\n***\nbar\n",
+    "html": "<p>Foo</p>\n<hr />\n<p>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 29,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 725,
+    "end_line": 732,
+    "markdown": "Foo\n---\nbar\n",
+    "html": "<h2>Foo</h2>\n<p>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 30,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 738,
+    "end_line": 750,
+    "markdown": "* Foo\n* * *\n* Bar\n",
+    "html": "<ul>\n<li>Foo</li>\n</ul>\n<hr />\n<ul>\n<li>Bar</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 31,
+    "section": "Thematic breaks",
+    "extension": null,
+    "start_line": 755,
+    "end_line": 765,
+    "markdown": "- Foo\n- * * *\n",
+    "html": "<ul>\n<li>Foo</li>\n<li>\n<hr />\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 32,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 784,
+    "end_line": 798,
+    "markdown": "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n",
+    "html": "<h1>foo</h1>\n<h2>foo</h2>\n<h3>foo</h3>\n<h4>foo</h4>\n<h5>foo</h5>\n<h6>foo</h6>\n",
+    "needs": []
+  },
+  {
+    "example": 33,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 803,
+    "end_line": 807,
+    "markdown": "####### foo\n",
+    "html": "<p>####### foo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 34,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 818,
+    "end_line": 825,
+    "markdown": "#5 bolt\n\n#hashtag\n",
+    "html": "<p>#5 bolt</p>\n<p>#hashtag</p>\n",
+    "needs": []
+  },
+  {
+    "example": 35,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 830,
+    "end_line": 834,
+    "markdown": "\\## foo\n",
+    "html": "<p>## foo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 36,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 839,
+    "end_line": 843,
+    "markdown": "# foo *bar* \\*baz\\*\n",
+    "html": "<h1>foo <em>bar</em> *baz*</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 37,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 848,
+    "end_line": 852,
+    "markdown": "#                  foo                     \n",
+    "html": "<h1>foo</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 38,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 857,
+    "end_line": 865,
+    "markdown": " ### foo\n  ## foo\n   # foo\n",
+    "html": "<h3>foo</h3>\n<h2>foo</h2>\n<h1>foo</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 39,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 870,
+    "end_line": 875,
+    "markdown": "    # foo\n",
+    "html": "<pre><code># foo\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 40,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 878,
+    "end_line": 884,
+    "markdown": "foo\n    # bar\n",
+    "html": "<p>foo\n# bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 41,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 889,
+    "end_line": 895,
+    "markdown": "## foo ##\n  ###   bar    ###\n",
+    "html": "<h2>foo</h2>\n<h3>bar</h3>\n",
+    "needs": []
+  },
+  {
+    "example": 42,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 900,
+    "end_line": 906,
+    "markdown": "# foo ##################################\n##### foo ##\n",
+    "html": "<h1>foo</h1>\n<h5>foo</h5>\n",
+    "needs": []
+  },
+  {
+    "example": 43,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 911,
+    "end_line": 915,
+    "markdown": "### foo ###     \n",
+    "html": "<h3>foo</h3>\n",
+    "needs": []
+  },
+  {
+    "example": 44,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 922,
+    "end_line": 926,
+    "markdown": "### foo ### b\n",
+    "html": "<h3>foo ### b</h3>\n",
+    "needs": []
+  },
+  {
+    "example": 45,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 931,
+    "end_line": 935,
+    "markdown": "# foo#\n",
+    "html": "<h1>foo#</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 46,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 941,
+    "end_line": 949,
+    "markdown": "### foo \\###\n## foo #\\##\n# foo \\#\n",
+    "html": "<h3>foo ###</h3>\n<h2>foo ###</h2>\n<h1>foo #</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 47,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 955,
+    "end_line": 963,
+    "markdown": "****\n## foo\n****\n",
+    "html": "<hr />\n<h2>foo</h2>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 48,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 966,
+    "end_line": 974,
+    "markdown": "Foo bar\n# baz\nBar foo\n",
+    "html": "<p>Foo bar</p>\n<h1>baz</h1>\n<p>Bar foo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 49,
+    "section": "ATX headings",
+    "extension": null,
+    "start_line": 979,
+    "end_line": 987,
+    "markdown": "## \n#\n### ###\n",
+    "html": "<h2></h2>\n<h1></h1>\n<h3></h3>\n",
+    "needs": []
+  },
+  {
+    "example": 50,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1019,
+    "end_line": 1028,
+    "markdown": "Foo *bar*\n=========\n\nFoo *bar*\n---------\n",
+    "html": "<h1>Foo <em>bar</em></h1>\n<h2>Foo <em>bar</em></h2>\n",
+    "needs": []
+  },
+  {
+    "example": 51,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1033,
+    "end_line": 1040,
+    "markdown": "Foo *bar\nbaz*\n====\n",
+    "html": "<h1>Foo <em>bar\nbaz</em></h1>\n",
+    "needs": []
+  },
+  {
+    "example": 52,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1047,
+    "end_line": 1054,
+    "markdown": "  Foo *bar\nbaz*\t\n====\n",
+    "html": "<h1>Foo <em>bar\nbaz</em></h1>\n",
+    "needs": []
+  },
+  {
+    "example": 53,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1059,
+    "end_line": 1068,
+    "markdown": "Foo\n-------------------------\n\nFoo\n=\n",
+    "html": "<h2>Foo</h2>\n<h1>Foo</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 54,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1074,
+    "end_line": 1087,
+    "markdown": "   Foo\n---\n\n  Foo\n-----\n\n  Foo\n  ===\n",
+    "html": "<h2>Foo</h2>\n<h2>Foo</h2>\n<h1>Foo</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 55,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1092,
+    "end_line": 1105,
+    "markdown": "    Foo\n    ---\n\n    Foo\n---\n",
+    "html": "<pre><code>Foo\n---\n\nFoo\n</code></pre>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 56,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1111,
+    "end_line": 1116,
+    "markdown": "Foo\n   ----      \n",
+    "html": "<h2>Foo</h2>\n",
+    "needs": []
+  },
+  {
+    "example": 57,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1121,
+    "end_line": 1127,
+    "markdown": "Foo\n    ---\n",
+    "html": "<p>Foo\n---</p>\n",
+    "needs": []
+  },
+  {
+    "example": 58,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1132,
+    "end_line": 1143,
+    "markdown": "Foo\n= =\n\nFoo\n--- -\n",
+    "html": "<p>Foo\n= =</p>\n<p>Foo</p>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 59,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1148,
+    "end_line": 1153,
+    "markdown": "Foo  \n-----\n",
+    "html": "<h2>Foo</h2>\n",
+    "needs": []
+  },
+  {
+    "example": 60,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1158,
+    "end_line": 1163,
+    "markdown": "Foo\\\n----\n",
+    "html": "<h2>Foo\\</h2>\n",
+    "needs": []
+  },
+  {
+    "example": 61,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1169,
+    "end_line": 1182,
+    "markdown": "`Foo\n----\n`\n\n<a title=\"a lot\n---\nof dashes\"/>\n",
+    "html": "<h2>`Foo</h2>\n<p>`</p>\n<h2>&lt;a title=&quot;a lot</h2>\n<p>of dashes&quot;/&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 62,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1188,
+    "end_line": 1196,
+    "markdown": "> Foo\n---\n",
+    "html": "<blockquote>\n<p>Foo</p>\n</blockquote>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 63,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1199,
+    "end_line": 1209,
+    "markdown": "> foo\nbar\n===\n",
+    "html": "<blockquote>\n<p>foo\nbar\n===</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 64,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1212,
+    "end_line": 1220,
+    "markdown": "- Foo\n---\n",
+    "html": "<ul>\n<li>Foo</li>\n</ul>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 65,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1227,
+    "end_line": 1234,
+    "markdown": "Foo\nBar\n---\n",
+    "html": "<h2>Foo\nBar</h2>\n",
+    "needs": []
+  },
+  {
+    "example": 66,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1240,
+    "end_line": 1252,
+    "markdown": "---\nFoo\n---\nBar\n---\nBaz\n",
+    "html": "<hr />\n<h2>Foo</h2>\n<h2>Bar</h2>\n<p>Baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 67,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1257,
+    "end_line": 1262,
+    "markdown": "\n====\n",
+    "html": "<p>====</p>\n",
+    "needs": []
+  },
+  {
+    "example": 68,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1269,
+    "end_line": 1275,
+    "markdown": "---\n---\n",
+    "html": "<hr />\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 69,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1278,
+    "end_line": 1286,
+    "markdown": "- foo\n-----\n",
+    "html": "<ul>\n<li>foo</li>\n</ul>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 70,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1289,
+    "end_line": 1296,
+    "markdown": "    foo\n---\n",
+    "html": "<pre><code>foo\n</code></pre>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 71,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1299,
+    "end_line": 1307,
+    "markdown": "> foo\n-----\n",
+    "html": "<blockquote>\n<p>foo</p>\n</blockquote>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 72,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1313,
+    "end_line": 1318,
+    "markdown": "\\> foo\n------\n",
+    "html": "<h2>&gt; foo</h2>\n",
+    "needs": []
+  },
+  {
+    "example": 73,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1344,
+    "end_line": 1354,
+    "markdown": "Foo\n\nbar\n---\nbaz\n",
+    "html": "<p>Foo</p>\n<h2>bar</h2>\n<p>baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 74,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1360,
+    "end_line": 1372,
+    "markdown": "Foo\nbar\n\n---\n\nbaz\n",
+    "html": "<p>Foo\nbar</p>\n<hr />\n<p>baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 75,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1378,
+    "end_line": 1388,
+    "markdown": "Foo\nbar\n* * *\nbaz\n",
+    "html": "<p>Foo\nbar</p>\n<hr />\n<p>baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 76,
+    "section": "Setext headings",
+    "extension": null,
+    "start_line": 1393,
+    "end_line": 1403,
+    "markdown": "Foo\nbar\n\\---\nbaz\n",
+    "html": "<p>Foo\nbar\n---\nbaz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 77,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1421,
+    "end_line": 1428,
+    "markdown": "    a simple\n      indented code block\n",
+    "html": "<pre><code>a simple\n  indented code block\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 78,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1435,
+    "end_line": 1446,
+    "markdown": "  - foo\n\n    bar\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 79,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1449,
+    "end_line": 1462,
+    "markdown": "1.  foo\n\n    - bar\n",
+    "html": "<ol>\n<li>\n<p>foo</p>\n<ul>\n<li>bar</li>\n</ul>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 80,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1469,
+    "end_line": 1480,
+    "markdown": "    <a/>\n    *hi*\n\n    - one\n",
+    "html": "<pre><code>&lt;a/&gt;\n*hi*\n\n- one\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 81,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1485,
+    "end_line": 1502,
+    "markdown": "    chunk1\n\n    chunk2\n  \n \n \n    chunk3\n",
+    "html": "<pre><code>chunk1\n\nchunk2\n\n\n\nchunk3\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 82,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1508,
+    "end_line": 1517,
+    "markdown": "    chunk1\n      \n      chunk2\n",
+    "html": "<pre><code>chunk1\n  \n  chunk2\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 83,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1523,
+    "end_line": 1530,
+    "markdown": "Foo\n    bar\n\n",
+    "html": "<p>Foo\nbar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 84,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1537,
+    "end_line": 1544,
+    "markdown": "    foo\nbar\n",
+    "html": "<pre><code>foo\n</code></pre>\n<p>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 85,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1550,
+    "end_line": 1565,
+    "markdown": "# Heading\n    foo\nHeading\n------\n    foo\n----\n",
+    "html": "<h1>Heading</h1>\n<pre><code>foo\n</code></pre>\n<h2>Heading</h2>\n<pre><code>foo\n</code></pre>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 86,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1570,
+    "end_line": 1577,
+    "markdown": "        foo\n    bar\n",
+    "html": "<pre><code>    foo\nbar\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 87,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1583,
+    "end_line": 1592,
+    "markdown": "\n    \n    foo\n    \n\n",
+    "html": "<pre><code>foo\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 88,
+    "section": "Indented code blocks",
+    "extension": null,
+    "start_line": 1597,
+    "end_line": 1602,
+    "markdown": "    foo  \n",
+    "html": "<pre><code>foo  \n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 89,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1652,
+    "end_line": 1661,
+    "markdown": "```\n<\n >\n```\n",
+    "html": "<pre><code>&lt;\n &gt;\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 90,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1666,
+    "end_line": 1675,
+    "markdown": "~~~\n<\n >\n~~~\n",
+    "html": "<pre><code>&lt;\n &gt;\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 91,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1679,
+    "end_line": 1685,
+    "markdown": "``\nfoo\n``\n",
+    "html": "<p><code>foo</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 92,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1690,
+    "end_line": 1699,
+    "markdown": "```\naaa\n~~~\n```\n",
+    "html": "<pre><code>aaa\n~~~\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 93,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1702,
+    "end_line": 1711,
+    "markdown": "~~~\naaa\n```\n~~~\n",
+    "html": "<pre><code>aaa\n```\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 94,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1716,
+    "end_line": 1725,
+    "markdown": "````\naaa\n```\n``````\n",
+    "html": "<pre><code>aaa\n```\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 95,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1728,
+    "end_line": 1737,
+    "markdown": "~~~~\naaa\n~~~\n~~~~\n",
+    "html": "<pre><code>aaa\n~~~\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 96,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1743,
+    "end_line": 1747,
+    "markdown": "```\n",
+    "html": "<pre><code></code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 97,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1750,
+    "end_line": 1760,
+    "markdown": "`````\n\n```\naaa\n",
+    "html": "<pre><code>\n```\naaa\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 98,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1763,
+    "end_line": 1774,
+    "markdown": "> ```\n> aaa\n\nbbb\n",
+    "html": "<blockquote>\n<pre><code>aaa\n</code></pre>\n</blockquote>\n<p>bbb</p>\n",
+    "needs": []
+  },
+  {
+    "example": 99,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1779,
+    "end_line": 1788,
+    "markdown": "```\n\n  \n```\n",
+    "html": "<pre><code>\n  \n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 100,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1793,
+    "end_line": 1798,
+    "markdown": "```\n```\n",
+    "html": "<pre><code></code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 101,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1805,
+    "end_line": 1814,
+    "markdown": " ```\n aaa\naaa\n```\n",
+    "html": "<pre><code>aaa\naaa\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 102,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1817,
+    "end_line": 1828,
+    "markdown": "  ```\naaa\n  aaa\naaa\n  ```\n",
+    "html": "<pre><code>aaa\naaa\naaa\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 103,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1831,
+    "end_line": 1842,
+    "markdown": "   ```\n   aaa\n    aaa\n  aaa\n   ```\n",
+    "html": "<pre><code>aaa\n aaa\naaa\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 104,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1847,
+    "end_line": 1856,
+    "markdown": "    ```\n    aaa\n    ```\n",
+    "html": "<pre><code>```\naaa\n```\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 105,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1862,
+    "end_line": 1869,
+    "markdown": "```\naaa\n  ```\n",
+    "html": "<pre><code>aaa\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 106,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1872,
+    "end_line": 1879,
+    "markdown": "   ```\naaa\n  ```\n",
+    "html": "<pre><code>aaa\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 107,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1884,
+    "end_line": 1892,
+    "markdown": "```\naaa\n    ```\n",
+    "html": "<pre><code>aaa\n    ```\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 108,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1898,
+    "end_line": 1904,
+    "markdown": "``` ```\naaa\n",
+    "html": "<p><code> </code>\naaa</p>\n",
+    "needs": []
+  },
+  {
+    "example": 109,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1907,
+    "end_line": 1915,
+    "markdown": "~~~~~~\naaa\n~~~ ~~\n",
+    "html": "<pre><code>aaa\n~~~ ~~\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 110,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1921,
+    "end_line": 1932,
+    "markdown": "foo\n```\nbar\n```\nbaz\n",
+    "html": "<p>foo</p>\n<pre><code>bar\n</code></pre>\n<p>baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 111,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1938,
+    "end_line": 1950,
+    "markdown": "foo\n---\n~~~\nbar\n~~~\n# baz\n",
+    "html": "<h2>foo</h2>\n<pre><code>bar\n</code></pre>\n<h1>baz</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 112,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1960,
+    "end_line": 1971,
+    "markdown": "```ruby\ndef foo(x)\n  return 3\nend\n```\n",
+    "html": "<pre><code class=\"language-ruby\">def foo(x)\n  return 3\nend\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 113,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1974,
+    "end_line": 1985,
+    "markdown": "~~~~    ruby startline=3 $%@#$\ndef foo(x)\n  return 3\nend\n~~~~~~~\n",
+    "html": "<pre><code class=\"language-ruby\">def foo(x)\n  return 3\nend\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 114,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1988,
+    "end_line": 1993,
+    "markdown": "````;\n````\n",
+    "html": "<pre><code class=\"language-;\"></code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 115,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 1998,
+    "end_line": 2004,
+    "markdown": "``` aa ```\nfoo\n",
+    "html": "<p><code>aa</code>\nfoo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 116,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 2009,
+    "end_line": 2016,
+    "markdown": "~~~ aa ``` ~~~\nfoo\n~~~\n",
+    "html": "<pre><code class=\"language-aa\">foo\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 117,
+    "section": "Fenced code blocks",
+    "extension": null,
+    "start_line": 2021,
+    "end_line": 2028,
+    "markdown": "```\n``` aaa\n```\n",
+    "html": "<pre><code>``` aaa\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 118,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2100,
+    "end_line": 2115,
+    "markdown": "<table><tr><td>\n<pre>\n**Hello**,\n\n_world_.\n</pre>\n</td></tr></table>\n",
+    "html": "<table><tr><td>\n<pre>\n**Hello**,\n<p><em>world</em>.\n</pre></p>\n</td></tr></table>\n",
+    "needs": []
+  },
+  {
+    "example": 119,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2129,
+    "end_line": 2148,
+    "markdown": "<table>\n  <tr>\n    <td>\n           hi\n    </td>\n  </tr>\n</table>\n\nokay.\n",
+    "html": "<table>\n  <tr>\n    <td>\n           hi\n    </td>\n  </tr>\n</table>\n<p>okay.</p>\n",
+    "needs": []
+  },
+  {
+    "example": 120,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2151,
+    "end_line": 2159,
+    "markdown": " <div>\n  *hello*\n         <foo><a>\n",
+    "html": " <div>\n  *hello*\n         <foo><a>\n",
+    "needs": []
+  },
+  {
+    "example": 121,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2164,
+    "end_line": 2170,
+    "markdown": "</div>\n*foo*\n",
+    "html": "</div>\n*foo*\n",
+    "needs": []
+  },
+  {
+    "example": 122,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2175,
+    "end_line": 2185,
+    "markdown": "<DIV CLASS=\"foo\">\n\n*Markdown*\n\n</DIV>\n",
+    "html": "<DIV CLASS=\"foo\">\n<p><em>Markdown</em></p>\n</DIV>\n",
+    "needs": []
+  },
+  {
+    "example": 123,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2191,
+    "end_line": 2199,
+    "markdown": "<div id=\"foo\"\n  class=\"bar\">\n</div>\n",
+    "html": "<div id=\"foo\"\n  class=\"bar\">\n</div>\n",
+    "needs": []
+  },
+  {
+    "example": 124,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2202,
+    "end_line": 2210,
+    "markdown": "<div id=\"foo\" class=\"bar\n  baz\">\n</div>\n",
+    "html": "<div id=\"foo\" class=\"bar\n  baz\">\n</div>\n",
+    "needs": []
+  },
+  {
+    "example": 125,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2214,
+    "end_line": 2223,
+    "markdown": "<div>\n*foo*\n\n*bar*\n",
+    "html": "<div>\n*foo*\n<p><em>bar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 126,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2230,
+    "end_line": 2236,
+    "markdown": "<div id=\"foo\"\n*hi*\n",
+    "html": "<div id=\"foo\"\n*hi*\n",
+    "needs": []
+  },
+  {
+    "example": 127,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2239,
+    "end_line": 2245,
+    "markdown": "<div class\nfoo\n",
+    "html": "<div class\nfoo\n",
+    "needs": []
+  },
+  {
+    "example": 128,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2251,
+    "end_line": 2257,
+    "markdown": "<div *???-&&&-<---\n*foo*\n",
+    "html": "<div *???-&&&-<---\n*foo*\n",
+    "needs": []
+  },
+  {
+    "example": 129,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2263,
+    "end_line": 2267,
+    "markdown": "<div><a href=\"bar\">*foo*</a></div>\n",
+    "html": "<div><a href=\"bar\">*foo*</a></div>\n",
+    "needs": []
+  },
+  {
+    "example": 130,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2270,
+    "end_line": 2278,
+    "markdown": "<table><tr><td>\nfoo\n</td></tr></table>\n",
+    "html": "<table><tr><td>\nfoo\n</td></tr></table>\n",
+    "needs": []
+  },
+  {
+    "example": 131,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2287,
+    "end_line": 2297,
+    "markdown": "<div></div>\n``` c\nint x = 33;\n```\n",
+    "html": "<div></div>\n``` c\nint x = 33;\n```\n",
+    "needs": []
+  },
+  {
+    "example": 132,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2304,
+    "end_line": 2312,
+    "markdown": "<a href=\"foo\">\n*bar*\n</a>\n",
+    "html": "<a href=\"foo\">\n*bar*\n</a>\n",
+    "needs": []
+  },
+  {
+    "example": 133,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2317,
+    "end_line": 2325,
+    "markdown": "<Warning>\n*bar*\n</Warning>\n",
+    "html": "<Warning>\n*bar*\n</Warning>\n",
+    "needs": []
+  },
+  {
+    "example": 134,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2328,
+    "end_line": 2336,
+    "markdown": "<i class=\"foo\">\n*bar*\n</i>\n",
+    "html": "<i class=\"foo\">\n*bar*\n</i>\n",
+    "needs": []
+  },
+  {
+    "example": 135,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2339,
+    "end_line": 2345,
+    "markdown": "</ins>\n*bar*\n",
+    "html": "</ins>\n*bar*\n",
+    "needs": []
+  },
+  {
+    "example": 136,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2354,
+    "end_line": 2362,
+    "markdown": "<del>\n*foo*\n</del>\n",
+    "html": "<del>\n*foo*\n</del>\n",
+    "needs": []
+  },
+  {
+    "example": 137,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2369,
+    "end_line": 2379,
+    "markdown": "<del>\n\n*foo*\n\n</del>\n",
+    "html": "<del>\n<p><em>foo</em></p>\n</del>\n",
+    "needs": []
+  },
+  {
+    "example": 138,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2387,
+    "end_line": 2391,
+    "markdown": "<del>*foo*</del>\n",
+    "html": "<p><del><em>foo</em></del></p>\n",
+    "needs": []
+  },
+  {
+    "example": 139,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2403,
+    "end_line": 2419,
+    "markdown": "<pre language=\"haskell\"><code>\nimport Text.HTML.TagSoup\n\nmain :: IO ()\nmain = print $ parseTags tags\n</code></pre>\nokay\n",
+    "html": "<pre language=\"haskell\"><code>\nimport Text.HTML.TagSoup\n\nmain :: IO ()\nmain = print $ parseTags tags\n</code></pre>\n<p>okay</p>\n",
+    "needs": []
+  },
+  {
+    "example": 140,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2424,
+    "end_line": 2438,
+    "markdown": "<script type=\"text/javascript\">\n// JavaScript example\n\ndocument.getElementById(\"demo\").innerHTML = \"Hello JavaScript!\";\n</script>\nokay\n",
+    "html": "<script type=\"text/javascript\">\n// JavaScript example\n\ndocument.getElementById(\"demo\").innerHTML = \"Hello JavaScript!\";\n</script>\n<p>okay</p>\n",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;script type=\"text/javascript\">\n// JavaScript example\n\ndocument.getElementById(\"demo\").innerHTML = \"Hello JavaScript!\";\n&lt;/script>\n<p>okay</p>\n"
+  },
+  {
+    "example": 141,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2443,
+    "end_line": 2459,
+    "markdown": "<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n</style>\nokay\n",
+    "html": "<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n</style>\n<p>okay</p>\n",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n&lt;/style>\n<p>okay</p>\n"
+  },
+  {
+    "example": 142,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2466,
+    "end_line": 2476,
+    "markdown": "<style\n  type=\"text/css\">\n\nfoo\n",
+    "html": "<style\n  type=\"text/css\">\n\nfoo\n",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;style\n  type=\"text/css\">\n\nfoo\n"
+  },
+  {
+    "example": 143,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2479,
+    "end_line": 2490,
+    "markdown": "> <div>\n> foo\n\nbar\n",
+    "html": "<blockquote>\n<div>\nfoo\n</blockquote>\n<p>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 144,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2493,
+    "end_line": 2503,
+    "markdown": "- <div>\n- foo\n",
+    "html": "<ul>\n<li>\n<div>\n</li>\n<li>foo</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 145,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2508,
+    "end_line": 2514,
+    "markdown": "<style>p{color:red;}</style>\n*foo*\n",
+    "html": "<style>p{color:red;}</style>\n<p><em>foo</em></p>\n",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;style>p{color:red;}&lt;/style>\n<p><em>foo</em></p>\n"
+  },
+  {
+    "example": 146,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2517,
+    "end_line": 2523,
+    "markdown": "<!-- foo -->*bar*\n*baz*\n",
+    "html": "<!-- foo -->*bar*\n<p><em>baz</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 147,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2529,
+    "end_line": 2537,
+    "markdown": "<script>\nfoo\n</script>1. *bar*\n",
+    "html": "<script>\nfoo\n</script>1. *bar*\n",
+    "needs": [
+      "tagfilter"
+    ],
+    "cmark_gfm": "&lt;script>\nfoo\n&lt;/script>1. *bar*\n"
+  },
+  {
+    "example": 148,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2542,
+    "end_line": 2554,
+    "markdown": "<!-- Foo\n\nbar\n   baz -->\nokay\n",
+    "html": "<!-- Foo\n\nbar\n   baz -->\n<p>okay</p>\n",
+    "needs": []
+  },
+  {
+    "example": 149,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2560,
+    "end_line": 2574,
+    "markdown": "<?php\n\n  echo '>';\n\n?>\nokay\n",
+    "html": "<?php\n\n  echo '>';\n\n?>\n<p>okay</p>\n",
+    "needs": []
+  },
+  {
+    "example": 150,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2579,
+    "end_line": 2583,
+    "markdown": "<!DOCTYPE html>\n",
+    "html": "<!DOCTYPE html>\n",
+    "needs": []
+  },
+  {
+    "example": 151,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2588,
+    "end_line": 2616,
+    "markdown": "<![CDATA[\nfunction matchwo(a,b)\n{\n  if (a < b && a < 0) then {\n    return 1;\n\n  } else {\n\n    return 0;\n  }\n}\n]]>\nokay\n",
+    "html": "<![CDATA[\nfunction matchwo(a,b)\n{\n  if (a < b && a < 0) then {\n    return 1;\n\n  } else {\n\n    return 0;\n  }\n}\n]]>\n<p>okay</p>\n",
+    "needs": []
+  },
+  {
+    "example": 152,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2621,
+    "end_line": 2629,
+    "markdown": "  <!-- foo -->\n\n    <!-- foo -->\n",
+    "html": "  <!-- foo -->\n<pre><code>&lt;!-- foo --&gt;\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 153,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2632,
+    "end_line": 2640,
+    "markdown": "  <div>\n\n    <div>\n",
+    "html": "  <div>\n<pre><code>&lt;div&gt;\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 154,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2646,
+    "end_line": 2656,
+    "markdown": "Foo\n<div>\nbar\n</div>\n",
+    "html": "<p>Foo</p>\n<div>\nbar\n</div>\n",
+    "needs": []
+  },
+  {
+    "example": 155,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2663,
+    "end_line": 2673,
+    "markdown": "<div>\nbar\n</div>\n*foo*\n",
+    "html": "<div>\nbar\n</div>\n*foo*\n",
+    "needs": []
+  },
+  {
+    "example": 156,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2678,
+    "end_line": 2686,
+    "markdown": "Foo\n<a href=\"bar\">\nbaz\n",
+    "html": "<p>Foo\n<a href=\"bar\">\nbaz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 157,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2719,
+    "end_line": 2729,
+    "markdown": "<div>\n\n*Emphasized* text.\n\n</div>\n",
+    "html": "<div>\n<p><em>Emphasized</em> text.</p>\n</div>\n",
+    "needs": []
+  },
+  {
+    "example": 158,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2732,
+    "end_line": 2740,
+    "markdown": "<div>\n*Emphasized* text.\n</div>\n",
+    "html": "<div>\n*Emphasized* text.\n</div>\n",
+    "needs": []
+  },
+  {
+    "example": 159,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2754,
+    "end_line": 2774,
+    "markdown": "<table>\n\n<tr>\n\n<td>\nHi\n</td>\n\n</tr>\n\n</table>\n",
+    "html": "<table>\n<tr>\n<td>\nHi\n</td>\n</tr>\n</table>\n",
+    "needs": []
+  },
+  {
+    "example": 160,
+    "section": "HTML blocks",
+    "extension": null,
+    "start_line": 2781,
+    "end_line": 2802,
+    "markdown": "<table>\n\n  <tr>\n\n    <td>\n      Hi\n    </td>\n\n  </tr>\n\n</table>\n",
+    "html": "<table>\n  <tr>\n<pre><code>&lt;td&gt;\n  Hi\n&lt;/td&gt;\n</code></pre>\n  </tr>\n</table>\n",
+    "needs": []
+  },
+  {
+    "example": 161,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2829,
+    "end_line": 2835,
+    "markdown": "[foo]: /url \"title\"\n\n[foo]\n",
+    "html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 162,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2838,
+    "end_line": 2846,
+    "markdown": "   [foo]: \n      /url  \n           'the title'  \n\n[foo]\n",
+    "html": "<p><a href=\"/url\" title=\"the title\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 163,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2849,
+    "end_line": 2855,
+    "markdown": "[Foo*bar\\]]:my_(url) 'title (with parens)'\n\n[Foo*bar\\]]\n",
+    "html": "<p><a href=\"my_(url)\" title=\"title (with parens)\">Foo*bar]</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 164,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2858,
+    "end_line": 2866,
+    "markdown": "[Foo bar]:\n<my url>\n'title'\n\n[Foo bar]\n",
+    "html": "<p><a href=\"my%20url\" title=\"title\">Foo bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 165,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2871,
+    "end_line": 2885,
+    "markdown": "[foo]: /url '\ntitle\nline1\nline2\n'\n\n[foo]\n",
+    "html": "<p><a href=\"/url\" title=\"\ntitle\nline1\nline2\n\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 166,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2890,
+    "end_line": 2900,
+    "markdown": "[foo]: /url 'title\n\nwith blank line'\n\n[foo]\n",
+    "html": "<p>[foo]: /url 'title</p>\n<p>with blank line'</p>\n<p>[foo]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 167,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2905,
+    "end_line": 2912,
+    "markdown": "[foo]:\n/url\n\n[foo]\n",
+    "html": "<p><a href=\"/url\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 168,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2917,
+    "end_line": 2924,
+    "markdown": "[foo]:\n\n[foo]\n",
+    "html": "<p>[foo]:</p>\n<p>[foo]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 169,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2929,
+    "end_line": 2935,
+    "markdown": "[foo]: <>\n\n[foo]\n",
+    "html": "<p><a href=\"\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 170,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2940,
+    "end_line": 2947,
+    "markdown": "[foo]: <bar>(baz)\n\n[foo]\n",
+    "html": "<p>[foo]: <bar>(baz)</p>\n<p>[foo]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 171,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2953,
+    "end_line": 2959,
+    "markdown": "[foo]: /url\\bar\\*baz \"foo\\\"bar\\baz\"\n\n[foo]\n",
+    "html": "<p><a href=\"/url%5Cbar*baz\" title=\"foo&quot;bar\\baz\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 172,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2964,
+    "end_line": 2970,
+    "markdown": "[foo]\n\n[foo]: url\n",
+    "html": "<p><a href=\"url\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 173,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2976,
+    "end_line": 2983,
+    "markdown": "[foo]\n\n[foo]: first\n[foo]: second\n",
+    "html": "<p><a href=\"first\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 174,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2989,
+    "end_line": 2995,
+    "markdown": "[FOO]: /url\n\n[Foo]\n",
+    "html": "<p><a href=\"/url\">Foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 175,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 2998,
+    "end_line": 3004,
+    "markdown": "[ΑΓΩ]: /φου\n\n[αγω]\n",
+    "html": "<p><a href=\"/%CF%86%CE%BF%CF%85\">αγω</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 176,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3010,
+    "end_line": 3013,
+    "markdown": "[foo]: /url\n",
+    "html": "",
+    "needs": []
+  },
+  {
+    "example": 177,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3018,
+    "end_line": 3025,
+    "markdown": "[\nfoo\n]: /url\nbar\n",
+    "html": "<p>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 178,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3031,
+    "end_line": 3035,
+    "markdown": "[foo]: /url \"title\" ok\n",
+    "html": "<p>[foo]: /url &quot;title&quot; ok</p>\n",
+    "needs": []
+  },
+  {
+    "example": 179,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3040,
+    "end_line": 3045,
+    "markdown": "[foo]: /url\n\"title\" ok\n",
+    "html": "<p>&quot;title&quot; ok</p>\n",
+    "needs": []
+  },
+  {
+    "example": 180,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3051,
+    "end_line": 3059,
+    "markdown": "    [foo]: /url \"title\"\n\n[foo]\n",
+    "html": "<pre><code>[foo]: /url &quot;title&quot;\n</code></pre>\n<p>[foo]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 181,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3065,
+    "end_line": 3075,
+    "markdown": "```\n[foo]: /url\n```\n\n[foo]\n",
+    "html": "<pre><code>[foo]: /url\n</code></pre>\n<p>[foo]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 182,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3080,
+    "end_line": 3089,
+    "markdown": "Foo\n[bar]: /baz\n\n[bar]\n",
+    "html": "<p>Foo\n[bar]: /baz</p>\n<p>[bar]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 183,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3095,
+    "end_line": 3104,
+    "markdown": "# [Foo]\n[foo]: /url\n> bar\n",
+    "html": "<h1><a href=\"/url\">Foo</a></h1>\n<blockquote>\n<p>bar</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 184,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3106,
+    "end_line": 3114,
+    "markdown": "[foo]: /url\nbar\n===\n[foo]\n",
+    "html": "<h1>bar</h1>\n<p><a href=\"/url\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 185,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3116,
+    "end_line": 3123,
+    "markdown": "[foo]: /url\n===\n[foo]\n",
+    "html": "<p>===\n<a href=\"/url\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 186,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3129,
+    "end_line": 3142,
+    "markdown": "[foo]: /foo-url \"foo\"\n[bar]: /bar-url\n  \"bar\"\n[baz]: /baz-url\n\n[foo],\n[bar],\n[baz]\n",
+    "html": "<p><a href=\"/foo-url\" title=\"foo\">foo</a>,\n<a href=\"/bar-url\" title=\"bar\">bar</a>,\n<a href=\"/baz-url\">baz</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 187,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3150,
+    "end_line": 3158,
+    "markdown": "[foo]\n\n> [foo]: /url\n",
+    "html": "<p><a href=\"/url\">foo</a></p>\n<blockquote>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 188,
+    "section": "Link reference definitions",
+    "extension": null,
+    "start_line": 3167,
+    "end_line": 3170,
+    "markdown": "[foo]: /url\n",
+    "html": "",
+    "needs": []
+  },
+  {
+    "example": 189,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3184,
+    "end_line": 3191,
+    "markdown": "aaa\n\nbbb\n",
+    "html": "<p>aaa</p>\n<p>bbb</p>\n",
+    "needs": []
+  },
+  {
+    "example": 190,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3196,
+    "end_line": 3207,
+    "markdown": "aaa\nbbb\n\nccc\nddd\n",
+    "html": "<p>aaa\nbbb</p>\n<p>ccc\nddd</p>\n",
+    "needs": []
+  },
+  {
+    "example": 191,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3212,
+    "end_line": 3220,
+    "markdown": "aaa\n\n\nbbb\n",
+    "html": "<p>aaa</p>\n<p>bbb</p>\n",
+    "needs": []
+  },
+  {
+    "example": 192,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3225,
+    "end_line": 3231,
+    "markdown": "  aaa\n bbb\n",
+    "html": "<p>aaa\nbbb</p>\n",
+    "needs": []
+  },
+  {
+    "example": 193,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3237,
+    "end_line": 3245,
+    "markdown": "aaa\n             bbb\n                                       ccc\n",
+    "html": "<p>aaa\nbbb\nccc</p>\n",
+    "needs": []
+  },
+  {
+    "example": 194,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3251,
+    "end_line": 3257,
+    "markdown": "   aaa\nbbb\n",
+    "html": "<p>aaa\nbbb</p>\n",
+    "needs": []
+  },
+  {
+    "example": 195,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3260,
+    "end_line": 3267,
+    "markdown": "    aaa\nbbb\n",
+    "html": "<pre><code>aaa\n</code></pre>\n<p>bbb</p>\n",
+    "needs": []
+  },
+  {
+    "example": 196,
+    "section": "Paragraphs",
+    "extension": null,
+    "start_line": 3274,
+    "end_line": 3280,
+    "markdown": "aaa     \nbbb     \n",
+    "html": "<p>aaa<br />\nbbb</p>\n",
+    "needs": []
+  },
+  {
+    "example": 197,
+    "section": "Blank lines",
+    "extension": null,
+    "start_line": 3291,
+    "end_line": 3303,
+    "markdown": "  \n\naaa\n  \n\n# aaa\n\n  \n",
+    "html": "<p>aaa</p>\n<h1>aaa</h1>\n",
+    "needs": []
+  },
+  {
+    "example": 198,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3326,
+    "end_line": 3345,
+    "markdown": "| foo | bar |\n| --- | --- |\n| baz | bim |\n",
+    "html": "<table>\n<thead>\n<tr>\n<th>foo</th>\n<th>bar</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>baz</td>\n<td>bim</td>\n</tr>\n</tbody>\n</table>\n",
+    "needs": [
+      "table"
+    ]
+  },
+  {
+    "example": 199,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3350,
+    "end_line": 3369,
+    "markdown": "| abc | defghi |\n:-: | -----------:\nbar | baz\n",
+    "html": "<table>\n<thead>\n<tr>\n<th align=\"center\">abc</th>\n<th align=\"right\">defghi</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td align=\"center\">bar</td>\n<td align=\"right\">baz</td>\n</tr>\n</tbody>\n</table>\n",
+    "needs": [
+      "table"
+    ]
+  },
+  {
+    "example": 200,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3374,
+    "end_line": 3395,
+    "markdown": "| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n",
+    "html": "<table>\n<thead>\n<tr>\n<th>f|oo</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>b <code>|</code> az</td>\n</tr>\n<tr>\n<td>b <strong>|</strong> im</td>\n</tr>\n</tbody>\n</table>\n",
+    "needs": [
+      "table"
+    ]
+  },
+  {
+    "example": 201,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3400,
+    "end_line": 3423,
+    "markdown": "| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n",
+    "html": "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>bar</td>\n<td>baz</td>\n</tr>\n</tbody>\n</table>\n<blockquote>\n<p>bar</p>\n</blockquote>\n",
+    "needs": [
+      "table"
+    ]
+  },
+  {
+    "example": 202,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3425,
+    "end_line": 3452,
+    "markdown": "| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n",
+    "html": "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>bar</td>\n<td>baz</td>\n</tr>\n<tr>\n<td>bar</td>\n<td></td>\n</tr>\n</tbody>\n</table>\n<p>bar</p>\n",
+    "needs": [
+      "table"
+    ]
+  },
+  {
+    "example": 203,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3457,
+    "end_line": 3465,
+    "markdown": "| abc | def |\n| --- |\n| bar |\n",
+    "html": "<p>| abc | def |\n| --- |\n| bar |</p>\n",
+    "needs": []
+  },
+  {
+    "example": 204,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3471,
+    "end_line": 3495,
+    "markdown": "| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n",
+    "html": "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>bar</td>\n<td></td>\n</tr>\n<tr>\n<td>bar</td>\n<td>baz</td>\n</tr>\n</tbody>\n</table>\n",
+    "needs": [
+      "table"
+    ]
+  },
+  {
+    "example": 205,
+    "section": "Tables (extension)",
+    "extension": "table",
+    "start_line": 3499,
+    "end_line": 3511,
+    "markdown": "| abc | def |\n| --- | --- |\n",
+    "html": "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n</table>\n",
+    "needs": [
+      "table"
+    ]
+  },
+  {
+    "example": 206,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3565,
+    "end_line": 3575,
+    "markdown": "> # Foo\n> bar\n> baz\n",
+    "html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 207,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3580,
+    "end_line": 3590,
+    "markdown": "># Foo\n>bar\n> baz\n",
+    "html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 208,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3595,
+    "end_line": 3605,
+    "markdown": "   > # Foo\n   > bar\n > baz\n",
+    "html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 209,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3610,
+    "end_line": 3619,
+    "markdown": "    > # Foo\n    > bar\n    > baz\n",
+    "html": "<pre><code>&gt; # Foo\n&gt; bar\n&gt; baz\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 210,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3625,
+    "end_line": 3635,
+    "markdown": "> # Foo\n> bar\nbaz\n",
+    "html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 211,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3641,
+    "end_line": 3651,
+    "markdown": "> bar\nbaz\n> foo\n",
+    "html": "<blockquote>\n<p>bar\nbaz\nfoo</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 212,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3665,
+    "end_line": 3673,
+    "markdown": "> foo\n---\n",
+    "html": "<blockquote>\n<p>foo</p>\n</blockquote>\n<hr />\n",
+    "needs": []
+  },
+  {
+    "example": 213,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3685,
+    "end_line": 3697,
+    "markdown": "> - foo\n- bar\n",
+    "html": "<blockquote>\n<ul>\n<li>foo</li>\n</ul>\n</blockquote>\n<ul>\n<li>bar</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 214,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3703,
+    "end_line": 3713,
+    "markdown": ">     foo\n    bar\n",
+    "html": "<blockquote>\n<pre><code>foo\n</code></pre>\n</blockquote>\n<pre><code>bar\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 215,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3716,
+    "end_line": 3726,
+    "markdown": "> ```\nfoo\n```\n",
+    "html": "<blockquote>\n<pre><code></code></pre>\n</blockquote>\n<p>foo</p>\n<pre><code></code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 216,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3732,
+    "end_line": 3740,
+    "markdown": "> foo\n    - bar\n",
+    "html": "<blockquote>\n<p>foo\n- bar</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 217,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3756,
+    "end_line": 3761,
+    "markdown": ">\n",
+    "html": "<blockquote>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 218,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3764,
+    "end_line": 3771,
+    "markdown": ">\n>  \n> \n",
+    "html": "<blockquote>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 219,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3776,
+    "end_line": 3784,
+    "markdown": ">\n> foo\n>  \n",
+    "html": "<blockquote>\n<p>foo</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 220,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3789,
+    "end_line": 3800,
+    "markdown": "> foo\n\n> bar\n",
+    "html": "<blockquote>\n<p>foo</p>\n</blockquote>\n<blockquote>\n<p>bar</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 221,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3811,
+    "end_line": 3819,
+    "markdown": "> foo\n> bar\n",
+    "html": "<blockquote>\n<p>foo\nbar</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 222,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3824,
+    "end_line": 3833,
+    "markdown": "> foo\n>\n> bar\n",
+    "html": "<blockquote>\n<p>foo</p>\n<p>bar</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 223,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3838,
+    "end_line": 3846,
+    "markdown": "foo\n> bar\n",
+    "html": "<p>foo</p>\n<blockquote>\n<p>bar</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 224,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3852,
+    "end_line": 3864,
+    "markdown": "> aaa\n***\n> bbb\n",
+    "html": "<blockquote>\n<p>aaa</p>\n</blockquote>\n<hr />\n<blockquote>\n<p>bbb</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 225,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3870,
+    "end_line": 3878,
+    "markdown": "> bar\nbaz\n",
+    "html": "<blockquote>\n<p>bar\nbaz</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 226,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3881,
+    "end_line": 3890,
+    "markdown": "> bar\n\nbaz\n",
+    "html": "<blockquote>\n<p>bar</p>\n</blockquote>\n<p>baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 227,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3893,
+    "end_line": 3902,
+    "markdown": "> bar\n>\nbaz\n",
+    "html": "<blockquote>\n<p>bar</p>\n</blockquote>\n<p>baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 228,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3909,
+    "end_line": 3921,
+    "markdown": "> > > foo\nbar\n",
+    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<p>foo\nbar</p>\n</blockquote>\n</blockquote>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 229,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3924,
+    "end_line": 3938,
+    "markdown": ">>> foo\n> bar\n>>baz\n",
+    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<p>foo\nbar\nbaz</p>\n</blockquote>\n</blockquote>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 230,
+    "section": "Block quotes",
+    "extension": null,
+    "start_line": 3946,
+    "end_line": 3958,
+    "markdown": ">     code\n\n>    not code\n",
+    "html": "<blockquote>\n<pre><code>code\n</code></pre>\n</blockquote>\n<blockquote>\n<p>not code</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 231,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4000,
+    "end_line": 4015,
+    "markdown": "A paragraph\nwith two lines.\n\n    indented code\n\n> A block quote.\n",
+    "html": "<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 232,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4022,
+    "end_line": 4041,
+    "markdown": "1.  A paragraph\n    with two lines.\n\n        indented code\n\n    > A block quote.\n",
+    "html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 233,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4055,
+    "end_line": 4064,
+    "markdown": "- one\n\n two\n",
+    "html": "<ul>\n<li>one</li>\n</ul>\n<p>two</p>\n",
+    "needs": []
+  },
+  {
+    "example": 234,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4067,
+    "end_line": 4078,
+    "markdown": "- one\n\n  two\n",
+    "html": "<ul>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 235,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4081,
+    "end_line": 4091,
+    "markdown": " -    one\n\n     two\n",
+    "html": "<ul>\n<li>one</li>\n</ul>\n<pre><code> two\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 236,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4094,
+    "end_line": 4105,
+    "markdown": " -    one\n\n      two\n",
+    "html": "<ul>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 237,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4116,
+    "end_line": 4131,
+    "markdown": "   > > 1.  one\n>>\n>>     two\n",
+    "html": "<blockquote>\n<blockquote>\n<ol>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ol>\n</blockquote>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 238,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4143,
+    "end_line": 4156,
+    "markdown": ">>- one\n>>\n  >  > two\n",
+    "html": "<blockquote>\n<blockquote>\n<ul>\n<li>one</li>\n</ul>\n<p>two</p>\n</blockquote>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 239,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4162,
+    "end_line": 4169,
+    "markdown": "-one\n\n2.two\n",
+    "html": "<p>-one</p>\n<p>2.two</p>\n",
+    "needs": []
+  },
+  {
+    "example": 240,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4175,
+    "end_line": 4187,
+    "markdown": "- foo\n\n\n  bar\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 241,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4192,
+    "end_line": 4214,
+    "markdown": "1.  foo\n\n    ```\n    bar\n    ```\n\n    baz\n\n    > bam\n",
+    "html": "<ol>\n<li>\n<p>foo</p>\n<pre><code>bar\n</code></pre>\n<p>baz</p>\n<blockquote>\n<p>bam</p>\n</blockquote>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 242,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4220,
+    "end_line": 4238,
+    "markdown": "- Foo\n\n      bar\n\n\n      baz\n",
+    "html": "<ul>\n<li>\n<p>Foo</p>\n<pre><code>bar\n\n\nbaz\n</code></pre>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 243,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4242,
+    "end_line": 4248,
+    "markdown": "123456789. ok\n",
+    "html": "<ol start=\"123456789\">\n<li>ok</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 244,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4251,
+    "end_line": 4255,
+    "markdown": "1234567890. not ok\n",
+    "html": "<p>1234567890. not ok</p>\n",
+    "needs": []
+  },
+  {
+    "example": 245,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4260,
+    "end_line": 4266,
+    "markdown": "0. ok\n",
+    "html": "<ol start=\"0\">\n<li>ok</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 246,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4269,
+    "end_line": 4275,
+    "markdown": "003. ok\n",
+    "html": "<ol start=\"3\">\n<li>ok</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 247,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4280,
+    "end_line": 4284,
+    "markdown": "-1. not ok\n",
+    "html": "<p>-1. not ok</p>\n",
+    "needs": []
+  },
+  {
+    "example": 248,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4303,
+    "end_line": 4315,
+    "markdown": "- foo\n\n      bar\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<pre><code>bar\n</code></pre>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 249,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4320,
+    "end_line": 4332,
+    "markdown": "  10.  foo\n\n           bar\n",
+    "html": "<ol start=\"10\">\n<li>\n<p>foo</p>\n<pre><code>bar\n</code></pre>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 250,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4339,
+    "end_line": 4351,
+    "markdown": "    indented code\n\nparagraph\n\n    more code\n",
+    "html": "<pre><code>indented code\n</code></pre>\n<p>paragraph</p>\n<pre><code>more code\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 251,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4354,
+    "end_line": 4370,
+    "markdown": "1.     indented code\n\n   paragraph\n\n       more code\n",
+    "html": "<ol>\n<li>\n<pre><code>indented code\n</code></pre>\n<p>paragraph</p>\n<pre><code>more code\n</code></pre>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 252,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4376,
+    "end_line": 4392,
+    "markdown": "1.      indented code\n\n   paragraph\n\n       more code\n",
+    "html": "<ol>\n<li>\n<pre><code> indented code\n</code></pre>\n<p>paragraph</p>\n<pre><code>more code\n</code></pre>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 253,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4403,
+    "end_line": 4410,
+    "markdown": "   foo\n\nbar\n",
+    "html": "<p>foo</p>\n<p>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 254,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4413,
+    "end_line": 4422,
+    "markdown": "-    foo\n\n  bar\n",
+    "html": "<ul>\n<li>foo</li>\n</ul>\n<p>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 255,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4430,
+    "end_line": 4441,
+    "markdown": "-  foo\n\n   bar\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 256,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4458,
+    "end_line": 4479,
+    "markdown": "-\n  foo\n-\n  ```\n  bar\n  ```\n-\n      baz\n",
+    "html": "<ul>\n<li>foo</li>\n<li>\n<pre><code>bar\n</code></pre>\n</li>\n<li>\n<pre><code>baz\n</code></pre>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 257,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4484,
+    "end_line": 4491,
+    "markdown": "-   \n  foo\n",
+    "html": "<ul>\n<li>foo</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 258,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4498,
+    "end_line": 4507,
+    "markdown": "-\n\n  foo\n",
+    "html": "<ul>\n<li></li>\n</ul>\n<p>foo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 259,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4512,
+    "end_line": 4522,
+    "markdown": "- foo\n-\n- bar\n",
+    "html": "<ul>\n<li>foo</li>\n<li></li>\n<li>bar</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 260,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4527,
+    "end_line": 4537,
+    "markdown": "- foo\n-   \n- bar\n",
+    "html": "<ul>\n<li>foo</li>\n<li></li>\n<li>bar</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 261,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4542,
+    "end_line": 4552,
+    "markdown": "1. foo\n2.\n3. bar\n",
+    "html": "<ol>\n<li>foo</li>\n<li></li>\n<li>bar</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 262,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4557,
+    "end_line": 4563,
+    "markdown": "*\n",
+    "html": "<ul>\n<li></li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 263,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4567,
+    "end_line": 4578,
+    "markdown": "foo\n*\n\nfoo\n1.\n",
+    "html": "<p>foo\n*</p>\n<p>foo\n1.</p>\n",
+    "needs": []
+  },
+  {
+    "example": 264,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4589,
+    "end_line": 4608,
+    "markdown": " 1.  A paragraph\n     with two lines.\n\n         indented code\n\n     > A block quote.\n",
+    "html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 265,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4613,
+    "end_line": 4632,
+    "markdown": "  1.  A paragraph\n      with two lines.\n\n          indented code\n\n      > A block quote.\n",
+    "html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 266,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4637,
+    "end_line": 4656,
+    "markdown": "   1.  A paragraph\n       with two lines.\n\n           indented code\n\n       > A block quote.\n",
+    "html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 267,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4661,
+    "end_line": 4676,
+    "markdown": "    1.  A paragraph\n        with two lines.\n\n            indented code\n\n        > A block quote.\n",
+    "html": "<pre><code>1.  A paragraph\n    with two lines.\n\n        indented code\n\n    &gt; A block quote.\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 268,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4691,
+    "end_line": 4710,
+    "markdown": "  1.  A paragraph\nwith two lines.\n\n          indented code\n\n      > A block quote.\n",
+    "html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 269,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4715,
+    "end_line": 4723,
+    "markdown": "  1.  A paragraph\n    with two lines.\n",
+    "html": "<ol>\n<li>A paragraph\nwith two lines.</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 270,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4728,
+    "end_line": 4742,
+    "markdown": "> 1. > Blockquote\ncontinued here.\n",
+    "html": "<blockquote>\n<ol>\n<li>\n<blockquote>\n<p>Blockquote\ncontinued here.</p>\n</blockquote>\n</li>\n</ol>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 271,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4745,
+    "end_line": 4759,
+    "markdown": "> 1. > Blockquote\n> continued here.\n",
+    "html": "<blockquote>\n<ol>\n<li>\n<blockquote>\n<p>Blockquote\ncontinued here.</p>\n</blockquote>\n</li>\n</ol>\n</blockquote>\n",
+    "needs": []
+  },
+  {
+    "example": 272,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4773,
+    "end_line": 4794,
+    "markdown": "- foo\n  - bar\n    - baz\n      - boo\n",
+    "html": "<ul>\n<li>foo\n<ul>\n<li>bar\n<ul>\n<li>baz\n<ul>\n<li>boo</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 273,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4799,
+    "end_line": 4811,
+    "markdown": "- foo\n - bar\n  - baz\n   - boo\n",
+    "html": "<ul>\n<li>foo</li>\n<li>bar</li>\n<li>baz</li>\n<li>boo</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 274,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4816,
+    "end_line": 4827,
+    "markdown": "10) foo\n    - bar\n",
+    "html": "<ol start=\"10\">\n<li>foo\n<ul>\n<li>bar</li>\n</ul>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 275,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4832,
+    "end_line": 4842,
+    "markdown": "10) foo\n   - bar\n",
+    "html": "<ol start=\"10\">\n<li>foo</li>\n</ol>\n<ul>\n<li>bar</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 276,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4847,
+    "end_line": 4857,
+    "markdown": "- - foo\n",
+    "html": "<ul>\n<li>\n<ul>\n<li>foo</li>\n</ul>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 277,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4860,
+    "end_line": 4874,
+    "markdown": "1. - 2. foo\n",
+    "html": "<ol>\n<li>\n<ul>\n<li>\n<ol start=\"2\">\n<li>foo</li>\n</ol>\n</li>\n</ul>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 278,
+    "section": "List items",
+    "extension": null,
+    "start_line": 4879,
+    "end_line": 4893,
+    "markdown": "- # Foo\n- Bar\n  ---\n  baz\n",
+    "html": "<ul>\n<li>\n<h1>Foo</h1>\n</li>\n<li>\n<h2>Bar</h2>\nbaz</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 279,
+    "section": "Task list items (extension)",
+    "extension": "tasklist",
+    "disabled": true,
+    "start_line": 5108,
+    "end_line": 5116,
+    "markdown": "- [ ] foo\n- [x] bar\n",
+    "html": "<ul>\n<li><input disabled=\"\" type=\"checkbox\"> foo</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> bar</li>\n</ul>\n",
+    "needs": [
+      "tasklist"
+    ],
+    "cmark_gfm": "<ul>\n<li><input type=\"checkbox\" disabled=\"\" /> foo</li>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> bar</li>\n</ul>\n"
+  },
+  {
+    "example": 280,
+    "section": "Task list items (extension)",
+    "extension": "tasklist",
+    "disabled": true,
+    "start_line": 5120,
+    "end_line": 5135,
+    "markdown": "- [x] foo\n  - [ ] bar\n  - [x] baz\n- [ ] bim\n",
+    "html": "<ul>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> foo\n<ul>\n<li><input disabled=\"\" type=\"checkbox\"> bar</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> baz</li>\n</ul>\n</li>\n<li><input disabled=\"\" type=\"checkbox\"> bim</li>\n</ul>\n",
+    "needs": [
+      "tasklist"
+    ],
+    "cmark_gfm": "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> foo\n<ul>\n<li><input type=\"checkbox\" disabled=\"\" /> bar</li>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> baz</li>\n</ul>\n</li>\n<li><input type=\"checkbox\" disabled=\"\" /> bim</li>\n</ul>\n"
+  },
+  {
+    "example": 281,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5172,
+    "end_line": 5184,
+    "markdown": "- foo\n- bar\n+ baz\n",
+    "html": "<ul>\n<li>foo</li>\n<li>bar</li>\n</ul>\n<ul>\n<li>baz</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 282,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5187,
+    "end_line": 5199,
+    "markdown": "1. foo\n2. bar\n3) baz\n",
+    "html": "<ol>\n<li>foo</li>\n<li>bar</li>\n</ol>\n<ol start=\"3\">\n<li>baz</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 283,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5206,
+    "end_line": 5216,
+    "markdown": "Foo\n- bar\n- baz\n",
+    "html": "<p>Foo</p>\n<ul>\n<li>bar</li>\n<li>baz</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 284,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5283,
+    "end_line": 5289,
+    "markdown": "The number of windows in my house is\n14.  The number of doors is 6.\n",
+    "html": "<p>The number of windows in my house is\n14.  The number of doors is 6.</p>\n",
+    "needs": []
+  },
+  {
+    "example": 285,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5293,
+    "end_line": 5301,
+    "markdown": "The number of windows in my house is\n1.  The number of doors is 6.\n",
+    "html": "<p>The number of windows in my house is</p>\n<ol>\n<li>The number of doors is 6.</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 286,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5307,
+    "end_line": 5326,
+    "markdown": "- foo\n\n- bar\n\n\n- baz\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n</li>\n<li>\n<p>bar</p>\n</li>\n<li>\n<p>baz</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 287,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5328,
+    "end_line": 5350,
+    "markdown": "- foo\n  - bar\n    - baz\n\n\n      bim\n",
+    "html": "<ul>\n<li>foo\n<ul>\n<li>bar\n<ul>\n<li>\n<p>baz</p>\n<p>bim</p>\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 288,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5358,
+    "end_line": 5376,
+    "markdown": "- foo\n- bar\n\n<!-- -->\n\n- baz\n- bim\n",
+    "html": "<ul>\n<li>foo</li>\n<li>bar</li>\n</ul>\n<!-- -->\n<ul>\n<li>baz</li>\n<li>bim</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 289,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5379,
+    "end_line": 5402,
+    "markdown": "-   foo\n\n    notcode\n\n-   foo\n\n<!-- -->\n\n    code\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<p>notcode</p>\n</li>\n<li>\n<p>foo</p>\n</li>\n</ul>\n<!-- -->\n<pre><code>code\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 290,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5410,
+    "end_line": 5428,
+    "markdown": "- a\n - b\n  - c\n   - d\n  - e\n - f\n- g\n",
+    "html": "<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n<li>d</li>\n<li>e</li>\n<li>f</li>\n<li>g</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 291,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5431,
+    "end_line": 5449,
+    "markdown": "1. a\n\n  2. b\n\n   3. c\n",
+    "html": "<ol>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 292,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5455,
+    "end_line": 5469,
+    "markdown": "- a\n - b\n  - c\n   - d\n    - e\n",
+    "html": "<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n<li>d\n- e</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 293,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5475,
+    "end_line": 5492,
+    "markdown": "1. a\n\n  2. b\n\n    3. c\n",
+    "html": "<ol>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ol>\n<pre><code>3. c\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 294,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5498,
+    "end_line": 5515,
+    "markdown": "- a\n- b\n\n- c\n",
+    "html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 295,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5520,
+    "end_line": 5535,
+    "markdown": "* a\n*\n\n* c\n",
+    "html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li></li>\n<li>\n<p>c</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 296,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5542,
+    "end_line": 5561,
+    "markdown": "- a\n- b\n\n  c\n- d\n",
+    "html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n<p>c</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 297,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5564,
+    "end_line": 5582,
+    "markdown": "- a\n- b\n\n  [ref]: /url\n- d\n",
+    "html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 298,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5587,
+    "end_line": 5606,
+    "markdown": "- a\n- ```\n  b\n\n\n  ```\n- c\n",
+    "html": "<ul>\n<li>a</li>\n<li>\n<pre><code>b\n\n\n</code></pre>\n</li>\n<li>c</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 299,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5613,
+    "end_line": 5631,
+    "markdown": "- a\n  - b\n\n    c\n- d\n",
+    "html": "<ul>\n<li>a\n<ul>\n<li>\n<p>b</p>\n<p>c</p>\n</li>\n</ul>\n</li>\n<li>d</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 300,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5637,
+    "end_line": 5651,
+    "markdown": "* a\n  > b\n  >\n* c\n",
+    "html": "<ul>\n<li>a\n<blockquote>\n<p>b</p>\n</blockquote>\n</li>\n<li>c</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 301,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5657,
+    "end_line": 5675,
+    "markdown": "- a\n  > b\n  ```\n  c\n  ```\n- d\n",
+    "html": "<ul>\n<li>a\n<blockquote>\n<p>b</p>\n</blockquote>\n<pre><code>c\n</code></pre>\n</li>\n<li>d</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 302,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5680,
+    "end_line": 5686,
+    "markdown": "- a\n",
+    "html": "<ul>\n<li>a</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 303,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5689,
+    "end_line": 5700,
+    "markdown": "- a\n  - b\n",
+    "html": "<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 304,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5706,
+    "end_line": 5720,
+    "markdown": "1. ```\n   foo\n   ```\n\n   bar\n",
+    "html": "<ol>\n<li>\n<pre><code>foo\n</code></pre>\n<p>bar</p>\n</li>\n</ol>\n",
+    "needs": []
+  },
+  {
+    "example": 305,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5725,
+    "end_line": 5740,
+    "markdown": "* foo\n  * bar\n\n  baz\n",
+    "html": "<ul>\n<li>\n<p>foo</p>\n<ul>\n<li>bar</li>\n</ul>\n<p>baz</p>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 306,
+    "section": "Lists",
+    "extension": null,
+    "start_line": 5743,
+    "end_line": 5768,
+    "markdown": "- a\n  - b\n  - c\n\n- d\n  - e\n  - f\n",
+    "html": "<ul>\n<li>\n<p>a</p>\n<ul>\n<li>b</li>\n<li>c</li>\n</ul>\n</li>\n<li>\n<p>d</p>\n<ul>\n<li>e</li>\n<li>f</li>\n</ul>\n</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 307,
+    "section": "Inlines",
+    "extension": null,
+    "start_line": 5777,
+    "end_line": 5781,
+    "markdown": "`hi`lo`\n",
+    "html": "<p><code>hi</code>lo`</p>\n",
+    "needs": []
+  },
+  {
+    "example": 308,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5791,
+    "end_line": 5795,
+    "markdown": "\\!\\\"\\#\\$\\%\\&\\'\\(\\)\\*\\+\\,\\-\\.\\/\\:\\;\\<\\=\\>\\?\\@\\[\\\\\\]\\^\\_\\`\\{\\|\\}\\~\n",
+    "html": "<p>!&quot;#$%&amp;'()*+,-./:;&lt;=&gt;?@[\\]^_`{|}~</p>\n",
+    "needs": []
+  },
+  {
+    "example": 309,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5801,
+    "end_line": 5805,
+    "markdown": "\\\t\\A\\a\\ \\3\\φ\\«\n",
+    "html": "<p>\\\t\\A\\a\\ \\3\\φ\\«</p>\n",
+    "needs": []
+  },
+  {
+    "example": 310,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5811,
+    "end_line": 5831,
+    "markdown": "\\*not emphasized*\n\\<br/> not a tag\n\\[not a link](/foo)\n\\`not code`\n1\\. not a list\n\\* not a list\n\\# not a heading\n\\[foo]: /url \"not a reference\"\n\\&ouml; not a character entity\n",
+    "html": "<p>*not emphasized*\n&lt;br/&gt; not a tag\n[not a link](/foo)\n`not code`\n1. not a list\n* not a list\n# not a heading\n[foo]: /url &quot;not a reference&quot;\n&amp;ouml; not a character entity</p>\n",
+    "needs": []
+  },
+  {
+    "example": 311,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5836,
+    "end_line": 5840,
+    "markdown": "\\\\*emphasis*\n",
+    "html": "<p>\\<em>emphasis</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 312,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5845,
+    "end_line": 5851,
+    "markdown": "foo\\\nbar\n",
+    "html": "<p>foo<br />\nbar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 313,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5857,
+    "end_line": 5861,
+    "markdown": "`` \\[\\` ``\n",
+    "html": "<p><code>\\[\\`</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 314,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5864,
+    "end_line": 5869,
+    "markdown": "    \\[\\]\n",
+    "html": "<pre><code>\\[\\]\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 315,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5872,
+    "end_line": 5879,
+    "markdown": "~~~\n\\[\\]\n~~~\n",
+    "html": "<pre><code>\\[\\]\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 316,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5882,
+    "end_line": 5886,
+    "markdown": "<http://example.com?find=\\*>\n",
+    "html": "<p><a href=\"http://example.com?find=%5C*\">http://example.com?find=\\*</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 317,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5889,
+    "end_line": 5893,
+    "markdown": "<a href=\"/bar\\/)\">\n",
+    "html": "<a href=\"/bar\\/)\">\n",
+    "needs": []
+  },
+  {
+    "example": 318,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5899,
+    "end_line": 5903,
+    "markdown": "[foo](/bar\\* \"ti\\*tle\")\n",
+    "html": "<p><a href=\"/bar*\" title=\"ti*tle\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 319,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5906,
+    "end_line": 5912,
+    "markdown": "[foo]\n\n[foo]: /bar\\* \"ti\\*tle\"\n",
+    "html": "<p><a href=\"/bar*\" title=\"ti*tle\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 320,
+    "section": "Backslash escapes",
+    "extension": null,
+    "start_line": 5915,
+    "end_line": 5922,
+    "markdown": "``` foo\\+bar\nfoo\n```\n",
+    "html": "<pre><code class=\"language-foo+bar\">foo\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 321,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 5952,
+    "end_line": 5960,
+    "markdown": "&nbsp; &amp; &copy; &AElig; &Dcaron;\n&frac34; &HilbertSpace; &DifferentialD;\n&ClockwiseContourIntegral; &ngE;\n",
+    "html": "<p>  &amp; © Æ Ď\n¾ ℋ ⅆ\n∲ ≧̸</p>\n",
+    "needs": []
+  },
+  {
+    "example": 322,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 5971,
+    "end_line": 5975,
+    "markdown": "&#35; &#1234; &#992; &#0;\n",
+    "html": "<p># Ӓ Ϡ �</p>\n",
+    "needs": []
+  },
+  {
+    "example": 323,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 5984,
+    "end_line": 5988,
+    "markdown": "&#X22; &#XD06; &#xcab;\n",
+    "html": "<p>&quot; ആ ಫ</p>\n",
+    "needs": []
+  },
+  {
+    "example": 324,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 5993,
+    "end_line": 6003,
+    "markdown": "&nbsp &x; &#; &#x;\n&#987654321;\n&#abcdef0;\n&ThisIsNotDefined; &hi?;\n",
+    "html": "<p>&amp;nbsp &amp;x; &amp;#; &amp;#x;\n&amp;#987654321;\n&amp;#abcdef0;\n&amp;ThisIsNotDefined; &amp;hi?;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 325,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6010,
+    "end_line": 6014,
+    "markdown": "&copy\n",
+    "html": "<p>&amp;copy</p>\n",
+    "needs": []
+  },
+  {
+    "example": 326,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6020,
+    "end_line": 6024,
+    "markdown": "&MadeUpEntity;\n",
+    "html": "<p>&amp;MadeUpEntity;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 327,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6031,
+    "end_line": 6035,
+    "markdown": "<a href=\"&ouml;&ouml;.html\">\n",
+    "html": "<a href=\"&ouml;&ouml;.html\">\n",
+    "needs": []
+  },
+  {
+    "example": 328,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6038,
+    "end_line": 6042,
+    "markdown": "[foo](/f&ouml;&ouml; \"f&ouml;&ouml;\")\n",
+    "html": "<p><a href=\"/f%C3%B6%C3%B6\" title=\"föö\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 329,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6045,
+    "end_line": 6051,
+    "markdown": "[foo]\n\n[foo]: /f&ouml;&ouml; \"f&ouml;&ouml;\"\n",
+    "html": "<p><a href=\"/f%C3%B6%C3%B6\" title=\"föö\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 330,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6054,
+    "end_line": 6061,
+    "markdown": "``` f&ouml;&ouml;\nfoo\n```\n",
+    "html": "<pre><code class=\"language-föö\">foo\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 331,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6067,
+    "end_line": 6071,
+    "markdown": "`f&ouml;&ouml;`\n",
+    "html": "<p><code>f&amp;ouml;&amp;ouml;</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 332,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6074,
+    "end_line": 6079,
+    "markdown": "    f&ouml;f&ouml;\n",
+    "html": "<pre><code>f&amp;ouml;f&amp;ouml;\n</code></pre>\n",
+    "needs": []
+  },
+  {
+    "example": 333,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6086,
+    "end_line": 6092,
+    "markdown": "&#42;foo&#42;\n*foo*\n",
+    "html": "<p>*foo*\n<em>foo</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 334,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6094,
+    "end_line": 6103,
+    "markdown": "&#42; foo\n\n* foo\n",
+    "html": "<p>* foo</p>\n<ul>\n<li>foo</li>\n</ul>\n",
+    "needs": []
+  },
+  {
+    "example": 335,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6105,
+    "end_line": 6111,
+    "markdown": "foo&#10;&#10;bar\n",
+    "html": "<p>foo\n\nbar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 336,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6113,
+    "end_line": 6117,
+    "markdown": "&#9;foo\n",
+    "html": "<p>\tfoo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 337,
+    "section": "Entity and numeric character references",
+    "extension": null,
+    "start_line": 6120,
+    "end_line": 6124,
+    "markdown": "[a](url &quot;tit&quot;)\n",
+    "html": "<p>[a](url &quot;tit&quot;)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 338,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6148,
+    "end_line": 6152,
+    "markdown": "`foo`\n",
+    "html": "<p><code>foo</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 339,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6159,
+    "end_line": 6163,
+    "markdown": "`` foo ` bar ``\n",
+    "html": "<p><code>foo ` bar</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 340,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6169,
+    "end_line": 6173,
+    "markdown": "` `` `\n",
+    "html": "<p><code>``</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 341,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6177,
+    "end_line": 6181,
+    "markdown": "`  ``  `\n",
+    "html": "<p><code> `` </code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 342,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6186,
+    "end_line": 6190,
+    "markdown": "` a`\n",
+    "html": "<p><code> a</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 343,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6195,
+    "end_line": 6199,
+    "markdown": "` b `\n",
+    "html": "<p><code> b </code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 344,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6203,
+    "end_line": 6209,
+    "markdown": "` `\n`  `\n",
+    "html": "<p><code> </code>\n<code>  </code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 345,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6214,
+    "end_line": 6222,
+    "markdown": "``\nfoo\nbar  \nbaz\n``\n",
+    "html": "<p><code>foo bar   baz</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 346,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6224,
+    "end_line": 6230,
+    "markdown": "``\nfoo \n``\n",
+    "html": "<p><code>foo </code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 347,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6235,
+    "end_line": 6240,
+    "markdown": "`foo   bar \nbaz`\n",
+    "html": "<p><code>foo   bar  baz</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 348,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6252,
+    "end_line": 6256,
+    "markdown": "`foo\\`bar`\n",
+    "html": "<p><code>foo\\</code>bar`</p>\n",
+    "needs": []
+  },
+  {
+    "example": 349,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6263,
+    "end_line": 6267,
+    "markdown": "``foo`bar``\n",
+    "html": "<p><code>foo`bar</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 350,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6269,
+    "end_line": 6273,
+    "markdown": "` foo `` bar `\n",
+    "html": "<p><code>foo `` bar</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 351,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6281,
+    "end_line": 6285,
+    "markdown": "*foo`*`\n",
+    "html": "<p>*foo<code>*</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 352,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6290,
+    "end_line": 6294,
+    "markdown": "[not a `link](/foo`)\n",
+    "html": "<p>[not a <code>link](/foo</code>)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 353,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6300,
+    "end_line": 6304,
+    "markdown": "`<a href=\"`\">`\n",
+    "html": "<p><code>&lt;a href=&quot;</code>&quot;&gt;`</p>\n",
+    "needs": []
+  },
+  {
+    "example": 354,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6309,
+    "end_line": 6313,
+    "markdown": "<a href=\"`\">`\n",
+    "html": "<p><a href=\"`\">`</p>\n",
+    "needs": []
+  },
+  {
+    "example": 355,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6318,
+    "end_line": 6322,
+    "markdown": "`<http://foo.bar.`baz>`\n",
+    "html": "<p><code>&lt;http://foo.bar.</code>baz&gt;`</p>\n",
+    "needs": []
+  },
+  {
+    "example": 356,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6327,
+    "end_line": 6331,
+    "markdown": "<http://foo.bar.`baz>`\n",
+    "html": "<p><a href=\"http://foo.bar.%60baz\">http://foo.bar.`baz</a>`</p>\n",
+    "needs": []
+  },
+  {
+    "example": 357,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6337,
+    "end_line": 6341,
+    "markdown": "```foo``\n",
+    "html": "<p>```foo``</p>\n",
+    "needs": []
+  },
+  {
+    "example": 358,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6344,
+    "end_line": 6348,
+    "markdown": "`foo\n",
+    "html": "<p>`foo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 359,
+    "section": "Code spans",
+    "extension": null,
+    "start_line": 6353,
+    "end_line": 6357,
+    "markdown": "`foo``bar``\n",
+    "html": "<p>`foo<code>bar</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 360,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6570,
+    "end_line": 6574,
+    "markdown": "*foo bar*\n",
+    "html": "<p><em>foo bar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 361,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6580,
+    "end_line": 6584,
+    "markdown": "a * foo bar*\n",
+    "html": "<p>a * foo bar*</p>\n",
+    "needs": []
+  },
+  {
+    "example": 362,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6591,
+    "end_line": 6595,
+    "markdown": "a*\"foo\"*\n",
+    "html": "<p>a*&quot;foo&quot;*</p>\n",
+    "needs": []
+  },
+  {
+    "example": 363,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6600,
+    "end_line": 6604,
+    "markdown": "* a *\n",
+    "html": "<p>* a *</p>\n",
+    "needs": []
+  },
+  {
+    "example": 364,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6609,
+    "end_line": 6613,
+    "markdown": "foo*bar*\n",
+    "html": "<p>foo<em>bar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 365,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6616,
+    "end_line": 6620,
+    "markdown": "5*6*78\n",
+    "html": "<p>5<em>6</em>78</p>\n",
+    "needs": []
+  },
+  {
+    "example": 366,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6625,
+    "end_line": 6629,
+    "markdown": "_foo bar_\n",
+    "html": "<p><em>foo bar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 367,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6635,
+    "end_line": 6639,
+    "markdown": "_ foo bar_\n",
+    "html": "<p>_ foo bar_</p>\n",
+    "needs": []
+  },
+  {
+    "example": 368,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6645,
+    "end_line": 6649,
+    "markdown": "a_\"foo\"_\n",
+    "html": "<p>a_&quot;foo&quot;_</p>\n",
+    "needs": []
+  },
+  {
+    "example": 369,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6654,
+    "end_line": 6658,
+    "markdown": "foo_bar_\n",
+    "html": "<p>foo_bar_</p>\n",
+    "needs": []
+  },
+  {
+    "example": 370,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6661,
+    "end_line": 6665,
+    "markdown": "5_6_78\n",
+    "html": "<p>5_6_78</p>\n",
+    "needs": []
+  },
+  {
+    "example": 371,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6668,
+    "end_line": 6672,
+    "markdown": "пристаням_стремятся_\n",
+    "html": "<p>пристаням_стремятся_</p>\n",
+    "needs": []
+  },
+  {
+    "example": 372,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6678,
+    "end_line": 6682,
+    "markdown": "aa_\"bb\"_cc\n",
+    "html": "<p>aa_&quot;bb&quot;_cc</p>\n",
+    "needs": []
+  },
+  {
+    "example": 373,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6689,
+    "end_line": 6693,
+    "markdown": "foo-_(bar)_\n",
+    "html": "<p>foo-<em>(bar)</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 374,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6701,
+    "end_line": 6705,
+    "markdown": "_foo*\n",
+    "html": "<p>_foo*</p>\n",
+    "needs": []
+  },
+  {
+    "example": 375,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6711,
+    "end_line": 6715,
+    "markdown": "*foo bar *\n",
+    "html": "<p>*foo bar *</p>\n",
+    "needs": []
+  },
+  {
+    "example": 376,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6720,
+    "end_line": 6726,
+    "markdown": "*foo bar\n*\n",
+    "html": "<p>*foo bar\n*</p>\n",
+    "needs": []
+  },
+  {
+    "example": 377,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6733,
+    "end_line": 6737,
+    "markdown": "*(*foo)\n",
+    "html": "<p>*(*foo)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 378,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6743,
+    "end_line": 6747,
+    "markdown": "*(*foo*)*\n",
+    "html": "<p><em>(<em>foo</em>)</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 379,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6752,
+    "end_line": 6756,
+    "markdown": "*foo*bar\n",
+    "html": "<p><em>foo</em>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 380,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6765,
+    "end_line": 6769,
+    "markdown": "_foo bar _\n",
+    "html": "<p>_foo bar _</p>\n",
+    "needs": []
+  },
+  {
+    "example": 381,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6775,
+    "end_line": 6779,
+    "markdown": "_(_foo)\n",
+    "html": "<p>_(_foo)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 382,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6784,
+    "end_line": 6788,
+    "markdown": "_(_foo_)_\n",
+    "html": "<p><em>(<em>foo</em>)</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 383,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6793,
+    "end_line": 6797,
+    "markdown": "_foo_bar\n",
+    "html": "<p>_foo_bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 384,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6800,
+    "end_line": 6804,
+    "markdown": "_пристаням_стремятся\n",
+    "html": "<p>_пристаням_стремятся</p>\n",
+    "needs": []
+  },
+  {
+    "example": 385,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6807,
+    "end_line": 6811,
+    "markdown": "_foo_bar_baz_\n",
+    "html": "<p><em>foo_bar_baz</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 386,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6818,
+    "end_line": 6822,
+    "markdown": "_(bar)_.\n",
+    "html": "<p><em>(bar)</em>.</p>\n",
+    "needs": []
+  },
+  {
+    "example": 387,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6827,
+    "end_line": 6831,
+    "markdown": "**foo bar**\n",
+    "html": "<p><strong>foo bar</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 388,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6837,
+    "end_line": 6841,
+    "markdown": "** foo bar**\n",
+    "html": "<p>** foo bar**</p>\n",
+    "needs": []
+  },
+  {
+    "example": 389,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6848,
+    "end_line": 6852,
+    "markdown": "a**\"foo\"**\n",
+    "html": "<p>a**&quot;foo&quot;**</p>\n",
+    "needs": []
+  },
+  {
+    "example": 390,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6857,
+    "end_line": 6861,
+    "markdown": "foo**bar**\n",
+    "html": "<p>foo<strong>bar</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 391,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6866,
+    "end_line": 6870,
+    "markdown": "__foo bar__\n",
+    "html": "<p><strong>foo bar</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 392,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6876,
+    "end_line": 6880,
+    "markdown": "__ foo bar__\n",
+    "html": "<p>__ foo bar__</p>\n",
+    "needs": []
+  },
+  {
+    "example": 393,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6884,
+    "end_line": 6890,
+    "markdown": "__\nfoo bar__\n",
+    "html": "<p>__\nfoo bar__</p>\n",
+    "needs": []
+  },
+  {
+    "example": 394,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6896,
+    "end_line": 6900,
+    "markdown": "a__\"foo\"__\n",
+    "html": "<p>a__&quot;foo&quot;__</p>\n",
+    "needs": []
+  },
+  {
+    "example": 395,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6905,
+    "end_line": 6909,
+    "markdown": "foo__bar__\n",
+    "html": "<p>foo__bar__</p>\n",
+    "needs": []
+  },
+  {
+    "example": 396,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6912,
+    "end_line": 6916,
+    "markdown": "5__6__78\n",
+    "html": "<p>5__6__78</p>\n",
+    "needs": []
+  },
+  {
+    "example": 397,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6919,
+    "end_line": 6923,
+    "markdown": "пристаням__стремятся__\n",
+    "html": "<p>пристаням__стремятся__</p>\n",
+    "needs": []
+  },
+  {
+    "example": 398,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6926,
+    "end_line": 6930,
+    "markdown": "__foo, __bar__, baz__\n",
+    "html": "<p><strong>foo, bar, baz</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 399,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6937,
+    "end_line": 6941,
+    "markdown": "foo-__(bar)__\n",
+    "html": "<p>foo-<strong>(bar)</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 400,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6950,
+    "end_line": 6954,
+    "markdown": "**foo bar **\n",
+    "html": "<p>**foo bar **</p>\n",
+    "needs": []
+  },
+  {
+    "example": 401,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6963,
+    "end_line": 6967,
+    "markdown": "**(**foo)\n",
+    "html": "<p>**(**foo)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 402,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6973,
+    "end_line": 6977,
+    "markdown": "*(**foo**)*\n",
+    "html": "<p><em>(<strong>foo</strong>)</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 403,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6980,
+    "end_line": 6986,
+    "markdown": "**Gomphocarpus (*Gomphocarpus physocarpus*, syn.\n*Asclepias physocarpa*)**\n",
+    "html": "<p><strong>Gomphocarpus (<em>Gomphocarpus physocarpus</em>, syn.\n<em>Asclepias physocarpa</em>)</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 404,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6989,
+    "end_line": 6993,
+    "markdown": "**foo \"*bar*\" foo**\n",
+    "html": "<p><strong>foo &quot;<em>bar</em>&quot; foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 405,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 6998,
+    "end_line": 7002,
+    "markdown": "**foo**bar\n",
+    "html": "<p><strong>foo</strong>bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 406,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7010,
+    "end_line": 7014,
+    "markdown": "__foo bar __\n",
+    "html": "<p>__foo bar __</p>\n",
+    "needs": []
+  },
+  {
+    "example": 407,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7020,
+    "end_line": 7024,
+    "markdown": "__(__foo)\n",
+    "html": "<p>__(__foo)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 408,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7030,
+    "end_line": 7034,
+    "markdown": "_(__foo__)_\n",
+    "html": "<p><em>(<strong>foo</strong>)</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 409,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7039,
+    "end_line": 7043,
+    "markdown": "__foo__bar\n",
+    "html": "<p>__foo__bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 410,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7046,
+    "end_line": 7050,
+    "markdown": "__пристаням__стремятся\n",
+    "html": "<p>__пристаням__стремятся</p>\n",
+    "needs": []
+  },
+  {
+    "example": 411,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7053,
+    "end_line": 7057,
+    "markdown": "__foo__bar__baz__\n",
+    "html": "<p><strong>foo__bar__baz</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 412,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7064,
+    "end_line": 7068,
+    "markdown": "__(bar)__.\n",
+    "html": "<p><strong>(bar)</strong>.</p>\n",
+    "needs": []
+  },
+  {
+    "example": 413,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7076,
+    "end_line": 7080,
+    "markdown": "*foo [bar](/url)*\n",
+    "html": "<p><em>foo <a href=\"/url\">bar</a></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 414,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7083,
+    "end_line": 7089,
+    "markdown": "*foo\nbar*\n",
+    "html": "<p><em>foo\nbar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 415,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7095,
+    "end_line": 7099,
+    "markdown": "_foo __bar__ baz_\n",
+    "html": "<p><em>foo <strong>bar</strong> baz</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 416,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7102,
+    "end_line": 7106,
+    "markdown": "_foo _bar_ baz_\n",
+    "html": "<p><em>foo <em>bar</em> baz</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 417,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7109,
+    "end_line": 7113,
+    "markdown": "__foo_ bar_\n",
+    "html": "<p><em><em>foo</em> bar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 418,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7116,
+    "end_line": 7120,
+    "markdown": "*foo *bar**\n",
+    "html": "<p><em>foo <em>bar</em></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 419,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7123,
+    "end_line": 7127,
+    "markdown": "*foo **bar** baz*\n",
+    "html": "<p><em>foo <strong>bar</strong> baz</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 420,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7129,
+    "end_line": 7133,
+    "markdown": "*foo**bar**baz*\n",
+    "html": "<p><em>foo<strong>bar</strong>baz</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 421,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7153,
+    "end_line": 7157,
+    "markdown": "*foo**bar*\n",
+    "html": "<p><em>foo**bar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 422,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7166,
+    "end_line": 7170,
+    "markdown": "***foo** bar*\n",
+    "html": "<p><em><strong>foo</strong> bar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 423,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7173,
+    "end_line": 7177,
+    "markdown": "*foo **bar***\n",
+    "html": "<p><em>foo <strong>bar</strong></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 424,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7180,
+    "end_line": 7184,
+    "markdown": "*foo**bar***\n",
+    "html": "<p><em>foo<strong>bar</strong></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 425,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7191,
+    "end_line": 7195,
+    "markdown": "foo***bar***baz\n",
+    "html": "<p>foo<em><strong>bar</strong></em>baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 426,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7197,
+    "end_line": 7201,
+    "markdown": "foo******bar*********baz\n",
+    "html": "<p>foo<strong>bar</strong>***baz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 427,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7206,
+    "end_line": 7210,
+    "markdown": "*foo **bar *baz* bim** bop*\n",
+    "html": "<p><em>foo <strong>bar <em>baz</em> bim</strong> bop</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 428,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7213,
+    "end_line": 7217,
+    "markdown": "*foo [*bar*](/url)*\n",
+    "html": "<p><em>foo <a href=\"/url\"><em>bar</em></a></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 429,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7222,
+    "end_line": 7226,
+    "markdown": "** is not an empty emphasis\n",
+    "html": "<p>** is not an empty emphasis</p>\n",
+    "needs": []
+  },
+  {
+    "example": 430,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7229,
+    "end_line": 7233,
+    "markdown": "**** is not an empty strong emphasis\n",
+    "html": "<p>**** is not an empty strong emphasis</p>\n",
+    "needs": []
+  },
+  {
+    "example": 431,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7242,
+    "end_line": 7246,
+    "markdown": "**foo [bar](/url)**\n",
+    "html": "<p><strong>foo <a href=\"/url\">bar</a></strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 432,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7249,
+    "end_line": 7255,
+    "markdown": "**foo\nbar**\n",
+    "html": "<p><strong>foo\nbar</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 433,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7261,
+    "end_line": 7265,
+    "markdown": "__foo _bar_ baz__\n",
+    "html": "<p><strong>foo <em>bar</em> baz</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 434,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7268,
+    "end_line": 7272,
+    "markdown": "__foo __bar__ baz__\n",
+    "html": "<p><strong>foo bar baz</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 435,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7275,
+    "end_line": 7279,
+    "markdown": "____foo__ bar__\n",
+    "html": "<p><strong>foo bar</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 436,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7282,
+    "end_line": 7286,
+    "markdown": "**foo **bar****\n",
+    "html": "<p><strong>foo bar</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 437,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7289,
+    "end_line": 7293,
+    "markdown": "**foo *bar* baz**\n",
+    "html": "<p><strong>foo <em>bar</em> baz</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 438,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7296,
+    "end_line": 7300,
+    "markdown": "**foo*bar*baz**\n",
+    "html": "<p><strong>foo<em>bar</em>baz</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 439,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7303,
+    "end_line": 7307,
+    "markdown": "***foo* bar**\n",
+    "html": "<p><strong><em>foo</em> bar</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 440,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7310,
+    "end_line": 7314,
+    "markdown": "**foo *bar***\n",
+    "html": "<p><strong>foo <em>bar</em></strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 441,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7319,
+    "end_line": 7325,
+    "markdown": "**foo *bar **baz**\nbim* bop**\n",
+    "html": "<p><strong>foo <em>bar <strong>baz</strong>\nbim</em> bop</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 442,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7328,
+    "end_line": 7332,
+    "markdown": "**foo [*bar*](/url)**\n",
+    "html": "<p><strong>foo <a href=\"/url\"><em>bar</em></a></strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 443,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7337,
+    "end_line": 7341,
+    "markdown": "__ is not an empty emphasis\n",
+    "html": "<p>__ is not an empty emphasis</p>\n",
+    "needs": []
+  },
+  {
+    "example": 444,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7344,
+    "end_line": 7348,
+    "markdown": "____ is not an empty strong emphasis\n",
+    "html": "<p>____ is not an empty strong emphasis</p>\n",
+    "needs": []
+  },
+  {
+    "example": 445,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7354,
+    "end_line": 7358,
+    "markdown": "foo ***\n",
+    "html": "<p>foo ***</p>\n",
+    "needs": []
+  },
+  {
+    "example": 446,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7361,
+    "end_line": 7365,
+    "markdown": "foo *\\**\n",
+    "html": "<p>foo <em>*</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 447,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7368,
+    "end_line": 7372,
+    "markdown": "foo *_*\n",
+    "html": "<p>foo <em>_</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 448,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7375,
+    "end_line": 7379,
+    "markdown": "foo *****\n",
+    "html": "<p>foo *****</p>\n",
+    "needs": []
+  },
+  {
+    "example": 449,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7382,
+    "end_line": 7386,
+    "markdown": "foo **\\***\n",
+    "html": "<p>foo <strong>*</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 450,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7389,
+    "end_line": 7393,
+    "markdown": "foo **_**\n",
+    "html": "<p>foo <strong>_</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 451,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7400,
+    "end_line": 7404,
+    "markdown": "**foo*\n",
+    "html": "<p>*<em>foo</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 452,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7407,
+    "end_line": 7411,
+    "markdown": "*foo**\n",
+    "html": "<p><em>foo</em>*</p>\n",
+    "needs": []
+  },
+  {
+    "example": 453,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7414,
+    "end_line": 7418,
+    "markdown": "***foo**\n",
+    "html": "<p>*<strong>foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 454,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7421,
+    "end_line": 7425,
+    "markdown": "****foo*\n",
+    "html": "<p>***<em>foo</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 455,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7428,
+    "end_line": 7432,
+    "markdown": "**foo***\n",
+    "html": "<p><strong>foo</strong>*</p>\n",
+    "needs": []
+  },
+  {
+    "example": 456,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7435,
+    "end_line": 7439,
+    "markdown": "*foo****\n",
+    "html": "<p><em>foo</em>***</p>\n",
+    "needs": []
+  },
+  {
+    "example": 457,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7445,
+    "end_line": 7449,
+    "markdown": "foo ___\n",
+    "html": "<p>foo ___</p>\n",
+    "needs": []
+  },
+  {
+    "example": 458,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7452,
+    "end_line": 7456,
+    "markdown": "foo _\\__\n",
+    "html": "<p>foo <em>_</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 459,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7459,
+    "end_line": 7463,
+    "markdown": "foo _*_\n",
+    "html": "<p>foo <em>*</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 460,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7466,
+    "end_line": 7470,
+    "markdown": "foo _____\n",
+    "html": "<p>foo _____</p>\n",
+    "needs": []
+  },
+  {
+    "example": 461,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7473,
+    "end_line": 7477,
+    "markdown": "foo __\\___\n",
+    "html": "<p>foo <strong>_</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 462,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7480,
+    "end_line": 7484,
+    "markdown": "foo __*__\n",
+    "html": "<p>foo <strong>*</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 463,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7487,
+    "end_line": 7491,
+    "markdown": "__foo_\n",
+    "html": "<p>_<em>foo</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 464,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7498,
+    "end_line": 7502,
+    "markdown": "_foo__\n",
+    "html": "<p><em>foo</em>_</p>\n",
+    "needs": []
+  },
+  {
+    "example": 465,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7505,
+    "end_line": 7509,
+    "markdown": "___foo__\n",
+    "html": "<p>_<strong>foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 466,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7512,
+    "end_line": 7516,
+    "markdown": "____foo_\n",
+    "html": "<p>___<em>foo</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 467,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7519,
+    "end_line": 7523,
+    "markdown": "__foo___\n",
+    "html": "<p><strong>foo</strong>_</p>\n",
+    "needs": []
+  },
+  {
+    "example": 468,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7526,
+    "end_line": 7530,
+    "markdown": "_foo____\n",
+    "html": "<p><em>foo</em>___</p>\n",
+    "needs": []
+  },
+  {
+    "example": 469,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7536,
+    "end_line": 7540,
+    "markdown": "**foo**\n",
+    "html": "<p><strong>foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 470,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7543,
+    "end_line": 7547,
+    "markdown": "*_foo_*\n",
+    "html": "<p><em><em>foo</em></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 471,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7550,
+    "end_line": 7554,
+    "markdown": "__foo__\n",
+    "html": "<p><strong>foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 472,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7557,
+    "end_line": 7561,
+    "markdown": "_*foo*_\n",
+    "html": "<p><em><em>foo</em></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 473,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7567,
+    "end_line": 7571,
+    "markdown": "****foo****\n",
+    "html": "<p><strong>foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 474,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7574,
+    "end_line": 7578,
+    "markdown": "____foo____\n",
+    "html": "<p><strong>foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 475,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7585,
+    "end_line": 7589,
+    "markdown": "******foo******\n",
+    "html": "<p><strong>foo</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 476,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7594,
+    "end_line": 7598,
+    "markdown": "***foo***\n",
+    "html": "<p><em><strong>foo</strong></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 477,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7601,
+    "end_line": 7605,
+    "markdown": "_____foo_____\n",
+    "html": "<p><em><strong>foo</strong></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 478,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7610,
+    "end_line": 7614,
+    "markdown": "*foo _bar* baz_\n",
+    "html": "<p><em>foo _bar</em> baz_</p>\n",
+    "needs": []
+  },
+  {
+    "example": 479,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7617,
+    "end_line": 7621,
+    "markdown": "*foo __bar *baz bim__ bam*\n",
+    "html": "<p><em>foo <strong>bar *baz bim</strong> bam</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 480,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7626,
+    "end_line": 7630,
+    "markdown": "**foo **bar baz**\n",
+    "html": "<p>**foo <strong>bar baz</strong></p>\n",
+    "needs": []
+  },
+  {
+    "example": 481,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7633,
+    "end_line": 7637,
+    "markdown": "*foo *bar baz*\n",
+    "html": "<p>*foo <em>bar baz</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 482,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7642,
+    "end_line": 7646,
+    "markdown": "*[bar*](/url)\n",
+    "html": "<p>*<a href=\"/url\">bar*</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 483,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7649,
+    "end_line": 7653,
+    "markdown": "_foo [bar_](/url)\n",
+    "html": "<p>_foo <a href=\"/url\">bar_</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 484,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7656,
+    "end_line": 7660,
+    "markdown": "*<img src=\"foo\" title=\"*\"/>\n",
+    "html": "<p>*<img src=\"foo\" title=\"*\"/></p>\n",
+    "needs": []
+  },
+  {
+    "example": 485,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7663,
+    "end_line": 7667,
+    "markdown": "**<a href=\"**\">\n",
+    "html": "<p>**<a href=\"**\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 486,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7670,
+    "end_line": 7674,
+    "markdown": "__<a href=\"__\">\n",
+    "html": "<p>__<a href=\"__\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 487,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7677,
+    "end_line": 7681,
+    "markdown": "*a `*`*\n",
+    "html": "<p><em>a <code>*</code></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 488,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7684,
+    "end_line": 7688,
+    "markdown": "_a `_`_\n",
+    "html": "<p><em>a <code>_</code></em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 489,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7691,
+    "end_line": 7695,
+    "markdown": "**a<http://foo.bar/?q=**>\n",
+    "html": "<p>**a<a href=\"http://foo.bar/?q=**\">http://foo.bar/?q=**</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 490,
+    "section": "Emphasis and strong emphasis",
+    "extension": null,
+    "start_line": 7698,
+    "end_line": 7702,
+    "markdown": "__a<http://foo.bar/?q=__>\n",
+    "html": "<p>__a<a href=\"http://foo.bar/?q=__\">http://foo.bar/?q=__</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 491,
+    "section": "Strikethrough (extension)",
+    "extension": "strikethrough",
+    "start_line": 7714,
+    "end_line": 7718,
+    "markdown": "~~Hi~~ Hello, world!\n",
+    "html": "<p><del>Hi</del> Hello, world!</p>\n",
+    "needs": [
+      "strikethrough"
+    ]
+  },
+  {
+    "example": 492,
+    "section": "Strikethrough (extension)",
+    "extension": "strikethrough",
+    "start_line": 7723,
+    "end_line": 7730,
+    "markdown": "This ~~has a\n\nnew paragraph~~.\n",
+    "html": "<p>This ~~has a</p>\n<p>new paragraph~~.</p>\n",
+    "needs": []
+  },
+  {
+    "example": 493,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7809,
+    "end_line": 7813,
+    "markdown": "[link](/uri \"title\")\n",
+    "html": "<p><a href=\"/uri\" title=\"title\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 494,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7818,
+    "end_line": 7822,
+    "markdown": "[link](/uri)\n",
+    "html": "<p><a href=\"/uri\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 495,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7827,
+    "end_line": 7831,
+    "markdown": "[link]()\n",
+    "html": "<p><a href=\"\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 496,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7834,
+    "end_line": 7838,
+    "markdown": "[link](<>)\n",
+    "html": "<p><a href=\"\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 497,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7843,
+    "end_line": 7847,
+    "markdown": "[link](/my uri)\n",
+    "html": "<p>[link](/my uri)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 498,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7849,
+    "end_line": 7853,
+    "markdown": "[link](</my uri>)\n",
+    "html": "<p><a href=\"/my%20uri\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 499,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7858,
+    "end_line": 7864,
+    "markdown": "[link](foo\nbar)\n",
+    "html": "<p>[link](foo\nbar)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 500,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7866,
+    "end_line": 7872,
+    "markdown": "[link](<foo\nbar>)\n",
+    "html": "<p>[link](<foo\nbar>)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 501,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7877,
+    "end_line": 7881,
+    "markdown": "[a](<b)c>)\n",
+    "html": "<p><a href=\"b)c\">a</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 502,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7885,
+    "end_line": 7889,
+    "markdown": "[link](<foo\\>)\n",
+    "html": "<p>[link](&lt;foo&gt;)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 503,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7894,
+    "end_line": 7902,
+    "markdown": "[a](<b)c\n[a](<b)c>\n[a](<b>c)\n",
+    "html": "<p>[a](&lt;b)c\n[a](&lt;b)c&gt;\n[a](<b>c)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 504,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7906,
+    "end_line": 7910,
+    "markdown": "[link](\\(foo\\))\n",
+    "html": "<p><a href=\"(foo)\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 505,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7915,
+    "end_line": 7919,
+    "markdown": "[link](foo(and(bar)))\n",
+    "html": "<p><a href=\"foo(and(bar))\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 506,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7924,
+    "end_line": 7928,
+    "markdown": "[link](foo\\(and\\(bar\\))\n",
+    "html": "<p><a href=\"foo(and(bar)\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 507,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7931,
+    "end_line": 7935,
+    "markdown": "[link](<foo(and(bar)>)\n",
+    "html": "<p><a href=\"foo(and(bar)\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 508,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7941,
+    "end_line": 7945,
+    "markdown": "[link](foo\\)\\:)\n",
+    "html": "<p><a href=\"foo):\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 509,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7950,
+    "end_line": 7960,
+    "markdown": "[link](#fragment)\n\n[link](http://example.com#fragment)\n\n[link](http://example.com?foo=3#frag)\n",
+    "html": "<p><a href=\"#fragment\">link</a></p>\n<p><a href=\"http://example.com#fragment\">link</a></p>\n<p><a href=\"http://example.com?foo=3#frag\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 510,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7966,
+    "end_line": 7970,
+    "markdown": "[link](foo\\bar)\n",
+    "html": "<p><a href=\"foo%5Cbar\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 511,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7982,
+    "end_line": 7986,
+    "markdown": "[link](foo%20b&auml;)\n",
+    "html": "<p><a href=\"foo%20b%C3%A4\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 512,
+    "section": "Links",
+    "extension": null,
+    "start_line": 7993,
+    "end_line": 7997,
+    "markdown": "[link](\"title\")\n",
+    "html": "<p><a href=\"%22title%22\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 513,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8002,
+    "end_line": 8010,
+    "markdown": "[link](/url \"title\")\n[link](/url 'title')\n[link](/url (title))\n",
+    "html": "<p><a href=\"/url\" title=\"title\">link</a>\n<a href=\"/url\" title=\"title\">link</a>\n<a href=\"/url\" title=\"title\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 514,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8016,
+    "end_line": 8020,
+    "markdown": "[link](/url \"title \\\"&quot;\")\n",
+    "html": "<p><a href=\"/url\" title=\"title &quot;&quot;\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 515,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8026,
+    "end_line": 8030,
+    "markdown": "[link](/url \"title\")\n",
+    "html": "<p><a href=\"/url%C2%A0%22title%22\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 516,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8035,
+    "end_line": 8039,
+    "markdown": "[link](/url \"title \"and\" title\")\n",
+    "html": "<p>[link](/url &quot;title &quot;and&quot; title&quot;)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 517,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8044,
+    "end_line": 8048,
+    "markdown": "[link](/url 'title \"and\" title')\n",
+    "html": "<p><a href=\"/url\" title=\"title &quot;and&quot; title\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 518,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8068,
+    "end_line": 8073,
+    "markdown": "[link](   /uri\n  \"title\"  )\n",
+    "html": "<p><a href=\"/uri\" title=\"title\">link</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 519,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8079,
+    "end_line": 8083,
+    "markdown": "[link] (/uri)\n",
+    "html": "<p>[link] (/uri)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 520,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8089,
+    "end_line": 8093,
+    "markdown": "[link [foo [bar]]](/uri)\n",
+    "html": "<p><a href=\"/uri\">link [foo [bar]]</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 521,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8096,
+    "end_line": 8100,
+    "markdown": "[link] bar](/uri)\n",
+    "html": "<p>[link] bar](/uri)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 522,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8103,
+    "end_line": 8107,
+    "markdown": "[link [bar](/uri)\n",
+    "html": "<p>[link <a href=\"/uri\">bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 523,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8110,
+    "end_line": 8114,
+    "markdown": "[link \\[bar](/uri)\n",
+    "html": "<p><a href=\"/uri\">link [bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 524,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8119,
+    "end_line": 8123,
+    "markdown": "[link *foo **bar** `#`*](/uri)\n",
+    "html": "<p><a href=\"/uri\">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 525,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8126,
+    "end_line": 8130,
+    "markdown": "[![moon](moon.jpg)](/uri)\n",
+    "html": "<p><a href=\"/uri\"><img src=\"moon.jpg\" alt=\"moon\" /></a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 526,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8135,
+    "end_line": 8139,
+    "markdown": "[foo [bar](/uri)](/uri)\n",
+    "html": "<p>[foo <a href=\"/uri\">bar</a>](/uri)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 527,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8142,
+    "end_line": 8146,
+    "markdown": "[foo *[bar [baz](/uri)](/uri)*](/uri)\n",
+    "html": "<p>[foo <em>[bar <a href=\"/uri\">baz</a>](/uri)</em>](/uri)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 528,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8149,
+    "end_line": 8153,
+    "markdown": "![[[foo](uri1)](uri2)](uri3)\n",
+    "html": "<p><img src=\"uri3\" alt=\"[foo](uri2)\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 529,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8159,
+    "end_line": 8163,
+    "markdown": "*[foo*](/uri)\n",
+    "html": "<p>*<a href=\"/uri\">foo*</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 530,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8166,
+    "end_line": 8170,
+    "markdown": "[foo *bar](baz*)\n",
+    "html": "<p><a href=\"baz*\">foo *bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 531,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8176,
+    "end_line": 8180,
+    "markdown": "*foo [bar* baz]\n",
+    "html": "<p><em>foo [bar</em> baz]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 532,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8186,
+    "end_line": 8190,
+    "markdown": "[foo <bar attr=\"](baz)\">\n",
+    "html": "<p>[foo <bar attr=\"](baz)\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 533,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8193,
+    "end_line": 8197,
+    "markdown": "[foo`](/uri)`\n",
+    "html": "<p>[foo<code>](/uri)</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 534,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8200,
+    "end_line": 8204,
+    "markdown": "[foo<http://example.com/?search=](uri)>\n",
+    "html": "<p>[foo<a href=\"http://example.com/?search=%5D(uri)\">http://example.com/?search=](uri)</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 535,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8238,
+    "end_line": 8244,
+    "markdown": "[foo][bar]\n\n[bar]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 536,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8253,
+    "end_line": 8259,
+    "markdown": "[link [foo [bar]]][ref]\n\n[ref]: /uri\n",
+    "html": "<p><a href=\"/uri\">link [foo [bar]]</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 537,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8262,
+    "end_line": 8268,
+    "markdown": "[link \\[bar][ref]\n\n[ref]: /uri\n",
+    "html": "<p><a href=\"/uri\">link [bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 538,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8273,
+    "end_line": 8279,
+    "markdown": "[link *foo **bar** `#`*][ref]\n\n[ref]: /uri\n",
+    "html": "<p><a href=\"/uri\">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 539,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8282,
+    "end_line": 8288,
+    "markdown": "[![moon](moon.jpg)][ref]\n\n[ref]: /uri\n",
+    "html": "<p><a href=\"/uri\"><img src=\"moon.jpg\" alt=\"moon\" /></a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 540,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8293,
+    "end_line": 8299,
+    "markdown": "[foo [bar](/uri)][ref]\n\n[ref]: /uri\n",
+    "html": "<p>[foo <a href=\"/uri\">bar</a>]<a href=\"/uri\">ref</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 541,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8302,
+    "end_line": 8308,
+    "markdown": "[foo *bar [baz][ref]*][ref]\n\n[ref]: /uri\n",
+    "html": "<p>[foo <em>bar <a href=\"/uri\">baz</a></em>]<a href=\"/uri\">ref</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 542,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8317,
+    "end_line": 8323,
+    "markdown": "*[foo*][ref]\n\n[ref]: /uri\n",
+    "html": "<p>*<a href=\"/uri\">foo*</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 543,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8326,
+    "end_line": 8332,
+    "markdown": "[foo *bar][ref]\n\n[ref]: /uri\n",
+    "html": "<p><a href=\"/uri\">foo *bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 544,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8338,
+    "end_line": 8344,
+    "markdown": "[foo <bar attr=\"][ref]\">\n\n[ref]: /uri\n",
+    "html": "<p>[foo <bar attr=\"][ref]\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 545,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8347,
+    "end_line": 8353,
+    "markdown": "[foo`][ref]`\n\n[ref]: /uri\n",
+    "html": "<p>[foo<code>][ref]</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 546,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8356,
+    "end_line": 8362,
+    "markdown": "[foo<http://example.com/?search=][ref]>\n\n[ref]: /uri\n",
+    "html": "<p>[foo<a href=\"http://example.com/?search=%5D%5Bref%5D\">http://example.com/?search=][ref]</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 547,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8367,
+    "end_line": 8373,
+    "markdown": "[foo][BaR]\n\n[bar]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 548,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8378,
+    "end_line": 8384,
+    "markdown": "[Толпой][Толпой] is a Russian word.\n\n[ТОЛПОЙ]: /url\n",
+    "html": "<p><a href=\"/url\">Толпой</a> is a Russian word.</p>\n",
+    "needs": []
+  },
+  {
+    "example": 549,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8390,
+    "end_line": 8397,
+    "markdown": "[Foo\n  bar]: /url\n\n[Baz][Foo bar]\n",
+    "html": "<p><a href=\"/url\">Baz</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 550,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8403,
+    "end_line": 8409,
+    "markdown": "[foo] [bar]\n\n[bar]: /url \"title\"\n",
+    "html": "<p>[foo] <a href=\"/url\" title=\"title\">bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 551,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8412,
+    "end_line": 8420,
+    "markdown": "[foo]\n[bar]\n\n[bar]: /url \"title\"\n",
+    "html": "<p>[foo]\n<a href=\"/url\" title=\"title\">bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 552,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8453,
+    "end_line": 8461,
+    "markdown": "[foo]: /url1\n\n[foo]: /url2\n\n[bar][foo]\n",
+    "html": "<p><a href=\"/url1\">bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 553,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8468,
+    "end_line": 8474,
+    "markdown": "[bar][foo\\!]\n\n[foo!]: /url\n",
+    "html": "<p>[bar][foo!]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 554,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8480,
+    "end_line": 8487,
+    "markdown": "[foo][ref[]\n\n[ref[]: /uri\n",
+    "html": "<p>[foo][ref[]</p>\n<p>[ref[]: /uri</p>\n",
+    "needs": []
+  },
+  {
+    "example": 555,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8490,
+    "end_line": 8497,
+    "markdown": "[foo][ref[bar]]\n\n[ref[bar]]: /uri\n",
+    "html": "<p>[foo][ref[bar]]</p>\n<p>[ref[bar]]: /uri</p>\n",
+    "needs": []
+  },
+  {
+    "example": 556,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8500,
+    "end_line": 8507,
+    "markdown": "[[[foo]]]\n\n[[[foo]]]: /url\n",
+    "html": "<p>[[[foo]]]</p>\n<p>[[[foo]]]: /url</p>\n",
+    "needs": []
+  },
+  {
+    "example": 557,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8510,
+    "end_line": 8516,
+    "markdown": "[foo][ref\\[]\n\n[ref\\[]: /uri\n",
+    "html": "<p><a href=\"/uri\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 558,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8521,
+    "end_line": 8527,
+    "markdown": "[bar\\\\]: /uri\n\n[bar\\\\]\n",
+    "html": "<p><a href=\"/uri\">bar\\</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 559,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8532,
+    "end_line": 8539,
+    "markdown": "[]\n\n[]: /uri\n",
+    "html": "<p>[]</p>\n<p>[]: /uri</p>\n",
+    "needs": []
+  },
+  {
+    "example": 560,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8542,
+    "end_line": 8553,
+    "markdown": "[\n ]\n\n[\n ]: /uri\n",
+    "html": "<p>[\n]</p>\n<p>[\n]: /uri</p>\n",
+    "needs": []
+  },
+  {
+    "example": 561,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8565,
+    "end_line": 8571,
+    "markdown": "[foo][]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 562,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8574,
+    "end_line": 8580,
+    "markdown": "[*foo* bar][]\n\n[*foo* bar]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\"><em>foo</em> bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 563,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8585,
+    "end_line": 8591,
+    "markdown": "[Foo][]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\">Foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 564,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8598,
+    "end_line": 8606,
+    "markdown": "[foo] \n[]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\">foo</a>\n[]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 565,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8618,
+    "end_line": 8624,
+    "markdown": "[foo]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 566,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8627,
+    "end_line": 8633,
+    "markdown": "[*foo* bar]\n\n[*foo* bar]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\"><em>foo</em> bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 567,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8636,
+    "end_line": 8642,
+    "markdown": "[[*foo* bar]]\n\n[*foo* bar]: /url \"title\"\n",
+    "html": "<p>[<a href=\"/url\" title=\"title\"><em>foo</em> bar</a>]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 568,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8645,
+    "end_line": 8651,
+    "markdown": "[[bar [foo]\n\n[foo]: /url\n",
+    "html": "<p>[[bar <a href=\"/url\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 569,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8656,
+    "end_line": 8662,
+    "markdown": "[Foo]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><a href=\"/url\" title=\"title\">Foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 570,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8667,
+    "end_line": 8673,
+    "markdown": "[foo] bar\n\n[foo]: /url\n",
+    "html": "<p><a href=\"/url\">foo</a> bar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 571,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8679,
+    "end_line": 8685,
+    "markdown": "\\[foo]\n\n[foo]: /url \"title\"\n",
+    "html": "<p>[foo]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 572,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8691,
+    "end_line": 8697,
+    "markdown": "[foo*]: /url\n\n*[foo*]\n",
+    "html": "<p>*<a href=\"/url\">foo*</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 573,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8703,
+    "end_line": 8710,
+    "markdown": "[foo][bar]\n\n[foo]: /url1\n[bar]: /url2\n",
+    "html": "<p><a href=\"/url2\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 574,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8712,
+    "end_line": 8718,
+    "markdown": "[foo][]\n\n[foo]: /url1\n",
+    "html": "<p><a href=\"/url1\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 575,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8722,
+    "end_line": 8728,
+    "markdown": "[foo]()\n\n[foo]: /url1\n",
+    "html": "<p><a href=\"\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 576,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8730,
+    "end_line": 8736,
+    "markdown": "[foo](not a link)\n\n[foo]: /url1\n",
+    "html": "<p><a href=\"/url1\">foo</a>(not a link)</p>\n",
+    "needs": []
+  },
+  {
+    "example": 577,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8741,
+    "end_line": 8747,
+    "markdown": "[foo][bar][baz]\n\n[baz]: /url\n",
+    "html": "<p>[foo]<a href=\"/url\">bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 578,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8753,
+    "end_line": 8760,
+    "markdown": "[foo][bar][baz]\n\n[baz]: /url1\n[bar]: /url2\n",
+    "html": "<p><a href=\"/url2\">foo</a><a href=\"/url1\">baz</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 579,
+    "section": "Links",
+    "extension": null,
+    "start_line": 8766,
+    "end_line": 8773,
+    "markdown": "[foo][bar][baz]\n\n[baz]: /url1\n[foo]: /url2\n",
+    "html": "<p>[foo]<a href=\"/url1\">bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 580,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8789,
+    "end_line": 8793,
+    "markdown": "![foo](/url \"title\")\n",
+    "html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 581,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8796,
+    "end_line": 8802,
+    "markdown": "![foo *bar*]\n\n[foo *bar*]: train.jpg \"train & tracks\"\n",
+    "html": "<p><img src=\"train.jpg\" alt=\"foo bar\" title=\"train &amp; tracks\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 582,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8805,
+    "end_line": 8809,
+    "markdown": "![foo ![bar](/url)](/url2)\n",
+    "html": "<p><img src=\"/url2\" alt=\"foo bar\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 583,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8812,
+    "end_line": 8816,
+    "markdown": "![foo [bar](/url)](/url2)\n",
+    "html": "<p><img src=\"/url2\" alt=\"foo bar\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 584,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8826,
+    "end_line": 8832,
+    "markdown": "![foo *bar*][]\n\n[foo *bar*]: train.jpg \"train & tracks\"\n",
+    "html": "<p><img src=\"train.jpg\" alt=\"foo bar\" title=\"train &amp; tracks\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 585,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8835,
+    "end_line": 8841,
+    "markdown": "![foo *bar*][foobar]\n\n[FOOBAR]: train.jpg \"train & tracks\"\n",
+    "html": "<p><img src=\"train.jpg\" alt=\"foo bar\" title=\"train &amp; tracks\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 586,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8844,
+    "end_line": 8848,
+    "markdown": "![foo](train.jpg)\n",
+    "html": "<p><img src=\"train.jpg\" alt=\"foo\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 587,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8851,
+    "end_line": 8855,
+    "markdown": "My ![foo bar](/path/to/train.jpg  \"title\"   )\n",
+    "html": "<p>My <img src=\"/path/to/train.jpg\" alt=\"foo bar\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 588,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8858,
+    "end_line": 8862,
+    "markdown": "![foo](<url>)\n",
+    "html": "<p><img src=\"url\" alt=\"foo\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 589,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8865,
+    "end_line": 8869,
+    "markdown": "![](/url)\n",
+    "html": "<p><img src=\"/url\" alt=\"\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 590,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8874,
+    "end_line": 8880,
+    "markdown": "![foo][bar]\n\n[bar]: /url\n",
+    "html": "<p><img src=\"/url\" alt=\"foo\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 591,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8883,
+    "end_line": 8889,
+    "markdown": "![foo][bar]\n\n[BAR]: /url\n",
+    "html": "<p><img src=\"/url\" alt=\"foo\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 592,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8894,
+    "end_line": 8900,
+    "markdown": "![foo][]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 593,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8903,
+    "end_line": 8909,
+    "markdown": "![*foo* bar][]\n\n[*foo* bar]: /url \"title\"\n",
+    "html": "<p><img src=\"/url\" alt=\"foo bar\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 594,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8914,
+    "end_line": 8920,
+    "markdown": "![Foo][]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><img src=\"/url\" alt=\"Foo\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 595,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8926,
+    "end_line": 8934,
+    "markdown": "![foo] \n[]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" />\n[]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 596,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8939,
+    "end_line": 8945,
+    "markdown": "![foo]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 597,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8948,
+    "end_line": 8954,
+    "markdown": "![*foo* bar]\n\n[*foo* bar]: /url \"title\"\n",
+    "html": "<p><img src=\"/url\" alt=\"foo bar\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 598,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8959,
+    "end_line": 8966,
+    "markdown": "![[foo]]\n\n[[foo]]: /url \"title\"\n",
+    "html": "<p>![[foo]]</p>\n<p>[[foo]]: /url &quot;title&quot;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 599,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8971,
+    "end_line": 8977,
+    "markdown": "![Foo]\n\n[foo]: /url \"title\"\n",
+    "html": "<p><img src=\"/url\" alt=\"Foo\" title=\"title\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 600,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8983,
+    "end_line": 8989,
+    "markdown": "!\\[foo]\n\n[foo]: /url \"title\"\n",
+    "html": "<p>![foo]</p>\n",
+    "needs": []
+  },
+  {
+    "example": 601,
+    "section": "Images",
+    "extension": null,
+    "start_line": 8995,
+    "end_line": 9001,
+    "markdown": "\\![foo]\n\n[foo]: /url \"title\"\n",
+    "html": "<p>!<a href=\"/url\" title=\"title\">foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 602,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9028,
+    "end_line": 9032,
+    "markdown": "<http://foo.bar.baz>\n",
+    "html": "<p><a href=\"http://foo.bar.baz\">http://foo.bar.baz</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 603,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9035,
+    "end_line": 9039,
+    "markdown": "<http://foo.bar.baz/test?q=hello&id=22&boolean>\n",
+    "html": "<p><a href=\"http://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean\">http://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 604,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9042,
+    "end_line": 9046,
+    "markdown": "<irc://foo.bar:2233/baz>\n",
+    "html": "<p><a href=\"irc://foo.bar:2233/baz\">irc://foo.bar:2233/baz</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 605,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9051,
+    "end_line": 9055,
+    "markdown": "<MAILTO:FOO@BAR.BAZ>\n",
+    "html": "<p><a href=\"MAILTO:FOO@BAR.BAZ\">MAILTO:FOO@BAR.BAZ</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 606,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9063,
+    "end_line": 9067,
+    "markdown": "<a+b+c:d>\n",
+    "html": "<p><a href=\"a+b+c:d\">a+b+c:d</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 607,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9070,
+    "end_line": 9074,
+    "markdown": "<made-up-scheme://foo,bar>\n",
+    "html": "<p><a href=\"made-up-scheme://foo,bar\">made-up-scheme://foo,bar</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 608,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9077,
+    "end_line": 9081,
+    "markdown": "<http://../>\n",
+    "html": "<p><a href=\"http://../\">http://../</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 609,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9084,
+    "end_line": 9088,
+    "markdown": "<localhost:5001/foo>\n",
+    "html": "<p><a href=\"localhost:5001/foo\">localhost:5001/foo</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 610,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9093,
+    "end_line": 9097,
+    "markdown": "<http://foo.bar/baz bim>\n",
+    "html": "<p>&lt;http://foo.bar/baz bim&gt;</p>\n",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p>&lt;<a href=\"http://foo.bar/baz\">http://foo.bar/baz</a> bim&gt;</p>\n"
+  },
+  {
+    "example": 611,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9102,
+    "end_line": 9106,
+    "markdown": "<http://example.com/\\[\\>\n",
+    "html": "<p><a href=\"http://example.com/%5C%5B%5C\">http://example.com/\\[\\</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 612,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9124,
+    "end_line": 9128,
+    "markdown": "<foo@bar.example.com>\n",
+    "html": "<p><a href=\"mailto:foo@bar.example.com\">foo@bar.example.com</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 613,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9131,
+    "end_line": 9135,
+    "markdown": "<foo+special@Bar.baz-bar0.com>\n",
+    "html": "<p><a href=\"mailto:foo+special@Bar.baz-bar0.com\">foo+special@Bar.baz-bar0.com</a></p>\n",
+    "needs": []
+  },
+  {
+    "example": 614,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9140,
+    "end_line": 9144,
+    "markdown": "<foo\\+@bar.example.com>\n",
+    "html": "<p>&lt;foo+@bar.example.com&gt;</p>\n",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p>&lt;<a href=\"mailto:foo+@bar.example.com\">foo+@bar.example.com</a>&gt;</p>\n"
+  },
+  {
+    "example": 615,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9149,
+    "end_line": 9153,
+    "markdown": "<>\n",
+    "html": "<p>&lt;&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 616,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9156,
+    "end_line": 9160,
+    "markdown": "< http://foo.bar >\n",
+    "html": "<p>&lt; http://foo.bar &gt;</p>\n",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p>&lt; <a href=\"http://foo.bar\">http://foo.bar</a> &gt;</p>\n"
+  },
+  {
+    "example": 617,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9163,
+    "end_line": 9167,
+    "markdown": "<m:abc>\n",
+    "html": "<p>&lt;m:abc&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 618,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9170,
+    "end_line": 9174,
+    "markdown": "<foo.bar.baz>\n",
+    "html": "<p>&lt;foo.bar.baz&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 619,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9177,
+    "end_line": 9181,
+    "markdown": "http://example.com\n",
+    "html": "<p>http://example.com</p>\n",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p><a href=\"http://example.com\">http://example.com</a></p>\n"
+  },
+  {
+    "example": 620,
+    "section": "Autolinks",
+    "extension": null,
+    "start_line": 9184,
+    "end_line": 9188,
+    "markdown": "foo@bar.example.com\n",
+    "html": "<p>foo@bar.example.com</p>\n",
+    "needs": [
+      "autolink"
+    ],
+    "cmark_gfm": "<p><a href=\"mailto:foo@bar.example.com\">foo@bar.example.com</a></p>\n"
+  },
+  {
+    "example": 621,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9213,
+    "end_line": 9217,
+    "markdown": "www.commonmark.org\n",
+    "html": "<p><a href=\"http://www.commonmark.org\">www.commonmark.org</a></p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 622,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9221,
+    "end_line": 9225,
+    "markdown": "Visit www.commonmark.org/help for more information.\n",
+    "html": "<p>Visit <a href=\"http://www.commonmark.org/help\">www.commonmark.org/help</a> for more information.</p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 623,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9233,
+    "end_line": 9240,
+    "markdown": "Visit www.commonmark.org.\n\nVisit www.commonmark.org/a.b.\n",
+    "html": "<p>Visit <a href=\"http://www.commonmark.org\">www.commonmark.org</a>.</p>\n<p>Visit <a href=\"http://www.commonmark.org/a.b\">www.commonmark.org/a.b</a>.</p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 624,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9247,
+    "end_line": 9260,
+    "markdown": "www.google.com/search?q=Markup+(business)\n\nwww.google.com/search?q=Markup+(business)))\n\n(www.google.com/search?q=Markup+(business))\n\n(www.google.com/search?q=Markup+(business)\n",
+    "html": "<p><a href=\"http://www.google.com/search?q=Markup+(business)\">www.google.com/search?q=Markup+(business)</a></p>\n<p><a href=\"http://www.google.com/search?q=Markup+(business)\">www.google.com/search?q=Markup+(business)</a>))</p>\n<p>(<a href=\"http://www.google.com/search?q=Markup+(business)\">www.google.com/search?q=Markup+(business)</a>)</p>\n<p>(<a href=\"http://www.google.com/search?q=Markup+(business)\">www.google.com/search?q=Markup+(business)</a></p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 625,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9266,
+    "end_line": 9270,
+    "markdown": "www.google.com/search?q=(business))+ok\n",
+    "html": "<p><a href=\"http://www.google.com/search?q=(business))+ok\">www.google.com/search?q=(business))+ok</a></p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 626,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9277,
+    "end_line": 9284,
+    "markdown": "www.google.com/search?q=commonmark&hl=en\n\nwww.google.com/search?q=commonmark&hl;\n",
+    "html": "<p><a href=\"http://www.google.com/search?q=commonmark&amp;hl=en\">www.google.com/search?q=commonmark&amp;hl=en</a></p>\n<p><a href=\"http://www.google.com/search?q=commonmark\">www.google.com/search?q=commonmark</a>&amp;hl;</p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 627,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9288,
+    "end_line": 9292,
+    "markdown": "www.commonmark.org/he<lp\n",
+    "html": "<p><a href=\"http://www.commonmark.org/he\">www.commonmark.org/he</a>&lt;lp</p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 628,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9299,
+    "end_line": 9309,
+    "markdown": "http://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n\nAnonymous FTP is available at ftp://foo.bar.baz.\n",
+    "html": "<p><a href=\"http://commonmark.org\">http://commonmark.org</a></p>\n<p>(Visit <a href=\"https://encrypted.google.com/search?q=Markup+(business)\">https://encrypted.google.com/search?q=Markup+(business)</a>)</p>\n<p>Anonymous FTP is available at <a href=\"ftp://foo.bar.baz\">ftp://foo.bar.baz</a>.</p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 629,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9325,
+    "end_line": 9329,
+    "markdown": "foo@bar.baz\n",
+    "html": "<p><a href=\"mailto:foo@bar.baz\">foo@bar.baz</a></p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 630,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9333,
+    "end_line": 9337,
+    "markdown": "hello@mail+xyz.example isn't valid, but hello+xyz@mail.example is.\n",
+    "html": "<p>hello@mail+xyz.example isn't valid, but <a href=\"mailto:hello+xyz@mail.example\">hello+xyz@mail.example</a> is.</p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 631,
+    "section": "Autolinks (extension)",
+    "extension": "autolink",
+    "start_line": 9343,
+    "end_line": 9356,
+    "markdown": "a.b-c_d@a.b\n\na.b-c_d@a.b.\n\na.b-c_d@a.b-\n\na.b-c_d@a.b_\n",
+    "html": "<p><a href=\"mailto:a.b-c_d@a.b\">a.b-c_d@a.b</a></p>\n<p><a href=\"mailto:a.b-c_d@a.b\">a.b-c_d@a.b</a>.</p>\n<p>a.b-c_d@a.b-</p>\n<p>a.b-c_d@a.b_</p>\n",
+    "needs": [
+      "autolink"
+    ]
+  },
+  {
+    "example": 632,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9434,
+    "end_line": 9438,
+    "markdown": "<a><bab><c2c>\n",
+    "html": "<p><a><bab><c2c></p>\n",
+    "needs": []
+  },
+  {
+    "example": 633,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9443,
+    "end_line": 9447,
+    "markdown": "<a/><b2/>\n",
+    "html": "<p><a/><b2/></p>\n",
+    "needs": []
+  },
+  {
+    "example": 634,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9452,
+    "end_line": 9458,
+    "markdown": "<a  /><b2\ndata=\"foo\" >\n",
+    "html": "<p><a  /><b2\ndata=\"foo\" ></p>\n",
+    "needs": []
+  },
+  {
+    "example": 635,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9463,
+    "end_line": 9469,
+    "markdown": "<a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 />\n",
+    "html": "<p><a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 636,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9474,
+    "end_line": 9478,
+    "markdown": "Foo <responsive-image src=\"foo.jpg\" />\n",
+    "html": "<p>Foo <responsive-image src=\"foo.jpg\" /></p>\n",
+    "needs": []
+  },
+  {
+    "example": 637,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9483,
+    "end_line": 9487,
+    "markdown": "<33> <__>\n",
+    "html": "<p>&lt;33&gt; &lt;__&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 638,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9492,
+    "end_line": 9496,
+    "markdown": "<a h*#ref=\"hi\">\n",
+    "html": "<p>&lt;a h*#ref=&quot;hi&quot;&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 639,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9501,
+    "end_line": 9505,
+    "markdown": "<a href=\"hi'> <a href=hi'>\n",
+    "html": "<p>&lt;a href=&quot;hi'&gt; &lt;a href=hi'&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 640,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9510,
+    "end_line": 9520,
+    "markdown": "< a><\nfoo><bar/ >\n<foo bar=baz\nbim!bop />\n",
+    "html": "<p>&lt; a&gt;&lt;\nfoo&gt;&lt;bar/ &gt;\n&lt;foo bar=baz\nbim!bop /&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 641,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9525,
+    "end_line": 9529,
+    "markdown": "<a href='bar'title=title>\n",
+    "html": "<p>&lt;a href='bar'title=title&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 642,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9534,
+    "end_line": 9538,
+    "markdown": "</a></foo >\n",
+    "html": "<p></a></foo ></p>\n",
+    "needs": []
+  },
+  {
+    "example": 643,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9543,
+    "end_line": 9547,
+    "markdown": "</a href=\"foo\">\n",
+    "html": "<p>&lt;/a href=&quot;foo&quot;&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 644,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9552,
+    "end_line": 9558,
+    "markdown": "foo <!-- this is a --\ncomment - with hyphens -->\n",
+    "html": "<p>foo <!-- this is a --\ncomment - with hyphens --></p>\n",
+    "needs": []
+  },
+  {
+    "example": 645,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9560,
+    "end_line": 9567,
+    "markdown": "foo <!--> foo -->\n\nfoo <!---> foo -->\n",
+    "html": "<p>foo <!--> foo --&gt;</p>\n<p>foo <!---> foo --&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 646,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9572,
+    "end_line": 9576,
+    "markdown": "foo <?php echo $a; ?>\n",
+    "html": "<p>foo <?php echo $a; ?></p>\n",
+    "needs": []
+  },
+  {
+    "example": 647,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9581,
+    "end_line": 9585,
+    "markdown": "foo <!ELEMENT br EMPTY>\n",
+    "html": "<p>foo <!ELEMENT br EMPTY></p>\n",
+    "needs": []
+  },
+  {
+    "example": 648,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9590,
+    "end_line": 9594,
+    "markdown": "foo <![CDATA[>&<]]>\n",
+    "html": "<p>foo <![CDATA[>&<]]></p>\n",
+    "needs": []
+  },
+  {
+    "example": 649,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9600,
+    "end_line": 9604,
+    "markdown": "foo <a href=\"&ouml;\">\n",
+    "html": "<p>foo <a href=\"&ouml;\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 650,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9609,
+    "end_line": 9613,
+    "markdown": "foo <a href=\"\\*\">\n",
+    "html": "<p>foo <a href=\"\\*\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 651,
+    "section": "Raw HTML",
+    "extension": null,
+    "start_line": 9616,
+    "end_line": 9620,
+    "markdown": "<a href=\"\\\"\">\n",
+    "html": "<p>&lt;a href=&quot;&quot;&quot;&gt;</p>\n",
+    "needs": []
+  },
+  {
+    "example": 652,
+    "section": "Disallowed Raw HTML (extension)",
+    "extension": "tagfilter",
+    "start_line": 9647,
+    "end_line": 9658,
+    "markdown": "<strong> <title> <style> <em>\n\n<blockquote>\n  <xmp> is disallowed.  <XMP> is also disallowed.\n</blockquote>\n",
+    "html": "<p><strong> &lt;title> &lt;style> <em></p>\n<blockquote>\n  &lt;xmp> is disallowed.  &lt;XMP> is also disallowed.\n</blockquote>\n",
+    "needs": [
+      "tagfilter"
+    ]
+  },
+  {
+    "example": 653,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9669,
+    "end_line": 9675,
+    "markdown": "foo  \nbaz\n",
+    "html": "<p>foo<br />\nbaz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 654,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9681,
+    "end_line": 9687,
+    "markdown": "foo\\\nbaz\n",
+    "html": "<p>foo<br />\nbaz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 655,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9692,
+    "end_line": 9698,
+    "markdown": "foo       \nbaz\n",
+    "html": "<p>foo<br />\nbaz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 656,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9703,
+    "end_line": 9709,
+    "markdown": "foo  \n     bar\n",
+    "html": "<p>foo<br />\nbar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 657,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9712,
+    "end_line": 9718,
+    "markdown": "foo\\\n     bar\n",
+    "html": "<p>foo<br />\nbar</p>\n",
+    "needs": []
+  },
+  {
+    "example": 658,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9724,
+    "end_line": 9730,
+    "markdown": "*foo  \nbar*\n",
+    "html": "<p><em>foo<br />\nbar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 659,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9733,
+    "end_line": 9739,
+    "markdown": "*foo\\\nbar*\n",
+    "html": "<p><em>foo<br />\nbar</em></p>\n",
+    "needs": []
+  },
+  {
+    "example": 660,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9744,
+    "end_line": 9749,
+    "markdown": "`code  \nspan`\n",
+    "html": "<p><code>code   span</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 661,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9752,
+    "end_line": 9757,
+    "markdown": "`code\\\nspan`\n",
+    "html": "<p><code>code\\ span</code></p>\n",
+    "needs": []
+  },
+  {
+    "example": 662,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9762,
+    "end_line": 9768,
+    "markdown": "<a href=\"foo  \nbar\">\n",
+    "html": "<p><a href=\"foo  \nbar\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 663,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9771,
+    "end_line": 9777,
+    "markdown": "<a href=\"foo\\\nbar\">\n",
+    "html": "<p><a href=\"foo\\\nbar\"></p>\n",
+    "needs": []
+  },
+  {
+    "example": 664,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9784,
+    "end_line": 9788,
+    "markdown": "foo\\\n",
+    "html": "<p>foo\\</p>\n",
+    "needs": []
+  },
+  {
+    "example": 665,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9791,
+    "end_line": 9795,
+    "markdown": "foo  \n",
+    "html": "<p>foo</p>\n",
+    "needs": []
+  },
+  {
+    "example": 666,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9798,
+    "end_line": 9802,
+    "markdown": "### foo\\\n",
+    "html": "<h3>foo\\</h3>\n",
+    "needs": []
+  },
+  {
+    "example": 667,
+    "section": "Hard line breaks",
+    "extension": null,
+    "start_line": 9805,
+    "end_line": 9809,
+    "markdown": "### foo  \n",
+    "html": "<h3>foo</h3>\n",
+    "needs": []
+  },
+  {
+    "example": 668,
+    "section": "Soft line breaks",
+    "extension": null,
+    "start_line": 9820,
+    "end_line": 9826,
+    "markdown": "foo\nbaz\n",
+    "html": "<p>foo\nbaz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 669,
+    "section": "Soft line breaks",
+    "extension": null,
+    "start_line": 9832,
+    "end_line": 9838,
+    "markdown": "foo \n baz\n",
+    "html": "<p>foo\nbaz</p>\n",
+    "needs": []
+  },
+  {
+    "example": 670,
+    "section": "Textual content",
+    "extension": null,
+    "start_line": 9852,
+    "end_line": 9856,
+    "markdown": "hello $.;'there\n",
+    "html": "<p>hello $.;'there</p>\n",
+    "needs": []
+  },
+  {
+    "example": 671,
+    "section": "Textual content",
+    "extension": null,
+    "start_line": 9859,
+    "end_line": 9863,
+    "markdown": "Foo χρῆν\n",
+    "html": "<p>Foo χρῆν</p>\n",
+    "needs": []
+  },
+  {
+    "example": 672,
+    "section": "Textual content",
+    "extension": null,
+    "start_line": 9868,
+    "end_line": 9872,
+    "markdown": "Multiple     spaces\n",
+    "html": "<p>Multiple     spaces</p>\n",
+    "needs": []
+  }
+]

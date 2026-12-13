@@ -5,9 +5,9 @@ graph of what the file says, and writes that graph out as HTML, as JSON, or as
 text in the same format or another one. A directory of files becomes one graph
 and a site of linked pages.
 
-Each format is a *dialect*. Seven exist today: CommonMark Markdown, chess games
-(PGN), chess positions (FEN/EPD), plain text, a subset of Org mode, JSON and
-CSV. A dialect can sit inside another one: a `pgn` block in a Markdown or Org
+Each format is a *dialect*. Eight exist today: CommonMark Markdown, GitHub
+Flavored Markdown, chess games (PGN), chess positions (FEN/EPD), plain text, a
+subset of Org mode, JSON and CSV. A dialect can sit inside another one: a `pgn` block in a Markdown or Org
 file is read as a chess game, not as a code block.
 
 **Status: pre-alpha.** It works on the examples below and on the test files
@@ -24,7 +24,7 @@ alias lim="$PWD/target/release/lim"
 mkdir -p /tmp/lim-try                                # outputs go here, not in the checkout
 
 lim dialects                                         # what it can read
-lim compile examples/commonmark/hello.md             # Markdown to HTML
+lim compile examples/commonmark/hello.md             # Markdown (GitHub-style) to HTML
 lim compile examples/chess/opera.pgn --to tree       # a game, move by move
 lim compile examples/chess/opera.pgn --to canonical  # the game, tidied
 lim compile examples/mixed/chess-note.md             # Markdown with chess in it
@@ -32,6 +32,7 @@ lim compile examples/mixed/chess-note.md --to graph  # the graph, as JSON
 lim convert examples/data/people.csv --to json       # CSV as JSON
 lim convert examples/org/notes.org --to commonmark --accept-loss
 lim build examples/site --out /tmp/lim-try/site      # a directory as a site
+lim compile README.md --dialect commonmark           # strict CommonMark instead
 ```
 
 `lim compile` writes an HTML *fragment*: the body of a page, with no
@@ -40,7 +41,9 @@ may be read in the wrong encoding. `lim build` writes whole pages, with a
 charset; use it for anything you want to open.
 
 `lim compile FILE` picks the dialect from the file extension. `--dialect NAME`
-overrides it. `--to` chooses the output:
+overrides it: `.md` and `.markdown` files are read as GitHub Flavored
+Markdown, and `--dialect commonmark` reads them as strict CommonMark. `--to`
+chooses the output:
 
 | `--to` | What you get |
 |---|---|
@@ -142,7 +145,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--receipts FILE]
+lim build DIR --out SITE [--markdown gfm|commonmark] [--receipts FILE]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -150,14 +153,30 @@ lim build DIR --out SITE [--receipts FILE]
 - Files are visited in sorted path order. Dot-files and dot-directories,
   directories named `target` and `SITE` itself are skipped, and symbolic
   links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset.
-- Each page is written to `SITE/<path>.html` (the extension replaced). Links
+  an asset. Markdown files are read as GitHub Flavored Markdown, or with
+  `--markdown commonmark` as strict CommonMark.
+- Each page is written to `SITE/<path>.html` (the extension replaced). Its
+  title is the `title` of its YAML front matter (GFM only), else the text of
+  its first heading, else its path.
+- Headings get ids as GitHub gives them, in pages of every dialect: the
+  heading's text as the page shows it, in lower case, with everything but
+  letters, digits, marks, `_`, the zero-width joiner and non-joiner, `-`
+  and spaces dropped and each space made `-`, so `## Hello, World!` gets
+  `id="hello-world"`. A second heading with the same text gets
+  `hello-world-1`, then `hello-world-2`, as github-slugger counts them. A
+  heading whose text leaves nothing, such as `## !!!`, gets no id, but
+  counts: the next such heading gets `-1`. No heading takes a footnote's
+  id: `# fn 1` on a page with footnote 1 gets `fn-1-1`. `lim compile`
+  writes no ids.
+- Links
   between pages, such as `[notes](notes/opening.md)` or, in Org,
   `[[file:notes/opening.org][notes]]`, become `liminal.links-to` relations
   and point at the target's `.html`. A link to a missing local file is a
-  diagnostic. Org heading links (`[[*Heading]]`, `file:PATH::search`) are
-  not resolved yet: they are left as written, with a diagnostic that says so.
-  See `dialects/org/README.md`.
+  diagnostic, and so is a `#fragment` that matches no `id` of the page it
+  names: a heading's, a footnote's, or one written in raw HTML. Org heading
+  links (`[[*Heading]]`, `file:PATH::search`) are not resolved yet: they are
+  left as written, with a diagnostic that says so. See
+  `dialects/org/README.md`.
 - A node shared across files, such as a chess position reached by a game in
   one file and a FEN record in another, is one node in the graph. Each page
   lists the other pages it shares nodes with, at most 20 for each node (the
@@ -197,14 +216,25 @@ database dump of many gigabytes has to be split first. The other outputs of a
 long file need more, some 200 to 400 times its size: `--to graph` and `--to
 hir`, `lim build`, HTML with `--receipts`, and text in any dialect but PGN and
 FEN. So does one very long list or block, or a JSON document whose values are
-nearly all under one key, since only top-level blocks and the children of a
-top-level JSON value or CSV table are taken apart.
+nearly all under one key, since only top-level blocks, the children of a
+top-level JSON value or CSV table, and the rows of a top-level GFM table and
+the definitions of GFM footnotes are taken apart.
+
+Raw HTML in Markdown is passed through to the output. GFM's tag filter, which
+writes the `<` of `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`,
+`<xmp>`, `<noembed>`, `<noframes>` and `<plaintext>` as `&lt;`, is not a
+sanitizer. It works as cmark-gfm's does: in inline HTML it checks only the
+start of each tag, so a `<script>` inside an inline processing instruction
+(`<?…?>`), a CDATA section or a comment closed with `--!>` stays live. Pass the
+output through an HTML sanitizer before you publish Markdown that someone else
+wrote.
 
 ## Dialects
 
 | Dialect | Files | What it does |
 |---|---|---|
-| `commonmark@0.31.2` | `.md`, `.markdown` | CommonMark as specified. Passes all 652 examples in the specification |
+| `gfm@0.29` | `.md`, `.markdown` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task list items, strikethrough, extended autolinks and the tag filter of GFM 0.29, footnotes as cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter, which renders as nothing. `docs/build/gfm-plan.md` is the plan |
+| `commonmark@0.31.2` | none: `--dialect commonmark`, or `lim build --markdown commonmark` | CommonMark as specified. Passes all 652 examples in the specification |
 | `chess.pgn@1` | `.pgn` | Games with tags, comments, annotations and variations. Every move is checked against the rules. An illegal or ambiguous move is reported, never guessed. Chess960 is supported; other variants are read but not checked |
 | `chess.fen@1` | `.fen`, `.epd` | One position per line |
 | `text@1` | `.txt`, `.text`, and any file no other dialect claims | Paragraphs separated by blank lines. Nothing else is interpreted |
@@ -217,8 +247,8 @@ Two games in a file that pass through the same position meet at that node, and
 so do a game and a FEN block in the same Markdown file, and, under
 `lim build`, files that reach the same position.
 
-Each dialect writes kinds declared by a *schema*. CommonMark, plain text and
-Org share the `prose@1` schema (`crates/liminal-prose`), which is why they
+Each dialect writes kinds declared by a *schema*. CommonMark, GFM, plain text
+and Org share the `prose@1` schema (`crates/liminal-prose`), which is why they
 convert into each other; Org adds `org.todo` and `org.tags` on headings, and
 uses `strike` and `underline`, which CommonMark cannot write. The chess
 dialects share `chess@1`, and JSON and CSV share `data@1`.
@@ -319,6 +349,25 @@ A dialect can also say that a document calls for outside work (`requests`).
   over a directory of Markdown files. On 8,838 files (this repository's docs,
   another project's, and every `.md` in a local cargo registry) one file
   differed, because of a `cmark` bug with unclosed code spans.
+- **GitHub Flavored Markdown:** the 672 examples of cmark-gfm 0.29.0.gfm.14's
+  specification and the 30 of its extension tests, byte for byte, through
+  the syntax tree and through the graph (`dialects/commonmark/tests/gfm_spec.rs`).
+  The expected HTML is cmark-gfm's with all six extensions, except for nine
+  emphasis examples where CommonMark 0.31.2 changed the core; those follow
+  0.31.2. Text the GFM emitter writes reads back to the same HTML for every
+  example and every CommonMark example (`tests/gfm_roundtrip.rs`), and no
+  conversion makes a tag that the tag filter disables live again
+  (`tests/gfm_safety.rs`). `dialects/commonmark/tools/gfm-diff.sh` compares
+  `lim` with cmark-gfm (front matter stripped) and with `cmark` over a
+  directory, and reads the GFM emitter's text back. Of the 198 Markdown files
+  in this repository's `docs/`, `examples/`, `README.md` and `dialects/` (72
+  of them with front matter), 196 render as cmark-gfm renders them and all
+  198 read back; the other two hold `pgn` and `fen` code blocks, which `lim`
+  draws as chess boards. Of the 10,766 `.md` files in a local cargo registry, 10,762
+  render as cmark-gfm renders them and all read back. The other four are
+  where `lim` follows CommonMark 0.31.2 or the specification: three have a
+  raw HTML line that continues a paragraph lazily, which 0.29 does not
+  allow, and one meets `cmark`'s unclosed code span bug in a table cell.
 - **Chess:** `dialects/chess/tools/python-chess-diff.py` compares every
   main-line move with python-chess: the notation, the UCI move and the position
   after it. On 167,005 Lichess games (11.1 million moves), including 19,625
@@ -345,6 +394,13 @@ A dialect can also say that a document calls for outside work (`requests`).
 - The repository's CI gate (`just ci`) has not been run on the compiler work;
   it covers the larger design's suites. The files pinned by its HAQ checks are
   untouched.
+- GFM differs from cmark-gfm where it follows CommonMark 0.31.2 instead of
+  0.29: nine emphasis examples, and `~` flanking, which uses 0.31.2's
+  punctuation, so `~£~a` is not struck through. A vertical tab or form feed
+  in text renders as U+FFFD, as it does in CommonMark. In a `lim build` page,
+  heading ids have no `user-content-` prefix, which GitHub adds. Instead, a
+  heading never takes a footnote's id, so `# fn-1` beside footnote `1` gets
+  `fn-1-1`.
 - Org is a subset (`org@0.1`). Tables, drawers, footnotes and timestamps are
   read as text.
 - A shared node in a site keeps the provenance of the first file that reaches
@@ -388,9 +444,12 @@ listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
 - `dialects/commonmark/tests/data/spec-0.31.2.json`: the CommonMark
   specification's examples, by John MacFarlane, CC BY-SA 4.0.
+- `dialects/commonmark/tests/data/gfm-*.json`: the GitHub Flavored Markdown
+  specification's examples and cmark-gfm's extension examples, CC BY-SA 4.0.
 - `dialects/commonmark/src/entities.rs`: the WHATWG list of HTML entities,
   BSD 3-Clause.
-- `dialects/commonmark/src/punct.rs`: Unicode character data, Unicode License v3.
+- `crates/liminal-dialect/src/unicode/tables.rs`: Unicode character data,
+  Unicode License v3.
 - `integrations/blut-cookbook/`: AGPL-3.0-only, because it links BLUT.
 - Eight corpus files under `conformance/corpora/heldout/v1/`.
 

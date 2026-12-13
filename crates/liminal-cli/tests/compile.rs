@@ -18,13 +18,18 @@ fn text(name: &str, target: CompileTarget) -> String {
 
 #[test]
 fn the_extension_picks_the_dialect() {
-    let dialect = |name| {
-        compile_file(&example(name), CompileTarget::Tree, None)
+    let dialect = |name, chosen| {
+        compile_file(&example(name), CompileTarget::Tree, chosen)
             .unwrap()
             .dialect
     };
-    assert_eq!(dialect("commonmark/hello.md"), "commonmark@0.31.2");
-    assert_eq!(dialect("chess/opera.pgn"), "chess.pgn@1");
+    // Markdown is GitHub Flavored unless strict CommonMark is asked for.
+    assert_eq!(dialect("commonmark/hello.md", None), "gfm@0.29");
+    assert_eq!(
+        dialect("commonmark/hello.md", Some("commonmark")),
+        "commonmark@0.31.2"
+    );
+    assert_eq!(dialect("chess/opera.pgn", None), "chess.pgn@1");
 }
 
 #[test]
@@ -677,7 +682,7 @@ fn diagnostics_of_an_embedded_region_are_reported_in_the_host() {
 /// nothing to report.
 #[test]
 fn a_second_receipt_for_a_request_is_reported() {
-    use liminal_cli::{BuildOptions, build_site, compile_file_with, requests_for};
+    use liminal_cli::{BuildOptions, Markdown, build_site, compile_file_with, requests_for};
     let dir = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("conflicting-receipts");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -717,6 +722,7 @@ fn a_second_receipt_for_a_request_is_reported() {
             root: dir.join("src"),
             out: dir.join("site"),
             receipts: Some(file.clone()),
+            markdown: Markdown::CommonMark,
         })
         .unwrap();
         assert_eq!(built.diagnostics, expected);

@@ -1,5 +1,7 @@
 //! `lim build` end to end: `examples/site` becomes one graph and a site of
-//! linked pages, the same bytes every time.
+//! linked pages, the same bytes every time. Headings get GitHub's ids, and
+//! with `--markdown gfm` Markdown files are read as GFM, whose front matter
+//! titles its page.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +11,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::view::GraphView;
 use liminal_cir::workspace::{DebugGraphV2, validate_debug_graph_v2};
 use liminal_cir::{document_node_id, shared_node_id};
-use liminal_cli::{BuildOptions, Built, build_site};
+use liminal_cli::{BuildOptions, Built, Markdown, build_site};
 use liminal_hir::reserved;
 use liminal_id::SourceId;
 
@@ -37,10 +39,15 @@ fn scratch(name: &str) -> Utf8PathBuf {
 }
 
 fn build(root: &Utf8Path, out: &Utf8Path) -> Built {
+    build_with(root, out, Markdown::CommonMark)
+}
+
+fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
     build_site(&BuildOptions {
         root: root.to_owned(),
         out: out.to_owned(),
         receipts: None,
+        markdown,
     })
     .unwrap()
 }
@@ -271,15 +278,21 @@ fn a_byte_order_mark_is_not_part_of_a_page() {
     );
     let index = read(&out, "index.html");
     assert!(index.contains("<title>Hello</title>"), "{index}");
-    assert!(index.contains("<h1>Hello</h1>"), "{index}");
+    assert!(index.contains("<h1 id=\"hello\">Hello</h1>"), "{index}");
     assert!(!index.contains('\u{feff}'), "{index}");
 }
 
 /// Run `lim build DIR --out OUT` in `cwd`.
 fn lim_build(cwd: &Path, dir: &str, out: &str) {
+    lim_build_with(cwd, dir, out, &[]);
+}
+
+/// Run `lim build DIR --out OUT` with more arguments in `cwd`.
+fn lim_build_with(cwd: &Path, dir: &str, out: &str, more: &[&str]) {
     let output = Command::new(env!("CARGO_BIN_EXE_lim"))
         .current_dir(cwd)
         .args(["build", dir, "--out", out])
+        .args(more)
         .output()
         .unwrap();
     assert!(
@@ -325,6 +338,7 @@ fn an_unmarked_directory_with_files_is_not_written_into() {
         root: site_root(),
         out: out.clone(),
         receipts: None,
+        markdown: Markdown::CommonMark,
     })
     .unwrap_err();
     assert!(error.to_string().contains("refusing to write"), "{error}");
@@ -374,6 +388,7 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
             root: root.clone(),
             out: root.clone(),
             receipts: None,
+            markdown: Markdown::CommonMark,
         })
         .is_err()
     );
@@ -384,6 +399,7 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
         root: root.to_owned(),
         out: out.to_owned(),
         receipts: None,
+        markdown: Markdown::CommonMark,
     })
     .unwrap_err();
     format!("{error:#}")
@@ -514,14 +530,16 @@ fn a_symlinked_root_does_not_read_its_own_site() {
 }
 
 /// Findings 2, 6 and 56: a fragment that matches no id of its page is a
-/// diagnostic.
+/// diagnostic. A heading's id counts, as does any `id` in raw HTML, and
+/// fragments are matched exactly, case and all.
 #[test]
 fn an_unmatched_fragment_is_a_diagnostic() {
     let root = scratch("fragment-src");
     std::fs::write(
         root.join("a.md"),
         "See [top](#top-section) and [b](b.md#part).\n\n## Top section\n\n\
-         [here](b.md#here) [t](#top) [i](#in-a) <span id=\"in-a\"></span>\n",
+         [here](b.md#here) [t](#top) [i](#in-a) <span id=\"in-a\"></span> \
+         [n](#nowhere) [P](b.md#Part)\n",
     )
     .unwrap();
     std::fs::write(root.join("b.md"), "# B\n\n## Part\n\n<a id=\"here\"></a>\n").unwrap();
@@ -531,10 +549,187 @@ fn an_unmatched_fragment_is_a_diagnostic() {
     assert_eq!(
         built.diagnostics,
         [
-            format!("{a}:1:5: link fragment #top-section matches nothing in a.html"),
-            format!("{a}:1:29: link fragment #part matches nothing in b.html"),
+            format!("{a}:5:64: link fragment #nowhere matches nothing in a.html"),
+            format!("{a}:5:78: link fragment #Part matches nothing in b.html"),
         ]
     );
+    assert!(read(&out, "a.html").contains("<h2 id=\"top-section\">Top section</h2>"));
+    assert!(read(&out, "b.html").contains("<h2 id=\"part\">Part</h2>"));
+}
+
+/// Headings of every dialect get GitHub's ids in pages: the slug of the
+/// heading's text, unique on the page, and none when the slug is empty.
+/// `lim compile` writes no ids.
+#[test]
+fn headings_get_github_ids_in_every_dialect() {
+    let root = scratch("ids-src");
+    let markdown = "# Hello, World!\n\n## Hello, World!\n\n## Hello, World!-1\n\n## !!!\n\n\
+                    ### `lim build` *and* Caf\u{e9}\n";
+    std::fs::write(root.join("a.md"), markdown).unwrap();
+    std::fs::write(
+        root.join("b.org"),
+        "* Org heading\n** TODO Second :tag:\n* Org heading\n",
+    )
+    .unwrap();
+    let out = scratch("ids-out");
+    let built = build(&root, &out);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    let a = read(&out, "a.html");
+    for heading in [
+        "<h1 id=\"hello-world\">Hello, World!</h1>",
+        "<h2 id=\"hello-world-1\">Hello, World!</h2>",
+        "<h2 id=\"hello-world-1-1\">Hello, World!-1</h2>",
+        "<h2>!!!</h2>",
+        "<h3 id=\"lim-build-and-caf\u{e9}\"><code>lim build</code> <em>and</em> Caf\u{e9}</h3>",
+    ] {
+        assert!(a.contains(heading), "{heading} in {a}");
+    }
+    let b = read(&out, "b.html");
+    for heading in [
+        "<h1 id=\"org-heading\">Org heading</h1>",
+        "<h2 id=\"second\">Second</h2>",
+        "<h1 id=\"org-heading-1\">Org heading</h1>",
+    ] {
+        assert!(b.contains(heading), "{heading} in {b}");
+    }
+    let file = root.join("a.md");
+    let compiled =
+        liminal_cli::compile_file(&file, liminal_cli::CompileTarget::Html, None).unwrap();
+    let html = String::from_utf8(compiled.output).unwrap();
+    assert!(html.starts_with("<h1>Hello, World!</h1>"), "{html}");
+}
+
+/// With `--markdown gfm`, Markdown files are read as GFM: front matter is
+/// not shown, and its `title` titles the page; without one, the first
+/// heading does.
+#[test]
+fn front_matter_titles_gfm_pages() {
+    let root = scratch("gfm-titles-src");
+    std::fs::write(
+        root.join("fm.md"),
+        "---\ntitle: T\ntags: [a]\n---\n\n# Real\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("quoted.md"),
+        "---\ntitle: \"Quoted: yes\" # a comment\n---\nbody\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("none.md"), "---\nid: x\n---\n\n# Heading title\n").unwrap();
+    std::fs::write(root.join("plain.markdown"), "# Plain\n").unwrap();
+    let out = scratch("gfm-titles-out");
+    let built = build_with(&root, &out, Markdown::Gfm);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    for (page, title) in [
+        ("fm.html", "T"),
+        ("quoted.html", "Quoted: yes"),
+        ("none.html", "Heading title"),
+        ("plain.html", "Plain"),
+    ] {
+        let html = read(&out, page);
+        assert!(
+            html.contains(&format!("<title>{title}</title>")),
+            "{page}: {html}"
+        );
+    }
+    let fm = read(&out, "fm.html");
+    assert!(
+        fm.contains("<main>\n<h1 id=\"real\">Real</h1>\n</main>"),
+        "{fm}"
+    );
+    assert!(!fm.contains("tags"), "{fm}");
+    let index = read(&out, "index.html");
+    for (href, path) in [
+        ("fm.html", "fm.md"),
+        ("none.html", "none.md"),
+        ("plain.html", "plain.markdown"),
+    ] {
+        assert!(
+            index.contains(&format!(
+                "<tr><td><a href=\"{href}\">{path}</a></td><td>gfm@0.29</td>"
+            )),
+            "{path} in {index}"
+        );
+    }
+    assert!(index.contains("<td>T</td>"), "{index}");
+}
+
+/// `lim build --markdown gfm` reads Markdown as GFM, and `--markdown`
+/// takes only `commonmark` and `gfm`.
+#[test]
+fn the_markdown_option_chooses_the_dialect() {
+    let root = scratch("markdown-option-src");
+    std::fs::write(
+        root.join("a.md"),
+        "---\ntitle: From front matter\n---\n# H\n",
+    )
+    .unwrap();
+    let cwd = repo();
+    // GFM is the default, and `--markdown gfm` says so explicitly.
+    for (name, more) in [
+        ("markdown-option-default", &[][..]),
+        ("markdown-option-gfm", &["--markdown", "gfm"][..]),
+    ] {
+        let gfm = scratch(name);
+        lim_build_with(&cwd, root.as_str(), gfm.as_str(), more);
+        let page = read(&gfm, "a.html");
+        assert!(page.contains("<title>From front matter</title>"), "{page}");
+        assert!(read(&gfm, "index.html").contains("<td>gfm@0.29</td>"));
+    }
+    let commonmark = scratch("markdown-option-commonmark");
+    lim_build_with(
+        &cwd,
+        root.as_str(),
+        commonmark.as_str(),
+        &["--markdown", "commonmark"],
+    );
+    let page = read(&commonmark, "a.html");
+    assert!(page.contains("<hr />"), "{page}");
+    assert!(read(&commonmark, "index.html").contains("<td>commonmark@0.31.2</td>"));
+    let refused = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(&cwd)
+        .args(["build", root.as_str(), "--out"])
+        .arg(scratch("markdown-option-org").as_str())
+        .args(["--markdown", "org"])
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("[possible values: gfm, commonmark]"),
+        "{stderr}"
+    );
+}
+
+/// A GFM page's footnotes and tables in a site: a link to a footnote's
+/// `#fn-` id resolves, and the page renders as `lim compile` renders it,
+/// with heading ids.
+#[test]
+fn gfm_footnotes_and_tables_in_a_site() {
+    let root = scratch("gfm-footnotes-src");
+    std::fs::write(
+        root.join("a.md"),
+        "# Notes\n\nText[^n] and [the note](#fn-n), [back](#fnref-n), [gone](#fn-x).\n\n\
+         | a | b |\n|:-|-:|\n| 1 | 2 |\n\n[^n]: The note.\n",
+    )
+    .unwrap();
+    let out = scratch("gfm-footnotes-out");
+    let built = build_with(&root, &out, Markdown::Gfm);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:3:51: link fragment #fn-x matches nothing in a.html",
+            root.join("a.md")
+        )]
+    );
+    let page = read(&out, "a.html");
+    assert!(page.contains("<h1 id=\"notes\">Notes</h1>"), "{page}");
+    assert!(page.contains("<li id=\"fn-n\">"), "{page}");
+    assert!(
+        page.contains("id=\"fnref-n\" data-footnote-ref>1</a></sup>"),
+        "{page}"
+    );
+    assert!(page.contains("<th align=\"left\">a</th>"), "{page}");
 }
 
 /// Findings 8 and 38: every collision is listed at once, with a hint.

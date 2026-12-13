@@ -3,6 +3,11 @@
 //! Every node becomes a node construction named after its kind, with its data
 //! as attributes and its children in order. Text becomes a literal item, and
 //! code and raw HTML carry theirs as a literal child.
+//!
+//! GFM's kinds lower the same way. A task item is a prose `item` with a
+//! `task` attribute. Raw HTML that GFM's tag filter changes gets
+//! `tagfilter = true`, which `liminal_prose::mark_tagfilter` adds after
+//! lowering, since a node alone does not know which flavor read it.
 
 use liminal_dialect::{
     EmbedLower, Embedded, Form, HirDocument, HirError, HirValue, SourceBasis, SyntaxNode,
@@ -20,7 +25,7 @@ fn prose_kind(kind: &Kind) -> &'static str {
         Kind::Document | Kind::Text(_) => kind.name(),
         Kind::BlockQuote => kinds::BLOCK_QUOTE,
         Kind::List { .. } => kinds::LIST,
-        Kind::Item => kinds::ITEM,
+        Kind::Item | Kind::TaskItem { .. } => kinds::ITEM,
         Kind::Paragraph => kinds::PARAGRAPH,
         Kind::Heading { .. } => kinds::HEADING,
         Kind::ThematicBreak => kinds::THEMATIC_BREAK,
@@ -34,6 +39,14 @@ fn prose_kind(kind: &Kind) -> &'static str {
         Kind::Link { .. } => kinds::LINK,
         Kind::Image { .. } => kinds::IMAGE,
         Kind::HtmlInline(_) => kinds::HTML_INLINE,
+        Kind::Table { .. } => kinds::TABLE,
+        Kind::TableRow { .. } => kinds::TABLE_ROW,
+        Kind::TableCell => kinds::TABLE_CELL,
+        Kind::Footnotes => kinds::FOOTNOTES,
+        Kind::FootnoteDefinition { .. } => kinds::FOOTNOTE_DEFINITION,
+        Kind::FrontMatter(_) => kinds::FRONT_MATTER,
+        Kind::Strike => kinds::STRIKE,
+        Kind::FootnoteReference { .. } => kinds::FOOTNOTE_REFERENCE,
     }
 }
 
@@ -66,6 +79,22 @@ pub fn lower_with(
     embed: &EmbedLower<'_>,
 ) -> Result<HirDocument, HirError> {
     lower_tree(&document.children, basis, source_len, embed)
+}
+
+/// Lower a document read as GFM ([`crate::parse_gfm`]): as [`lower`], and
+/// raw HTML that GFM's tag filter changes is marked `tagfilter = true`.
+///
+/// # Errors
+///
+/// Fails if a node's range lies outside the source.
+pub fn lower_gfm(
+    document: &Node,
+    basis: SourceBasis,
+    source_len: u64,
+) -> Result<HirDocument, HirError> {
+    let mut hir = lower(document, basis, source_len)?;
+    liminal_prose::mark_tagfilter(&mut hir);
+    Ok(hir)
 }
 
 impl SyntaxNode for Node {
@@ -115,6 +144,36 @@ impl SyntaxNode for Node {
             }
             Kind::Link { destination, title } | Kind::Image { destination, title } => {
                 vec![("destination", text(destination)), ("title", text(title))]
+            }
+            Kind::Table { alignments } => vec![(
+                "align",
+                HirValue::List(alignments.iter().map(|a| text(a.name())).collect()),
+            )],
+            Kind::TableRow { header } => vec![("header", HirValue::Bool(*header))],
+            Kind::TaskItem { checked } => {
+                vec![("task", text(if *checked { "checked" } else { "unchecked" }))]
+            }
+            Kind::FootnoteDefinition {
+                label,
+                number,
+                references,
+            } => vec![
+                ("label", text(label)),
+                ("number", HirValue::Integer(i64::from(*number))),
+                ("references", HirValue::Integer(i64::from(*references))),
+            ],
+            Kind::FootnoteReference {
+                label,
+                number,
+                occurrence,
+            } => vec![
+                ("label", text(label)),
+                ("number", HirValue::Integer(i64::from(*number))),
+                ("occurrence", HirValue::Integer(i64::from(*occurrence))),
+            ],
+            Kind::FrontMatter(yaml) => {
+                literal = Some(yaml.as_str());
+                vec![("format", text("yaml"))]
             }
             _ => Vec::new(),
         };

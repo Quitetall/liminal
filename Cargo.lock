@@ -614,6 +614,7 @@ dependencies = [
  "liminal-jurisdiction",
  "liminal-org",
  "liminal-plaintext",
+ "liminal-prose",
  "liminal-revision",
  "liminal-source",
  "proptest",

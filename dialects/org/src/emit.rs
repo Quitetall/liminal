@@ -12,7 +12,9 @@
 //! Text is escaped where Org could read it as syntax: markup characters
 //! that could open or close markup, `[` that could start a link, `\`, and
 //! line-leading characters that could start a heading, list item, table,
-//! keyword or rule. A line-leading `-` is escaped only where it is syntax:
+//! keyword or rule. The second `@` of `@@` is escaped, so that no export
+//! snippet (`@@html:…@@`), which Org exports raw, is written from text. A
+//! line-leading `-` is escaped only where it is syntax:
 //! a bullet (`-` then whitespace or the line's end) or a rule (five or
 //! more `-` alone on the line). Spaces and tabs at the start or end of a
 //! line, which reading drops, are escaped too. Escapes are the entities of
@@ -32,8 +34,9 @@ use std::fmt::Write as _;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM,
-    LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HEADING,
+    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, PARAGRAPH, SOFT_BREAK, STRIKE, STRONG,
+    THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::inline::{
@@ -84,7 +87,9 @@ impl Emitter for OrgEmitter {
     }
 
     fn emit(&self, document: NodeRef<'_>, out: &mut Emission<'_>) {
-        let children = out.content_children(document);
+        // Front matter (GFM's) is not Org text; coverage reports it lost.
+        let mut children = out.content_children(document);
+        children.retain(|node| !node.is(FRONT_MATTER));
         let lines = Writer { out }
             .blocks(&children, Context::Top, 0, false)
             .lines;
@@ -197,7 +202,18 @@ fn is_inline(node: NodeRef<'_>) -> bool {
                 | HTML_INLINE
                 | STRIKE
                 | UNDERLINE
+                | FOOTNOTE_REFERENCE
         )
+}
+
+/// The text a footnote reference is written as: its number in brackets,
+/// as HTML shows it. Org's own footnotes are text in this subset, so the
+/// coverage check reports the reference lost.
+fn footnote_mark(node: NodeRef<'_>) -> String {
+    match node.int_attr("number") {
+        Some(number) => format!("[{number}]"),
+        None => format!("[{}]", node.str_attr("label").unwrap_or("")),
+    }
 }
 
 fn ascii(c: char) -> Option<u8> {
@@ -246,6 +262,8 @@ fn needs_escape(
             start || could_open(prev, next) || could_close(prev, next)
         }
         '#' | '|' | ':' => start,
+        // `@@` could open an export snippet, which Org exports raw.
+        '@' => prev == Some('@'),
         '[' => start || link || matches!(next, Next::Char('[') | Next::Unknown),
         ']' => link,
         '.' | ')' => digits && matches!(next, Next::End | Next::Char(' ' | '\t') | Next::Unknown),
@@ -893,6 +911,7 @@ impl<'v> Writer<'_, '_> {
                 }
                 IMAGE => text(toks, &alt_text(node)),
                 HTML_INLINE => text(toks, node.own_literal().unwrap_or("")),
+                FOOTNOTE_REFERENCE => text(toks, &footnote_mark(node)),
                 _ => {
                     let children = self.out.content_children(node);
                     self.inline(&children, link, heading, toks, lost);
@@ -932,6 +951,7 @@ impl<'v> Writer<'_, '_> {
                 }
                 IMAGE => push_text(out, &alt_text(node)),
                 HTML_INLINE => push_text(out, node.own_literal().unwrap_or("")),
+                FOOTNOTE_REFERENCE => push_text(out, &footnote_mark(node)),
                 _ => self.events(&children(), out),
             }
         }
