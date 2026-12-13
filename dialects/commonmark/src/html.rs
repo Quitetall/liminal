@@ -10,12 +10,38 @@
 //! [`to_html_gfm`] also applies GFM's tag filter to raw HTML. Footnotes are
 //! written with `liminal_prose::footnotes`, as the graph's renderer writes
 //! them.
+//!
+//! The superset's kinds, and the attributes an author writes, render as
+//! the graph's renderer renders them, byte for byte: divs, alerts,
+//! definition lists, spans and math as `docs/build/superset-plan.md`
+//! section 7 says. A span that lowers to `underline` renders as `<u>`, as
+//! the graph's does. An author's id is written as it is; this renderer
+//! makes no heading ids.
 
+use std::borrow::Cow;
+
+use liminal_dialect::SyntaxNode as _;
+use liminal_dialect::html::HtmlAttributes;
 use liminal_prose::footnotes;
 
 use crate::scan::{escape_href, escape_html};
 
 use crate::{Alignment, Kind, Node};
+
+/// What the author wrote about `node`, as its element's attributes.
+fn attributes(node: &Node) -> HtmlAttributes<'_> {
+    node.author_attributes()
+        .map(HtmlAttributes::from_author)
+        .unwrap_or_default()
+}
+
+/// The opening tag of `element` with `attributes`.
+fn open_tag(element: &str, attributes: &HtmlAttributes<'_>) -> String {
+    let mut open = format!("<{element}");
+    attributes.write(&mut open);
+    open.push('>');
+    open
+}
 
 /// Render a parsed document as HTML, from its syntax tree.
 #[must_use]
@@ -80,7 +106,43 @@ impl Renderer {
     #[allow(clippy::too_many_lines)] // found by clippy 1.97; left as it is in this change
     fn node(&mut self, node: &Node, tight: bool) {
         match &node.kind {
+            Kind::Span if crate::lower::is_underline(node) => self.inline(node, "<u>", "</u>"),
             Kind::Document => self.children(node, false),
+            Kind::Div => {
+                let open = open_tag("div", &attributes(node));
+                self.container(node, &open, "</div>", false);
+            }
+            Kind::Alert(kind) => self.alert(node, kind.name()),
+            Kind::DefinitionList => self.container(node, "<dl>", "</dl>", false),
+            Kind::DefinitionItem { tight } => self.children(node, *tight),
+            Kind::Term => {
+                self.cr();
+                self.inline(node, "<dt>", "</dt>");
+                self.cr();
+            }
+            Kind::Definition => {
+                self.cr();
+                self.out.push_str("<dd>");
+                self.cr();
+                for child in &node.children {
+                    if tight && child.kind == Kind::Paragraph {
+                        self.cr();
+                        self.children(child, false);
+                        self.cr();
+                    } else {
+                        self.node(child, false);
+                    }
+                }
+                self.cr();
+                self.out.push_str("</dd>");
+                self.cr();
+            }
+            Kind::Span => {
+                let mut attributes = attributes(node);
+                let element = liminal_prose::span_element(&mut attributes);
+                let open = open_tag(element, &attributes);
+                self.inline(node, &open, &format!("</{element}>"));
+            }
             Kind::BlockQuote => self.container(node, "<blockquote>", "</blockquote>", false),
             Kind::List {
                 ordered,
@@ -113,7 +175,8 @@ impl Renderer {
             }
             Kind::Heading { level } => {
                 self.cr();
-                self.inline(node, &format!("<h{level}>"), &format!("</h{level}>"));
+                let open = open_tag(&format!("h{level}"), &attributes(node));
+                self.inline(node, &open, &format!("</h{level}>"));
                 self.cr();
             }
             Kind::ThematicBreak => {
@@ -123,16 +186,18 @@ impl Renderer {
             }
             Kind::CodeBlock { info, literal, .. } => {
                 self.cr();
+                let open = open_tag("pre", &attributes(node));
+                self.out.push_str(&open);
                 match info.split_ascii_whitespace().next() {
                     Some(word) => {
-                        self.out.push_str("<pre><code class=\"");
+                        self.out.push_str("<code class=\"");
                         if !word.starts_with("language-") {
                             self.out.push_str("language-");
                         }
                         escape_html(word, &mut self.out);
                         self.out.push_str("\">");
                     }
-                    None => self.out.push_str("<pre><code>"),
+                    None => self.out.push_str("<code>"),
                 }
                 escape_html(literal, &mut self.out);
                 self.out.push_str("</code></pre>");
@@ -151,7 +216,8 @@ impl Renderer {
             Kind::SoftBreak => self.out.push('\n'),
             Kind::HardBreak => self.out.push_str("<br />\n"),
             Kind::Code(code) => {
-                self.out.push_str("<code>");
+                let open = open_tag("code", &attributes(node));
+                self.out.push_str(&open);
                 escape_html(code, &mut self.out);
                 self.out.push_str("</code>");
             }
@@ -161,7 +227,10 @@ impl Renderer {
                 self.out.push_str("<a href=\"");
                 escape_href(destination, &mut self.out);
                 self.title(title);
-                self.out.push_str("\">");
+                self.out.push('"');
+                let taken: &[&str] = if title.is_empty() { &[] } else { &["title"] };
+                attributes(node).write_except(taken, &mut self.out);
+                self.out.push('>');
                 self.children(node, false);
                 self.out.push_str("</a>");
             }
@@ -173,7 +242,10 @@ impl Renderer {
                 plain_text(node, &mut alt);
                 escape_html(&alt, &mut self.out);
                 self.title(title);
-                self.out.push_str("\" />");
+                self.out.push('"');
+                let taken: &[&str] = if title.is_empty() { &[] } else { &["title"] };
+                attributes(node).write_except(taken, &mut self.out);
+                self.out.push_str(" />");
             }
             Kind::HtmlInline(literal) => {
                 if self.tagfilter {
@@ -182,7 +254,10 @@ impl Renderer {
                     self.out.push_str(literal);
                 }
             }
-            Kind::Table { alignments } => self.table(node, alignments),
+            Kind::Table { alignments } => {
+                let open = open_tag("table", &attributes(node));
+                self.table(node, &open, alignments);
+            }
             // Rows and cells outside a table, which only a hand-made tree
             // has.
             Kind::TableRow { .. } => {
@@ -232,7 +307,32 @@ impl Renderer {
                 i64::from(*occurrence),
                 &mut self.out,
             ),
+            Kind::Math { display, tex } => liminal_prose::math_html(tex, *display, &mut self.out),
         }
+    }
+
+    /// A GitHub alert: a div with GitHub's classes and a title paragraph.
+    fn alert(&mut self, node: &Node, kind: &str) {
+        let (kind, title) = liminal_prose::alert_title(kind);
+        let mut attributes = attributes(node);
+        attributes.classes.splice(
+            0..0,
+            [
+                Cow::Borrowed("markdown-alert"),
+                Cow::Owned(format!("markdown-alert-{kind}")),
+            ],
+        );
+        self.cr();
+        self.out.push_str(&open_tag("div", &attributes));
+        self.cr();
+        self.out.push_str("<p class=\"markdown-alert-title\">");
+        self.out.push_str(title);
+        self.out.push_str("</p>");
+        self.cr();
+        self.children(node, false);
+        self.cr();
+        self.out.push_str("</div>");
+        self.cr();
     }
 
     /// A footnote definition: a list item holding its blocks, with links
@@ -279,9 +379,9 @@ impl Renderer {
     /// A table as cmark-gfm writes it: the header row in `<thead>`, the
     /// others in `<tbody>`, and every row with one cell per column, empty
     /// where the row has fewer.
-    fn table(&mut self, node: &Node, alignments: &[Alignment]) {
+    fn table(&mut self, node: &Node, open: &str, alignments: &[Alignment]) {
         self.cr();
-        self.out.push_str("<table>");
+        self.out.push_str(open);
         let mut body = false;
         for row in &node.children {
             let Kind::TableRow { header } = row.kind else {

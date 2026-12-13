@@ -23,7 +23,9 @@ use crate::{Dialect, Registry};
 pub struct Covered {
     /// The kind.
     pub kind: &'static str,
-    /// The attributes carried; `["*"]` means all of them.
+    /// The attributes carried. A name ending in `*` carries every
+    /// attribute whose name starts with the rest (see
+    /// [`crate::schema::name_matches`]); `["*"]` means all of them.
     pub attributes: &'static [&'static str],
 }
 
@@ -106,6 +108,9 @@ pub struct Emission<'a> {
     losses: Vec<Loss>,
     changes: Vec<Loss>,
     registry: &'a Registry,
+    /// The nodes written as the HTML they render to, and every node in
+    /// them: see [`Emission::written_as_html`].
+    rendered: std::collections::BTreeSet<NodeId>,
 }
 
 impl std::fmt::Debug for Emission<'_> {
@@ -127,6 +132,7 @@ impl<'a> Emission<'a> {
             losses: Vec::new(),
             changes: Vec::new(),
             registry,
+            rendered: std::collections::BTreeSet::new(),
         }
     }
 
@@ -168,6 +174,18 @@ impl<'a> Emission<'a> {
         let mut page = crate::html::Page::new(self.registry, crate::html::Links::Verbatim);
         page.node(node);
         page.finish().html
+    }
+
+    /// Note that `node` was written as the HTML [`Self::render_html`]
+    /// gives: the author's attributes (`id`, `class`, `attr.*`) of it and
+    /// of every node in it are in that HTML, so [`Conversion::finish`]
+    /// does not report them lost.
+    pub fn written_as_html(&mut self, node: NodeRef<'_>) {
+        let mut stack = vec![node];
+        while let Some(node) = stack.pop() {
+            self.rendered.insert(node.id());
+            stack.extend(node.children());
+        }
     }
 
     /// The text and the losses the emitter reported.
@@ -217,11 +235,12 @@ pub fn coverage_loss(registry: &Registry, document: NodeRef<'_>, coverage: &Cove
         match coverage.kind(node.kind()) {
             None => losses.push(Loss::of(node, LossWhat::Kind)),
             Some(covered) => {
-                let all = covered.attributes.contains(&"*");
                 for (name, value) in node.attributes() {
                     if reserved::is_reserved(name)
-                        || all
-                        || covered.attributes.contains(&name.as_str())
+                        || covered
+                            .attributes
+                            .iter()
+                            .any(|pattern| crate::schema::name_matches(pattern, name))
                         || trivial(value)
                     {
                         continue;
@@ -324,11 +343,16 @@ impl<'a> Conversion<'a> {
     #[must_use]
     pub fn finish(self) -> (String, Vec<Loss>) {
         let Self {
-            emission,
+            mut emission,
             mut losses,
             ..
         } = self;
+        let rendered = std::mem::take(&mut emission.rendered);
         let (text, reported) = emission.into_parts();
+        losses.retain(|loss| {
+            !(rendered.contains(&loss.node)
+                && matches!(&loss.what, LossWhat::Attribute(name) if crate::author::is_author(name)))
+        });
         losses.extend(reported);
         order(&mut losses);
         (crate::marked(text), losses)

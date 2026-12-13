@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::attrs::{Attributes, Scanner};
 use crate::footnote::{FootnoteMap, footnote_key};
 use crate::inlines::{self, RefMap, SourceMap};
 use crate::scan::{
@@ -11,7 +12,7 @@ use crate::scan::{
     scan_link_title, scan_open_tag, skip_spnl, unescape,
 };
 use crate::table;
-use crate::{Alignment, Flavor, Kind, Node};
+use crate::{AlertKind, Alignment, Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
 const CODE_INDENT: usize = 4;
@@ -38,6 +39,23 @@ enum BKind {
     TableCell,
     /// A GFM footnote definition; its label is in `info`.
     FootnoteDefinition,
+    /// `gfmx@1`: a fenced div; its opener's colons are in `fence_len`.
+    Div,
+    /// `gfmx@1`: lines that hold only attributes, one after another, for
+    /// the next block of the same container. Without one to take them,
+    /// they are read as the paragraph they are in GFM.
+    AttrLine,
+    /// `gfmx@1`: a definition list. Its children are items.
+    DefList,
+    /// `gfmx@1`: a term with its definitions; `list.tight` says whether no
+    /// blank line came between the term and its first definition.
+    DefItem,
+    /// `gfmx@1`: a definition list's term, a paragraph that a definition
+    /// followed. Always closed.
+    Term,
+    /// `gfmx@1`: one definition. Its marker and padding are in `list`, as
+    /// a list item's are.
+    Definition,
 }
 
 /// What a GFM table keeps while it takes rows.
@@ -106,6 +124,20 @@ struct Block {
     /// whitespace before its text. cmark-gfm keeps that whitespace in the
     /// paragraph's text, and it can make a cell of a table header.
     lazy_space: bool,
+    /// `gfmx@1`: the attributes written on the block, in order: one per
+    /// line of an attribute line block, or the block's own (a heading's
+    /// or code block's trailing run, a div's opener).
+    attrs: Vec<Attributes>,
+    /// `gfmx@1`: an attribute line block that a block which drops its
+    /// text followed, such as a paragraph of link reference definitions;
+    /// it is read as text.
+    orphan: bool,
+    /// `gfmx@1`: a definition list that a paragraph of link reference
+    /// definitions followed, so a later term starts a new list, as pandoc
+    /// reads it.
+    sealed: bool,
+    /// `gfmx@1`: the block quote is an alert of this type.
+    alert: Option<AlertKind>,
 }
 
 enum Cont {
@@ -119,6 +151,16 @@ enum Start {
     None,
     Container,
     Leaf,
+}
+
+/// `gfmx@1`: what a definition marker continues.
+#[derive(Debug, Clone, Copy)]
+enum Target {
+    /// A paragraph that becomes a term; whether no blank line comes
+    /// between it and the marker.
+    Paragraph(usize, bool),
+    /// A definition list item that takes another definition.
+    Item(usize),
 }
 
 #[allow(clippy::struct_excessive_bools)] // found by clippy 1.97; left as it is in this change
@@ -141,6 +183,9 @@ struct Parser<'a> {
     blank: bool,
     partially_consumed_tab: bool,
     refmap: RefMap,
+    /// `gfmx@1`: how many more attributes links may take from reference
+    /// definitions.
+    reference_budget: std::cell::Cell<usize>,
     /// GFM footnote definitions, filled as they are finalized.
     footnotes: FootnoteMap,
     /// CommonMark, or GFM with its extensions.
@@ -153,6 +198,9 @@ struct Parser<'a> {
     lead_space: bool,
     /// A GFM table header was read on the current line.
     table_header_line: bool,
+    /// `gfmx@1`: on the line numbered `.0`, a div closer goes to the div
+    /// `.1`, the deepest open div it can close.
+    closer: Option<(usize, usize)>,
 }
 
 /// Parse a whole document. Also returns the source offset of the first
@@ -188,11 +236,13 @@ fn block_phase(source: &str, flavor: Flavor) -> Parser<'_> {
         blank: false,
         partially_consumed_tab: false,
         refmap: HashMap::new(),
+        reference_budget: std::cell::Cell::new(inlines::MAX_REFERENCE_ATTRIBUTES),
         footnotes: FootnoteMap::new(),
         flavor,
         deep: None,
         lead_space: false,
         table_header_line: false,
+        closer: None,
     };
     parser.new_block(BKind::Document, 0, 0);
     let bytes = source.as_bytes();
@@ -258,6 +308,10 @@ impl<'a> Parser<'a> {
             header: false,
             table_visited: false,
             lazy_space: false,
+            attrs: Vec::new(),
+            orphan: false,
+            sealed: false,
+            alert: None,
         });
         self.blocks.len() - 1
     }
@@ -355,10 +409,18 @@ impl<'a> Parser<'a> {
 
     fn can_contain(parent: BKind, child: BKind) -> bool {
         match parent {
-            BKind::Document | BKind::BlockQuote | BKind::Item | BKind::FootnoteDefinition => {
-                child != BKind::Item
-            }
+            BKind::Document
+            | BKind::BlockQuote
+            | BKind::Item
+            | BKind::FootnoteDefinition
+            | BKind::Div
+            | BKind::Definition => !matches!(
+                child,
+                BKind::Item | BKind::DefItem | BKind::Term | BKind::Definition
+            ),
             BKind::List => child == BKind::Item,
+            BKind::DefList => child == BKind::DefItem,
+            BKind::DefItem => matches!(child, BKind::Term | BKind::Definition),
             _ => false,
         }
     }
@@ -397,7 +459,11 @@ impl<'a> Parser<'a> {
             if !rest.starts_with('[') {
                 break;
             }
-            let used = parse_reference(rest, &mut self.refmap);
+            let base = b.content_start;
+            let segs = &b.segs;
+            let used = parse_reference(rest, &mut self.refmap, self.flavor.ext(), &|at: usize| {
+                table::source_at(segs, base + at)
+            });
             if used == 0 {
                 break;
             }
@@ -407,6 +473,7 @@ impl<'a> Parser<'a> {
 
     fn finalize(&mut self, block: usize, end: usize) {
         let above = self.blocks[block].parent;
+        let ext = self.flavor.ext();
         self.blocks[block].open = false;
         self.blocks[block].end = end.max(self.blocks[block].start);
         match self.blocks[block].kind {
@@ -414,6 +481,8 @@ impl<'a> Parser<'a> {
                 self.take_reference_definitions(block);
                 let b = &self.blocks[block];
                 if b.content_start > 0 && b.content[b.content_start..].trim().is_empty() {
+                    self.orphan_before(block);
+                    self.seal_before(block);
                     self.unlink(block);
                 }
             }
@@ -421,7 +490,20 @@ impl<'a> Parser<'a> {
                 let b = &mut self.blocks[block];
                 if b.fenced {
                     let newline = b.content.find('\n').unwrap_or(b.content.len());
-                    b.info = clean(&unescape(b.content[..newline].trim_matches(INLINE_TRIM)));
+                    let line = &b.content[..newline];
+                    let lead = line.len() - line.trim_start_matches(INLINE_TRIM).len();
+                    let mut info = line.trim_matches(INLINE_TRIM);
+                    let mut attrs = None;
+                    if ext
+                        && let Some((start, mut found)) =
+                            Scanner::new(info).trailing_run(info.len())
+                    {
+                        to_source(&mut found, &b.segs, lead);
+                        info = info[..start].trim_end_matches(INLINE_TRIM);
+                        attrs = Some(found);
+                    }
+                    b.info = clean(&unescape(info));
+                    b.attrs.extend(attrs);
                     b.content_start = (newline + 1).min(b.content.len());
                 } else {
                     // Drop trailing blank lines, but keep the last line's
@@ -484,7 +566,12 @@ impl<'a> Parser<'a> {
         }
         if matches!(
             self.blocks[block].kind,
-            BKind::List | BKind::Item | BKind::FootnoteDefinition
+            BKind::List
+                | BKind::Item
+                | BKind::FootnoteDefinition
+                | BKind::DefList
+                | BKind::DefItem
+                | BKind::Definition
         ) && let Some(&last) = self.blocks[block].children.last()
         {
             self.blocks[block].end = self.blocks[last].end;
@@ -509,7 +596,8 @@ impl<'a> Parser<'a> {
 
     fn continue_block(&mut self, container: usize) -> Cont {
         match self.blocks[container].kind {
-            BKind::Document | BKind::List => Cont::Matched,
+            BKind::Document | BKind::List | BKind::DefList | BKind::DefItem => Cont::Matched,
+            BKind::Div => self.continue_div(container),
             BKind::BlockQuote => {
                 if !self.indented && self.peek(self.next_nonspace) == Some(b'>') {
                     self.advance_next_nonspace();
@@ -522,7 +610,7 @@ impl<'a> Parser<'a> {
                     Cont::Failed
                 }
             }
-            BKind::Item => {
+            BKind::Item | BKind::Definition => {
                 let data = self.blocks[container].list;
                 // The indent is checked first, so that a whitespace-only line
                 // inside the item's code block keeps its extra spaces.
@@ -540,7 +628,9 @@ impl<'a> Parser<'a> {
             | BKind::ThematicBreak
             | BKind::FrontMatter
             | BKind::TableRow
-            | BKind::TableCell => Cont::Failed,
+            | BKind::TableCell
+            | BKind::AttrLine
+            | BKind::Term => Cont::Failed,
             // cmark-gfm continues a table on any line that has a cell,
             // whatever its indent; a block that starts on the line closes
             // the table.
@@ -655,6 +745,15 @@ impl<'a> Parser<'a> {
         if in_paragraph && rest[marker_len..].iter().all(|&c| is_space_or_tab(c)) {
             return None;
         }
+        data.padding = self.consume_marker(marker_len);
+        Some(data)
+    }
+
+    /// Consume a list item's or definition's marker, `marker_len` bytes
+    /// at the next non-space position, and the spaces after it that its
+    /// content is offset by. Returns the padding: the marker's width and
+    /// those spaces.
+    fn consume_marker(&mut self, marker_len: usize) -> usize {
         self.advance_next_nonspace();
         self.advance_offset(marker_len, true);
         let spaces_start_col = self.column;
@@ -670,27 +769,37 @@ impl<'a> Parser<'a> {
         let blank_item = self.peek(self.offset).is_none();
         let spaces_after_marker = self.column - spaces_start_col;
         if !(1..5).contains(&spaces_after_marker) || blank_item {
-            data.padding = marker_len + 1;
             self.column = spaces_start_col;
             self.offset = spaces_start_offset;
             self.partially_consumed_tab = spaces_start_tab;
             if self.peek(self.offset).is_some_and(is_space_or_tab) {
                 self.advance_offset(1, true);
             }
+            marker_len + 1
         } else {
-            data.padding = marker_len + spaces_after_marker;
+            marker_len + spaces_after_marker
         }
-        Some(data)
     }
 
-    /// How many block quotes and list items enclose `block`, itself
-    /// included.
+    /// How many block quotes, list items, footnote definitions, divs,
+    /// definition lists and definitions enclose `block`, itself included.
+    ///
+    /// A definition list and its definition count as two levels: one
+    /// level of definitions is three nodes deep in the tree (list, item,
+    /// definition), so counting it once would let nested definitions
+    /// build a tree half as deep again as nested list items, and the
+    /// recursive passes over it would overflow a 1 MiB stack.
     fn nesting(&self, mut block: usize) -> usize {
         let mut depth = 0;
         while block != 0 {
             if matches!(
                 self.blocks[block].kind,
-                BKind::BlockQuote | BKind::Item | BKind::FootnoteDefinition
+                BKind::BlockQuote
+                    | BKind::Item
+                    | BKind::FootnoteDefinition
+                    | BKind::Div
+                    | BKind::DefList
+                    | BKind::Definition
             ) {
                 depth += 1;
             }
@@ -726,8 +835,17 @@ impl<'a> Parser<'a> {
             if self.peek(self.offset).is_some_and(is_space_or_tab) {
                 self.advance_offset(1, true);
             }
+            let alert = if self.flavor.ext() {
+                crate::alert::marker(&line[self.offset..])
+            } else {
+                None
+            };
             self.close_unmatched_blocks();
-            self.add_child(BKind::BlockQuote, self.next_nonspace);
+            let quote = self.add_child(BKind::BlockQuote, self.next_nonspace);
+            if alert.is_some() {
+                self.blocks[quote].alert = alert;
+                self.advance_to_line_end();
+            }
             return Start::Container;
         }
 
@@ -749,13 +867,21 @@ impl<'a> Parser<'a> {
                 let raw = &line[content_at..];
                 let trimmed = raw.trim_end_matches([' ', '\t']);
                 let without = trimmed.trim_end_matches('#');
-                let content = if without.len() == trimmed.len() {
+                let mut content = if without.len() == trimmed.len() {
                     trimmed
                 } else if without.is_empty() || without.ends_with([' ', '\t']) {
                     without.trim_end_matches([' ', '\t'])
                 } else {
                     trimmed
                 };
+                if self.flavor.ext()
+                    && let Some((text, mut attrs)) = heading_attributes(content)
+                {
+                    content = text;
+                    let at = self.line_start + content_at;
+                    to_source(&mut attrs, &[(0, at)], 0);
+                    self.blocks[heading].attrs.push(attrs);
+                }
                 let block = &mut self.blocks[heading];
                 block.level = u8::try_from(hashes).unwrap_or(6);
                 content.clone_into(&mut block.content);
@@ -802,6 +928,13 @@ impl<'a> Parser<'a> {
             }
         }
 
+        if self.flavor.ext()
+            && !self.indented
+            && let Some(start) = self.try_superset_starts(container, may_nest)
+        {
+            return start;
+        }
+
         // Setext heading. A paragraph that was only link reference
         // definitions is no heading.
         let mut underline = false;
@@ -816,6 +949,9 @@ impl<'a> Parser<'a> {
             if underline {
                 self.close_unmatched_blocks();
                 self.take_reference_definitions(container);
+                if self.flavor.ext() {
+                    self.setext_attributes(container);
+                }
                 let block = &mut self.blocks[container];
                 if block.content_start < block.content.len() {
                     block.kind = BKind::Heading;
@@ -919,6 +1055,241 @@ impl<'a> Parser<'a> {
         }
 
         Start::None
+    }
+
+    /// `gfmx@1`: a fenced div's opener, an attribute line or a definition
+    /// at the next non-space position, which is not indented.
+    fn try_superset_starts(&mut self, container: usize, may_nest: bool) -> Option<Start> {
+        let line: &'a str = self.line;
+        let rest = &line[self.next_nonspace..];
+        let source = self.line_start + self.next_nonspace;
+        if let Some(opener) = crate::div::opener(rest, source) {
+            if !may_nest {
+                self.too_deep();
+                return None;
+            }
+            self.close_unmatched_blocks();
+            let div = self.add_child(BKind::Div, self.next_nonspace);
+            let b = &mut self.blocks[div];
+            b.fence_len = opener.colons;
+            b.attrs.push(opener.attrs);
+            self.advance_to_line_end();
+            return Some(Start::Container);
+        }
+        if self.blocks[container].kind != BKind::Paragraph
+            && let Some(attrs) = read_attribute_line(rest, source)
+        {
+            self.attribute_line(container, attrs);
+            self.advance_to_line_end();
+            return Some(Start::Leaf);
+        }
+        if !crate::deflist::is_marker(rest.as_bytes()) {
+            return None;
+        }
+        let target = self.definition_item(container)?;
+        if !may_nest {
+            self.too_deep();
+            return None;
+        }
+        let item = self.open_definition_item(target);
+        let marker_offset = self.indent;
+        let start = self.next_nonspace;
+        let padding = self.consume_marker(1);
+        self.tip = item;
+        let definition = self.add_child(BKind::Definition, start);
+        self.blocks[definition].list = ListData {
+            padding,
+            marker_offset,
+            ..ListData::default()
+        };
+        Some(Start::Container)
+    }
+
+    /// `gfmx@1`: add a line of attributes to the attribute line block that
+    /// the line before left open in `container`, or to a new one.
+    fn attribute_line(&mut self, container: usize, attrs: Attributes) {
+        let open = self.blocks[container]
+            .children
+            .last()
+            .copied()
+            .filter(|&last| self.blocks[last].kind == BKind::AttrLine && self.blocks[last].open);
+        let block = if let Some(block) = open {
+            // The block is the tip and the only block this line did not
+            // match; it goes on.
+            self.all_closed = true;
+            self.tip = block;
+            block
+        } else {
+            self.close_unmatched_blocks();
+            self.add_child(BKind::AttrLine, self.next_nonspace)
+        };
+        self.advance_next_nonspace();
+        self.add_line();
+        self.blocks[block].attrs.push(attrs);
+    }
+
+    /// `gfmx@1`: what a definition marker on this line would be a
+    /// definition of, without changing anything but link reference
+    /// definitions: the paragraph it continues, the paragraph before it,
+    /// or the item it continues. `None` if there is none.
+    fn definition_item(&mut self, container: usize) -> Option<Target> {
+        match self.blocks[container].kind {
+            BKind::Paragraph => {
+                self.take_reference_definitions(container);
+                let b = &self.blocks[container];
+                (!b.content[b.content_start..].trim().is_empty())
+                    .then_some(Target::Paragraph(container, true))
+            }
+            BKind::DefItem => Some(Target::Item(container)),
+            BKind::Document
+            | BKind::BlockQuote
+            | BKind::Item
+            | BKind::FootnoteDefinition
+            | BKind::Div
+            | BKind::Definition => {
+                let last = *self.blocks[container].children.last()?;
+                let b = &self.blocks[last];
+                (b.kind == BKind::Paragraph && !b.open).then_some(Target::Paragraph(last, false))
+            }
+            _ => None,
+        }
+    }
+
+    /// `gfmx@1`: make the target of a definition an item that takes one,
+    /// and return the item. A paragraph becomes the term of a new item, in
+    /// the definition list just before it if there is one.
+    fn open_definition_item(&mut self, target: Target) -> usize {
+        let (paragraph, tight) = match target {
+            Target::Item(item) => {
+                self.close_unmatched_blocks();
+                return item;
+            }
+            Target::Paragraph(paragraph, tight) => (paragraph, tight),
+        };
+        self.close_unmatched_blocks();
+        if self.blocks[paragraph].open {
+            self.finalize(paragraph, self.prev_line_end);
+        }
+        let parent = self.blocks[paragraph].parent;
+        let start = self.blocks[paragraph].start;
+        self.blocks[parent].children.pop();
+        let previous = self.blocks[parent]
+            .children
+            .last()
+            .copied()
+            .filter(|&last| self.blocks[last].kind == BKind::DefList && !self.blocks[last].sealed);
+        let list = if let Some(list) = previous {
+            self.blocks[list].open = true;
+            list
+        } else {
+            let list = self.new_block(BKind::DefList, parent, start);
+            self.blocks[parent].children.push(list);
+            list
+        };
+        let item = self.new_block(BKind::DefItem, list, start);
+        self.blocks[list].children.push(item);
+        self.blocks[item].list.tight = tight;
+        self.blocks[item].children.push(paragraph);
+        let term = &mut self.blocks[paragraph];
+        term.parent = item;
+        term.kind = BKind::Term;
+        item
+    }
+
+    /// `gfmx@1`: continue the fenced div `div`, or close it, with every
+    /// block open inside it, if the line is the closer it takes.
+    fn continue_div(&mut self, div: usize) -> Cont {
+        let colons = if self.indented {
+            None
+        } else {
+            crate::div::closer(&self.line[self.next_nonspace..])
+        };
+        let Some(colons) = colons.filter(|&colons| colons >= self.blocks[div].fence_len) else {
+            return Cont::Matched;
+        };
+        if self.closer.is_none_or(|(line, _)| line != self.line_number) {
+            // The deepest open div at or below this one that the closer
+            // can close. The divs above this one did not read it as a
+            // closer, so they are not candidates.
+            let mut target = div;
+            let mut block = div;
+            while let Some(&last) = self.blocks[block].children.last() {
+                if !self.blocks[last].open {
+                    break;
+                }
+                block = last;
+                if self.blocks[block].kind == BKind::Div && self.blocks[block].fence_len <= colons {
+                    target = block;
+                }
+            }
+            self.closer = Some((self.line_number, target));
+        }
+        if self.closer.map(|(_, target)| target) != Some(div) {
+            return Cont::Matched;
+        }
+        while self.tip != div {
+            self.finalize(self.tip, self.prev_line_end);
+        }
+        self.finalize(div, self.line_end());
+        let mut up = div;
+        loop {
+            self.blocks[up].last_line_blank = false;
+            if up == 0 {
+                break;
+            }
+            up = self.blocks[up].parent;
+        }
+        Cont::Done
+    }
+
+    /// `gfmx@1`: take the attributes that end a setext heading's text,
+    /// after whitespace, off the paragraph `block`.
+    fn setext_attributes(&mut self, block: usize) {
+        let b = &mut self.blocks[block];
+        let text = &b.content[b.content_start..];
+        let end = text.trim_end_matches(INLINE_TRIM).len();
+        let Some((start, mut attrs)) = Scanner::new(text).trailing_run(end) else {
+            return;
+        };
+        let before = &text[..start];
+        if !before.ends_with([' ', '\t', '\n']) || before.trim_matches(INLINE_TRIM).is_empty() {
+            return;
+        }
+        to_source(&mut attrs, &b.segs, b.content_start);
+        let keep = b.content_start + start;
+        b.content.truncate(keep);
+        b.attrs.push(attrs);
+    }
+
+    /// `gfmx@1`: the paragraph `block` drops all its text (it held link
+    /// reference definitions): the definition list before it, if any, is
+    /// sealed.
+    fn seal_before(&mut self, block: usize) {
+        if !self.flavor.ext() {
+            return;
+        }
+        let siblings = &self.blocks[self.blocks[block].parent].children;
+        if let Some(at) = siblings.iter().rposition(|&child| child == block)
+            && let Some(&before) = at.checked_sub(1).and_then(|at| siblings.get(at))
+            && self.blocks[before].kind == BKind::DefList
+        {
+            self.blocks[before].sealed = true;
+        }
+    }
+
+    /// `gfmx@1`: the paragraph `block` drops all its text: the attribute
+    /// line block before it, if any, is read as text.
+    fn orphan_before(&mut self, block: usize) {
+        if !self.flavor.ext() {
+            return;
+        }
+        let siblings = &self.blocks[self.blocks[block].parent].children;
+        if let Some(at) = siblings.iter().rposition(|&child| child == block)
+            && let Some(&before) = at.checked_sub(1).and_then(|at| siblings.get(at))
+            && self.blocks[before].kind == BKind::AttrLine
+        {
+            self.blocks[before].orphan = true;
+        }
     }
 
     /// GFM: read the line as the delimiter row of a table whose header row
@@ -1121,7 +1492,7 @@ impl<'a> Parser<'a> {
         let last_line_blank = self.blank
             && !(kind == BKind::BlockQuote
                 || (kind == BKind::CodeBlock && block.fenced)
-                || (kind == BKind::Item
+                || (matches!(kind, BKind::Item | BKind::Definition | BKind::Div)
                     && block.children.is_empty()
                     && block.start_line == self.line_number));
         let mut up = container;
@@ -1165,14 +1536,19 @@ impl<'a> Parser<'a> {
     /// `deep` records where inline openers were first read as text.
     fn build(&self, index: usize, deep: &mut Option<usize>) -> Node {
         let block = &self.blocks[index];
-        let mut children: Vec<Node> = block
-            .children
-            .iter()
-            .map(|&c| self.build(c, deep))
-            .collect();
+        let mut children = self.build_children(block, deep);
         let kind = match block.kind {
             BKind::Document => Kind::Document,
-            BKind::BlockQuote => Kind::BlockQuote,
+            BKind::BlockQuote => match block.alert {
+                Some(alert) => Kind::Alert(alert),
+                None => Kind::BlockQuote,
+            },
+            BKind::Div => Kind::Div,
+            BKind::DefList => Kind::DefinitionList,
+            BKind::DefItem => Kind::DefinitionItem {
+                tight: block.list.tight,
+            },
+            BKind::Definition => Kind::Definition,
             BKind::List => Kind::List {
                 ordered: block.list.ordered,
                 start: block.list.start,
@@ -1212,7 +1588,11 @@ impl<'a> Parser<'a> {
             },
             BKind::HtmlBlock => Kind::HtmlBlock(clean(&block.content)),
             BKind::FrontMatter => Kind::FrontMatter(clean(&block.content)),
-            BKind::Paragraph | BKind::Heading | BKind::TableCell => {
+            BKind::Paragraph
+            | BKind::Heading
+            | BKind::TableCell
+            | BKind::Term
+            | BKind::AttrLine => {
                 // ASCII whitespace is trimmed, as cmark does; other
                 // Unicode whitespace, such as U+00A0, is content. A table
                 // cell's text is already trimmed as cmark-gfm trims it.
@@ -1231,13 +1611,18 @@ impl<'a> Parser<'a> {
                 };
                 let cx = inlines::Context {
                     refmap: &self.refmap,
+                    reference_budget: &self.reference_budget,
                     footnotes: &self.footnotes,
                     flavor: self.flavor,
                 };
                 children = inlines::parse(subject, &map, &cx, deep);
                 match block.kind {
-                    BKind::Paragraph => Kind::Paragraph,
+                    // An attribute line block is built alone only when
+                    // nothing takes its attributes: it is the paragraph
+                    // GFM reads.
+                    BKind::Paragraph | BKind::AttrLine => Kind::Paragraph,
                     BKind::Heading => Kind::Heading { level: block.level },
+                    BKind::Term => Kind::Term,
                     _ => Kind::TableCell,
                 }
             }
@@ -1246,8 +1631,118 @@ impl<'a> Parser<'a> {
             kind,
             span: block.start..block.end,
             children,
+            // An attribute line block's attributes were not taken.
+            attrs: if block.kind == BKind::AttrLine {
+                None
+            } else {
+                fold(block.attrs.iter().cloned())
+            },
         }
     }
+
+    /// The children of a container block, with each run of attribute line
+    /// blocks given to the block after it. Without a block to take them,
+    /// or before a footnote definition or a paragraph of link reference
+    /// definitions, they are read as text.
+    fn build_children(&self, block: &Block, deep: &mut Option<usize>) -> Vec<Node> {
+        let mut children = Vec::with_capacity(block.children.len());
+        let mut pending: Vec<usize> = Vec::new();
+        for &child in &block.children {
+            let b = &self.blocks[child];
+            if b.kind == BKind::AttrLine {
+                pending.push(child);
+                continue;
+            }
+            if pending.is_empty() {
+                children.push(self.build(child, deep));
+                continue;
+            }
+            if b.kind == BKind::FootnoteDefinition
+                || pending.iter().any(|&line| self.blocks[line].orphan)
+            {
+                for line in pending.drain(..) {
+                    children.push(self.build(line, deep));
+                }
+                children.push(self.build(child, deep));
+                continue;
+            }
+            let node = self.build(child, deep);
+            children.push(self.attach(&pending, node));
+            pending.clear();
+        }
+        for line in pending {
+            children.push(self.build(line, deep));
+        }
+        children
+    }
+
+    /// `gfmx@1`: give the attributes of the attribute line blocks `lines`
+    /// to `node`, the block after them. A heading, code block, table, div
+    /// or alert takes them before its own; any other block is put in a div
+    /// that takes them. Either way the node starts at the first line.
+    fn attach(&self, lines: &[usize], mut node: Node) -> Node {
+        let start = self.blocks[lines[0]].start;
+        let written = lines
+            .iter()
+            .flat_map(|&line| self.blocks[line].attrs.iter().cloned());
+        if matches!(
+            node.kind,
+            Kind::Heading { .. }
+                | Kind::CodeBlock { .. }
+                | Kind::Table { .. }
+                | Kind::Div
+                | Kind::Alert(_)
+        ) {
+            let own = node.attrs.take().map(|own| *own);
+            node.attrs = fold(written.chain(own));
+            node.span.start = start;
+            return node;
+        }
+        let end = node.span.end;
+        Node {
+            kind: Kind::Div,
+            span: start..end,
+            children: vec![node],
+            attrs: fold(written),
+        }
+    }
+}
+
+/// The attributes `all`, folded as one, or `None` if there are none to
+/// say.
+fn fold(all: impl Iterator<Item = Attributes>) -> Option<Box<Attributes>> {
+    let folded = Attributes::fold(all);
+    (!folded.is_empty()).then(|| Box::new(folded))
+}
+
+/// Move the spec ranges of `attrs`, offsets from `base` in a block's
+/// content, to the source, through the block's line segments.
+fn to_source(attrs: &mut Attributes, segs: &[(usize, usize)], base: usize) {
+    for spec in &mut attrs.specs {
+        *spec = table::source_at(segs, base + spec.start)..table::source_at(segs, base + spec.end);
+    }
+}
+
+/// `gfmx@1`: `rest`, a line from its first character other than a space
+/// or a tab, as an attribute line: one run of attribute specs, then
+/// nothing but spaces and tabs. `source` is the source offset of `rest`.
+fn read_attribute_line(rest: &str, source: usize) -> Option<Attributes> {
+    let (mut attrs, end) = Scanner::new(rest).run(0)?;
+    if !rest.as_bytes()[end..].iter().all(|&b| is_space_or_tab(b)) {
+        return None;
+    }
+    to_source(&mut attrs, &[(0, source)], 0);
+    Some(attrs)
+}
+
+/// `gfmx@1`: the attribute run that ends an ATX heading's text, after a
+/// space or a tab and some text: the text before it, trimmed, and its
+/// attributes, with spec ranges as offsets in `content`.
+fn heading_attributes(content: &str) -> Option<(&str, Attributes)> {
+    let (start, attrs) = Scanner::new(content).trailing_run(content.len())?;
+    let before = &content[..start];
+    let text = before.trim_end_matches([' ', '\t']);
+    (text.len() < before.len() && !text.is_empty()).then_some((text, attrs))
 }
 
 /// What is trimmed from both ends of a paragraph's or heading's text.
@@ -1474,7 +1969,17 @@ pub(crate) fn html_block_closes(line: &str, html_type: u8) -> bool {
 
 /// Try to read one link reference definition from the start of `text`
 /// (spec §4.7). Returns the number of bytes it occupies, or 0.
-fn parse_reference(text: &str, refmap: &mut RefMap) -> usize {
+///
+/// In `gfmx@1` (`ext`), a run of attribute specs may follow the title, or
+/// the destination when there is no title, before the line ends; links
+/// that use the definition take them. `source` maps an offset in `text`
+/// to the source, for their spec ranges.
+fn parse_reference(
+    text: &str,
+    refmap: &mut RefMap,
+    ext: bool,
+    source: &dyn Fn(usize) -> usize,
+) -> usize {
     let b = text.as_bytes();
     let label_len = scan_link_label(text, 0);
     if label_len == 0 || b.get(label_len) != Some(&b':') {
@@ -1498,15 +2003,35 @@ fn parse_reference(text: &str, refmap: &mut RefMap) -> usize {
             Some(_) => None,
         }
     };
+    // Where the definition's line ends after `from`, with the attributes
+    // written before it.
+    let ends = |from: usize| -> Option<(usize, Option<Attributes>)> {
+        if let Some(end) = line_ends_at(from) {
+            return Some((end, None));
+        }
+        if !ext {
+            return None;
+        }
+        let mut at = from;
+        while at < b.len() && is_space_or_tab(b[at]) {
+            at += 1;
+        }
+        let (mut attrs, after) = Scanner::new(text).run(at)?;
+        let end = line_ends_at(after)?;
+        for spec in &mut attrs.specs {
+            *spec = source(spec.start)..source(spec.end);
+        }
+        Some((end, Some(attrs)))
+    };
     let before_title = skip_spnl(text, after_destination);
     let with_title = (before_title != after_destination)
         .then(|| scan_link_title(text, before_title))
         .flatten()
-        .and_then(|(title, after)| line_ends_at(after).map(|end| (title, end)));
-    let (title, end) = match with_title {
+        .and_then(|(title, after)| ends(after).map(|(end, attrs)| (title, end, attrs)));
+    let (title, end, attrs) = match with_title {
         Some(found) => found,
-        None => match line_ends_at(after_destination) {
-            Some(end) => (String::new(), end),
+        None => match ends(after_destination) {
+            Some((end, attrs)) => (String::new(), end, attrs),
             None => return 0,
         },
     };
@@ -1514,7 +2039,11 @@ fn parse_reference(text: &str, refmap: &mut RefMap) -> usize {
     if label.is_empty() {
         return 0;
     }
-    refmap.entry(label).or_insert((destination, title));
+    refmap.entry(label).or_insert(inlines::Reference {
+        destination,
+        title,
+        attrs: attrs.filter(|attrs| !attrs.is_empty()).map(Box::new),
+    });
     end
 }
 
@@ -1551,6 +2080,32 @@ mod tests {
             block_phase("[^a]: x", Flavor::CommonMark)
                 .footnotes
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn reference_definitions_keep_attributes_after_them_in_gfmx() {
+        let source = "[a]: /u \"t\" {#i .c}\n[b]: /v\n\"t\"{.d}\n[c]: /w {.e}{k=v}\n\nx\n";
+        let map = block_phase(source, Flavor::Gfmx).refmap;
+        let attrs = |label: &str| {
+            let attrs = map[label].attrs.as_deref().expect("attributes");
+            let specs: Vec<&str> = attrs.specs.iter().map(|r| &source[r.clone()]).collect();
+            (attrs.id.clone(), attrs.classes.clone(), specs)
+        };
+        assert_eq!(
+            attrs("A"),
+            (Some("i".to_owned()), vec!["c".to_owned()], vec!["{#i .c}"])
+        );
+        assert_eq!(attrs("B"), (None, vec!["d".to_owned()], vec!["{.d}"]));
+        assert_eq!(map["B"].title, "t");
+        assert_eq!(attrs("C").2, ["{.e}", "{k=v}"]);
+        // GFM reads no attributes, so the first line is no definition,
+        // and the paragraph it starts holds none.
+        assert!(block_phase(source, Flavor::Gfm).refmap.is_empty());
+        let map = block_phase("[b]: /v\n\"t\"{.d}\n", Flavor::Gfm).refmap;
+        assert_eq!(
+            (map["B"].title.as_str(), map["B"].attrs.is_none()),
+            ("", true)
         );
     }
 

@@ -95,6 +95,7 @@ pub(crate) fn collect(root: &mut Node) {
         kind: Kind::Footnotes,
         span: start..end,
         children: footnotes,
+        attrs: None,
     });
 }
 
@@ -185,6 +186,7 @@ fn take(node: &mut Node, state: &mut State) {
                             kind: Kind::Document,
                             span: 0..0,
                             children: Vec::new(),
+                            attrs: None,
                         },
                     );
                     state.taken.insert(key, definition);
@@ -237,6 +239,7 @@ mod tests {
             kind,
             span,
             children,
+            attrs: None,
         }
     }
 

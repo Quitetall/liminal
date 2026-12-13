@@ -332,16 +332,25 @@ impl Results {
 /// used. The rest are counted as stale.
 pub fn attach(document: &mut HirDocument, requests: &[Request], receipts: &[Receipt]) -> Attached {
     let (found, mut outcome) = usable(requests, receipts);
-    let subjects: HashMap<String, (HirId, liminal_hir::SourceRange)> = document
-        .items
-        .iter()
-        .filter_map(|item| match item.attributes.get("id") {
-            Some(HirValue::String(id)) => Some((id.clone(), (item.id, item.range))),
-            _ => None,
-        })
-        .collect();
+    // The subject with a request's id is the last node with that id, except
+    // that a shared node comes before any other: an id an author writes,
+    // such as Markdown's `{#chess.position:k}`, cannot take a request's
+    // subject from the shared node.
+    let mut subjects = HashMap::<String, (bool, HirId, liminal_hir::SourceRange)>::new();
+    for item in &document.items {
+        let Some(HirValue::String(id)) = item.attributes.get("id") else {
+            continue;
+        };
+        let shared = matches!(
+            item.attributes.get(liminal_hir::reserved::SHARED),
+            Some(HirValue::Bool(true))
+        );
+        if !matches!(subjects.get(id), Some((true, ..)) if !shared) {
+            subjects.insert(id.clone(), (shared, item.id, item.range));
+        }
+    }
     for (request, receipt) in found {
-        let Some(&(subject, range)) = subjects.get(&request.subject) else {
+        let Some(&(_, subject, range)) = subjects.get(&request.subject) else {
             outcome.stale += 1;
             continue;
         };

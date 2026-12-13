@@ -29,11 +29,13 @@ pub enum AttrType {
     Any,
 }
 
-/// One attribute a kind may carry. The name `*` allows every attribute
-/// name, with the declared type.
+/// One attribute a kind may carry. A name ending in `*` allows every
+/// attribute name that starts with what comes before it, with the declared
+/// type: `attr.*` allows `attr.status`, and `*` allows every name. See
+/// [`name_matches`].
 #[derive(Debug, Clone, Copy)]
 pub struct AttrDecl {
-    /// The attribute's name, or `*`.
+    /// The attribute's name, or a pattern ending in `*`.
     pub name: &'static str,
     /// The type of its value.
     pub ty: AttrType,
@@ -149,6 +151,18 @@ fn bad_name(name: &str) -> bool {
     !is_ident(name) || name.contains('@')
 }
 
+/// Whether the attribute name `name` matches `pattern`: it is the same
+/// name, or `pattern` ends in `*` and `name` starts with the rest of it.
+/// So `*` matches every name and `attr.*` every name that starts with
+/// `attr.`.
+#[must_use]
+pub fn name_matches(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => pattern == name,
+    }
+}
+
 /// Compare every node and relation of `view` against `schemas`. Reports,
 /// one line each: undeclared kinds, attributes and relations; attributes of
 /// the wrong type; missing required attributes; and kind, attribute or
@@ -196,7 +210,7 @@ pub fn check(view: &GraphView<'_>, schemas: &[&Schema]) -> Vec<String> {
             let decl = attributes
                 .iter()
                 .find(|decl| decl.name == name)
-                .or_else(|| attributes.iter().find(|decl| decl.name == "*"));
+                .or_else(|| attributes.iter().find(|decl| name_matches(decl.name, name)));
             match decl {
                 None => problems.push(format!("{id}: {kind}.{name} is not declared")),
                 Some(decl) if !type_matches(decl.ty, value) => {
