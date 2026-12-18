@@ -36,6 +36,7 @@ fn org_file_links_are_local_links() {
         graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
+        exclude: Vec::new(),
     })
     .unwrap();
     assert_eq!(
@@ -93,6 +94,7 @@ fn searches_are_org_links_only() {
         graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
+        exclude: Vec::new(),
     })
     .unwrap();
     assert_eq!(
@@ -123,6 +125,7 @@ fn fragments_name_org_heading_ids() {
         graph: false,
         receipts: None,
         markdown: Markdown::CommonMark,
+        exclude: Vec::new(),
     })
     .unwrap();
     assert_eq!(

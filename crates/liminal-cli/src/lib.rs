@@ -5,6 +5,7 @@ mod compile;
 mod convert;
 mod effects;
 mod format;
+mod glob;
 mod source;
 mod stream;
 

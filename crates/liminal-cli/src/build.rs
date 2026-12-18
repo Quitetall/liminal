@@ -56,6 +56,7 @@ use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, NodeId, PathId, SourceId};
 
 use crate::compile::{CONFLICTING, Positions, describe, dialects};
+use crate::glob::Glob;
 
 /// The file that marks a directory as one `lim build` wrote, and so one it
 /// may clear.
@@ -91,6 +92,9 @@ pub struct BuildOptions {
     pub receipts: Option<Utf8PathBuf>,
     /// The Markdown that Markdown files are read as.
     pub markdown: Markdown,
+    /// Files and directories not to read, as patterns (see the README,
+    /// Building a directory). A pattern that matches nothing is reported.
+    pub exclude: Vec<String>,
 }
 
 /// The result of building a site.
@@ -161,6 +165,41 @@ struct Source {
     dialect: &'static dyn Dialect,
     /// Output path of its page, relative to the site root.
     page: String,
+    /// Whether it is a document: read by a dialect that claims it, whose
+    /// primary schema is `prose@1`. Of sources that would share a page, a
+    /// document keeps it.
+    document: bool,
+}
+
+/// Give each page to one source. Of the sources that would write the
+/// same page, a document keeps it, the first by name if there are several,
+/// or the first by name if none is a document; the others keep their
+/// extension (`report.json` writes `report.json.html`). Returns the pages
+/// moved, by source name.
+fn share_pages(sources: &mut [Source]) -> BTreeMap<String, String> {
+    let mut by_page: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (at, source) in sources.iter().enumerate() {
+        by_page.entry(source.page.clone()).or_default().push(at);
+    }
+    let mut renamed = BTreeMap::new();
+    for sharing in by_page.into_values().filter(|sharing| sharing.len() > 1) {
+        let keeps = sharing
+            .iter()
+            .copied()
+            .min_by(|&a, &b| {
+                sources[b]
+                    .document
+                    .cmp(&sources[a].document)
+                    .then_with(|| sources[a].name.cmp(&sources[b].name))
+            })
+            .unwrap_or(sharing[0]);
+        for at in sharing.into_iter().filter(|&at| at != keeps) {
+            let page = format!("{}.html", sources[at].name);
+            renamed.insert(sources[at].name.clone(), page.clone());
+            sources[at].page = page;
+        }
+    }
+    renamed
 }
 
 /// A file of the root, by relative name.
@@ -228,7 +267,16 @@ fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<String>> {
 }
 
 /// Every file under `root`, sorted by relative name in byte order.
-fn walk(root: &Utf8Path, skip: Option<&str>, diagnostics: &mut Vec<String>) -> Result<Vec<Walked>> {
+///
+/// A file or directory an `exclude` pattern matches is left out, and the
+/// patterns that matched are marked in `used`.
+fn walk(
+    root: &Utf8Path,
+    skip: Option<&str>,
+    exclude: &[Glob],
+    used: &mut [bool],
+    diagnostics: &mut Vec<String>,
+) -> Result<Vec<Walked>> {
     let mut files = Vec::new();
     let mut stack = vec![String::new()];
     while let Some(dir) = stack.pop() {
@@ -255,6 +303,16 @@ fn walk(root: &Utf8Path, skip: Option<&str>, diagnostics: &mut Vec<String>) -> R
             } else {
                 format!("{dir}/{file_name}")
             };
+            let mut excluded = false;
+            for (glob, used) in exclude.iter().zip(used.iter_mut()) {
+                if glob.matches(&name) {
+                    *used = true;
+                    excluded = true;
+                }
+            }
+            if excluded {
+                continue;
+            }
             let kind = entry
                 .file_type()
                 .with_context(|| format!("read {path}/{file_name}"))?;
@@ -740,8 +798,8 @@ impl Outputs {
             .any(|sources| sources.iter().all(|from| from != MERGED_GRAPH))
         {
             lines.push(
-                "hint: rename one of the files that collide, or move it to another directory, \
-                 so that each writes a page of its own"
+                "hint: rename one of the files that collide, move it to another directory, \
+                 or leave it out with --exclude, so that each writes a page of its own"
                     .to_owned(),
             );
         }
@@ -1108,7 +1166,17 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 
     let mut sources = Vec::new();
     let mut asset_files = Vec::new();
-    let walked = walk(root, skip.as_deref(), &mut diagnostics)?;
+    let exclude: Vec<Glob> = options.exclude.iter().map(|g| Glob::new(g)).collect();
+    let mut used = vec![false; exclude.len()];
+    let walked = walk(root, skip.as_deref(), &exclude, &mut used, &mut diagnostics)?;
+    for (glob, used) in exclude.iter().zip(&used) {
+        if !used {
+            diagnostics.push(format!(
+                "{root}: --exclude {} matched no file or directory",
+                glob.written()
+            ));
+        }
+    }
     let mut in_no_file = diagnostics.len();
     let mut in_file = BTreeSet::new();
     for file in walked {
@@ -1134,11 +1202,16 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                     ));
                     in_file.insert(file.name.clone());
                 }
+                let document = !fell_back
+                    && registry
+                        .primary_schema(dialect)
+                        .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
                 sources.push(Source {
                     page: page_path(&file.name),
                     name: file.name,
                     text,
                     dialect,
+                    document,
                 });
             }
             Err(error) => {
@@ -1153,6 +1226,8 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             }
         }
     }
+
+    let renamed = share_pages(&mut sources);
 
     let basis = pipeline::workspace_basis(sources.iter().map(|source| {
         (
@@ -1284,7 +1359,14 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         let Some(document) = view.document_at(&source.name) else {
             bail!("{}: no document in the merged graph", source.name);
         };
-        let mut page = Page::new(&registry, Links::Site { page: &source.page }).with_heading_ids();
+        let mut page = Page::new(
+            &registry,
+            Links::Site {
+                page: &source.page,
+                renamed: &renamed,
+            },
+        )
+        .with_heading_ids();
         render_into(document, &mut page);
         let rendered = page.finish();
         for (at, id) in duplicate_places(document, &rendered.duplicate_ids) {
@@ -1485,6 +1567,7 @@ mod tests {
                 text: format!("# {name}\n"),
                 dialect: registry.for_file_name(name).unwrap(),
                 page: page_path(name),
+                document: true,
             })
             .collect();
         let graph = resolve_page(

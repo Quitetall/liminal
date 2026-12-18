@@ -117,6 +117,12 @@ enum Cmd {
         /// Exit 4 if any problem was reported, after writing the site.
         #[arg(long)]
         strict: bool,
+        /// Leave out the files and directories this pattern matches. A
+        /// pattern without `/` matches a name at any depth (`*.json`); one
+        /// with `/` matches the path from DIR (`**/generated/*.json`).
+        /// May be given more than once.
+        #[arg(long, value_name = "GLOB")]
+        exclude: Vec<String>,
     },
     /// List the dialects `lim compile` can read.
     Dialects,
@@ -426,6 +432,7 @@ fn run(args: Lim) -> ExitCode {
             receipts,
             markdown,
             strict,
+            exclude,
         } => {
             let options = liminal_cli::BuildOptions {
                 root: dir,
@@ -437,6 +444,7 @@ fn run(args: Lim) -> ExitCode {
                     Markdown::Gfm => liminal_cli::Markdown::Gfm,
                     Markdown::Gfmx => liminal_cli::Markdown::Gfmx,
                 },
+                exclude,
             };
             match liminal_cli::build_site(&options) {
                 Ok(built) => {

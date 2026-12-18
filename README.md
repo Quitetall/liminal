@@ -164,7 +164,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--receipts FILE] [--graph] [--strict]
+lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [--receipts FILE] [--graph] [--strict]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -172,10 +172,23 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--receipts FILE] [--g
 - Files are visited in sorted path order. Dot-files and dot-directories,
   directories named `target` and `SITE` itself are skipped, and symbolic
   links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset. Markdown files are read as GitHub Flavored Markdown, with
+  an asset.
+  Markdown files are read as GitHub Flavored Markdown, with
   `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
   as the Markdown superset.
-- Each page is written to `SITE/<path>.html` (the extension replaced). Its
+- `--exclude GLOB` leaves out the files and directories it matches, and may
+  be given more than once. A pattern without `/` matches a name at any
+  depth: `*.json`, `drafts`. One with `/` matches the path from `DIR`:
+  `docs/*/generated`, `**/generated/*.json`. `*` and `?` match within a
+  name, and `**` matches any number of directories. A pattern that matches
+  nothing is a problem, so a mistyped one is noticed.
+- Each page is written to `SITE/<path>.html` (the extension replaced).
+  Files that would write the same page, such as `report.md` beside
+  `report.json`, each get one: a document (Markdown, Org or text a dialect
+  claims) keeps `report.html`, the first by name if there are several, and
+  the others keep their extension: `report.json.html`. Links follow them.
+  Two files that would still write one file, such as `report.json` and
+  `report.json.md`, stop the build with exit 1, naming them. A page's
   title is the `title` of its YAML front matter (GFM and the superset, not
   strict CommonMark), else the text of its first heading, else its path.
 - Headings get ids as GitHub gives them, in pages of every dialect: the

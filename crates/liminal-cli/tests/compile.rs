@@ -724,6 +724,7 @@ fn a_second_receipt_for_a_request_is_reported() {
             graph: false,
             receipts: Some(file.clone()),
             markdown: Markdown::CommonMark,
+            exclude: Vec::new(),
         })
         .unwrap();
         assert_eq!(built.diagnostics, expected);
