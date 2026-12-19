@@ -117,7 +117,9 @@ fn help_describes_the_document_compiler() {
         .collect();
     assert_eq!(
         commands,
-        ["compile", "convert", "build", "dialects", "effects", "help"]
+        [
+            "compile", "convert", "build", "make", "dialects", "effects", "help"
+        ]
     );
     for hidden in [
         "check",

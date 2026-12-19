@@ -15,23 +15,37 @@ use crate::kinds::FRONT_MATTER;
 /// space made one space and none at either end.
 #[must_use]
 pub fn front_matter_title(document: NodeRef<'_>) -> Option<String> {
+    front_matter_string(document, "title")
+}
+
+/// The string value of the top-level `key` in the YAML front matter of
+/// `document`, read as [`front_matter_title`] reads `title`.
+#[must_use]
+pub fn front_matter_string(document: NodeRef<'_>, key: &str) -> Option<String> {
     let front_matter = document
         .children()
         .find(|node| !node.is_shared() && node.is(FRONT_MATTER))?;
     if front_matter.str_attr("format").is_some_and(|f| f != "yaml") {
         return None;
     }
-    yaml_title(front_matter.own_literal()?)
+    yaml_string(front_matter.own_literal()?, key)
 }
 
 /// The value of the top-level `title` key of a YAML mapping, as
 /// [`front_matter_title`] reads it.
+#[cfg(test)]
 fn yaml_title(yaml: &str) -> Option<String> {
+    yaml_string(yaml, "title")
+}
+
+/// The value of the top-level `key` of a YAML mapping, as
+/// [`front_matter_title`] reads `title`.
+fn yaml_string(yaml: &str, key: &str) -> Option<String> {
     let lines: Vec<&str> = yaml.lines().collect();
     let (at, value) = lines
         .iter()
         .enumerate()
-        .find_map(|(at, line)| title_value(line).map(|value| (at, value)))?;
+        .find_map(|(at, line)| key_value(line, key).map(|value| (at, value)))?;
     // The lines of the value after the first: those indented, and blank
     // ones among them.
     let more: Vec<&str> = lines[at + 1..]
@@ -71,12 +85,17 @@ fn yaml_title(yaml: &str) -> Option<String> {
     (!title.is_empty()).then_some(title)
 }
 
-/// The value after `title:` if `line` is the top-level key `title`, plain
-/// or quoted.
-fn title_value(line: &str) -> Option<&str> {
-    let rest = ["title", "\"title\"", "'title'"]
-        .iter()
-        .find_map(|key| line.strip_prefix(key))?;
+/// The value after `key:` if `line` is the top-level key `key`, plain or
+/// quoted.
+fn key_value<'l>(line: &'l str, key: &str) -> Option<&'l str> {
+    let rest = line
+        .strip_prefix(key)
+        .or_else(|| line.strip_prefix('"')?.strip_prefix(key)?.strip_prefix('"'))
+        .or_else(|| {
+            line.strip_prefix('\'')?
+                .strip_prefix(key)?
+                .strip_prefix('\'')
+        })?;
     let rest = rest.trim_start_matches([' ', '\t']).strip_prefix(':')?;
     (rest.is_empty() || rest.starts_with([' ', '\t'])).then_some(rest)
 }

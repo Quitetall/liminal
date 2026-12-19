@@ -33,6 +33,7 @@ lim convert examples/data/people.csv --to json       # CSV as JSON
 lim convert examples/org/notes.org --to commonmark --accept-loss
 lim build examples/site --out /tmp/lim-try/site      # a directory as a site
 lim compile README.md --dialect commonmark           # strict CommonMark instead
+lim make examples/program/polyglot.md --out /tmp/lim-try  # C, Rust, Lean and Tessel blocks, one program
 ```
 
 `lim compile` writes an HTML *fragment*: the body of a page, with no
@@ -328,6 +329,7 @@ wrote.
 | `org@0.1` | `.org` | A subset of Org mode: headings with TODO keywords and tags, lists, quote, source and example blocks, markup, links. `dialects/org/src/lib.rs` lists exactly what it reads |
 | `json@rfc8259` | `.json` | JSON, read strictly, with duplicate keys kept in order |
 | `csv@rfc4180` | `.csv` | CSV with a header row. Renders as a table |
+| `tessel@1` | `.tessel`, and ```` ```tessel ```` blocks in Markdown | Tessel, a small language made for Liminal: functions over 64-bit integers that compile to C. The syntax is in `dialects/tessel/src/lib.rs`. Problems (an unknown name, a wrong number of arguments) are diagnostics. Renders as highlighted code, and converts back byte for byte |
 
 In the graph, a chess position is one node however many times it is reached.
 Two games in a file that pass through the same position meet at that node, and
@@ -457,6 +459,52 @@ the position changes, the old result is ignored and reported as out of date.
 Of several receipts for one request, the first is used; a later one that says
 something else is reported and not used.
 
+## Programs in documents
+
+`lim make` builds the program a document asks for out of its code blocks: C,
+Rust, Lean 4 and Tessel, linked into one native executable that also carries
+the document.
+
+```sh
+lim make examples/program/polyglot.md --out /tmp/lim-try
+/tmp/lim-try/polyglot          # Lean, Tessel, Rust and C, in one program
+/tmp/lim-try/polyglot --doc    # prints the document it was built from
+```
+
+A Markdown document asks for a program by naming it in its front matter,
+`program: NAME` (letters, digits, `-` and `_`). Its parts are the fenced
+blocks whose language is `c`, `rust` (or `rs`), `lean` (or `lean4`) or
+`tessel`, in document order; a block whose info string says `ignore` or
+`nobuild` after the language is left out. A Tessel file that defines `main`
+is a program named after the file.
+
+- The blocks of one language are one unit: one C file, one Rust crate (a
+  static library), one Lean module, one Tessel program. Lean's `import` lines
+  and Rust's `#![…]` lines are moved to the top.
+- They meet through the C ABI: Rust's `#[unsafe(no_mangle)] extern "C"`,
+  Lean's `@[export name]`, and Tessel's `export fn` and `extern fn`. One of
+  them defines `main`.
+- The document is in the program as `const char liminal_document[]`, with
+  its length in `liminal_document_size` (an `unsigned long long`); the C
+  blocks have both declared.
+- A compiler's messages name the document's lines (`polyglot.md:42:5`), and
+  so do Tessel's runtime errors.
+- The tools are `cc`, `rustc`, and `lean` with its `leanc`: `$CC`,
+  `$RUSTC` and `$LEAN` choose others, and `lean` is also looked for in
+  `~/.elan/bin`. With Lean the program is linked by `leanc`, which brings
+  the Lean runtime, so it still depends only on the C library. Each step may
+  take ten minutes.
+- `lim make` prints `built PATH (BYTES bytes; LANGUAGES)` and exits 0, or
+  prints the failing step and the compiler's messages and exits 1.
+
+Building is an effect like any other: `lim effects requests` writes a
+`program.build` request, and `lim effects run --out DIR` builds it and writes a
+receipt with the program's path, size, BLAKE3 hash and the versions of the
+tools. **Building runs compilers on the document's code, and Lean can run
+code while it compiles (`#eval`, macros).** Build only documents you trust,
+as you would run only programs you trust. The program is not shown in the
+document's HTML yet, and there is no BLUT stage for it yet.
+
 ## Adding a dialect
 
 A dialect is a Rust crate under `dialects/` that implements the traits in
@@ -564,7 +612,7 @@ long-term plan. The compiler described above is the part being built now.
 | `integrations/blut-cookbook` | The BLUT cookbook that runs effect requests (AGPL-3.0, its own workspace) |
 | `crates/liminal-hir`, `liminal-cir` | The intermediate form and the graph builder |
 | `crates/liminal-prose` | The `prose@1` schema and its HTML backend, shared by CommonMark, text and Org |
-| `dialects/` | `commonmark`, `chess`, `plaintext`, `org`, `data` (JSON and CSV) |
+| `dialects/` | `commonmark`, `chess`, `plaintext`, `org`, `data` (JSON and CSV), `tessel` |
 | `examples/` | Small files to try |
 | `crates/` (the others) | The graph store, ownership rules ("Jurisdiction") and related experiments |
 | `spec/` | The original design documents. `spec/v4/` is kept unedited |

@@ -1,0 +1,94 @@
+<h1>Polyglot</h1>
+<p>One document, four languages, one program. <code>lim make polyglot.md</code> builds
+the code blocks below into a single executable called <code>polyglot</code>. The prose
+goes in too: <code>polyglot --doc</code> prints this document.</p>
+<h2>Lean: Fibonacci, with a proof</h2>
+<p>Lean computes Fibonacci numbers by iteration, and proves the result agrees
+with the textbook definition for the first few values.</p>
+<pre><code class="language-lean">def fib : Nat → Nat
+  | 0 =&gt; 0
+  | 1 =&gt; 1
+  | n + 2 =&gt; fib n + fib (n + 1)
+
+def fibFast (n : Nat) : Nat := Id.run do
+  let mut a := 0
+  let mut b := 1
+  for _ in [0:n] do
+    (a, b) := (b, a + b)
+  return a
+
+theorem fib_ten : fib 10 = 55 := by decide
+
+theorem fibFast_agrees : ∀ n, n &lt; 25 → fibFast n = fib n := by native_decide
+
+@[export lean_fib]
+def leanFib (n : UInt64) : UInt64 := (fibFast n.toNat).toUInt64
+</code></pre>
+<h2>Rust: counting words</h2>
+<p>Rust reads the document the program carries and counts its words.</p>
+<pre><code class="language-rust">use std::slice;
+
+#[unsafe(no_mangle)]
+pub extern &quot;C&quot; fn rust_word_count(text: *const u8, len: u64) -&gt; i64 {
+    // SAFETY: the caller passes the document and its length.
+    let bytes = unsafe { slice::from_raw_parts(text, usize::try_from(len).unwrap_or(0)) };
+    String::from_utf8_lossy(bytes).split_whitespace().count() as i64
+}
+
+#[unsafe(no_mangle)]
+pub extern &quot;C&quot; fn rust_square(x: i64) -&gt; i64 {
+    x.wrapping_mul(x)
+}
+</code></pre>
+<h2>Tessel: Collatz, and a call back into Rust</h2>
+<p><a href="../../dialects/tessel/src/lib.rs">Tessel</a> is a small language made for
+Liminal. Every value is a 64-bit integer.</p>
+<pre class="tessel"><code class="language-tessel"><span class="tessel-keyword">extern</span> <span class="tessel-keyword">fn</span> <span class="tessel-name">rust_square</span>(x)
+</code></pre>
+<pre class="tessel"><code class="language-tessel">
+<span class="tessel-comment">-- How many steps the Collatz sequence takes from n to 1.</span>
+</code></pre>
+<pre class="tessel"><code class="language-tessel"><span class="tessel-keyword">export</span> <span class="tessel-keyword">fn</span> <span class="tessel-name">collatz</span>(n) {
+  <span class="tessel-keyword">let</span> steps = <span class="tessel-number">0</span>
+  <span class="tessel-keyword">while</span> n != <span class="tessel-number">1</span> {
+    n = <span class="tessel-keyword">if</span> n % <span class="tessel-number">2</span> == <span class="tessel-number">0</span> <span class="tessel-keyword">then</span> n / <span class="tessel-number">2</span> <span class="tessel-keyword">else</span> <span class="tessel-number">3</span> * n + <span class="tessel-number">1</span>
+    steps = steps + <span class="tessel-number">1</span>
+  }
+  steps
+}
+</code></pre>
+<pre class="tessel"><code class="language-tessel">
+<span class="tessel-comment">-- 1² + 2² + … + n², each square computed by Rust.</span>
+</code></pre>
+<pre class="tessel"><code class="language-tessel"><span class="tessel-keyword">export</span> <span class="tessel-keyword">fn</span> <span class="tessel-name">sum_of_squares</span>(n) {
+  <span class="tessel-keyword">let</span> total = <span class="tessel-number">0</span>
+  <span class="tessel-keyword">for</span> i <span class="tessel-keyword">in</span> <span class="tessel-number">1</span>..n + <span class="tessel-number">1</span> { total = total + (i |&gt; rust_square) }
+  total
+}
+</code></pre>
+<h2>C: the program</h2>
+<p>C holds <code>main</code> and calls the other three.</p>
+<pre><code class="language-c">#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+
+uint64_t lean_fib(uint64_t n);
+int64_t rust_word_count(const char *text, uint64_t len);
+int64_t collatz(int64_t n);
+int64_t sum_of_squares(int64_t n);
+
+int main(int argc, char **argv) {
+    if (argc &gt; 1 &amp;&amp; strcmp(argv[1], &quot;--doc&quot;) == 0) {
+        fwrite(liminal_document, 1, liminal_document_size, stdout);
+        return 0;
+    }
+    printf(&quot;Lean:   fib(90) = %llu\n&quot;, (unsigned long long)lean_fib(90));
+    printf(&quot;Tessel: collatz(27) takes %lld steps\n&quot;, (long long)collatz(27));
+    printf(&quot;Tessel and Rust: 1^2 + ... + 10^2 = %lld\n&quot;, (long long)sum_of_squares(10));
+    printf(&quot;Rust:   this document has %lld words\n&quot;,
+           (long long)rust_word_count(liminal_document, liminal_document_size));
+    return 0;
+}
+</code></pre>
+<p>A block can stay out of the program: write <code>ignore</code> after its language.</p>
+<pre><code class="language-c">int this_is_not_built(void);
+</code></pre>

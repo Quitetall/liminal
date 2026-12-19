@@ -163,11 +163,12 @@ fn positions_are_evaluated_once_and_recorded_in_the_graph() {
 
     let positions = requests_for(&example("chess/positions.fen"), None).unwrap();
     assert_eq!(positions.requests.len(), 3);
-    let Ok(receipts) = run_directly(&positions.requests, "stockfish") else {
+    let Ok(receipts) = run_directly(&positions.requests, "stockfish", camino::Utf8Path::new("."))
+    else {
         eprintln!("skipped: no `stockfish` on PATH");
         return;
     };
-    let again = run_directly(&positions.requests, "stockfish").unwrap();
+    let again = run_directly(&positions.requests, "stockfish", camino::Utf8Path::new(".")).unwrap();
     assert_eq!(
         receipts, again,
         "a fixed-depth, one-thread search repeats exactly"
