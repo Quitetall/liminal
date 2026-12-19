@@ -172,7 +172,9 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
 - Files are visited in sorted path order. Dot-files and dot-directories,
   directories named `target` and `SITE` itself are skipped, and symbolic
   links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset.
+  an asset, and so is an image, stylesheet or script that no dialect claims
+  (`.svg`, `.css`, `.js`, `.mjs`), so `![diagram](diagram.svg)` shows the
+  image.
   Markdown files are read as GitHub Flavored Markdown, with
   `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
   as the Markdown superset.
@@ -209,7 +211,12 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
 - Links
   between pages, such as `[notes](notes/opening.md)` or, in Org,
   `[[file:notes/opening.org][notes]]`, become `liminal.links-to` relations
-  and point at the target's `.html`. A link to a missing local file is a
+  and point at the target's `.html`. A link that climbs out of `DIR` and
+  back in through its name, such as `../../docs/a.md` in `docs/gen/b.md`,
+  finds its page, as on GitHub. A link that stays outside `DIR` is a
+  diagnostic of its own, `local link leaves the directory being built`,
+  since the site does not have the file even if GitHub shows it. A link to
+  a missing local file is a
   diagnostic, and so is a `#fragment` that matches no `id` of the page it
   names: a heading's, a footnote's, an author's, or one written in raw HTML. Org heading
   links (`[[*Heading]]`, `file:PATH::search`) are not resolved yet: they are
@@ -244,7 +251,9 @@ path relative to the workspace root (`--workspace`, default `.`), normalized
 without touching the file system, so `a.md`, `./a.md` and the absolute path
 give the same graph. Graph ids are derived from that name and the content; the
 transaction of a build is derived from the sorted names and content hashes of
-its files. No clock time and no hash-map ordering reaches any output.
+its files. No clock time and no hash-map ordering reaches any output. The one exception in `lim build` is a link that climbs out of
+`DIR` and back in through its name (`../../docs/a.md`): whether it finds
+its page depends on the names of `DIR` and its parents.
 
 ## Exit status
 
@@ -544,6 +553,15 @@ A dialect can also say that a document calls for outside work (`requests`).
   heading ids have no `user-content-` prefix, which GitHub adds. Instead, a
   heading never takes a footnote's id, so `# fn-1` beside footnote `1` gets
   `fn-1-1`.
+- GitHub's pages do more than GFM, and `gfm@0.29` does not do it: emoji
+  shortcodes (`:warning:`) stay as text, `> [!NOTE]` alerts are block
+  quotes (`--markdown gfmx` renders them as GitHub does), `$…$` and
+  `` ```math `` are text and code, `` ```mermaid `` is a code block, front
+  matter is not shown (GitHub shows it as a table), and raw HTML is not
+  sanitized. In a `lim build` site, a
+  link to a directory is a broken link (GitHub shows the directory), a
+  leading `/` means `DIR`, not the repository root, and a link out of `DIR`
+  is reported, since the site does not have the file.
 - Org is a subset (`org@0.1`). Tables, drawers, footnotes and timestamps are
   read as text.
 - A shared node in a site keeps the provenance of the first file that reaches
