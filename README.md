@@ -76,7 +76,8 @@ says which, or where (`path:line:column`).
 Problems in a UTF-8 file are printed as `path:line:column: message`. Such a
 file is never rejected: an illegal chess move is reported and the rest of the
 game is still read. A file whose extension no dialect claims is read as plain
-text, with a diagnostic that says so.
+text: `lim compile` and `lim convert` say so in a diagnostic, and `lim build`
+reads it quietly, since a folder of documents holds many such files.
 
 ## The pipeline
 
@@ -173,7 +174,8 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
 - Files are visited in sorted path order. Dot-files and dot-directories,
   directories named `target` and `SITE` itself are skipped, and symbolic
   links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset.
+  an asset. A UTF-8 file no dialect claims, such as a `.toml` or `.yaml`
+  file, is a page of plain text, and is not a problem.
   Markdown files are read as GitHub Flavored Markdown, with
   `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
   as the Markdown superset.
@@ -262,7 +264,9 @@ its files. No clock time and no hash-map ordering reaches any output.
 scripts and CI. It makes the command exit 4 when it printed any problem
 (`path:line:column: message`): an illegal chess move, a ragged CSV row or
 anything else that was not read exactly as written, a problem in an embedded
-block, a file that no dialect claims, receipts that could not be used, or, in
+block, a file that no dialect claims (in `lim compile` and `lim convert`,
+which were given that file; `lim build` reads such a file as plain text
+without a problem), receipts that could not be used, or, in
 `lim build`, a broken link or a `#fragment` that matches nothing. Lines that
 `lim convert` prints for loss it was told to accept with `--accept-loss` are
 not problems, and neither are the changes `--readable` lists. A refusal

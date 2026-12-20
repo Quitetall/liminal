@@ -412,13 +412,8 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
     assert_eq!(pages, ["a.html", "notes.html"]);
     let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
     assert_eq!(assets, ["img/logo.bin"]);
-    assert_eq!(
-        built.diagnostics,
-        [format!(
-            "{}: no dialect claims this file; read as text@1",
-            root.join("notes.xyz")
-        )]
-    );
+    // A file no dialect claims is a page of plain text, and not a problem.
+    assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
     assert_eq!(
         std::fs::read(out.join("img/logo.bin")).unwrap(),
         [0xff, 0x00, 0xfe]
