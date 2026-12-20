@@ -210,6 +210,8 @@ and binds both source revisions/hashes plus the enclosing source hash. It grants
 no authority and establishes no registry membership, mutation equivalence, review,
 or apply eligibility. Parser versions were already locked: syn 2.0.119 and
 proc-macro2 1.0.106. Only xtask dependency edges/features were added.
+On 2026-12-20, by owner decision, the parser moved to syn 3.0.10;
+proc-macro2 1.0.106 and quote 1.0.46 stayed, still pinned exactly.
 
 Evidence under `/mnt/4tb/liminal-formal-evidence/reviews/`:
 

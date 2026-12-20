@@ -28,8 +28,9 @@ serde_json.workspace = true
 toml.workspace = true
 sha2.workspace = true
 uuid.workspace = true                 # deterministic (v5) ids for the generated-evidence lane
-# ADR-0022: tooling-only parser, exact versions already present in Cargo.lock.
-syn = { version = "=2.0.119", features = ["full", "visit"] }
+# ADR-0022: tooling-only parser, exact versions. Moved from syn 2.0.119 to
+# syn 3.0.10 by owner decision on 2026-12-20; proc-macro2 and quote unchanged.
+syn = { version = "=3.0.10", features = ["full", "visit"] }
 proc-macro2 = { version = "=1.0.106", features = ["span-locations"] }
 # Token-stream semantic identity; pinned with syn/proc-macro2.
 quote = "=1.0.46"

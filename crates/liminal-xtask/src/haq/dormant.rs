@@ -4093,8 +4093,14 @@ mod tests {
         fn visit_arm(&mut self, arm: &'ast syn::Arm) {
             let mut calls = DormantCalls::default();
             syn::visit::Visit::visit_expr(&mut calls, &arm.body);
+            // syn 3 folds an arm's guard into its pattern (`Pat::Guard`);
+            // record the pattern alone, as syn 2's `Arm::pat` did.
+            let pat = match &arm.pat {
+                syn::Pat::Guard(guarded) => &*guarded.pat,
+                pat => pat,
+            };
             self.0.push((
-                quote::ToTokens::to_token_stream(&arm.pat).to_string(),
+                quote::ToTokens::to_token_stream(pat).to_string(),
                 calls.0.into_iter().map(|(path, _)| path).collect(),
             ));
             syn::visit::visit_arm(self, arm);
