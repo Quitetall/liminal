@@ -626,22 +626,36 @@ impl<'t> Parser<'t> {
 
     /// Operators of precedence above `min`, left to right, then `|>`, the
     /// loosest of all.
+    ///
+    /// Each operator makes the tree one level deeper on its left, so each
+    /// counts toward [`MAX_NESTING`], as a bracket does: a chain of a
+    /// million `+` would otherwise be a tree the checker, the C writer and
+    /// `Drop` walk a million levels deep.
     fn binary(&mut self, min: u8) -> Result<Expr, Stop> {
         let mut left = self.unary()?;
+        let mut levels = 0;
+        let result = self.chain(min, &mut left, &mut levels);
+        self.depth -= levels;
+        result.map(|()| left)
+    }
+
+    fn chain(&mut self, min: u8, left: &mut Expr, levels: &mut usize) -> Result<(), Stop> {
         loop {
             self.skip_insignificant();
             let Some(Tok::Punct(p)) = self.peek_tok() else {
                 break;
             };
             if *p == "|>" && min == 0 {
+                self.deeper()?;
+                *levels += 1;
                 self.at += 1;
                 self.skip_newlines_after_operator();
                 let name = self.name("a function name after `|>`")?;
-                let mut args = vec![left];
+                let mut args = vec![std::mem::replace(left, Expr::Int(0))];
                 if self.eat_punct("(") {
                     args.extend(self.args_rest()?);
                 }
-                left = Expr::Call { name, args };
+                *left = Expr::Call { name, args };
                 continue;
             }
             let Some((op, prec)) = BinOp::of(p) else {
@@ -650,13 +664,16 @@ impl<'t> Parser<'t> {
             if prec <= min {
                 break;
             }
+            self.deeper()?;
+            *levels += 1;
             let at = self.here().start;
             self.at += 1;
             self.skip_newlines_after_operator();
             let right = self.binary(prec)?;
-            left = Expr::Binary(op, Box::new(left), Box::new(right), at);
+            let old = std::mem::replace(left, Expr::Int(0));
+            *left = Expr::Binary(op, Box::new(old), Box::new(right), at);
         }
-        Ok(left)
+        Ok(())
     }
 
     /// A line may end with an operator and go on on the next.
@@ -739,7 +756,15 @@ impl<'t> Parser<'t> {
 
     /// `if c then a else b`, or `if c { … } else { … }`; an `else` may start
     /// the next line.
+    /// Each `else if` is a level deeper, and counts toward [`MAX_NESTING`].
     fn if_rest(&mut self) -> Result<Expr, Stop> {
+        self.deeper()?;
+        let expr = self.if_inner()?;
+        self.depth -= 1;
+        Ok(expr)
+    }
+
+    fn if_inner(&mut self) -> Result<Expr, Stop> {
         let cond = self.expr()?;
         let then = if self.eat_kw(Kw::Then) {
             self.skip_newlines_after_operator();

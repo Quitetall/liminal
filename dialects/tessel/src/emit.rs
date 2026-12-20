@@ -66,7 +66,10 @@ impl Emitter for TesselEmitter {
             if !out.text.is_empty() && !out.text.ends_with('\n') {
                 out.text.push('\n');
             }
-            for line in text.lines() {
+            // Every line ending the lexer knows (LF, CRLF, a lone CR) ends
+            // the comment, so each piece gets its own `-- `: no text of
+            // another graph can end a comment and become code.
+            for line in text.split(['\n', '\r']).filter(|line| !line.is_empty()) {
                 out.text.push_str("-- ");
                 out.text.push_str(line);
                 out.text.push('\n');

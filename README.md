@@ -498,7 +498,9 @@ is a program named after the file.
   prints the failing step and the compiler's messages and exits 1.
 
 Building is an effect like any other: `lim effects requests` writes a
-`program.build` request, and `lim effects run --out DIR` builds it and writes a
+`program.build` request, and `lim effects run --build-programs DIR` builds it
+(without that option such a request fails, so a requests file never runs
+compilers by surprise) and writes a
 receipt with the program's path, size, BLAKE3 hash and the versions of the
 tools. **Building runs compilers on the document's code, and Lean can run
 code while it compiles (`#eval`, macros).** Build only documents you trust,

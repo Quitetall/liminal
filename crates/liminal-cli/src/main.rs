@@ -241,9 +241,12 @@ enum EffectsCmd {
         /// The UCI chess engine program for `chess.eval` requests.
         #[arg(long, default_value = "stockfish")]
         engine: String,
-        /// Where to write the programs of `program.build` requests.
-        #[arg(long, default_value = ".")]
-        out: Utf8PathBuf,
+        /// Build the programs of `program.build` requests into this
+        /// directory. Building runs compilers on the code in the requests
+        /// file (and Lean can run code as it compiles), so it is done only
+        /// when asked for; without it those requests fail.
+        #[arg(long, value_name = "DIR")]
+        build_programs: Option<Utf8PathBuf>,
     },
 }
 
@@ -744,7 +747,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
         ));
         return ExitCode::from(1);
     }
-    let receipts = match liminal_cli::run_directly(&programs, "", out) {
+    let receipts = match liminal_cli::run_directly(&programs, "", Some(out)) {
         Ok(receipts) => receipts,
         Err(error) => {
             note(format_args!("{error:#}"));
@@ -816,7 +819,7 @@ fn effects(cmd: EffectsCmd) -> anyhow::Result<String> {
         EffectsCmd::Run {
             requests,
             engine,
-            out,
+            build_programs,
         } => {
             let text =
                 std::fs::read_to_string(&requests).with_context(|| format!("read {requests}"))?;
@@ -825,7 +828,7 @@ fn effects(cmd: EffectsCmd) -> anyhow::Result<String> {
             serde_json::to_string_pretty(&liminal_cli::run_directly(
                 &requests.requests,
                 &engine,
-                &out,
+                build_programs.as_deref(),
             )?)?
         }
     };

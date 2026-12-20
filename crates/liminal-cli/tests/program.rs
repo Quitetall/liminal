@@ -124,7 +124,7 @@ fn c_rust_and_tessel_make_one_program() {
          int main(void) { printf(\"%lld %llu\\n\", (long long)quad(5), liminal_document_size); return 0; }\n```\n",
     );
     let out = scratch.0.join("bin");
-    let receipts = run_directly(&programs(&doc), "", &out).unwrap();
+    let receipts = run_directly(&programs(&doc), "", Some(&out)).unwrap();
     let receipt = &receipts.receipts[0];
     assert_eq!(receipt.status, Status::Ok, "{}", receipt.output);
     assert_eq!(
@@ -156,7 +156,7 @@ fn a_compiler_error_names_the_document_line() {
          ```rust\npub fn f() -> i64 { missing }\n```\n",
     );
     let out = scratch.0.join("bin");
-    let receipts = run_directly(&programs(&doc), "", &out).unwrap();
+    let receipts = run_directly(&programs(&doc), "", Some(&out)).unwrap();
     let receipt = &receipts.receipts[0];
     assert_eq!(receipt.status, Status::Failed);
     let log = receipt.output["log"].as_str().unwrap();
@@ -175,7 +175,7 @@ fn a_rust_error_names_the_document_line() {
         "r.md",
         "---\nprogram: r\n---\n\n```rust\n#![allow(dead_code)]\nfn a() {}\nfn f() -> i64 { missing }\n```\n",
     );
-    let receipts = run_directly(&programs(&doc), "", &scratch.0).unwrap();
+    let receipts = run_directly(&programs(&doc), "", Some(&scratch.0)).unwrap();
     let receipt = &receipts.receipts[0];
     assert_eq!(receipt.status, Status::Failed);
     let log = receipt.output["log"].as_str().unwrap();
@@ -193,7 +193,7 @@ fn tessel_problems_stop_the_build_at_their_line() {
         "t.md",
         "---\nprogram: t\n---\n\n```tessel\nfn main() = nothing(1)\n```\n",
     );
-    let receipts = run_directly(&programs(&doc), "", &scratch.0).unwrap();
+    let receipts = run_directly(&programs(&doc), "", Some(&scratch.0)).unwrap();
     let receipt = &receipts.receipts[0];
     assert_eq!(receipt.status, Status::Failed);
     let log = receipt.output["log"].as_str().unwrap();
@@ -233,6 +233,22 @@ fn a_tessel_file_with_main_is_a_program() {
     let run = Command::new(scratch.0.join("zero")).output().unwrap();
     assert_eq!(run.status.code(), Some(70));
     assert!(String::from_utf8_lossy(&run.stderr).contains("division by zero on line 3"));
+}
+
+#[test]
+fn a_requests_file_builds_no_program_unless_asked() {
+    let requests = programs(&example("program/polyglot.md"));
+    let receipts = run_directly(&requests, "", None).unwrap();
+    let receipt = &receipts.receipts[0];
+    assert_eq!(receipt.status, Status::Failed);
+    assert!(
+        receipt.output["reason"]
+            .as_str()
+            .unwrap()
+            .contains("--build-programs"),
+        "{}",
+        receipt.output
+    );
 }
 
 #[test]

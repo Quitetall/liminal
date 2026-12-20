@@ -315,19 +315,44 @@ fn read_parts(input: &Value) -> Result<(String, String, String, Vec<Part>), Fail
 struct Scratch(Utf8PathBuf);
 
 impl Scratch {
+    /// A new directory under the system's temporary directory, made by
+    /// this call and by no one else: its name is unpredictable, and making
+    /// it fails if anything is already there, so no one can have put a
+    /// directory or a link in its place. On Unix only its owner may use it.
     fn new() -> Result<Self, Failed> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let base = Utf8PathBuf::from_path_buf(std::env::temp_dir())
             .map_err(|_| Failed::new("setup", "the temporary directory's path is not UTF-8"))?;
-        let dir = base.join(format!(
-            "lim-make-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir)
-            .map_err(|e| Failed::new("setup", format!("create {dir}: {e}")))?;
-        Ok(Self(dir))
+        let mut last = None;
+        for _ in 0..16 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let seed = format!(
+                "{}-{}-{nanos}-{:p}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+                &base
+            );
+            let name = ContentHash::of(seed.as_bytes()).to_hex();
+            let dir = base.join(format!("lim-make-{}", &name[..24]));
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            match builder.create(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
+                Err(e) => return Err(Failed::new("setup", format!("create {dir}: {e}"))),
+            }
+        }
+        Err(Failed::new(
+            "setup",
+            format!(
+                "could not make a new directory under {base}: {}",
+                last.map_or_else(String::new, |e| e.to_string())
+            ),
+        ))
     }
 
     fn write(&self, file: &str, text: &str) -> Result<Utf8PathBuf, Failed> {

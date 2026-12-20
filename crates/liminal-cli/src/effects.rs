@@ -266,12 +266,18 @@ impl Drop for Engine {
 
 /// Do the requests directly, one at a time. `engine` is the UCI chess
 /// engine program for `chess.eval` requests; it is started only if needed.
-/// Programs (`program.build`) are built into the directory `out`.
+/// Programs (`program.build`) are built into the directory `out`, and only
+/// when it is given: building runs compilers on the code in the request,
+/// so it is never done for a requests file unless asked for.
 ///
 /// # Errors
 ///
 /// Fails if the engine cannot be started or stops answering.
-pub fn run_directly(requests: &[Request], engine: &str, out: &Utf8Path) -> Result<Receipts> {
+pub fn run_directly(
+    requests: &[Request],
+    engine: &str,
+    out: Option<&Utf8Path>,
+) -> Result<Receipts> {
     run_with(requests, engine, out, ENGINE_TIMEOUT)
 }
 
@@ -279,7 +285,7 @@ pub fn run_directly(requests: &[Request], engine: &str, out: &Utf8Path) -> Resul
 fn run_with(
     requests: &[Request],
     engine: &str,
-    out: &Utf8Path,
+    out: Option<&Utf8Path>,
     timeout: Duration,
 ) -> Result<Receipts> {
     let mut running: Option<Engine> = None;
@@ -292,7 +298,14 @@ fn run_with(
             runner: "lim".to_owned(),
         };
         if request.kind == crate::program::PROGRAM_BUILD {
-            receipts.push(crate::program::build(request, out));
+            receipts.push(match out {
+                Some(out) => crate::program::build(request, out),
+                None => failed(
+                    "programs are built only when asked for: `lim make`, or \
+                     `lim effects run --build-programs DIR`"
+                        .to_owned(),
+                ),
+            });
             continue;
         }
         if request.kind != "chess.eval" {
@@ -349,12 +362,7 @@ mod tests {
         let engine = engine.to_owned();
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
-            let result = run_with(
-                &requests,
-                &engine,
-                Utf8Path::new("."),
-                Duration::from_millis(500),
-            );
+            let result = run_with(&requests, &engine, None, Duration::from_millis(500));
             let _ = sender.send(result.map(|_| ()).map_err(|error| format!("{error:#}")));
         });
         receiver

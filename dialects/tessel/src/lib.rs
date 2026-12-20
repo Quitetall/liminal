@@ -500,6 +500,30 @@ mod tests {
     }
 
     #[test]
+    fn long_chains_are_refused_not_a_stack_overflow() {
+        for deep in [
+            format!("fn f() = 1{}\n", " + 1".repeat(200_000)),
+            format!("fn f(x) = x{}\n", " |> f".repeat(200_000)),
+            format!("fn f() = {}0\n", "if 1 then 1 else ".repeat(200_000)),
+        ] {
+            let found = std::thread::Builder::new()
+                .stack_size(1 << 20)
+                .spawn(move || {
+                    let document = Document::new(&deep);
+                    let refused = document
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.message.contains("nesting"));
+                    (refused, to_c(&deep).is_err())
+                })
+                .expect("spawn")
+                .join()
+                .expect("no stack overflow");
+            assert_eq!(found, (true, true));
+        }
+    }
+
+    #[test]
     fn translation_to_c() {
         let c = to_c(SAMPLE).expect("translates");
         assert!(c.contains("int64_t collatz(int64_t v_n)"), "{c}");
