@@ -26,12 +26,16 @@ pub fn requests_for(path: &Utf8Path, dialect: Option<&str>) -> Result<Requests> 
     let chosen = choose_dialect(&registry, path, dialect)?;
     let source = crate::source::read(path)?;
     let mut seen = std::collections::HashSet::new();
-    let requests = chosen
+    let mut requests: Vec<Request> = chosen
         .parse(&source)
         .requests(&|name, text| registry.requests_embedded(name, text))
         .into_iter()
         .filter(|request| seen.insert(request.id.clone()))
         .collect();
+    let name = crate::source::name(Utf8Path::new("."), path);
+    if let Some(program) = crate::program::request_for(&registry, chosen, &name, &source)? {
+        requests.push(program);
+    }
     Ok(Requests {
         version: CONTRACT_VERSION,
         requests,
@@ -48,13 +52,13 @@ pub fn requests_for(path: &Utf8Path, dialect: Option<&str>) -> Result<Requests> 
 /// standard library cannot signal a group, and unsafe code is forbidden here,
 /// so a shell is needed for that in any case.
 #[cfg(unix)]
-struct Group {
+pub(crate) struct Group {
     leader: Child,
 }
 
 #[cfg(unix)]
 impl Group {
-    fn start() -> std::io::Result<Self> {
+    pub(crate) fn start() -> std::io::Result<Self> {
         let mut command = Command::new("/bin/sh");
         command
             .args(["-c", "read -r line; kill -s KILL 0"])
@@ -70,7 +74,7 @@ impl Group {
     }
 
     /// Have `command` start in this group.
-    fn admit(&self, command: &mut Command) {
+    pub(crate) fn admit(&self, command: &mut Command) {
         if let Ok(id) = i32::try_from(self.leader.id()) {
             std::os::unix::process::CommandExt::process_group(command, id);
         }
@@ -262,16 +266,28 @@ impl Drop for Engine {
 
 /// Do the requests directly, one at a time. `engine` is the UCI chess
 /// engine program for `chess.eval` requests; it is started only if needed.
+/// Programs (`program.build`) are built into the directory `out`, and only
+/// when it is given: building runs compilers on the code in the request,
+/// so it is never done for a requests file unless asked for.
 ///
 /// # Errors
 ///
 /// Fails if the engine cannot be started or stops answering.
-pub fn run_directly(requests: &[Request], engine: &str) -> Result<Receipts> {
-    run_with(requests, engine, ENGINE_TIMEOUT)
+pub fn run_directly(
+    requests: &[Request],
+    engine: &str,
+    out: Option<&Utf8Path>,
+) -> Result<Receipts> {
+    run_with(requests, engine, out, ENGINE_TIMEOUT)
 }
 
 /// As [`run_directly`], waiting at most `timeout` for each answer.
-fn run_with(requests: &[Request], engine: &str, timeout: Duration) -> Result<Receipts> {
+fn run_with(
+    requests: &[Request],
+    engine: &str,
+    out: Option<&Utf8Path>,
+    timeout: Duration,
+) -> Result<Receipts> {
     let mut running: Option<Engine> = None;
     let mut receipts = Vec::with_capacity(requests.len());
     for request in requests {
@@ -281,6 +297,17 @@ fn run_with(requests: &[Request], engine: &str, timeout: Duration) -> Result<Rec
             output: json!({ "reason": why }),
             runner: "lim".to_owned(),
         };
+        if request.kind == crate::program::PROGRAM_BUILD {
+            receipts.push(match out {
+                Some(out) => crate::program::build(request, out),
+                None => failed(
+                    "programs are built only when asked for: `lim make`, or \
+                     `lim effects run --build-programs DIR`"
+                        .to_owned(),
+                ),
+            });
+            continue;
+        }
         if request.kind != "chess.eval" {
             receipts.push(failed(format!(
                 "the direct runner does not do `{}`",
@@ -335,7 +362,7 @@ mod tests {
         let engine = engine.to_owned();
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
-            let result = run_with(&requests, &engine, Duration::from_millis(500));
+            let result = run_with(&requests, &engine, None, Duration::from_millis(500));
             let _ = sender.send(result.map(|_| ()).map_err(|error| format!("{error:#}")));
         });
         receiver

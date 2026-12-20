@@ -613,6 +613,7 @@ dependencies = [
  "liminal-prose",
  "liminal-revision",
  "liminal-source",
+ "liminal-tessel",
  "proptest",
  "serde_json",
  "toml",
@@ -916,6 +917,13 @@ dependencies = [
 [[package]]
 name = "liminal-sync"
 version = "0.0.0"
+
+[[package]]
+name = "liminal-tessel"
+version = "0.0.0"
+dependencies = [
+ "liminal-dialect",
+]
 
 [[package]]
 name = "liminal-text"

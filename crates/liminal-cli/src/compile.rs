@@ -139,6 +139,7 @@ pub fn dialects() -> Registry {
     registry.register(&liminal_org::Org);
     registry.register(&liminal_data::Json);
     registry.register(&liminal_data::Csv);
+    registry.register(&liminal_tessel::Tessel);
     registry.set_fallback(&liminal_plaintext::Text);
     registry
 }

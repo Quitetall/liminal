@@ -78,6 +78,7 @@ liminal-chess = { path = "dialects/chess" }
 liminal-plaintext = { path = "dialects/plaintext" }
 liminal-org = { path = "dialects/org" }
 liminal-data = { path = "dialects/data" }
+liminal-tessel = { path = "dialects/tessel" }
 liminal-prose = { path = "crates/liminal-prose" }
 liminal-dialect = { path = "crates/liminal-dialect" }
 liminal-effect = { path = "crates/liminal-effect" }

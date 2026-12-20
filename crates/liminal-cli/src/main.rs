@@ -13,7 +13,7 @@ mod streaming;
 
 use std::process::ExitCode;
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use clap::{Parser, Subcommand};
 
 use print::note;
@@ -124,6 +124,20 @@ enum Cmd {
         #[arg(long, value_name = "GLOB")]
         exclude: Vec<String>,
     },
+    /// Build the program a document asks for from its code blocks: C, Rust,
+    /// Lean 4 and Tessel, linked into one executable. A Markdown document
+    /// names its program in its front matter (`program: NAME`); a Tessel
+    /// file that defines `main` is a program named after the file.
+    Make {
+        /// The document.
+        file: Utf8PathBuf,
+        /// Where to write the program.
+        #[arg(long, default_value = ".")]
+        out: Utf8PathBuf,
+        /// Read the file as this dialect instead.
+        #[arg(long)]
+        dialect: Option<String>,
+    },
     /// List the dialects `lim compile` can read.
     Dialects,
     /// Work a document calls for that Liminal does not do itself, such as
@@ -227,6 +241,12 @@ enum EffectsCmd {
         /// The UCI chess engine program for `chess.eval` requests.
         #[arg(long, default_value = "stockfish")]
         engine: String,
+        /// Build the programs of `program.build` requests into this
+        /// directory. Building runs compilers on the code in the requests
+        /// file (and Lean can run code as it compiles), so it is done only
+        /// when asked for; without it those requests fail.
+        #[arg(long, value_name = "DIR")]
+        build_programs: Option<Utf8PathBuf>,
     },
 }
 
@@ -290,7 +310,7 @@ fn main() -> ExitCode {
 
 /// Exit 2, saying why, if `file` is standard input and no dialect is
 /// named: it has no extension to choose one by.
-fn needs_dialect(file: &camino::Utf8Path, dialect: Option<&str>) -> Option<ExitCode> {
+fn needs_dialect(file: &Utf8Path, dialect: Option<&str>) -> Option<ExitCode> {
     (file.as_str() == "-" && dialect.is_none()).then(|| {
         note("reading standard input (`-`) needs --dialect: name the dialect (see `lim dialects`)");
         ExitCode::from(2)
@@ -462,6 +482,7 @@ fn run(args: Lim) -> ExitCode {
                 }
             }
         }
+        Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
         Cmd::Effects { cmd } => match effects(cmd) {
             Ok(json) => {
                 use std::io::Write as _;
@@ -508,12 +529,12 @@ fn run(args: Lim) -> ExitCode {
 /// anything is read or written. With `strict`, exit 4 after writing the
 /// text if reading the file reported any problem.
 fn convert(
-    workspace: &camino::Utf8Path,
-    file: &camino::Utf8Path,
+    workspace: &Utf8Path,
+    file: &Utf8Path,
     to: &str,
     dialect: Option<&str>,
     options: liminal_cli::ConvertOptions,
-    output: Option<&camino::Utf8Path>,
+    output: Option<&Utf8Path>,
     strict: bool,
 ) -> ExitCode {
     use std::io::Write as _;
@@ -606,7 +627,7 @@ impl Output {
     /// The output `path` for the source `source`, refused with a message if
     /// it is the source file, however spelled or linked, if it exists and
     /// is not a regular file, or if it may not be written.
-    fn check(source: &camino::Utf8Path, path: &camino::Utf8Path) -> Result<Self, String> {
+    fn check(source: &Utf8Path, path: &Utf8Path) -> Result<Self, String> {
         let file = follow_links(path.as_std_path()).map_err(|error| format!("{path}: {error}"))?;
         let permissions = match std::fs::metadata(&file) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -702,6 +723,86 @@ fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     }
 }
 
+/// `lim make`: build the programs `file` asks for into `out`, and say
+/// where each one is.
+fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
+    use std::io::Write as _;
+    let requests = match liminal_cli::requests_for(file, dialect) {
+        Ok(requests) => requests,
+        Err(error) => {
+            note(format_args!("{error:#}"));
+            return ExitCode::from(1);
+        }
+    };
+    let programs: Vec<_> = requests
+        .requests
+        .into_iter()
+        .filter(|r| r.kind == liminal_cli::PROGRAM_BUILD)
+        .collect();
+    if programs.is_empty() {
+        note(format_args!(
+            "{file} asks for no program: give a Markdown document `program: NAME` in its \
+             front matter and C, Rust, Lean or Tessel code blocks, or give a Tessel file a \
+             `main`"
+        ));
+        return ExitCode::from(1);
+    }
+    let receipts = match liminal_cli::run_directly(&programs, "", Some(out)) {
+        Ok(receipts) => receipts,
+        Err(error) => {
+            note(format_args!("{error:#}"));
+            return ExitCode::from(1);
+        }
+    };
+    let mut failed = false;
+    let mut lines = Vec::new();
+    for receipt in &receipts.receipts {
+        let field = |key: &str| {
+            receipt
+                .output
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+        };
+        if receipt.status == liminal_effect::Status::Ok {
+            let languages: Vec<&str> = receipt
+                .output
+                .get("languages")
+                .and_then(serde_json::Value::as_array)
+                .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
+                .unwrap_or_default();
+            let bytes = receipt
+                .output
+                .get("bytes")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            lines.push(format!(
+                "built {} ({bytes} bytes; {})",
+                field("binary"),
+                languages.join(", ")
+            ));
+        } else {
+            failed = true;
+            note(format_args!(
+                "{file}: {} ({})",
+                field("reason"),
+                field("step")
+            ));
+            let log = field("log");
+            if !log.is_empty() {
+                note(format_args!("{}", log.trim_end()));
+            }
+        }
+    }
+    let printed = print::result(|stdout| {
+        for line in &lines {
+            writeln!(stdout, "{line}")?;
+        }
+        Ok(())
+    });
+    if failed { ExitCode::from(1) } else { printed }
+}
+
 fn effects(cmd: EffectsCmd) -> anyhow::Result<String> {
     use anyhow::Context as _;
     let json = match cmd {
@@ -715,12 +816,20 @@ fn effects(cmd: EffectsCmd) -> anyhow::Result<String> {
                 .map_err(|error| anyhow::anyhow!(error))?;
             serde_json::to_string_pretty(&plan)?
         }
-        EffectsCmd::Run { requests, engine } => {
+        EffectsCmd::Run {
+            requests,
+            engine,
+            build_programs,
+        } => {
             let text =
                 std::fs::read_to_string(&requests).with_context(|| format!("read {requests}"))?;
             let requests: liminal_effect::Requests =
                 serde_json::from_str(&text).with_context(|| format!("parse {requests}"))?;
-            serde_json::to_string_pretty(&liminal_cli::run_directly(&requests.requests, &engine)?)?
+            serde_json::to_string_pretty(&liminal_cli::run_directly(
+                &requests.requests,
+                &engine,
+                build_programs.as_deref(),
+            )?)?
         }
     };
     Ok(json)
