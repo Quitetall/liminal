@@ -53,9 +53,10 @@ fn a_built_page_is_rendered_for_the_web() {
         receipts: None,
         markdown: Markdown::Gfmx,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
     let page = std::fs::read_to_string(out.join("notes.html")).unwrap();
     let main = &page[page.find("<main>").unwrap()..page.find("</main>").unwrap()];
 

@@ -255,9 +255,9 @@ fn org_links_and_written_ids_have_the_builders_problems() {
         said(&org),
         [
             "a.org:3:3: error[L0301]: broken local link to nope.org",
-            "a.org:5:3: warning[L0304]: Org heading and search links are not resolved; left as \
+            "a.org:5:3: note[L0304]: Org heading and search links are not resolved; left as \
              written: file:sub/page.org::*Page",
-            "a.org:6:3: warning[L0304]: Org heading and search links are not resolved; left as \
+            "a.org:6:3: note[L0304]: Org heading and search links are not resolved; left as \
              written: *Home",
         ]
     );
