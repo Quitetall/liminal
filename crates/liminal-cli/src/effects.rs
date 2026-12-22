@@ -380,14 +380,27 @@ mod tests {
         );
     }
 
+    /// Write an executable script at `path`. The text goes to a second
+    /// file, and `cp` writes the script, so this process never holds the
+    /// script open for writing: a child another test thread forked at that
+    /// moment would inherit it, and running the script would fail with
+    /// "Text file busy" (ETXTBSY) until that child execs.
+    fn write_script(path: &std::path::Path, text: &str) {
+        let draft = path.with_extension("draft");
+        std::fs::write(&draft, text).unwrap();
+        let copied = Command::new("cp").arg(&draft).arg(path).status().unwrap();
+        assert!(copied.success());
+        std::fs::remove_file(&draft).unwrap();
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+
     #[test]
     fn an_engine_that_stops_answering_is_an_error_not_a_hang() {
         let dir = std::env::temp_dir().join(format!("lim-silent-engine-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("engine.sh");
-        std::fs::write(&script, "#!/bin/sh\nread x\necho uciok\nexec sleep 1000\n").unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        write_script(&script, "#!/bin/sh\nread x\necho uciok\nexec sleep 1000\n");
         let error = error_within(script.to_str().unwrap(), Duration::from_secs(20));
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(error.contains("did not answer `readyok`"), "{error}");
@@ -402,16 +415,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("engine.sh");
         let pid = dir.join("pid");
-        std::fs::write(
+        write_script(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\nsleep 1000 &\necho $! > '{}'\nwait\n",
                 pid.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        );
         let error = error_within(script.to_str().unwrap(), Duration::from_mins(1));
         assert!(error.contains("did not answer `uciok`"), "{error}");
         let child = std::fs::read_to_string(&pid).unwrap();

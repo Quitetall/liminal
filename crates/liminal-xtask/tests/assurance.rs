@@ -1602,7 +1602,16 @@ fn profile_survives_atomic_replacement_of_running_tool() {
     let root = fixture();
     std::fs::create_dir(root.join("tools")).unwrap();
     let executable = root.join("tools/xtask");
-    std::fs::copy(env!("CARGO_BIN_EXE_liminal-xtask"), &executable).unwrap();
+    // `cp` writes the copy, not this process: a file this process held open
+    // for writing could be inherited by a child another test thread forks
+    // at that moment, and running it would then fail with "Text file busy"
+    // (ETXTBSY) until that child execs.
+    let copied = Command::new("cp")
+        .arg(env!("CARGO_BIN_EXE_liminal-xtask"))
+        .arg(&executable)
+        .status()
+        .unwrap();
+    assert!(copied.success());
     std::fs::write(root.join("justfile"), "fmt-check:\n    @cp tools/xtask tools/replacement\n    @mv -f tools/replacement tools/xtask\n").unwrap();
     let output_dir = root.with_extension("receipt");
     let output = Command::new(executable)
