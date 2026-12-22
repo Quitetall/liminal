@@ -130,7 +130,10 @@ fn run(keep_graphs: bool) {
         workspace.remove(&added);
         changed.links_changed.len()
     });
-    println!("add a file (and remove it), no problems: {} ({linkers} linkers)", ms(add_alone));
+    println!(
+        "add a file (and remove it), no problems: {} ({linkers} linkers)",
+        ms(add_alone)
+    );
     let (problems_only, _) = best(20, || workspace.all_problems().len());
     println!("all problems alone: {}", ms(problems_only));
     let (one, _) = best(20, || workspace.problems(&edited).len());
