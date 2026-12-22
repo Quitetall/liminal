@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use camino::{Utf8Path, Utf8PathBuf};
+use liminal_cli::report::slashed;
 use liminal_cli::{Converted, convert_file, convert_in, dialects};
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
@@ -124,9 +125,11 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// A loss line without its `path:` prefix.
+/// A loss line without its `path:` prefix: the path as given, or with `/`
+/// for each `\`, as the counts of what is lost show it on Windows.
 fn after_path<'s>(path: &Utf8Path, line: &'s str) -> &'s str {
     line.strip_prefix(path.as_str())
+        .or_else(|| line.strip_prefix(slashed(path.as_str()).as_ref()))
         .unwrap_or_else(|| panic!("{line:?} does not start with {path}"))
 }
 
@@ -297,7 +300,10 @@ fn chess_kinds_are_listed_with_line_and_column() {
         .iter()
         .find(|line| line.ends_with(" lost: chess.move"))
         .expect("moves are counted");
-    assert!(moves.starts_with(&format!("{path}: ")), "{moves}");
+    assert!(
+        moves.starts_with(&format!("{}: ", slashed(path.as_str()))),
+        "{moves}"
+    );
 }
 
 #[test]
