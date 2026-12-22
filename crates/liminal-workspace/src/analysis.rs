@@ -100,6 +100,11 @@ pub struct FileAnalysis {
     pub headings: Vec<Heading>,
     /// The footnote definitions, in source order.
     pub footnotes: Vec<FootnoteDefinition>,
+    /// The footnote definitions written in a GFM page that nothing refers
+    /// to, in source order: GFM leaves them out of the page, so they are
+    /// not among [`FileAnalysis::footnotes`]. Found in the text outside
+    /// code, each with `number` 0 and its first line as its text.
+    pub unused_footnotes: Vec<FootnoteDefinition>,
     /// The footnote references, in source order.
     pub footnote_references: Vec<FootnoteReference>,
     /// The byte range of each code block, in source order.
@@ -439,6 +444,27 @@ pub fn analyze(
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
+    let unused_footnotes = if dialect.id().starts_with("gfm") && text.contains("[^") {
+        let mut skip: Vec<Range<usize>> = walked
+            .code_blocks
+            .iter()
+            .chain(&walked.opaque)
+            .cloned()
+            .collect();
+        skip.sort_by_key(|range| (range.start, range.end));
+        syntax::footnote_definitions(&text, &skip)
+            .into_iter()
+            .filter(|(label, _, _)| !walked.footnotes.iter().any(|used| used.label == *label))
+            .map(|(label, range, text)| FootnoteDefinition {
+                label,
+                number: 0,
+                range,
+                text,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut analysis = FileAnalysis {
         name: name.to_owned(),
         dialect: dialect.id(),
@@ -451,6 +477,7 @@ pub fn analyze(
         anchors: walked.anchors,
         headings: walked.headings,
         footnotes: walked.footnotes,
+        unused_footnotes,
         footnote_references: walked.footnote_references,
         code_blocks: walked.code_blocks,
         duplicate_ids: walked.duplicate_ids,

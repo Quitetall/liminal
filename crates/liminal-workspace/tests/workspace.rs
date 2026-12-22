@@ -734,3 +734,18 @@ fn a_missing_path_is_given_from_the_root_even_with_an_unreadable_escape() {
         Target::Beyond
     );
 }
+
+#[test]
+fn footnote_definitions_nothing_refers_to_are_known() {
+    let workspace = workspace(&[(
+        "a.md",
+        "Text[^a].\n\n[^a]: Used.\n[^b]: Not yet used.\n\n```\n[^c]: Code.\n```\n",
+    )]);
+    let file = workspace.file("a.md").expect("a page");
+    let labels = |footnotes: &[liminal_workspace::FootnoteDefinition]| -> Vec<String> {
+        footnotes.iter().map(|f| f.label.clone()).collect()
+    };
+    assert_eq!(labels(&file.footnotes), ["a"]);
+    assert_eq!(labels(&file.unused_footnotes), ["b"]);
+    assert_eq!(file.unused_footnotes[0].text, "Not yet used.");
+}
