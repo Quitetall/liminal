@@ -345,4 +345,10 @@ fn latency_of_an_edit_in_1000_files() {
         summary(&mut immediate)
     );
     client.shutdown();
+    // The budget: problems within 100 ms of an edit, in a release build.
+    let median = debounced[debounced.len() / 2];
+    assert!(
+        cfg!(debug_assertions) || median < Duration::from_millis(100),
+        "median edit → publishDiagnostics {median:?}, over the 100 ms budget"
+    );
 }

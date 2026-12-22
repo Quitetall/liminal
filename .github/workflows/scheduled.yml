@@ -37,6 +37,44 @@ jobs:
       - run: |
           'cargo' '+beta' 'check' '--workspace' '--all-targets'
 
+  # The timing runs, in release, against the budgets in
+  # crates/liminal-workspace/BENCH.md. Shared runners are noisy, so a miss
+  # is reported and does not fail the workflow.
+  timings:
+    name: timings against the budgets
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          add-rust-environment-hash-key: "false"
+          key: release-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Run each timing test on its own
+        run: |
+          failed=""
+          run() {
+            echo "## $*" | tee -a timings.md
+            echo '```text' >> timings.md
+            if ! cargo test --release --locked "$@" -- --ignored --nocapture --exact 2>&1 \
+              | grep -v '^\s*\(Compiling\|Finished\|Running\)' | tee -a timings.md; then
+              failed="$failed $*"
+            fi
+            echo '```' >> timings.md
+          }
+          set -o pipefail
+          run -p liminal-workspace --test bench cold_load_update_and_memory
+          run -p liminal-workspace --test bench cold_load_update_and_memory_keeping_graphs
+          run -p liminal-cli --test site_bench cold_build_rebuild_and_memory
+          run -p liminal-lsp --test lsp stress::latency_of_an_edit_in_1000_files
+          cat timings.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$failed" ]; then
+            echo "::error::over budget or failed:$failed"
+            exit 1
+          fi
+
   # Two minutes of each fuzz target from its seeds (see fuzz/README.md).
   # Optional: a failure is reported, with the inputs that failed, and does
   # not fail the workflow.
