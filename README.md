@@ -125,7 +125,8 @@ To publish it on GitHub Pages, see
 - **Zed:** install `integrations/zed` as a dev extension. It runs
   `lim lsp` on Markdown files.
 - **Neovim 0.11 or later:** `liminal.nvim`, in `integrations/nvim`, starts
-  `lim lsp` for Markdown and Org, and adds `:LimPreview` and `:LimCheck`.
+  `lim lsp` for Markdown and Org, and adds `:LimPreview`, `:LimCheck`,
+  `:LimQuery` and `:LimRun`.
 
 Any editor with a language server client can run `lim lsp`.
 [Editors](docs/guide/editors.md) has the setup for each.
@@ -143,9 +144,12 @@ The user guide is at <https://quitetall.github.io/liminal/>, built by
 | [Sites](docs/guide/sites.md) | `lim build`, front matter, search, styles, `lim serve`, publishing |
 | [Editors](docs/guide/editors.md) | Zed, Neovim and other editors |
 | [Dialects](docs/guide/dialects.md) | Every format, and converting between them |
+| [Queries](docs/guide/query.md) | `lim query`, classes, and query blocks in pages |
+| [Running code](docs/guide/run.md) | `lim run`, and code blocks that keep their output |
 | [Programs and effects](docs/guide/programs.md) | `lim make` and `lim effects` |
 | [Settings](docs/guide/config.md) | Every key of `Liminal.toml` |
 | [Problems](docs/guide/problems.md) | Every problem code |
+| [Differences from GitHub](docs/guide/github-differences.md) | Where a page differs from GitHub's rendering |
 | [Command reference](docs/guide/reference.md) | Every command, flag and exit status |
 
 ## Working on Liminal

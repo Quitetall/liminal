@@ -64,8 +64,9 @@ formatted 12 files: 3 changed, in 0.05 s
 lim init [DIR]
 ```
 
-Writes a commented `Liminal.toml`, `index.md`, `notes/first-note.md` and a
-`.gitignore` into `DIR`, or the current directory, made if need be. If any
+Writes a commented `Liminal.toml`, which reads Markdown as `gfmx`,
+`index.md`, `notes/first-note.md` and a `.gitignore` into `DIR`, or the
+current directory, made if need be. If any
 of them is there already, it writes nothing, names them and exits 1.
 
 ### Options of `check`, `query`, `build` and `serve`
@@ -185,6 +186,12 @@ of the site, found as `lim check` finds it: what `[build] exclude` and
 directory are left alone. A directory given is formatted the same way; a
 file given is formatted wherever it is. The settings' `[build] markdown`,
 or `--markdown`, says which Markdown the files are in.
+
+It writes Markdown one way: `#` headings, `*` and `**` for emphasis,
+fenced code blocks, `>` on every line of a quote, tables with `| --- |`
+delimiter rows, and `\` for a hard line break. Lists keep their markers,
+and links and text are kept as written: punctuation is escaped only where
+it would otherwise start syntax, such as a `*` or a `[` in text.
 
 A file is rewritten only if nothing is lost: the emitter reports no loss,
 the file was read exactly as written, and the new text renders the same
@@ -318,7 +325,7 @@ says where to put it.
 
 Each release archive has the manual pages in `man/`: `lim.1`, and
 `lim-COMMAND.1` for each command. `lim man --out DIR` writes them from the
-`lim` you have.
+`lim` you have; without `--out`, it writes them to the current directory.
 
 ## Problems and message formats
 

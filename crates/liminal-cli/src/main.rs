@@ -475,9 +475,8 @@ enum Cmd {
         shell: clap_complete::Shell,
     },
     /// Write the manual pages, lim.1 and one for each command
-    #[command(hide = true)]
     Man {
-        /// The directory to write them to
+        /// The directory to write them to; the current one if not given
         #[arg(short = 'o', long, default_value = ".", value_name = "DIR")]
         out: Utf8PathBuf,
     },

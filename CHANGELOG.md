@@ -11,8 +11,8 @@ the problem codes may still change.
 
 ### Writing and checking
 
-- `lim init` starts a site: a `Liminal.toml`, two linked pages and a
-  `.gitignore`.
+- `lim init` starts a site: a `Liminal.toml` that reads Markdown as
+  `gfmx`, two linked pages and a `.gitignore`.
 - `lim check` reports a directory's problems and writes nothing. Each
   problem has a code (`L0301`), a file, line and column, and a `help:`
   line that says what to do; `docs/guide/problems.md` explains each code.
@@ -20,13 +20,17 @@ the problem codes may still change.
   exits 4 when it finds an error.
 - `Liminal.toml` (optional) holds the site's title, base URL, language,
   Markdown dialect, exclusions, output directory, styles, scripts,
-  navigation order and declared classes. Command-line flags override it.
+  navigation order and declared classes. Command-line flags override it,
+  and a misspelt section or key gets a "did you mean".
 - Links are checked across the whole directory: files, `#fragments` to
   headings and `{#id}`s, footnotes, and links in tables. A fragment that
-  misses by case or punctuation gets a "did you mean" fix, and
+  misses by case or punctuation gets a "did you mean" fix, one that misses
+  otherwise is told the ids the page has, and
   `[links] ignore` leaves the links you name unchecked.
-- `lim fmt [--check]` formats Markdown in place, and refuses a file it
-  cannot format without losing something.
+- `lim fmt [--check]` formats Markdown in place, escaping punctuation only
+  where it would otherwise start syntax, and refuses a file it cannot
+  format without losing something, such as a footnote definition no
+  reference uses yet (L0150, a warning).
 
 ### Editors
 
@@ -38,7 +42,7 @@ the problem codes may still change.
   re-checked incrementally: under 100 ms on 1,000 files.
 - A Zed extension (`integrations/zed`) and a Neovim plugin
   (`integrations/nvim`, with a LazyVim spec) with `:LimCheck`,
-  `:LimPreview` and `:LimQuery`.
+  `:LimPreview`, `:LimQuery` and `:LimRun`.
 
 ### Sites
 
@@ -100,6 +104,9 @@ the problem codes may still change.
   (`lim completions`) and manual pages (`lim man`).
 - Paths are shown with `/` on every system, Windows included.
 - A crash says which file `lim` was reading, and where to report it.
+- Every parser, the language server's message handling, `lim fmt`'s
+  writer and the paths `lim serve` is asked for are fuzzed on a schedule;
+  inputs that once failed are kept as seeds in `fuzz/seeds`.
 
 ### Install
 

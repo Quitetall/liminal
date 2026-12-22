@@ -334,6 +334,38 @@ impl Kind {
 type Key = (&'static str, Kind, &'static str);
 
 /// Every section and its keys.
+/// The name of `names` closest to `name`, a mistyped one: no more than
+/// two edits away, or a third of the longer name's length.
+fn near<'n>(name: &str, names: &[&'n str]) -> Option<&'n str> {
+    let distance = |a: &str, b: &str| {
+        let b: Vec<char> = b.chars().collect();
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.chars().enumerate() {
+            let mut diagonal = row[0];
+            row[0] = i + 1;
+            for (j, &cb) in b.iter().enumerate() {
+                let above = row[j + 1];
+                row[j + 1] = if ca == cb {
+                    diagonal
+                } else {
+                    1 + diagonal.min(above).min(row[j])
+                };
+                diagonal = above;
+            }
+        }
+        row[b.len()]
+    };
+    let wanted = name.to_lowercase();
+    names
+        .iter()
+        .map(|candidate| (distance(&wanted, candidate), *candidate))
+        .filter(|&(d, candidate)| {
+            d > 0 && d <= (wanted.chars().count().max(candidate.len()) / 3).max(2)
+        })
+        .min()
+        .map(|(_, candidate)| candidate)
+}
+
 const SECTIONS: &[(&str, &[Key])] = &[
     (
         "site",
@@ -440,11 +472,20 @@ impl Reader<'_> {
 
     fn unknown_section(&mut self, key: &Spanned<std::borrow::Cow<'_, str>>) {
         let name = key.get_ref();
-        let help = match Self::home(name) {
-            Some(section) => format!("put it under [{section}]"),
-            None => "the sections are [site], [build], [style], [scripts], [nav], [classes] \
-                     and [run]"
-                .to_owned(),
+        let help = if let Some(section) = Self::home(name) {
+            format!("put it under [{section}]")
+        } else {
+            let names: Vec<&str> = SECTIONS.iter().map(|(section, _)| *section).collect();
+            let listed: Vec<String> = names.iter().map(|name| format!("[{name}]")).collect();
+            let all = match listed.split_last() {
+                Some((last, [])) => last.clone(),
+                Some((last, first)) => format!("{} and {last}", first.join(", ")),
+                None => String::new(),
+            };
+            match near(name, &names) {
+                Some(near) => format!("did you mean [{near}]? The sections are {all}"),
+                None => format!("the sections are {all}"),
+            }
         };
         let says = format!("`{name}` is not a section of {FILE}");
         self.problem(Code::UnknownConfigKey, key.span(), says, help);
@@ -461,7 +502,13 @@ impl Reader<'_> {
             Some(home) if home != section => format!("put it under [{home}]"),
             _ => {
                 let names: Vec<&str> = keys.iter().map(|(name, ..)| *name).collect();
-                format!("the keys of [{section}] are {}", names.join(", "))
+                let all = names.join(", ");
+                match near(name, &names) {
+                    Some(near) => {
+                        format!("did you mean `{near}`? The keys of [{section}] are {all}")
+                    }
+                    None => format!("the keys of [{section}] are {all}"),
+                }
             }
         };
         let says = format!("`{name}` is not a key of [{section}]");
@@ -1585,6 +1632,20 @@ mod tests {
         assert_eq!(
             config.problems[0].help.as_deref(),
             Some("put it under [site]")
+        );
+        assert_eq!(
+            config.problems[1].help.as_deref(),
+            Some(
+                "did you mean `title`? The keys of [site] are title, base_url, lang, \
+                 description, favicon, head, footer, index, feed"
+            )
+        );
+        assert_eq!(
+            config.problems[7].help.as_deref(),
+            Some(
+                "the sections are [site], [build], [style], [scripts], [nav], [links], \
+                 [classes] and [run]"
+            )
         );
         assert_eq!(
             config.problems[4].help.as_deref(),

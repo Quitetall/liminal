@@ -23,7 +23,9 @@ markdown = "gfmx"
 
 Set it with `markdown` under `[build]` in [`Liminal.toml`](config.md), or
 with `--markdown` on `lim build`, `lim check` and `lim serve`. The flag
-wins. One flavour applies to every Markdown file of the site. To read a
+wins. `lim init` writes `markdown = "gfmx"`; without the key, files are
+read as `gfm`, which reads `{.task}` and the rest of the superset as
+text. One flavour applies to every Markdown file of the site. To read a
 single file with `lim compile`, use `--dialect gfmx`.
 
 ## The Markdown superset
@@ -133,8 +135,8 @@ A GFM task list item is a task, open or done:
 - [x] Read the spec {#spec}
 ```
 
-In the superset, a class and attributes make a heading, a span, a div or
-any block a thing you can find, and attributes on a heading apply to its
+In the superset (`markdown = "gfmx"`), a class and attributes make a
+heading, a span, a div or any block a thing you can find, and attributes on a heading apply to its
 whole section:
 
 ```markdown

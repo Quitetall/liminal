@@ -116,6 +116,7 @@ fn help_describes_the_document_compiler() {
             "effects",
             "lsp",
             "completions",
+            "man",
             "help"
         ]
     );
@@ -583,9 +584,9 @@ fn completions_and_manual_pages() {
             "{command}"
         );
     }
-    assert!(!dir.join("man/lim-man.1").exists());
+    assert!(dir.join("man/lim-man.1").is_file());
     let help = stdout(&lim_in(&dir, &["--help"]));
-    assert!(!help.contains("\n  man "), "{help}");
+    assert!(help.contains("\n  man "), "{help}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -105,7 +105,8 @@ update `lim`. A release archive has the same scripts in `completions/`.
 A release archive has the manual pages in `man/`: `lim.1`, and
 `lim-COMMAND.1` for each command, such as `lim-build.1`. Copy them to a
 directory on your `MANPATH`, such as `~/.local/share/man/man1`, then run
-`man lim`. Built from source, `lim man --out DIR` writes them:
+`man lim`. Built from source, `lim man --out DIR` writes them (without
+`--out`, to the current directory):
 
 ```sh
 lim man --out ~/.local/share/man/man1

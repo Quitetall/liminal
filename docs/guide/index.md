@@ -132,6 +132,7 @@ and footer, and a page for missing addresses.
 | [Sites](sites.md) | `lim build`, the output, styles, `lim serve`, GitHub Pages |
 | [Editors](editors.md) | Zed, Neovim and any editor with a language server client |
 | [Dialects](dialects.md) | Every format `lim` reads, and converting between them |
+| [Queries](query.md) | `lim query`, classes, and query blocks in pages |
 | [Running code](run.md) | `lim run`, and code blocks that keep their output |
 | [Programs and effects](programs.md) | `lim make` and `lim effects` |
 | [Settings](config.md) | Every key of `Liminal.toml` |

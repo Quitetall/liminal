@@ -285,8 +285,8 @@ fn a_wrong_setting_is_a_problem_at_its_key() {
     assert_eq!(
         stderr(&output),
         "Liminal.toml:2:1: error[L0702]: `titel` is not a key of [site]\n  \
-         help: the keys of [site] are title, base_url, lang, description, favicon, head, \
-         footer, index, feed\n\
+         help: did you mean `title`? The keys of [site] are title, base_url, lang, \
+         description, favicon, head, footer, index, feed\n\
          Liminal.toml:5:1: error[L0703]: `[build] exclude` must be a list of strings, not a \
          string\n  help: write it like exclude = [\"drafts\"]\n\
          2 problems in 1 of 2 files\n"
@@ -561,6 +561,30 @@ fn settings_others_may_write_are_refused() {
     assert_eq!(none.status.code(), Some(0), "{}", stderr(&none));
     let both = lim_in(&dir, &["check", "--no-config", "--config", "Liminal.toml"]);
     assert_eq!(both.status.code(), Some(2), "{}", stderr(&both));
+}
+
+/// A settings file named with `--config` is not one of the files checked
+/// or built, even when it is in the directory, as `Liminal.toml` is not.
+#[test]
+fn a_settings_file_given_is_not_a_file_of_the_site() {
+    let dir = scratch(
+        "config-given",
+        &[
+            ("a.md", "# A\n"),
+            (
+                "other.toml",
+                "[site]\ntitle = \"x\"\n[build]\nout = \"site\"\n",
+            ),
+        ],
+    );
+    let checked = lim_in(&dir, &["check", "--config", "other.toml"]);
+    assert_eq!(checked.status.code(), Some(0), "{}", stderr(&checked));
+    // The summary, which `stderr` leaves out.
+    let said = String::from_utf8_lossy(&checked.stderr);
+    assert!(said.starts_with("checked 1 file: no problems"), "{said}");
+    let built = lim_in(&dir, &["build", "--config", "other.toml"]);
+    assert_eq!(built.status.code(), Some(0), "{}", stderr(&built));
+    assert!(!dir.join("site/other.toml").exists());
 }
 
 /// `[build] out` names a directory inside the root; only `--out` may name

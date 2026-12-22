@@ -25,8 +25,12 @@ title = {title}
 [build]
 # Where lim build writes the site, relative to this file.
 out = "site"
-# Which Markdown .md files are read as: "gfm", "commonmark" or "gfmx".
-# markdown = "gfm"
+# How .md files are read. "gfmx" is GitHub's Markdown with attributes,
+# divs, spans, definition lists, math and alerts, so that lim query finds
+# a heading written ## Fix login {.task status=open}; a file without them
+# reads as GitHub reads it. "gfm", the default without this key, and
+# "commonmark" read none of them.
+markdown = "gfmx"
 # Files and directories to leave out.
 # exclude = ["drafts"]
 # Files no dialect reads to make pages of anyway, read as plain text.
@@ -39,6 +43,11 @@ out = "site"
 # css = ["style.css"]
 # Leave the default stylesheet out.
 # default = false
+
+# The guide describes the other sections: [nav] for the order of pages,
+# [scripts] to leave the pages' scripts out, [classes] for the attributes
+# a class's elements take, [links] for links lim check leaves alone, and
+# [run] for what lim run allows a block.
 "#;
 
 const INDEX: &str = "# Welcome
