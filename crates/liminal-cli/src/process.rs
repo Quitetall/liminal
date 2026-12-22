@@ -5,7 +5,7 @@
 //! The program's standard input is empty. Its output is read as it comes,
 //! and what is past the cap is read and dropped, so a program that prints
 //! much neither fills `lim`'s memory nor stalls on a full pipe. On Unix the
-//! program starts in a process group of its own ([`crate::effects::Group`]),
+//! program starts in a process group of its own (`effects::Group`),
 //! and the whole group is killed once the program exits or the deadline
 //! passes, so nothing it left running in the background outlives it, or
 //! holds its pipes open. Elsewhere only the program itself is killed, and
@@ -234,28 +234,123 @@ pub fn run(command: &mut Command, deadline: Instant, cap: usize) -> std::io::Res
     Ok(ran)
 }
 
+/// The directory the scratch directories of `lim run`, `lim make` and
+/// [`probe`] are made in. Compilers run in them, and rustup and elan look
+/// for a toolchain file in every directory above the one they run in, so
+/// none of those may be one other users can write to.
+///
+/// `$TMPDIR`, if it is set: the user chose it. Otherwise, on Linux and
+/// other Unix but macOS, `$XDG_RUNTIME_DIR` if it is a directory of the
+/// user's alone, or else `$XDG_CACHE_HOME/liminal/scratch` or
+/// `~/.cache/liminal/scratch`, made private; not `/tmp`, which everyone
+/// can write to. On macOS and Windows, the system's temporary directory,
+/// which is the user's own.
+///
+/// # Errors
+///
+/// If no such directory can be found or made.
+pub fn scratch_base() -> Result<std::path::PathBuf, String> {
+    if let Some(dir) = std::env::var_os("TMPDIR").filter(|dir| !dir.is_empty()) {
+        return Ok(dir.into());
+    }
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        use std::path::PathBuf;
+        let absolute = |name: &str| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+        };
+        if let Some(dir) = absolute("XDG_RUNTIME_DIR") {
+            let me = std::fs::metadata("/proc/self").ok().map(|meta| meta.uid());
+            // Private: no permission bits for its group or others.
+            #[allow(clippy::verbose_bit_mask)]
+            let private = |mode: u32| mode & 0o077 == 0;
+            let mine = std::fs::metadata(&dir).is_ok_and(|meta| {
+                meta.is_dir()
+                    && private(meta.permissions().mode())
+                    && me.is_none_or(|me| meta.uid() == me)
+            });
+            if mine {
+                return Ok(dir);
+            }
+        }
+        let cache = absolute("XDG_CACHE_HOME")
+            .or_else(|| absolute("HOME").map(|home| home.join(".cache")))
+            .ok_or_else(|| {
+                "neither XDG_CACHE_HOME nor HOME is set; set TMPDIR to a private directory"
+                    .to_owned()
+            })?;
+        let dir = cache.join("liminal").join("scratch");
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|error| format!("cannot make {}: {error}", dir.display()))?;
+        Ok(dir)
+    }
+    #[cfg(not(all(unix, not(target_vendor = "apple"))))]
+    Ok(std::env::temp_dir())
+}
+
+/// The first directory, from the top, of those that hold `dir`, a
+/// directory just made, and `dir` itself, that a user other than its maker
+/// can make a file in: one that is not owned by root or that user, or that
+/// its group or everyone may write to. The sticky bit does not help: it
+/// keeps others from removing files, not from making new ones. `None` if
+/// there is none, or if the place cannot be read.
+#[cfg(unix)]
+#[must_use]
+pub fn others_can_write(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let me = std::fs::symlink_metadata(dir).ok()?.uid();
+    let real = std::fs::canonicalize(dir).ok()?;
+    let mut above: Vec<&std::path::Path> = real.ancestors().collect();
+    above.reverse();
+    above.into_iter().find_map(|place| {
+        let Ok(meta) = std::fs::metadata(place) else {
+            return Some(place.to_owned());
+        };
+        let owner = meta.uid();
+        let shared = (owner != 0 && owner != me) || meta.permissions().mode() & 0o022 != 0;
+        shared.then(|| place.to_owned())
+    })
+}
+
 /// A scratch directory, removed when dropped.
 #[derive(Debug)]
 pub struct Scratch(Utf8PathBuf);
 
 impl Scratch {
-    /// A new directory under the system's temporary directory, its name
-    /// starting `prefix`, made by this call and by no one else: its name is
-    /// unpredictable, and making it fails if anything is already there, so
-    /// no one can have put a directory or a link in its place. On Unix only
-    /// its owner may use it.
+    /// A new directory in [`scratch_base`], its name starting `prefix`,
+    /// made by this call and by no one else: its name is unpredictable, and
+    /// making it fails if anything is already there, so no one can have put
+    /// a directory or a link in its place. On Unix only its owner may use
+    /// it, and it is refused if another user can write to a directory it is
+    /// in (see [`others_can_write`]).
     ///
     /// # Errors
     ///
-    /// Says why it could not be made.
+    /// Says why it could not be made, or why it is refused.
     pub fn named(prefix: &str) -> Result<Self, String> {
-        let base = std::env::temp_dir();
+        let base = scratch_base()?;
         let dir = liminal_scratch::private_dir(&base, &format!("{prefix}-")).map_err(|e| {
             format!(
                 "could not make a new directory under {}: {e}",
                 base.display()
             )
         })?;
+        #[cfg(unix)]
+        if let Some(shared) = others_can_write(&dir) {
+            let _ = std::fs::remove_dir(&dir);
+            return Err(format!(
+                "{} can be written by other users, so a lean-toolchain or \
+                 rust-toolchain.toml put there could choose the compiler lim runs; \
+                 set TMPDIR to a private directory, such as one in $XDG_RUNTIME_DIR",
+                shared.display()
+            ));
+        }
         match Utf8PathBuf::from_path_buf(dir) {
             Ok(dir) => Ok(Self(dir)),
             Err(dir) => {

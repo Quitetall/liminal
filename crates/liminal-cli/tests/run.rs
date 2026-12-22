@@ -560,3 +560,59 @@ fn a_block_dies_with_lim_run() {
     assert!(!alive(&pid), "the block's own child is killed too");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// Compilers run in a scratch directory, and rustup and elan look for a
+/// toolchain file in every directory above it: one that other users can
+/// write to, such as `/tmp`, is refused, and nothing runs.
+#[test]
+fn a_scratch_directory_others_can_write_to_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("shared-tmp");
+    write(
+        &root,
+        &[
+            ("a.md", "```sh run\necho ran\n```\n"),
+            (
+                "doc.md",
+                "---\nprogram: p\n---\n\n```c\nint main(void) { return 0; }\n```\n",
+            ),
+            (
+                "shared/rust-toolchain.toml",
+                "[toolchain]\npath = \"/nowhere\"\n",
+            ),
+        ],
+    );
+    let shared = root.join("shared");
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let output = lim_with(&root, &["run", "a.md"], &[("TMPDIR", shared.as_str())]);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(said.contains("can be written by other users"), "{said}");
+    assert!(said.contains("set TMPDIR to a private directory"), "{said}");
+    assert_eq!(text(&output.stdout), "", "no block ran");
+    assert!(!root.join(RECEIPTS).exists());
+    let made = lim_with(
+        &root,
+        &["make", "doc.md", "-o", "out"],
+        &[("TMPDIR", shared.as_str())],
+    );
+    let said = text(&made.stderr);
+    assert_eq!(made.status.code(), Some(1), "{said}");
+    assert!(said.contains("set TMPDIR to a private directory"), "{said}");
+    // A private directory, in one only this user can write to, is used.
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") else {
+        eprintln!("no XDG_RUNTIME_DIR: the private half is not checked");
+        std::fs::remove_dir_all(&root).unwrap();
+        return;
+    };
+    let private = liminal_scratch::private_dir(Path::new(&runtime), "lim-run-test-").unwrap();
+    let output = lim_with(
+        &root,
+        &["run", "a.md"],
+        &[("TMPDIR", private.to_str().unwrap())],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "ran\n");
+    std::fs::remove_dir_all(&private).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+}

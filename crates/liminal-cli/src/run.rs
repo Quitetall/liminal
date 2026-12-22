@@ -175,6 +175,12 @@ pub(crate) fn run(args: &Args) -> ExitCode {
             return ExitCode::from(status);
         }
     };
+    // Each block's code goes to a scratch directory, where compilers run:
+    // if none can be made safely, no block runs.
+    if let Err(why) = Scratch::named("lim-run") {
+        fail(format_args!("{why}"));
+        return ExitCode::from(1);
+    }
     let limits = Limits::of(&config, &args.env);
     if !limits.env.is_empty() {
         note(format_args!(
