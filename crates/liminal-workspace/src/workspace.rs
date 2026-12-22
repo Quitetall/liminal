@@ -224,14 +224,69 @@ fn target_files<'t>(name: &str, targets: &'t [Target]) -> BTreeSet<&'t str> {
         .collect()
 }
 
+/// What analysing a page takes, apart from the workspace: the dialects,
+/// how each file is read and the workspace's options. It analyses on any
+/// thread, so that a caller such as the language server can analyse a
+/// large file away from the thread that answers requests, and then put
+/// the result in with [`Workspace::insert`].
+#[derive(Clone)]
+pub struct Analyzer {
+    registry: Arc<Registry>,
+    overrides: BTreeMap<&'static str, &'static dyn Dialect>,
+    keep_graph: bool,
+    receipts: Option<Arc<[Receipt]>>,
+    body: Option<SiteOptions>,
+}
+
+impl std::fmt::Debug for Analyzer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Analyzer")
+            .field("registry", &self.registry)
+            .field("keep_graph", &self.keep_graph)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Analyzer {
+    /// The dialect the file `name` is read with (see
+    /// [`Workspace::dialect_for`]).
+    #[must_use]
+    pub fn dialect_for(&self, name: &str) -> Option<&'static dyn Dialect> {
+        let (dialect, _) = self.registry.for_file_name_or_fallback(name)?;
+        Some(self.overrides.get(dialect.id()).copied().unwrap_or(dialect))
+    }
+
+    /// The analysis of the page `name` whose text is `text`, as
+    /// [`Workspace::update`] would make it; `None` if no dialect reads it.
+    #[must_use]
+    pub fn analyze(&self, name: &str, text: impl Into<Arc<str>>) -> Option<FileAnalysis> {
+        let dialect = self.dialect_for(name)?;
+        Some(analyze(
+            &self.registry,
+            name,
+            text.into(),
+            dialect,
+            &self.options(),
+        ))
+    }
+
+    fn options(&self) -> AnalyzeOptions<'_> {
+        AnalyzeOptions {
+            keep_graph: self.keep_graph,
+            receipts: self.receipts.as_deref(),
+            body: self.body,
+        }
+    }
+}
+
 impl Workspace {
     /// An empty workspace whose files are read with the dialects of
-    /// `registry`.
+    /// `registry`, which may be shared with other workspaces and threads.
     #[must_use]
-    pub fn new(registry: Registry, options: WorkspaceOptions) -> Self {
+    pub fn new(registry: impl Into<Arc<Registry>>, options: WorkspaceOptions) -> Self {
         let root = options.root.as_deref().map_or_else(Vec::new, lexical);
         Self {
-            registry: Arc::new(registry),
+            registry: registry.into(),
             options,
             root,
             overrides: BTreeMap::new(),
@@ -272,6 +327,21 @@ impl Workspace {
     pub fn dialect_for(&self, name: &str) -> Option<&'static dyn Dialect> {
         let (dialect, _) = self.registry.for_file_name_or_fallback(name)?;
         Some(self.overrides.get(dialect.id()).copied().unwrap_or(dialect))
+    }
+
+    /// What analysing a page takes, to analyse on another thread and put
+    /// the result in with [`Workspace::insert`]. It reads files as the
+    /// workspace reads them now: a later [`Workspace::read_as`] is not
+    /// seen.
+    #[must_use]
+    pub fn analyzer(&self) -> Analyzer {
+        Analyzer {
+            registry: Arc::clone(&self.registry),
+            overrides: self.overrides.clone(),
+            keep_graph: self.options.keep_graphs,
+            receipts: self.options.receipts.clone(),
+            body: self.options.bodies,
+        }
     }
 
     fn analyze_options(&self) -> AnalyzeOptions<'_> {
@@ -320,6 +390,18 @@ impl Workspace {
         removed: Vec<String>,
         left_out: Option<BTreeSet<String>>,
     ) -> Changed {
+        let analysed = self.analyse(pages);
+        self.change_analysed(analysed, assets, removed, left_out)
+    }
+
+    /// As [`Workspace::change_all`], with the pages analysed already.
+    pub(crate) fn change_analysed(
+        &mut self,
+        analysed: Vec<FileAnalysis>,
+        assets: Vec<String>,
+        removed: Vec<String>,
+        left_out: Option<BTreeSet<String>>,
+    ) -> Changed {
         let mut changed = Changed::default();
         let mut names = false;
         if let Some(left_out) = left_out
@@ -358,7 +440,6 @@ impl Workspace {
             changed.files.insert(name);
             names = true;
         }
-        let analysed = self.analyse(pages);
         if analysed.is_empty() && !names {
             return changed;
         }
@@ -376,7 +457,7 @@ impl Workspace {
 
     /// Analyse `files`, in parallel, but for those whose text and dialect
     /// are those they were analysed with.
-    fn analyse(&self, files: Vec<(String, Arc<str>)>) -> Vec<FileAnalysis> {
+    pub(crate) fn analyse(&self, files: Vec<(String, Arc<str>)>) -> Vec<FileAnalysis> {
         let mut work: Vec<Work> = files
             .into_iter()
             .filter_map(|(name, text)| {
@@ -446,11 +527,28 @@ impl Workspace {
             return Changed::default();
         }
         let analysis = analyze(&self.registry, name, text, dialect, &self.analyze_options());
-        self.insert(vec![analysis])
+        self.put(vec![analysis])
+    }
+
+    /// Put in `analysis`, made by [`Workspace::analyzer`] (perhaps on
+    /// another thread), as [`Workspace::update`] would have made it: the
+    /// page is added or changed, and what changed across files is worked
+    /// out. An analysis of the text and dialect the page has already
+    /// changes nothing. The caller sees to it that the analysis is not
+    /// older than the page's text: one made before a later update undoes
+    /// that update.
+    pub fn insert(&mut self, analysis: FileAnalysis) -> Changed {
+        let same = self.files.get(&analysis.name).is_some_and(|entry| {
+            entry.analysis.dialect == analysis.dialect && entry.analysis.hash == analysis.hash
+        });
+        if same {
+            return Changed::default();
+        }
+        self.put(vec![analysis])
     }
 
     /// Put analyses in, and make the tables across files again.
-    fn insert(&mut self, analyses: Vec<FileAnalysis>) -> Changed {
+    fn put(&mut self, analyses: Vec<FileAnalysis>) -> Changed {
         let mut changed = Changed::default();
         self.insert_into(analyses, false, &mut changed);
         changed

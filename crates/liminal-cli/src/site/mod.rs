@@ -135,6 +135,7 @@ impl BuildOptions {
             receipts: read_receipts(self.receipts.as_deref())?.map(Arc::from),
             keep_graphs: false,
             bodies: Some(SiteOptions::ALL),
+            ..LoadOptions::default()
         })
     }
 }

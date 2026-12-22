@@ -133,43 +133,82 @@ pub fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<String>
     Ok(None)
 }
 
+/// How [`walk`] walks a root.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WalkOptions<'a> {
+    /// The output directory's name in the root, left out.
+    pub skip: Option<&'a str>,
+    /// Patterns of files and directories to leave out.
+    pub exclude: &'a [Glob],
+    /// Read only the root's own files: each of its directories is left
+    /// out.
+    pub shallow: bool,
+    /// The most files to find; the walk stops there.
+    pub max_files: Option<usize>,
+    /// Leave out a directory that cannot be read, saying why in
+    /// [`Found::unreadable`], instead of failing.
+    pub keep_going: bool,
+}
+
+/// What [`walk`] found.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// Every file, sorted by relative name in byte order.
+    pub files: Vec<Walked>,
+    /// For each pattern of [`WalkOptions::exclude`], whether it matched.
+    pub used: Vec<bool>,
+    /// Each name left out that a link could name: excluded, a directory
+    /// named `target`, the output directory, one with a [`MARKER`], and a
+    /// directory of a shallow walk.
+    pub left_out: Vec<String>,
+    /// Problems of the walk: names that are not UTF-8.
+    pub problems: Vec<Problem>,
+    /// Whether the walk stopped at [`WalkOptions::max_files`].
+    pub truncated: bool,
+    /// The directories that could not be read, with why, when
+    /// [`WalkOptions::keep_going`].
+    pub unreadable: Vec<String>,
+}
+
 /// Every file under `root`, sorted by relative name in byte order, but for
-/// the root's `Liminal.toml`.
-///
-/// A file or directory an `exclude` pattern matches is left out, and the
-/// patterns that matched are marked in `used`. Each name left out that a
-/// link could name (excluded, a directory named `target`, the output
-/// directory `skip` or one with a [`MARKER`]) is pushed to `left_out`.
+/// the root's `Liminal.toml`. A symbolic link is neither followed nor
+/// found.
 ///
 /// # Errors
 ///
-/// Fails if a directory cannot be read.
-pub fn walk(
-    root: &Utf8Path,
-    skip: Option<&str>,
-    exclude: &[Glob],
-    used: &mut [bool],
-    left_out: &mut Vec<String>,
-    diagnostics: &mut Vec<Problem>,
-) -> Result<Vec<Walked>> {
-    let mut files = Vec::new();
+/// Fails if a directory cannot be read, unless
+/// [`WalkOptions::keep_going`].
+pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
+    let mut found = Found {
+        used: vec![false; options.exclude.len()],
+        ..Found::default()
+    };
     let mut stack = vec![String::new()];
-    while let Some(dir) = stack.pop() {
+    'walk: while let Some(dir) = stack.pop() {
         let path = if dir.is_empty() {
             root.to_owned()
         } else {
             under(root, &dir)
         };
-        let entries = fs::read_dir(&path).with_context(|| format!("read {path}"))?;
-        for entry in entries {
-            let entry = entry.with_context(|| format!("read {path}"))?;
+        let entries = match entries(&path) {
+            Ok(entries) => entries,
+            // A directory other than the root may be passed over.
+            Err(error) if options.keep_going && !dir.is_empty() => {
+                found.unreadable.push(format!("{error:#}"));
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        for (entry, kind) in entries {
             let Ok(file_name) = entry.file_name().into_string() else {
                 let name = entry.file_name();
                 let says = format!(
                     "skipped a file whose name is not UTF-8: {}",
                     name.to_string_lossy()
                 );
-                diagnostics.push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
+                found
+                    .problems
+                    .push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
                 continue;
             };
             if hidden(&file_name) || (dir.is_empty() && file_name == FILE) {
@@ -181,42 +220,63 @@ pub fn walk(
                 format!("{dir}/{file_name}")
             };
             let mut excluded = false;
-            for (glob, used) in exclude.iter().zip(used.iter_mut()) {
+            for (glob, used) in options.exclude.iter().zip(found.used.iter_mut()) {
                 if glob.matches(&name) {
                     *used = true;
                     excluded = true;
                 }
             }
             if excluded {
-                left_out.push(name);
-                continue;
-            }
-            let kind = entry
-                .file_type()
-                .with_context(|| format!("read {path}/{file_name}"))?;
-            if kind.is_dir() {
-                if file_name != "target"
-                    && Some(name.as_str()) != skip
+                found.left_out.push(name);
+            } else if kind.is_dir() {
+                if !options.shallow
+                    && file_name != "target"
+                    && Some(name.as_str()) != options.skip
                     && !root.join(&name).join(MARKER).is_file()
                 {
                     stack.push(name);
                 } else {
-                    left_out.push(name);
+                    found.left_out.push(name);
                 }
             } else if kind.is_file() {
-                let meta = entry
-                    .metadata()
-                    .with_context(|| format!("read {path}/{file_name}"))?;
-                files.push(Walked {
-                    path: under(root, &name),
-                    name,
-                    len: meta.len(),
-                });
+                if options
+                    .max_files
+                    .is_some_and(|most| found.files.len() >= most)
+                {
+                    found.truncated = true;
+                    break 'walk;
+                }
+                match entry.metadata() {
+                    Ok(meta) => found.files.push(Walked {
+                        path: under(root, &name),
+                        name,
+                        len: meta.len(),
+                    }),
+                    // Gone since the directory was read.
+                    Err(_) if options.keep_going => {}
+                    Err(error) => {
+                        return Err(error).with_context(|| format!("read {path}/{file_name}"));
+                    }
+                }
             }
         }
     }
-    files.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(files)
+    found.files.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(found)
+}
+
+/// The entries of the directory `path`, each with what it is, a symbolic
+/// link not followed.
+fn entries(path: &Utf8Path) -> Result<Vec<(fs::DirEntry, fs::FileType)>> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(path).with_context(|| format!("read {path}"))? {
+        let entry = entry.with_context(|| format!("read {path}"))?;
+        let kind = entry
+            .file_type()
+            .with_context(|| format!("read {}", entry.path().display()))?;
+        entries.push((entry, kind));
+    }
+    Ok(entries)
 }
 
 #[cfg(test)]
