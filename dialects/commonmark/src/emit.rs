@@ -519,7 +519,9 @@ impl Escapes {
             return true;
         }
         match c {
-            b'\\' | b'`' | b'*' | b'[' | b']' | b'<' | b'~' => true,
+            b'\\' | b'`' | b'*' | b'[' | b']' | b'~' => true,
+            // A tag, a comment or an autolink starts right after the `<`.
+            b'<' => !matches!(after, Some(b' ' | b'\t')),
             b'{' | b'$' => ext,
             // `_` between letters or digits can neither open nor close.
             b'_' => {
@@ -1010,9 +1012,10 @@ struct Writer<'e, 'a> {
     task_box: Option<&'static str>,
 }
 
-/// `gfmx@1`: a link reference definition no link uses (the emitter
-/// writes every link inline), written between two definition lists so
-/// that the second does not join the first.
+/// A link reference definition no link uses (the emitter writes every
+/// link inline): in `gfmx@1`, written between two definition lists so
+/// that the second does not join the first, and in every flavour before
+/// a paragraph whose first line would open an HTML block.
 const LIST_BREAK: &str = "[//]: #";
 
 /// `gfmx@1`: the attributes of a div or span that has none, since the
@@ -1573,7 +1576,7 @@ impl Writer<'_, '_> {
         if text.starts_with('<') {
             let first = text.split('\n').next().unwrap_or("");
             if (1..=7).any(|kind| html_block_opens(first, kind)) {
-                lines.push("[//]: #".to_owned());
+                lines.push(LIST_BREAK.to_owned());
             }
         }
         let after_definition = !lines.is_empty();
@@ -2088,6 +2091,22 @@ impl Writer<'_, '_> {
             .str_attr("marker")
             .and_then(|marker| marker.chars().next());
         let items = self.emission.content_children(node);
+        // Only a blank line between two items, or between two blocks of an
+        // item, makes a list loose. A list of one item holding one
+        // paragraph can be loose only by a block the parse left out of it,
+        // such as a GFM footnote definition, so it is written tight.
+        if !tight
+            && let [item] = items.as_slice()
+            && item.is(ITEM)
+            && let [only] = self.emission.content_children(*item).as_slice()
+            && is_paragraph(*only)
+        {
+            self.emission.lose(
+                node,
+                "a loose list of one item holding one paragraph is written tight: only a \
+                 blank line between two items, or between two blocks of one, makes a list loose",
+            );
+        }
         let mut boxes: Vec<Option<&'static str>> = Vec::with_capacity(items.len());
         let mut paragraph_first: Vec<bool> = Vec::with_capacity(items.len());
         let mut bodies: Vec<Vec<String>> = Vec::with_capacity(items.len());
@@ -2202,6 +2221,20 @@ impl Writer<'_, '_> {
                         out.push(String::new());
                     }
                     Some(_) => {}
+                }
+            }
+            let mut body = body;
+            // A paragraph whose first line would open an HTML block comes
+            // after `[//]: #` (see `continuation_lines`). After a box, which
+            // starts the line, it opens none, and needs no such line.
+            if boxes[index].is_some()
+                && paragraph_first[index]
+                && body.len() > 1
+                && body[0] == LIST_BREAK
+            {
+                body.remove(0);
+                if body[0].starts_with("    ") {
+                    body[0].drain(..4);
                 }
             }
             let mut lines = body.into_iter();

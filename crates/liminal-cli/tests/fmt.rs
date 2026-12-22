@@ -149,11 +149,29 @@ fn fmt_refuses_what_it_cannot_write_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A footnote definition no reference uses yet is text the page leaves
+/// out; it is never formatted away.
+#[test]
+fn fmt_keeps_a_footnote_nothing_refers_to_yet() {
+    let text = "Text.\n\n[^later]: A note to refer to later.\n";
+    let dir = scratch("fmt-footnote", &[("a.md", text)]);
+    let output = lim_in(&dir, &["fmt", "a.md"]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(
+        said.contains("a.md:3:1: warning[L0150]: footnote [^later] is never referenced"),
+        "{said}"
+    );
+    assert_eq!(read(&dir.join("a.md")), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The settings choose the Markdown and leave files out; the output
 /// directory and what `[build] copy` copies are never formatted.
 #[test]
 fn fmt_honours_the_settings() {
-    let superset = "# Title {#top}\n* a\n";
+    // The superset escapes a `{` that GFM leaves as it is.
+    let superset = "# Title {#top}\n* a {b}\n";
     let dir = scratch(
         "fmt-settings",
         &[

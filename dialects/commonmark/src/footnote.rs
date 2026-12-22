@@ -7,8 +7,21 @@
 //! inline phase.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::{Kind, Node};
+
+/// A footnote definition [`collect`] leaves out of the document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LeftOut {
+    /// Where the definition is.
+    pub(crate) span: Range<usize>,
+    /// Its label, as written.
+    pub(crate) label: String,
+    /// Whether it is left out because a definition with its key comes
+    /// first; else no reference uses it.
+    pub(crate) duplicate: bool,
+}
 
 /// GFM footnote definitions: the label's [`footnote_key`] → the label as
 /// the first definition with that key writes it.
@@ -54,11 +67,14 @@ pub(crate) fn footnote_key(label: &str) -> Option<String> {
 /// `[^label]`, as cmark-gfm turns it back into text. Every other reference
 /// takes the label its definition writes, which is the label the inline
 /// phase gives it from the [`FootnoteMap`].
-pub(crate) fn collect(root: &mut Node) {
+///
+/// Returns the definitions left out, in source order, but for one inside
+/// another left out.
+pub(crate) fn collect(root: &mut Node) -> Vec<LeftOut> {
     let mut found = Found::default();
     find(root, &mut found);
     if found.definitions == 0 && found.references == 0 {
-        return;
+        return Vec::new();
     }
     let mut state = State {
         winners: found.winners,
@@ -66,10 +82,11 @@ pub(crate) fn collect(root: &mut Node) {
         numbered: HashMap::new(),
         numbers: 0,
         taken: HashMap::new(),
+        left_out: Vec::new(),
     };
     take(root, &mut state);
     let mut footnotes: Vec<Node> = Vec::with_capacity(state.numbered.len());
-    for (key, footnote) in state.numbered {
+    for (key, footnote) in std::mem::take(&mut state.numbered) {
         let Some(mut definition) = state.taken.remove(&key) else {
             continue;
         };
@@ -82,8 +99,19 @@ pub(crate) fn collect(root: &mut Node) {
         }
         footnotes.push(definition);
     }
+    // What is left was never referenced.
+    for definition in state.taken.into_values() {
+        if let Kind::FootnoteDefinition { label, .. } = &definition.kind {
+            state.left_out.push(LeftOut {
+                span: definition.span.clone(),
+                label: label.clone(),
+                duplicate: false,
+            });
+        }
+    }
+    let left_out = outermost(state.left_out);
     if footnotes.is_empty() {
-        return;
+        return left_out;
     }
     footnotes.sort_by_key(|definition| match definition.kind {
         Kind::FootnoteDefinition { number, .. } => number,
@@ -97,6 +125,22 @@ pub(crate) fn collect(root: &mut Node) {
         children: footnotes,
         attrs: None,
     });
+    left_out
+}
+
+/// `left_out` in source order, but for each inside another.
+fn outermost(mut left_out: Vec<LeftOut>) -> Vec<LeftOut> {
+    left_out.sort_by_key(|left| (left.span.start, std::cmp::Reverse(left.span.end)));
+    let mut kept: Vec<LeftOut> = Vec::with_capacity(left_out.len());
+    for left in left_out {
+        if kept
+            .last()
+            .is_none_or(|last| left.span.start >= last.span.end)
+        {
+            kept.push(left);
+        }
+    }
+    kept
 }
 
 /// What a first walk over the tree finds.
@@ -149,6 +193,9 @@ struct State {
     numbers: u32,
     /// Key → its winning definition, taken out of the tree.
     taken: HashMap<String, Node>,
+    /// The definitions left out so far: those a definition with their key
+    /// comes before.
+    left_out: Vec<LeftOut>,
 }
 
 /// What [`take`] does with one child.
@@ -174,12 +221,20 @@ fn take(node: &mut Node, state: &mut State) {
                 take(child, state);
                 let index = state.ended;
                 state.ended += 1;
-                if let Some(key) = key
-                    && state
+                let wins = key.as_ref().is_some_and(|key| {
+                    state
                         .winners
-                        .get(&key)
+                        .get(key)
                         .is_some_and(|winner| winner.0 == index)
-                {
+                });
+                if !wins && let Kind::FootnoteDefinition { label, .. } = &child.kind {
+                    state.left_out.push(LeftOut {
+                        span: child.span.clone(),
+                        label: label.clone(),
+                        duplicate: true,
+                    });
+                }
+                if wins && let Some(key) = key {
                     let definition = std::mem::replace(
                         child,
                         Node {
@@ -234,7 +289,7 @@ fn number_reference(reference: &mut Node, label: &str, state: &mut State) {
 mod tests {
     use super::*;
 
-    fn node(kind: Kind, span: std::ops::Range<usize>, children: Vec<Node>) -> Node {
+    fn node(kind: Kind, span: Range<usize>, children: Vec<Node>) -> Node {
         Node {
             kind,
             span,
@@ -386,5 +441,33 @@ document 0..1000
             crate::outline(&root),
             "document 0..1000\n  block-quote 0..50\n    paragraph 20..30\n"
         );
+    }
+
+    #[test]
+    fn what_is_left_out_is_said_in_source_order_but_not_inside_another() {
+        let mut root = document(vec![
+            paragraph(0, vec![reference("a", 0)]),
+            definition(
+                "a",
+                20,
+                vec![definition("A", 25, vec![paragraph(28, Vec::new())])],
+            ),
+            definition("b", 80, vec![definition("c", 82, Vec::new())]),
+            definition("a", 60, Vec::new()),
+        ]);
+        let said: Vec<(usize, String, bool)> = collect(&mut root)
+            .into_iter()
+            .map(|left| (left.span.start, left.label, left.duplicate))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (20, "a".to_owned(), true),
+                (60, "a".to_owned(), true),
+                (80, "b".to_owned(), false),
+            ]
+        );
+        let mut plain = document(vec![paragraph(0, Vec::new())]);
+        assert_eq!(collect(&mut plain), Vec::new());
     }
 }

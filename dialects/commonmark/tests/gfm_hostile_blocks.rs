@@ -86,9 +86,11 @@ fn messages(text: &str) -> Vec<String> {
 
 /// Footnote definitions count toward the nesting limit, alone and among
 /// block quotes and list items; past it they are text, and the parser
-/// says so once.
+/// says so once. Every definition is `[^a]`, so the page shows one of
+/// them, which the parser also says once: of the outermost.
 #[test]
 fn footnote_definitions_nested_100000_deep_are_bounded() {
+    const AGAIN: &str = "footnote [^a] is defined again, and the page shows only the first";
     const DEPTH: usize = 100_000;
     let inputs = [
         deep("[^a]: ", "b", "", DEPTH),
@@ -101,14 +103,17 @@ fn footnote_definitions_nested_100000_deep_are_bounded() {
         run(text);
         assert_eq!(
             messages(text),
-            [NESTING_MESSAGE],
+            [AGAIN, NESTING_MESSAGE],
             "for {:?}...",
             &text[..12]
         );
     }
-    // At the limit and below it, nothing is said.
-    assert_eq!(messages(&deep("[^a]: ", "b", "", 128)), [] as [String; 0]);
-    assert_eq!(messages(&deep("[^a]: ", "b", "", 129)), [NESTING_MESSAGE]);
+    // At the limit and below it, nothing is said of nesting.
+    assert_eq!(messages(&deep("[^a]: ", "b", "", 128)), [AGAIN]);
+    assert_eq!(
+        messages(&deep("[^a]: ", "b", "", 129)),
+        [AGAIN, NESTING_MESSAGE]
+    );
 }
 
 #[test]

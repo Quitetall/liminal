@@ -203,16 +203,32 @@ struct Parser<'a> {
     closer: Option<(usize, usize)>,
 }
 
-/// Parse a whole document. Also returns the source offset of the first
-/// opener that was read as text because it was nested too deeply, if any.
-pub(crate) fn parse(source: &str, flavor: Flavor) -> (Node, Option<usize>) {
+/// A whole document, parsed.
+pub(crate) struct Parsed {
+    /// Its tree.
+    pub(crate) root: Node,
+    /// The source offset of the first opener read as text because it was
+    /// nested too deeply, if any.
+    pub(crate) deep: Option<usize>,
+    /// The footnote definitions GFM leaves out.
+    pub(crate) left_out: Vec<crate::footnote::LeftOut>,
+}
+
+/// Parse a whole document.
+pub(crate) fn parse(source: &str, flavor: Flavor) -> Parsed {
     let parser = block_phase(source, flavor);
     let mut deep = parser.deep;
     let mut root = parser.build(0, &mut deep);
-    if parser.flavor.gfm() {
-        crate::footnote::collect(&mut root);
+    let left_out = if parser.flavor.gfm() {
+        crate::footnote::collect(&mut root)
+    } else {
+        Vec::new()
+    };
+    Parsed {
+        root,
+        deep,
+        left_out,
     }
-    (root, deep)
 }
 
 /// Read every line of `source` into finished blocks.

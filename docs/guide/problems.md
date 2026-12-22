@@ -300,6 +300,20 @@ c.tessel:1:13: error[L0141]: `y` is not a variable here
 
 To fix it, define the name, or use one that is defined.
 
+### L0150: a footnote the page leaves out (warning)
+
+In GFM and the superset, a page shows only the footnotes its references
+use, and of two definitions with one label, only the first. The others
+are text in the file that the page never shows.
+
+```text
+notes.md:3:1: warning[L0150]: footnote [^later] is never referenced, so the page leaves it out
+```
+
+To fix it, refer to the footnote where the note belongs, with `[^later]`,
+or delete the definition. `lim fmt` leaves a file with this warning as it
+is, since writing it out again would drop the definition.
+
 ## L02xx: resolving
 
 These are found while the parsed file becomes a graph. They are placed at
