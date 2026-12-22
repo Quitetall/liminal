@@ -1,0 +1,27 @@
+o a.md
+# A
+
+## Part {#p .task status=open}
+
+[b](sub/b.md#x) [c](missing.md) [^1]
+
+[^1]: Note.
+r d a.md 4 3
+r h a.md 4 3
+r c a.md 4 4
+r f a.md 2 4
+r n a.md 2 4
+Renamed part
+r a a.md 4 18
+r s a.md 0 0
+r q a.md 0 0
+class:task attr.status!=done
+c a.md 0 2 0 3
+B
+r o a.md 0 0
+r e a.md 2 5
+r l a.md 0 0
+r w a.md 0 0
+part
+s a.md
+x a.md

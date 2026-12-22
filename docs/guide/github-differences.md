@@ -45,7 +45,7 @@ links that work on GitHub are broken there. `lim check` reports each one.
 
 | Link | GitHub | `lim build` |
 |---|---|---|
-| `[notes](notes/)` | Shows the directory | Broken (`L0301`): link to a page in it |
+| `[notes](notes/)` | Shows the directory | Its `index.md` or `README.md` page; broken (`L0301`) if it has neither |
 | `[a](/docs/a.md)` | From the repository's root | From the directory being built |
 | `[a](../../other/a.md)`, out of the directory | Shows the file | Reported (`L0303`): the site does not have the file |
 
@@ -66,12 +66,32 @@ changed between 0.29 and 0.31.2, `lim` follows 0.31.2:
 A vertical tab or form feed in text renders as U+FFFD, as it does in
 CommonMark.
 
+Two cases that no example of either specification covers render
+differently on GitHub. In both, `lim` agrees with markdown-it, another
+CommonMark 0.31.2 parser, and GitHub with cmark, the reference one:
+
+| Markdown | GitHub | `lim` |
+|---|---|---|
+| A line of `----` right after a link reference definition | The text `----` | A thematic break (`<hr />`): the line cannot underline a heading, since the definition is not text |
+| A fenced code block indented by a tab in a list item (`* a`, a blank line, then the fence and code each after a tab) | One space before each line of code | No space before the code |
+
 ## How this was checked
 
-Of the 198 Markdown files in Liminal's own `docs/`, `examples/`,
-`README.md` and `dialects/`, 196 render as cmark-gfm renders them. The
-other two hold `pgn` and `fen` blocks, which `lim` draws as chess boards.
-Of 10,766 `.md` files in a local cargo registry, 10,762 render as
-cmark-gfm renders them. Three of the other four have a raw HTML line that
-continues a paragraph lazily, as above. The fourth meets a bug of `cmark`
-with an unclosed code span in a table cell.
+Each Markdown file in Liminal's own `docs/`, `examples/`, `README.md` and
+`dialects/` renders as cmark-gfm renders it, but where it holds a `pgn` or
+`fen` block, which `lim` draws as a chess board. To check it again, run
+this from the repository root, with cmark-gfm 0.29.0.gfm.14 and cmark
+0.31.2 installed:
+
+```sh
+dialects/commonmark/tools/gfm-diff.sh ./target/debug/lim docs examples README.md dialects
+```
+
+It lists each file that renders otherwise, and counts them. On 22
+December 2026, 42 of the 47 files rendered the same, and the other five
+hold chess blocks.
+
+On the same day, of 10,766 `.md` files in a local cargo registry, 10,762
+rendered as cmark-gfm renders them. Three of the other four have a raw
+HTML line that continues a paragraph lazily, as above. The fourth meets a
+bug of `cmark` with an unclosed code span in a table cell.

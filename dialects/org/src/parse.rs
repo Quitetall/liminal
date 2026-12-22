@@ -168,6 +168,19 @@ fn is_rule(text: &str) -> bool {
     text.len() >= 5 && text.bytes().all(|b| b == b'-')
 }
 
+/// The value of a `#+TITLE:` line, the document's title, trimmed: the key
+/// in any case, then `:` and white space or the line's end.
+pub(crate) fn title_keyword(text: &str) -> Option<&str> {
+    let text = text.trim_matches([' ', '\t']);
+    let key = text.get(..8)?;
+    if !key.eq_ignore_ascii_case("#+TITLE:") {
+        return None;
+    }
+    let value = &text[8..];
+    matches!(value.as_bytes().first(), None | Some(b' ' | b'\t'))
+        .then(|| value.trim_matches([' ', '\t']))
+}
+
 /// What a heading's text holds after its stars.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HeadingParts {
@@ -424,7 +437,7 @@ impl Parser<'_> {
         let view = views[at];
         let content = self.content(view);
         let start = view.start + self.indent(view);
-        if is_rule(content) {
+        if is_rule(content) || (depth == 0 && title_keyword(content).is_some()) {
             return true;
         }
         if let Some((block, _)) = begin(content)
@@ -488,6 +501,15 @@ impl Parser<'_> {
         let end = start + trim_end(content).len();
         if is_rule(content) {
             return Some((Node::leaf(Kind::Rule, start..end), at + 1));
+        }
+        if depth == 0
+            && let Some(value) = title_keyword(content)
+        {
+            let keyword = Kind::Keyword {
+                key: "TITLE".to_owned(),
+                value: clean(value),
+            };
+            return Some((Node::leaf(keyword, start..end), at + 1));
         }
         if let Some((block, rest)) = begin(content) {
             let close = self.end_of(views, at, block)?;
@@ -584,7 +606,7 @@ impl Parser<'_> {
                     format!("#+BEGIN_{name} has no #+END_{name}; the line is read as text")
                 }
                 Some(_) => continue,
-                None => "#+ lines other than #+BEGIN_SRC, #+BEGIN_EXAMPLE and #+BEGIN_QUOTE blocks are read as text".to_owned(),
+                None => "#+ lines other than #+TITLE outside lists and quotes, and #+BEGIN_SRC, #+BEGIN_EXAMPLE and #+BEGIN_QUOTE blocks, are read as text".to_owned(),
             };
             self.diagnose(start..start + line.len(), message);
         }

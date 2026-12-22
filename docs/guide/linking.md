@@ -26,8 +26,14 @@ the link at the page it builds: `setup.html#first-step`.
   its name, such as `../../docs/a.md` from `docs/gen/b.md`, finds its
   page, as it does on GitHub.
 
-Links written in raw HTML, such as `<a href="setup.md">`, are passed
-through as written. They are not checked and do not become `.html`.
+Links written in raw HTML are checked and point at pages as these do: the
+`href`, `src` or `poster` of any tag (but `base`), so
+`<a href="setup.md">` becomes `<a href="setup.html">` and
+`<img src="missing.png">` is a broken link. A tag in an HTML comment, and
+the text of a `<script>` or `<style>`, is not read, and `srcset` is not
+checked. Renaming a file or a heading in your editor
+([Rename](editors.md)) changes the links to it written in Markdown, not
+those in raw HTML.
 
 ## Root-relative links
 
@@ -57,7 +63,8 @@ These ids can match:
 - a heading's id, made as described below;
 - a footnote's id, `fn-note` for `[^note]`;
 - an id you wrote with `{#id}`, in the Markdown superset;
-- an `id` written in raw HTML, such as `<h2 id="raw">`.
+- an `id` written in raw HTML, such as `<h2 id="raw">`, or the `name` of
+  an `a`, such as `<a name="old">`.
 
 A fragment in a link to a copied file, such as `report.pdf#page=2`, is not
 checked.
@@ -84,8 +91,11 @@ github-slugger counts them. A heading whose text leaves nothing, such as
 `## !!!`, gets no id, but still counts: the next such heading gets `-1`.
 
 GitHub puts `user-content-` before each id; `lim` does not. Instead, a
-heading never takes an id that a footnote or an author already has: on a
-page with footnote 1, `## fn 1` gets `fn-1-1`.
+heading never takes an id that a footnote or an author already has, with
+`{#id}` or in raw HTML: on a page with footnote 1, `## fn 1` gets `fn-1-1`,
+and `## Setup` on a page with `<a id="setup"></a>` gets `setup-1`. An id an
+author gives two elements is reported as
+[L0401](problems.md#l0401-a-duplicate-id-in-a-page-error).
 
 On a built page, each heading with an id has a `#` link beside it. Click
 it to get the address of that heading. `lim compile` writes no heading
@@ -134,7 +144,9 @@ a.md:3:1: error[L0401]: id #b is given to more than one element of a.html
 | [`L0401`](problems.md#l0401-a-duplicate-id-in-a-page-error) | error | One id is given to two elements of a page |
 
 `lim check` exits 4 on any error. Run it in CI to keep links from
-breaking. `lim build` reports the same problems, and still writes the
+breaking. Links that `lim` cannot check, such as links into a deployed
+site, can be left unchecked with `[links] ignore` (see
+[Settings](config.md#links)). `lim build` reports the same problems, and still writes the
 site.
 
 ### Links to directories
@@ -143,24 +155,35 @@ site.
 [notes](notes/)
 ```
 
+A link to a directory goes to its page: the page of `notes/index.md`, or
+else of `notes/README.md`, as GitHub shows a directory's README. A
+directory with neither has no page, so a link to it is broken:
+
 ```text
 index.md:1:1: error[L0301]: broken local link to notes/
+  help: notes is a directory with no index or README page; link to a file in it
 ```
-
-GitHub shows a listing of a directory. A static site has none, so a link
-to a directory is broken. Link to a page in it instead, such as
-`notes/index.md` or `notes/README.md`.
 
 ### Links to `.html`
 
 ```markdown
-[setup](setup.html)
+[setup](setup.html#steps)
 ```
 
-If `setup.html` is not a file in the directory, this link is broken, even
-when `setup.md` builds a page of that name. Link to `setup.md`, and `lim`
-writes `setup.html` for you. A link to an `.html` file that is in the
-directory works: the file is copied as it is.
+A link to `setup.html` finds the page that `setup.md` writes, so links
+written for the built site work too, and their `#fragment` is checked
+against `setup.md`. A link to an `.html` file that is in the directory
+finds that file, which is copied as it is. Only a name that is neither is
+broken.
+
+### Links with a line number
+
+```markdown
+[the parser](src/parse.rs:42)
+```
+
+A `:LINE` or `:LINE:COLUMN` after a path, as editors and compilers print
+places, is read as a link to the file, so it is checked like any other.
 
 ### Org heading links
 

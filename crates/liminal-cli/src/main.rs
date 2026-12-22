@@ -14,6 +14,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use clap::{CommandFactory as _, Parser, Subcommand};
 use liminal_dialect::{Problem, Severity};
 
+use liminal_cli::report::slashed;
 use output::Output;
 use print::{counted, fail, note, say, seconds};
 
@@ -823,7 +824,7 @@ fn watch_and_build(
                         .filter(|file| fresh || changed.contains(&file.name)),
                 );
                 let to = if site.is_none() {
-                    format!(" → {}/", options.out)
+                    format!(" → {}/", slashed(options.out.as_str()))
                 } else {
                     String::new()
                 };
@@ -911,7 +912,11 @@ fn site_options(
     if let (Some(file), None, None) = (&config.file, dir, &args.settings.config)
         && root != "."
     {
-        note(format_args!("reading {root}, the directory of {file}"));
+        note(format_args!(
+            "reading {}, the directory of {}",
+            slashed(root.as_str()),
+            slashed(file.as_str())
+        ));
     }
     // Built again from its parts, so that `site/` checks and writes the
     // same entry as `site`.
@@ -944,7 +949,7 @@ fn init(dir: &Utf8Path) -> ExitCode {
     match liminal_cli::init(dir) {
         Ok(written) => {
             for file in written {
-                note(format_args!("wrote {file}"));
+                note(format_args!("wrote {}", slashed(file.as_str())));
             }
             if dir == "." {
                 note("next: run `lim serve`, then open the address it prints");
@@ -1024,7 +1029,8 @@ fn serve(
         return ExitCode::from(1);
     }
     say(format_args!(
-        "serving {out} at http://{address}/ (Ctrl-C to stop)"
+        "serving {} at http://{address}/ (Ctrl-C to stop)",
+        slashed(out.as_str())
     ));
     if !address.ip().is_loopback() {
         note(format_args!(
@@ -1050,7 +1056,13 @@ fn on_panic(verbose: bool) {
         let place = info
             .location()
             .map_or_else(String::new, |at| format!(" ({}:{})", at.file(), at.line()));
-        fail(format_args!("lim crashed: {what}{place}"));
+        match liminal_workspace::reading::current() {
+            Some(file) => fail(format_args!(
+                "lim crashed while reading {}: {what}{place}",
+                liminal_cli::report::shown(&slashed(&file), false)
+            )),
+            None => fail(format_args!("lim crashed: {what}{place}")),
+        }
         fail(format_args!(
             "this is a bug in lim {}; please report it, with the command you ran, at {ISSUES} \
              (-v or RUST_BACKTRACE=1 shows more)",
@@ -1180,7 +1192,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                     note(format_args!(
                         "built {} → {}/",
                         made(&built, started),
-                        options.out
+                        slashed(options.out.as_str())
                     ));
                     strictly(ExitCode::SUCCESS, strict, &built.diagnostics)
                 }
@@ -1351,7 +1363,7 @@ fn man(out: &Utf8Path) -> ExitCode {
         Ok(()) => {
             note(format_args!(
                 "wrote {} and a page for each command",
-                out.join("lim.1")
+                slashed(out.join("lim.1").as_str())
             ));
             ExitCode::SUCCESS
         }
@@ -1377,6 +1389,7 @@ fn compile(
     readable: bool,
     started: Instant,
 ) -> ExitCode {
+    let _reading = liminal_workspace::reading::reading(file.as_str());
     let target = match to {
         Target::Canonical if readable => liminal_cli::CompileTarget::ReadableCanonical,
         _ if readable => {
@@ -1401,10 +1414,11 @@ fn compile(
             && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
         {
             note(format_args!(
-                "compiled {file} to {} in {} → {}",
+                "compiled {} to {} in {} → {}",
+                slashed(file.as_str()),
                 to.name(),
                 seconds(started.elapsed()),
-                output.given
+                slashed(output.given.as_str())
             ));
         }
         code
@@ -1479,6 +1493,7 @@ fn convert(
     started: Instant,
 ) -> ExitCode {
     use std::io::Write as _;
+    let _reading = liminal_workspace::reading::reading(file.as_str());
     let workspace = Utf8Path::new(".");
     if let Some(code) = needs_dialect(file, dialect) {
         return code;
@@ -1499,9 +1514,10 @@ fn convert(
             && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
         {
             note(format_args!(
-                "converted {file} to {to} in {} → {}",
+                "converted {} to {to} in {} → {}",
+                slashed(file.as_str()),
                 seconds(started.elapsed()),
-                target.given
+                slashed(target.given.as_str())
             ));
         }
         code

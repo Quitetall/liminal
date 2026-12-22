@@ -470,11 +470,8 @@ pub fn compile_streamed(
             let found = embedded_problems(&registry, chosen, &name, source, &*parsed);
             (parsed.outline(), found)
         } else {
-            let size = pipeline::PART_SIZE;
-            let (rendered, found) =
-                pipeline::html_by_parts(&registry, chosen, &name, source, &*parsed, size)
-                    .with_context(|| format!("render {path}"))?;
-            (rendered.html, found)
+            html_in_parts(&registry, chosen, &name, source, &*parsed)
+                .with_context(|| format!("render {path}"))?
         };
         diagnostics.extend(
             liminal_dialect::in_source_order(parsed.diagnostics(), found)
@@ -524,6 +521,9 @@ pub fn compile_streamed(
             None => pipeline::html_of(&registry, chosen, &name, source, hir).map_err(Into::into),
         }
         .with_context(|| format!("render {path}"))?;
+        diagnostics.extend(
+            warnings(rendered.warnings).map(|found| Problem::of_diagnostic(path, lines(), &found)),
+        );
         return Ok(done(Output::Bytes(rendered.html.into_bytes()), diagnostics));
     }
     if let Some(outcome) = effects {
@@ -548,6 +548,35 @@ pub fn compile_streamed(
     let graph = liminal_cir::into_debug_v1(resolved.graph, holder, source_basis);
     liminal_cir::check_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
     Ok(done(Output::Graph(Box::new(graph)), diagnostics))
+}
+
+/// The HTML of `parsed`, a file of `dialect` named `name` whose text is
+/// `source`, written in parts (see [`pipeline::html_by_parts`]), with what
+/// was found in its embedded regions and what the page could not show as
+/// it is meant, such as TeX that is not math, in order.
+fn html_in_parts(
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    name: &str,
+    source: &str,
+    parsed: &dyn liminal_dialect::Parsed,
+) -> Result<(String, Vec<Diagnostic>), pipeline::PipelineError> {
+    let size = pipeline::PART_SIZE;
+    let (rendered, mut found) =
+        pipeline::html_by_parts(registry, dialect, name, source, parsed, size)?;
+    found.extend(warnings(rendered.warnings));
+    found.sort_by_key(|diagnostic| diagnostic.range.start);
+    Ok((rendered.html, found))
+}
+
+/// What a page could not show as it is meant (see
+/// [`liminal_dialect::html::Rendered::warnings`]), as diagnostics.
+fn warnings(
+    warnings: Vec<(std::ops::Range<usize>, Code, String)>,
+) -> impl Iterator<Item = Diagnostic> {
+    warnings
+        .into_iter()
+        .map(|(range, code, why)| Diagnostic::new(code, range, why))
 }
 
 #[cfg(test)]

@@ -48,9 +48,15 @@ It works on Markdown and Org files.
 
 The root of the workspace is the nearest directory at or above the folder
 you open that holds a `Liminal.toml`, or else that folder. The server
-reads every file under the root when it starts, and answers from what it
+reads the files under the root when it starts, and answers from what it
 has read so far meanwhile. Your open, unsaved buffers stand in for the
 files on disk.
+
+The server reads at most 50,000 files, nearest the root first, and says
+so when a root has more. A link to a file it did not read is then looked
+for on disk, so it is not called broken. To keep a large tree you do not
+write in, such as vendored code, out of the count, exclude it in
+`Liminal.toml` (see [Settings](config.md)).
 
 ## Zed
 

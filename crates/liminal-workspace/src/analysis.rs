@@ -137,8 +137,11 @@ pub struct FileAnalysis {
     /// Ids given to more than one element of the page, each with the range
     /// of every element that has it, in source order.
     pub duplicate_ids: Vec<(Range<usize>, String)>,
-    /// The title: the front matter's `title`, or else the text of the
-    /// first heading.
+    /// The title: the front matter's `title`, or else an Org document's
+    /// `#+TITLE:`, or else the text of the first heading, or else what a
+    /// document of data gives itself: the `Event` its PGN games share, or
+    /// for one game `White – Black`, or the string a JSON object's `title`
+    /// member holds.
     pub title: Option<String>,
     /// The text of the first paragraph, as plain text on one line, cut
     /// after about [`SUMMARY_CHARS`] characters.
@@ -236,6 +239,9 @@ pub enum LinkSyntax {
     Bare,
     /// An Org link: `[[destination][description]]` or `[[destination]]`.
     Org,
+    /// A URL in raw HTML: the value of an `href`, `src` or `poster`
+    /// attribute, which is the link's range. A rename does not change it.
+    Html,
     /// Some other syntax.
     Other,
 }
@@ -383,6 +389,38 @@ impl FileAnalysis {
         self.anchor_for(fragment).is_some()
     }
 
+    /// An anchor a `#fragment` that matches nothing was likely meant to
+    /// name: one whose id is the same but for case and `.`s, which GitHub
+    /// drops from heading ids (`#Setup`, `#version-0.1` for `version-01`).
+    #[must_use]
+    pub fn near_fragment(&self, fragment: &str) -> Option<&Anchor> {
+        let loose = |id: &str| -> String {
+            id.chars()
+                .filter(|&c| c != '.')
+                .flat_map(char::to_lowercase)
+                .collect()
+        };
+        let decoded = percent_decode(fragment).unwrap_or_else(|| fragment.to_owned());
+        let wanted = loose(&decoded);
+        if wanted.is_empty() {
+            return None;
+        }
+        self.anchors
+            .iter()
+            .find(|anchor| loose(&anchor.id) == wanted)
+    }
+
+    /// Whether the text writes `{#fragment}` (or `{#fragment ` with more
+    /// after it) but the dialect read gives no such id: GFM, which does
+    /// not read the superset's attributes.
+    #[must_use]
+    pub fn writes_unread_id(&self, fragment: &str) -> bool {
+        self.dialect.starts_with("gfm@")
+            && [format!("{{#{fragment}}}"), format!("{{#{fragment} ")]
+                .iter()
+                .any(|written| self.text.contains(written.as_str()))
+    }
+
     /// The anchor a link's `#fragment`, as written, names: the one whose
     /// id is the fragment, or else its percent-decoding.
     #[must_use]
@@ -485,6 +523,7 @@ pub fn analyze(
     dialect: &'static dyn Dialect,
     options: &AnalyzeOptions<'_>,
 ) -> FileAnalysis {
+    let _reading = crate::reading::reading(name);
     let started = std::time::Instant::now();
     let mut analysis = analyze_untimed(registry, name, text, dialect, options);
     analysis.elapsed = started.elapsed();
@@ -877,9 +916,15 @@ fn find_links(
     let mut links = Vec::with_capacity(walked.links.len());
     let mut definitions: Vec<LinkDefinition> = Vec::new();
     let mut found: Option<Vec<(String, LinkDefinition)>> = None;
-    for (range, destination, image) in &walked.links {
+    for (range, destination, image, html) in &walked.links {
         let source = text.get(range.clone()).unwrap_or("");
-        let mut spelling = if source.starts_with("[[") {
+        let mut spelling = if *html {
+            // Its range is its value's, and that is not changed in place.
+            syntax::Spelling {
+                syntax: LinkSyntax::Html,
+                destination_range: None,
+            }
+        } else if source.starts_with("[[") {
             syntax::org(text, range.clone(), destination)
         } else {
             syntax::markdown(text, range.clone(), destination)

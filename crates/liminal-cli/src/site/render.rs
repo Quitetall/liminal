@@ -8,7 +8,8 @@ use std::ops::Range;
 
 use camino::Utf8Path;
 use liminal_dialect::html::{
-    encode_path, encode_uri, escape_href, escape_html, page_path, relative_url,
+    NOWRAP, encode_path, encode_uri, escape_href, escape_html, keep_together, page_path,
+    relative_url,
 };
 use liminal_dialect::{Code, Problem};
 use liminal_id::NodeId;
@@ -42,9 +43,11 @@ pub(super) struct PageInfo {
 const DESCRIPTION_CHARS: usize = 160;
 
 impl PageInfo {
-    /// The facts of the page `file` writes to `page`: its title is the
-    /// `title` of its front matter, or else the text of its first heading,
-    /// or else its name. A front matter value the site cannot read is a
+    /// The facts of the page `file` writes to `page`: its title is the one
+    /// the file gives itself ([`FileAnalysis::title`]: its front matter's
+    /// `title`, an Org `#+TITLE:`, its first heading, a PGN game's `Event`
+    /// or a JSON object's `title`), or else one made from its file name
+    /// (see [`name_title`]). A front matter value the site cannot read is a
     /// problem in `problems`, in the file `shown`, and left out.
     pub(super) fn of(
         file: &FileAnalysis,
@@ -112,13 +115,54 @@ impl PageInfo {
         Self {
             name: file.name.clone(),
             page: page.to_owned(),
-            title: file.title.clone().unwrap_or_else(|| file.name.clone()),
+            title: file.title.clone().unwrap_or_else(|| name_title(&file.name)),
             description,
             date,
             order,
             draft,
             toc,
         }
+    }
+
+    /// Whether the site lists the page: in sidebars, the previous and next
+    /// links, indexes, backlinks, the sitemap, the feed and the search
+    /// index. The page for a missing page, `404.html` at the root, is
+    /// written but never listed.
+    pub(super) fn listed(&self) -> bool {
+        self.page != super::frame::NOT_FOUND
+    }
+}
+
+/// The title of a page that gives itself none, made from the last part of
+/// its name: without its extension, with each `-` and `_` a space (but a
+/// `-` between two digits, as in a date), and its first letter in upper
+/// case.
+/// So `reading/reading-list.csv` is "Reading list" and `2026-12-17.txt`
+/// is "2026-12-17". A name that leaves nothing is its own title.
+pub(super) fn name_title(name: &str) -> String {
+    let base = base_name(name);
+    let stem = match base.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => base,
+    };
+    let chars: Vec<char> = stem.chars().collect();
+    let mut title = String::with_capacity(stem.len());
+    for (at, &c) in chars.iter().enumerate() {
+        let in_number = c == '-'
+            && at > 0
+            && chars[at - 1].is_ascii_digit()
+            && chars.get(at + 1).is_some_and(char::is_ascii_digit);
+        if matches!(c, '-' | '_') && !in_number {
+            title.push(' ');
+        } else {
+            title.push(c);
+        }
+    }
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = title.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => base.to_owned(),
     }
 }
 
@@ -434,8 +478,13 @@ fn query_table(
         page_link(out, page, name, pages);
         out.push_str("</td>\n");
         for column in &columns {
-            out.push_str("<td>");
-            if let Some(value) = element.attribute(column) {
+            let value = element.attribute(column);
+            if value.is_some_and(keep_together) {
+                let _ = write!(out, "<td class=\"{NOWRAP}\">");
+            } else {
+                out.push_str("<td>");
+            }
+            if let Some(value) = value {
                 escape_html(value, out);
             }
             out.push_str("</td>\n");
@@ -694,7 +743,7 @@ pub(super) fn page_sections(
     let from: Vec<&str> = workspace
         .backlinks(&file.name)
         .into_iter()
-        .filter(|name| *name != file.name && pages.contains_key(*name))
+        .filter(|name| *name != file.name && pages.get(*name).is_some_and(PageInfo::listed))
         .collect();
     if !from.is_empty() {
         out.push_str(
@@ -826,6 +875,24 @@ mod tests {
             ("2026-01-01T10:00:00+é:00", None),
         ] {
             assert_eq!(rfc3339(value).as_deref(), date, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_page_without_a_title_is_named_for_its_file() {
+        for (name, title) in [
+            ("reading/reading-list.csv", "Reading list"),
+            ("people.json", "People"),
+            ("chess/opera.pgn", "Opera"),
+            ("daily/2026-12-17.txt", "2026-12-17"),
+            ("q3_2026-report.csv", "Q3 2026 report"),
+            ("README", "README"),
+            ("a/archive.tar.gz", "Archive.tar"),
+            ("élan_vital.txt", "\u{c9}lan vital"),
+            ("--.csv", "--.csv"),
+            ("notes.d/x", "X"),
+        ] {
+            assert_eq!(name_title(name), title, "{name}");
         }
     }
 

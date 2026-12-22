@@ -51,7 +51,7 @@ use crate::inline::{
     self, Subject, escape, escape_target, file_path, has_scheme, is_post, is_pre, is_space,
 };
 use crate::parse::{heading, leading_ws, split_heading};
-use crate::{Kind, Node, TAGS, TODO};
+use crate::{KEYWORD, Kind, Node, TAGS, TODO};
 
 /// Writes any graph as `org@0.1`.
 #[derive(Debug)]
@@ -93,6 +93,7 @@ static COVERAGE: Coverage = Coverage {
         covered(LINK, &["destination"]),
         covered(STRIKE, &[]),
         covered(UNDERLINE, &[]),
+        covered(KEYWORD, &["key", "value"]),
         covered("literal", &[]),
     ],
 };
@@ -766,6 +767,7 @@ impl<'v> Writer<'_, '_> {
                 (Sort::Other, lines)
             }
             THEMATIC_BREAK => (Sort::Other, vec![Line::new("-----")]),
+            KEYWORD => (Sort::Other, self.keyword(node, context)),
             CODE_BLOCK | HTML_BLOCK => (Sort::Other, to_lines(self.code_block(node, column))),
             _ => {
                 let children = self.out.content_children(node);
@@ -778,6 +780,34 @@ impl<'v> Writer<'_, '_> {
                 (sort, inner.lines)
             }
         }
+    }
+
+    /// Write a keyword line, `#+TITLE: value`. Org reads one only outside
+    /// lists and quotes, and only `TITLE`, on one line: any other is lost.
+    fn keyword(&mut self, node: NodeRef<'v>, context: Context) -> Vec<Line> {
+        let key = node.str_attr("key").unwrap_or("");
+        let value = node.str_attr("value").unwrap_or("");
+        if context != Context::Top || key != "TITLE" {
+            self.out.lose(
+                node,
+                format!("a #+{key} line can be written in Org only as a title outside lists and quotes; it is left out"),
+            );
+            return Vec::new();
+        }
+        let line = value.replace(['\n', '\r'], " ");
+        let line = line.trim_matches([' ', '\t']);
+        if line != value {
+            self.out.lose(
+                node,
+                "a title is written on one line, without white space at either end",
+            );
+        }
+        let mut text = String::from("#+TITLE:");
+        if !line.is_empty() {
+            text.push(' ');
+            text.push_str(line);
+        }
+        vec![Line::new(text)]
     }
 
     /// Write a code block, or an HTML block as an example block. An HTML

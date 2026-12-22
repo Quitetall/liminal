@@ -47,6 +47,9 @@ pub struct WorkspaceOptions {
     /// attributes do not say what it declares has a problem (see
     /// [`Workspace::problems`]).
     pub classes: BTreeMap<String, ClassDecl>,
+    /// Patterns of link paths, as written, that are not checked (see
+    /// [`crate::config::LinksConfig::ignore`]).
+    pub ignore_links: Vec<crate::glob::Glob>,
 }
 
 /// What an update changed, so the site builder can render again only the
@@ -153,8 +156,8 @@ pub struct Reference {
 /// What a hover over a link shows of the file it points at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
-    /// The title: the front matter's `title`, the first heading's text, or
-    /// the file's name.
+    /// The title the file gives itself (see [`FileAnalysis::title`]), or
+    /// else its name.
     pub title: String,
     /// The first paragraph, as plain text on one line.
     pub first_paragraph: Option<String>,
@@ -204,6 +207,9 @@ pub struct Workspace {
     /// that when names change only the links they could change are
     /// resolved again.
     by_key: HashMap<String, BTreeSet<String>>,
+    /// Whether the root has files this workspace did not read (see
+    /// [`Workspace::set_unread`]).
+    unread: bool,
 }
 
 /// A file's link targets, and the names they look up (see
@@ -541,7 +547,63 @@ impl Workspace {
             dirs: BTreeMap::new(),
             incoming: HashMap::new(),
             by_key: HashMap::new(),
+            unread: false,
         }
+    }
+
+    /// Say whether the root has files this workspace did not read, because
+    /// a walk stopped at its limit. A link to a file that was not read is
+    /// then looked for on disk, and is not called broken when it is there.
+    pub fn set_unread(&mut self, unread: bool) {
+        self.unread = unread;
+    }
+
+    /// Whether a link to `destination` is not checked: its path, as written
+    /// and without a leading `/`, matches a pattern of
+    /// [`WorkspaceOptions::ignore_links`].
+    fn link_ignored(&self, destination: &str) -> bool {
+        if self.options.ignore_links.is_empty() {
+            return false;
+        }
+        let path = destination[..path_end(destination)].trim_start_matches('/');
+        !path.is_empty()
+            && self
+                .options
+                .ignore_links
+                .iter()
+                .any(|glob| glob.matches(path))
+    }
+
+    /// Whether `name`, a file the workspace did not read, is on disk under
+    /// a root not read in full. Only a plain name from the root is looked
+    /// for (no `..`, no root or drive, no `\\` or `:`, so nothing outside
+    /// the root, such as a network share, is touched), and each part is
+    /// looked at without following a symbolic link, as the walk does.
+    fn unread_on_disk(&self, name: &str) -> bool {
+        let Some(root) = self.options.root.as_ref().filter(|_| self.unread) else {
+            return false;
+        };
+        let plain = |part: &str| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0'])
+        };
+        if !name.split('/').all(plain) {
+            return false;
+        }
+        let mut path = root.clone();
+        let mut parts = name.split('/').peekable();
+        while let Some(part) = parts.next() {
+            path.push(part);
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                return false;
+            };
+            if parts.peek().is_none() {
+                return meta.is_file();
+            }
+            if !meta.is_dir() {
+                return false;
+            }
+        }
+        false
     }
 
     /// Read files the registry gives the dialect `id` with `dialect`
@@ -1549,6 +1611,9 @@ impl Workspace {
         let page = self.page_name(name);
         let mut fragments = Vec::new();
         for (link, target) in file.links.iter().zip(&entry.targets) {
+            if self.link_ignored(&link.destination) {
+                continue;
+            }
             let at = |code: Code, says: String| {
                 Problem::new(code, says)
                     .in_file(&display)
@@ -1556,6 +1621,10 @@ impl Workspace {
             };
             let destination = &link.destination;
             let checked = match target {
+                Target::Missing {
+                    path,
+                    directory: false,
+                } if self.unread_on_disk(path) => None,
                 Target::Missing { path, directory } => {
                     let problem = at(
                         Code::BrokenLink,
@@ -1620,13 +1689,27 @@ impl Workspace {
                 && let Some(page) = self.files.get(target)
                 && !page.analysis.has_fragment(fragment)
             {
-                fragments.push(at(
+                let problem = at(
                     Code::MissingFragment,
                     format!(
                         "link fragment #{} matches nothing in {target}",
                         shown_id(fragment)
                     ),
-                ));
+                );
+                fragments.push(if let Some(near) = page.analysis.near_fragment(fragment) {
+                    problem.with_help(format!(
+                        "did you mean #{}? A fragment must match an id exactly, case and all",
+                        shown_id(&near.id)
+                    ))
+                } else if page.analysis.writes_unread_id(fragment) {
+                    problem.with_help(format!(
+                        "{target} writes {{#{}}}, which only the Markdown superset reads; set \
+                         markdown = \"gfmx\" under [build] in Liminal.toml",
+                        shown_id(fragment)
+                    ))
+                } else {
+                    problem
+                });
             }
         }
         for (range, id) in &file.duplicate_ids {

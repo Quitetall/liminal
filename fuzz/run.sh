@@ -24,6 +24,8 @@ pipeline | analyze) seeds="markdown pipeline" max=8192 ;;
 workspace_ops) seeds=workspace max=16384 ;;
 math) seeds=tex max=2048 ;;
 query) seeds=query max=1024 ;;
+lsp_session) seeds=lsp max=8192 ;;
+serve_resolve) seeds=serve max=512 ;;
 *)
     echo "no fuzz target $target" >&2
     exit 2

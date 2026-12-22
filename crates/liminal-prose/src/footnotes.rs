@@ -68,12 +68,24 @@ pub fn ids(definition: &str, references: i64, out: &mut Vec<String>) {
 /// definition always has the first; a graph made by hand may say it has
 /// none.
 pub fn backrefs(definition: &str, number: i64, references: i64, out: &mut String) {
+    write_backrefs(definition, number, references, "\u{21a9}", out);
+}
+
+/// As [`backrefs`], with each `↩` followed by U+FE0E, which asks a browser
+/// to draw it as text rather than as a colour emoji: for a built site's
+/// pages (see [`liminal_dialect::html::SiteOptions::text_symbols`]).
+pub fn text_backrefs(definition: &str, number: i64, references: i64, out: &mut String) {
+    write_backrefs(definition, number, references, "\u{21a9}\u{fe0e}", out);
+}
+
+/// [`backrefs`], each link showing `arrow`.
+fn write_backrefs(definition: &str, number: i64, references: i64, arrow: &str, out: &mut String) {
     out.push_str("<a href=\"#fnref-");
     label(definition, out);
     let _ = write!(
         out,
         "\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"{number}\" \
-         aria-label=\"Back to reference {number}\">\u{21a9}</a>"
+         aria-label=\"Back to reference {number}\">{arrow}</a>"
     );
     for k in 2..=references {
         out.push_str(" <a href=\"#fnref-");
@@ -82,7 +94,7 @@ pub fn backrefs(definition: &str, number: i64, references: i64, out: &mut String
             out,
             "-{k}\" class=\"footnote-backref\" data-footnote-backref \
              data-footnote-backref-idx=\"{number}-{k}\" aria-label=\"Back to reference {number}-{k}\">\
-             \u{21a9}<sup class=\"footnote-ref\">{k}</sup></a>"
+             {arrow}<sup class=\"footnote-ref\">{k}</sup></a>"
         );
     }
 }

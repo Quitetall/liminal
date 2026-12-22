@@ -55,6 +55,7 @@ pub mod glob;
 mod index;
 mod load;
 pub mod query;
+pub mod reading;
 mod rename;
 pub mod run;
 mod syntax;

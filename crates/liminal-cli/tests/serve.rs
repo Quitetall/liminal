@@ -110,6 +110,27 @@ fn files_resolve_and_directories_are_not_listed() {
         resolve(&site, "/sub"),
         Resolved::Redirect("/sub/".to_owned())
     );
+    // The redirect's path is encoded again: a directory whose name has a
+    // line break cannot add a header, nor one with a space break it.
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(site.join("a\r\nSet-Cookie: x=1")).unwrap();
+        std::fs::create_dir_all(site.join("café menu")).unwrap();
+        assert_eq!(
+            resolve(&site, "/a%0D%0ASet-Cookie:%20x=1"),
+            Resolved::Refused,
+            "a colon is refused before any lookup"
+        );
+        std::fs::create_dir_all(site.join("a\r\nb")).unwrap();
+        assert_eq!(
+            resolve(&site, "/a%0D%0Ab"),
+            Resolved::Redirect("/a%0D%0Ab/".to_owned())
+        );
+        assert_eq!(
+            resolve(&site, "/caf%C3%A9%20menu"),
+            Resolved::Redirect("/caf%C3%A9%20menu/".to_owned())
+        );
+    }
     assert_eq!(
         resolve(&site, "/sub/"),
         Resolved::File(real.join("sub/index.html"))

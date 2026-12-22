@@ -211,7 +211,7 @@ fn pages_link_to_pages_and_back() {
     // A page of data, without a heading of its own, is headed with its
     // title; a document is not.
     let opera = read(&out, "games/opera.html");
-    assert!(opera.contains("<main id=\"liminal-main\">\n<h1>games/opera.pgn</h1>\n"));
+    assert!(opera.contains("<main id=\"liminal-main\">\n<h1>A Night at the Opera</h1>\n"));
     assert!(!opening.contains("<h1>Notes on the opening</h1>\n<div"));
     let mate = read(&out, "positions/mate.html");
     assert!(mate.contains("<a href=\"../index.html\">A small chess site</a>"));
@@ -220,7 +220,7 @@ fn pages_link_to_pages_and_back() {
         "<section class=\"liminal-shared\" aria-labelledby=\"liminal-shared\">\n\
          <h2 id=\"liminal-shared\">Shared with other pages</h2>\n<ul>\n\
          <li><code>chess.position:{MATE}</code>: \
-         <a href=\"../games/opera.html\">games/opera.pgn</a>, \
+         <a href=\"../games/opera.html\">A Night at the Opera</a>, \
          <a href=\"../notes/opening.html\">Notes on the opening</a></li>\n</ul>\n</section>"
     )));
 }
@@ -248,18 +248,18 @@ fn the_index_lists_every_page_and_the_shared_position() {
     assert!(index.contains("<main id=\"liminal-main\">\n<h1>Index</h1>\n"));
     assert!(index.contains(
         "<h2 id=\"pages\">Pages</h2>\n<ul class=\"liminal-list\">\n\
-         <li><a href=\"readme.html\">readme.txt</a></li>\n</ul>\n\
+         <li><a href=\"readme.html\">Readme</a></li>\n</ul>\n\
          <h3><a href=\"games/index.html\">games/</a></h3>\n<ul class=\"liminal-list\">\n\
-         <li><a href=\"games/opera.html\">games/opera.pgn</a></li>\n</ul>\n\
+         <li><a href=\"games/opera.html\">A Night at the Opera</a></li>\n</ul>\n\
          <h3><a href=\"notes/index.html\">notes/</a></h3>\n<ul class=\"liminal-list\">\n\
          <li><a href=\"notes/opening.html\">Notes on the opening</a></li>\n</ul>\n"
     ));
     assert!(index.contains("<h2 id=\"shared-across-files\">Shared across files</h2>"));
     assert!(index.contains(&format!(
         "<li><code>chess.position:{MATE}</code>: \
-         <a href=\"games/opera.html\">games/opera.pgn</a>, \
+         <a href=\"games/opera.html\">A Night at the Opera</a>, \
          <a href=\"notes/opening.html\">Notes on the opening</a>, \
-         <a href=\"positions/mate.html\">positions/mate.fen</a></li>"
+         <a href=\"positions/mate.html\">Mate</a></li>"
     )));
     let main = index.find("<main").unwrap();
     let end = index.find("</main>").unwrap();
@@ -269,7 +269,7 @@ fn the_index_lists_every_page_and_the_shared_position() {
     let games = read(&out, "games/index.html");
     assert!(games.contains(
         "<h1>games</h1>\n<ul class=\"liminal-list\">\n\
-         <li><a href=\"opera.html\">games/opera.pgn</a></li>\n</ul>\n</main>"
+         <li><a href=\"opera.html\">A Night at the Opera</a></li>\n</ul>\n</main>"
     ));
 }
 
@@ -655,7 +655,7 @@ fn generated_hrefs_are_percent_encoded() {
     expected.push("with%20space/s%20p.html");
     assert_eq!(hrefs(&a), expected);
     let c = read(&out, "c#1.html");
-    assert!(c.contains("<li><a href=\"a.html\">a.md</a></li>"), "{c}");
+    assert!(c.contains("<li><a href=\"a.html\">A</a></li>"), "{c}");
     let s = read(&out, "with space/s p.html");
     assert!(s.contains("<a href=\"../a.html\">a</a>"), "{s}");
 }
@@ -782,7 +782,9 @@ fn headings_get_github_ids_in_every_dialect() {
     let b = read(&out, "b.html");
     for heading in [
         "<h1 id=\"org-heading\">Org heading</h1>",
-        "<h2 id=\"second\">Second</h2>",
+        "<h2 id=\"second\"><span class=\"org-keyword org-todo\">TODO</span> Second \
+         <span class=\"org-tags\"><span class=\"liminal-sr\">Tags:</span> \
+         <span class=\"org-tag\">tag</span></span></h2>",
         "<h1 id=\"org-heading-1\">Org heading</h1>",
     ] {
         assert!(b.contains(heading), "{heading} in {b}");
@@ -935,7 +937,8 @@ fn gfm_footnotes_and_tables_in_a_site() {
 
 /// Findings 8 and 38: every collision is listed at once, with a hint.
 /// `report.json` beside `report.md` moves to `report.json.html`, which
-/// `report.json.md` writes too.
+/// `report.json.md` writes too. A collision does not stop the build: the
+/// file is written from the source the problem names.
 #[test]
 fn every_collision_is_listed() {
     let root = scratch("collide-src");
@@ -946,21 +949,25 @@ fn every_collision_is_listed() {
         std::fs::write(root.join(dir).join("report.json.md"), "# J\n").unwrap();
     }
     let out = scratch("collide-out");
-    let error = build_err(&root, &out);
+    let built = build(&root, &out);
+    let said = said(&built);
+    for dir in ["x", "y"] {
+        let line = format!(
+            "error[L0402]: {dir}/report.json and {dir}/report.json.md would both be written to \
+             {dir}/report.json.html; the build writes the one from {dir}/report.json"
+        );
+        assert!(said.contains(&line), "{said:#?}");
+    }
     assert!(
-        error.contains(
-            "x/report.json and x/report.json.md would both be written to x/report.json.html"
-        ),
-        "{error}"
+        built.diagnostics.iter().all(|problem| problem
+            .help
+            .as_deref()
+            .is_some_and(|help| help.contains("rename"))),
+        "{said:#?}"
     );
-    assert!(
-        error.contains(
-            "y/report.json and y/report.json.md would both be written to y/report.json.html"
-        ),
-        "{error}"
-    );
-    assert!(error.contains("rename"), "{error}");
-    assert!(!out.join("index.html").exists());
+    assert!(out.join("index.html").exists());
+    assert!(read(&out, "x/report.html").contains("R</h1>"));
+    assert!(!read(&out, "x/report.json.html").contains("J</h1>"));
 }
 
 /// An input file named `graph.json` collides with the merged graph only
@@ -971,7 +978,7 @@ fn a_graph_json_input_collides_only_with_graph() {
     std::fs::write(root.join("a.md"), "# A\n").unwrap();
     std::fs::write(root.join("graph.json"), b"\xff\xfe").unwrap();
     let out = scratch("graph-collide-out");
-    let error = build_site(&BuildOptions {
+    let built = build_site(&BuildOptions {
         styles: Vec::new(),
         default_style: true,
         root: root.clone(),
@@ -982,17 +989,20 @@ fn a_graph_json_input_collides_only_with_graph() {
         exclude: Vec::new(),
         config: liminal_cli::Config::default(),
     })
-    .unwrap_err();
-    let error = format!("{error:#}");
-    assert!(
-        error.contains("graph.json and the merged graph would both be written to graph.json"),
-        "{error}"
+    .unwrap();
+    // The input is also not UTF-8, which is a warning of its own.
+    assert_eq!(
+        said(&built)[0],
+        "error[L0402]: graph.json and the merged graph would both be written to graph.json; the \
+         build writes the one from graph.json"
     );
+    let help = built.diagnostics[0].help.as_deref().unwrap_or_default();
     assert!(
-        error.contains("--graph writes the merged graph to graph.json"),
-        "{error}"
+        help.contains("--graph writes the merged graph to graph.json"),
+        "{help}"
     );
-    assert!(!out.join("index.html").exists());
+    assert_eq!(std::fs::read(out.join("graph.json")).unwrap(), b"\xff\xfe");
+    assert!(out.join("index.html").exists());
 
     let out = scratch("graph-collide-plain");
     build(&root, &out);
@@ -1001,9 +1011,20 @@ fn a_graph_json_input_collides_only_with_graph() {
     std::fs::write(other.join("r.md"), "# R\n").unwrap();
     std::fs::write(other.join("r.json"), "{}\n").unwrap();
     std::fs::write(other.join("r.json.md"), "# J\n").unwrap();
-    let error = build_err(&other, &scratch("graph-collide-other-out"));
-    assert!(error.contains("would both be written"), "{error}");
-    assert!(!error.contains("--graph"), "{error}");
+    let built = build(&other, &scratch("graph-collide-other-out"));
+    let problem = &built.diagnostics[0];
+    assert!(
+        problem.message.contains("would both be written"),
+        "{problem}"
+    );
+    assert!(
+        !problem
+            .help
+            .as_deref()
+            .unwrap_or_default()
+            .contains("--graph"),
+        "{problem:?}"
+    );
 }
 
 /// Finding 9: a file a dialect claims that is not UTF-8 gets a note.
@@ -1581,19 +1602,23 @@ fn pages_and_copy_patterns_choose() {
     assert_eq!(read(&out, "raw/a.md"), "# Not a page\n");
 }
 
-/// A copied file and a page that would be written to one path stop the
-/// build, and `lim check` reports them.
+/// A copied file and a page that would be written to one path are a
+/// problem of `lim build` and of `lim check`. The build writes the page,
+/// and the rest of the site.
 #[test]
 fn a_copied_file_and_a_page_collide() {
     let root = scratch("copy-collide");
     std::fs::write(root.join("a.md"), "# A\n").unwrap();
     std::fs::write(root.join("a.html"), "<p>a</p>\n").unwrap();
+    std::fs::write(root.join("b.md"), "# B\n").unwrap();
     let out = scratch("copy-collide-out");
-    let error = build_err(&root, &out);
-    assert!(
-        error.contains("error[L0402]: a.html and a.md would both be written to a.html"),
-        "{error}"
-    );
+    let said_by = "error[L0402]: a.html and a.md would both be written to a.html; the build \
+                   writes the one from a.md";
+    let built = build(&root, &out);
+    assert_eq!(said(&built), [said_by]);
+    assert!(read(&out, "a.html").contains("A</h1>"));
+    assert!(!read(&out, "a.html").contains("<p>a</p>"));
+    assert!(read(&out, "b.html").contains("B</h1>"));
     let checked = liminal_cli::check_site(&BuildOptions {
         styles: Vec::new(),
         default_style: true,
@@ -1606,10 +1631,7 @@ fn a_copied_file_and_a_page_collide() {
         config: liminal_cli::Config::default(),
     })
     .unwrap();
-    assert_eq!(
-        said(&checked),
-        ["error[L0402]: a.html and a.md would both be written to a.html"]
-    );
+    assert_eq!(said(&checked), [said_by]);
 }
 
 /// A file a dialect claims that is larger than 8 MiB is copied as it is,
@@ -1844,6 +1866,75 @@ fn partials_are_only_files_the_site_may_show() {
     assert!(!out.join("parts/foot.html").exists());
 }
 
+/// The links in a head or footer partial are written from the root of the
+/// site, and each page writes them relative to itself: a source names its
+/// page. A URL elsewhere, a fragment alone, and a path that climbs out of
+/// the root are kept as written, as is a tag in a comment.
+#[test]
+fn partial_links_are_relative_to_each_page() {
+    let root = scratch("partial-links-src");
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    std::fs::create_dir_all(root.join("guide/deep")).unwrap();
+    std::fs::write(
+        root.join("parts/head.html"),
+        "<link rel=\"stylesheet\" href=\"theme.css\">\n<link rel=\"icon\" href=\"/icon.svg?v=2\">\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("parts/foot.html"),
+        "<p><a href=\"changelog.md#latest\">Changes</a> <a href='./guide/'>Guide</a> \
+         <a href=\"/\">Home</a> <a href=\"https://e.com/x.md\">Out</a> <a href=\"#top\">Top</a> \
+         <a href=\"../up.md\">Up</a> <img src=\"img/logo%20one.png\" alt=\"\"> \
+         <!-- <a href=\"changelog.md\"> --></p>",
+    )
+    .unwrap();
+    std::fs::write(root.join("theme.css"), "p {}\n").unwrap();
+    std::fs::write(root.join("icon.svg"), "<svg/>").unwrap();
+    std::fs::write(root.join("changelog.md"), "# Changes\n\n## Latest\n").unwrap();
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    std::fs::write(root.join("guide/deep/b.md"), "# B\n").unwrap();
+    let config = settings(
+        &root,
+        "[site]\nhead = \"parts/head.html\"\nfooter = \"parts/foot.html\"\n",
+    );
+    let out = scratch("partial-links-out");
+    let built = build_site(&BuildOptions {
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(said(&built), Vec::<String>::new());
+    let footer = |up: &str, guide: &str, home: &str| {
+        format!(
+            "<p><a href=\"{up}changelog.html#latest\">Changes</a> <a href='{guide}'>Guide</a> \
+             <a href=\"{home}\">Home</a> <a href=\"https://e.com/x.md\">Out</a> \
+             <a href=\"#top\">Top</a> <a href=\"../up.md\">Up</a> \
+             <img src=\"{up}img/logo%20one.png\" alt=\"\"> <!-- <a href=\"changelog.md\"> --></p>"
+        )
+    };
+    let a = read(&out, "a.html");
+    assert!(
+        a.contains("<link rel=\"stylesheet\" href=\"theme.css\">"),
+        "{a}"
+    );
+    assert!(
+        a.contains("<link rel=\"icon\" href=\"icon.svg?v=2\">"),
+        "{a}"
+    );
+    assert!(a.contains(&footer("", "guide/", "./")), "{a}");
+    let b = read(&out, "guide/deep/b.html");
+    assert!(
+        b.contains("<link rel=\"stylesheet\" href=\"../../theme.css\">"),
+        "{b}"
+    );
+    assert!(
+        b.contains("<link rel=\"icon\" href=\"../../icon.svg?v=2\">"),
+        "{b}"
+    );
+    assert!(b.contains(&footer("../../", "../", "../../")), "{b}");
+}
+
 /// A date in front matter that is not a date is a warning in its file,
 /// and the feed holds no markup from it.
 #[test]
@@ -1885,4 +1976,189 @@ fn a_feed_date_cannot_write_markup() {
     );
     assert!(feed.contains("<title>]]&gt; &lt;b&gt;</title>"), "{feed}");
     assert_eq!(feed.matches("<entry>").count(), 1, "{feed}");
+}
+
+/// A page of the site's own for a missing page, `404.md` at the root,
+/// becomes `404.html` and nothing else: no sidebar, previous or next link,
+/// index, backlink, sitemap, feed or search index lists it.
+#[test]
+fn a_page_for_a_missing_page_is_only_404_html() {
+    let root = scratch("not-found-src");
+    std::fs::write(root.join("index.md"), "# Home\n\n[guide](guide.md)\n").unwrap();
+    std::fs::write(root.join("guide.md"), "# Guide\n").unwrap();
+    std::fs::write(
+        root.join("404.md"),
+        "---\ndate: 2026-01-01\n---\n# Lostpagequux\n\nGo [home](index.md) or to the [guide](guide.md).\n",
+    )
+    .unwrap();
+    let config = settings(
+        &root,
+        "[site]\nbase_url = \"https://e.com/docs/\"\nfeed = true\n",
+    );
+    let out = scratch("not-found-out");
+    let built = build_site(&BuildOptions {
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(said(&built), Vec::<String>::new());
+    let page = read(&out, "404.html");
+    assert!(page.contains(">Lostpagequux</h1>"), "{page}");
+    assert!(
+        page.contains("<base href=\"https://e.com/docs/\">"),
+        "{page}"
+    );
+    assert!(page.contains("<a href=\"index.html\">home</a>"), "{page}");
+    assert!(
+        !page.contains("rel=\"prev\"") && !page.contains("rel=\"next\""),
+        "{page}"
+    );
+    // Only the page itself names it.
+    assert_eq!(
+        holding(&out, "Lostpagequux"),
+        [out.join("404.html").into_string()]
+    );
+    assert!(!read(&out, "sitemap.xml").contains("404"));
+    let guide = read(&out, "guide.html");
+    assert!(!guide.contains("404.html"), "{guide}");
+    assert!(guide.contains("Linked from"), "{guide}");
+}
+
+/// A page of data is titled by what it says of itself, where its dialect
+/// lets it: a PGN game's `Event` (or its players), a JSON object's `title`.
+/// An Org file's `#+TITLE:` titles its page. Any other page without a
+/// title is named for its file, never by its path, so a sidebar lists a
+/// folder's pages by title alone.
+#[test]
+fn pages_of_data_and_org_are_titled_without_their_path() {
+    let root = scratch("data-titles-src");
+    for dir in ["chess", "reading", "data", "garden"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let opera = std::fs::read_to_string(repo().join("examples/chess/opera.pgn")).unwrap();
+    std::fs::write(root.join("chess/opera.pgn"), &opera).unwrap();
+    std::fs::write(
+        root.join("chess/casual.pgn"),
+        "[Event \"?\"]\n[White \"Ann\"]\n[Black \"Bo\"]\n[Result \"*\"]\n\n1. e4 *\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("reading/reading-list.csv"),
+        "title,finished\nWalden,2026-05-30\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("data/club.json"),
+        "{\"title\": \"Club  roster\", \"members\": 3}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("data/plain.json"), "[1, 2]\n").unwrap();
+    std::fs::write(
+        root.join("garden/plan.org"),
+        "#+TITLE: Garden plan\n\n* Beds\nFour of them.\n",
+    )
+    .unwrap();
+    let out = scratch("data-titles-out");
+    let built = build(&root, &out);
+    assert_eq!(said(&built), Vec::<String>::new());
+    for (page, title) in [
+        ("chess/opera.html", "A Night at the Opera"),
+        ("chess/casual.html", "Ann \u{2013} Bo"),
+        ("reading/reading-list.html", "Reading list"),
+        ("data/club.html", "Club roster"),
+        ("data/plain.html", "Plain"),
+        ("garden/plan.html", "Garden plan"),
+    ] {
+        let html = read(&out, page);
+        assert!(
+            html.contains(&format!("<title>{title}</title>")),
+            "{page}: {html}"
+        );
+        // The sidebar lists the page by its title alone.
+        let name = page.rsplit('/').next().unwrap();
+        assert!(
+            html.contains(&format!(
+                "<li><a href=\"{name}\" aria-current=\"page\">{title}</a></li>"
+            )),
+            "{page}: {html}"
+        );
+    }
+    // A page of data is headed with its title; an Org page with its own
+    // headings is not given another.
+    assert!(read(&out, "chess/opera.html").contains("<h1>A Night at the Opera</h1>"));
+    assert!(!read(&out, "garden/plan.html").contains("<h1>Garden plan</h1>"));
+    let index = read(&out, "index.html");
+    assert!(
+        index.contains("<a href=\"reading/reading-list.html\">Reading list</a>"),
+        "{index}"
+    );
+    assert!(!index.contains(">reading/reading-list.csv<"), "{index}");
+}
+
+/// A URL in raw HTML, an `href`, `src` or `poster`, is checked and points
+/// at the site's page as a Markdown link's does, also in a quote; one in a
+/// comment is left alone. Ids raw HTML gives are kept from headings, and
+/// one given twice is reported.
+#[test]
+fn raw_html_links_and_ids_are_checked_as_markdown_ones_are() {
+    let root = scratch("raw-html-src");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(
+        root.join("index.md"),
+        "# Home\n\n## Setup\n\n<a id=\"setup\"></a>\n\n<div id=\"d2\">a</div>\n<div id=\"d2\">b</div>\n\n\
+         See <a href=\"sub/page.md#intro\">the page</a> and <img src=\"missing.png\" alt=\"x\">.\n\n\
+         <p><a href='nope.md'>gone</a> <a href=\"https://e.com/a.md\">out</a> \
+         <a href=\"#setup\">here</a> <a href=\"#nothing\">no</a></p>\n\n\
+         <!-- <a href=\"commented.md\"> -->\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("sub/page.md"),
+        "# Page\n\n## Intro\n\n> <a href=\"../index.md?x=1&amp;y=2#setup\">up</a>\n",
+    )
+    .unwrap();
+    let out = scratch("raw-html-out");
+    let built = build(&root, &out);
+    let index = root.join("index.md");
+    assert_eq!(
+        said(&built),
+        [
+            format!(
+                "{index}:7:10: error[L0401]: id #d2 is given to more than one element of index.html"
+            ),
+            format!(
+                "{index}:8:10: error[L0401]: id #d2 is given to more than one element of index.html"
+            ),
+            format!("{index}:10:60: error[L0301]: broken local link to missing.png"),
+            format!("{index}:12:13: error[L0301]: broken local link to nope.md"),
+            format!(
+                "{index}:12:103: error[L0302]: link fragment #nothing matches nothing in index.md"
+            ),
+        ]
+    );
+    let home = read(&out, "index.html");
+    for written in [
+        "<h2 id=\"setup-1\">Setup</h2>",
+        "<a id=\"setup\"></a>",
+        "<a href=\"sub/page.html#intro\">the page</a>",
+        "<img src=\"missing.png\" alt=\"x\">",
+        "<a href='nope.md'>gone</a>",
+        "<a href=\"https://e.com/a.md\">out</a>",
+        "<a href=\"#setup\">here</a>",
+        "<!-- <a href=\"commented.md\"> -->",
+    ] {
+        assert!(home.contains(written), "{written} in {home}");
+    }
+    let page = read(&out, "sub/page.html");
+    assert!(
+        page.contains("<a href=\"../index.html?x=1&amp;y=2#setup\">up</a>"),
+        "{page}"
+    );
+    assert!(page.contains("Linked from"), "{page}");
+    // `lim compile` writes raw HTML as it is written.
+    let compiled =
+        liminal_cli::compile_file(&index, liminal_cli::CompileTarget::Html, None).unwrap();
+    let html = String::from_utf8(compiled.output).unwrap();
+    assert!(html.contains("<a href=\"sub/page.md#intro\">"), "{html}");
 }

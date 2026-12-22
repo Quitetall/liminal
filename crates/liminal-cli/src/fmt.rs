@@ -83,7 +83,10 @@ pub(crate) fn fmt(args: &Fmt, started: Instant) -> ExitCode {
                 if args.check {
                     listed.push(file.as_str());
                 } else if print::verbose() {
-                    note(format_args!("formatted {file}"));
+                    note(format_args!(
+                        "formatted {}",
+                        liminal_cli::report::slashed(file.as_str())
+                    ));
                 }
             }
             Outcome::Refused => refused += 1,
@@ -92,9 +95,13 @@ pub(crate) fn fmt(args: &Fmt, started: Instant) -> ExitCode {
     }
     let printed = print::result(|out| {
         use std::io::Write as _;
-        listed
-            .iter()
-            .try_for_each(|file| writeln!(out, "{}", liminal_cli::report::shown(file, false)))
+        listed.iter().try_for_each(|file| {
+            writeln!(
+                out,
+                "{}",
+                liminal_cli::report::shown(&liminal_cli::report::slashed(file), false)
+            )
+        })
     });
     let mut parts = Vec::new();
     if args.check {
@@ -138,6 +145,7 @@ fn format_file(
     file: &Utf8Path,
     check: bool,
 ) -> Outcome {
+    let _reading = liminal_workspace::reading::reading(file.as_str());
     let source = match std::fs::read(file) {
         Ok(bytes) => bytes,
         Err(error) => {

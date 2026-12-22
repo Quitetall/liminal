@@ -47,6 +47,8 @@ pub struct Config {
     pub scripts: ScriptsConfig,
     /// `[nav]`: the order navigation lists pages in.
     pub nav: NavConfig,
+    /// `[links]`: which links are not checked.
+    pub links: LinksConfig,
     /// `[classes]`: what each class an author gives nodes declares of
     /// their attributes, by class name.
     pub classes: BTreeMap<String, ClassDecl>,
@@ -171,6 +173,15 @@ pub const MAX_RUN_OUTPUT: u64 = 1 << 20;
 pub struct NavConfig {
     /// Paths of pages, from the root, in the order navigation lists them.
     pub order: Vec<String>,
+}
+
+/// `[links]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinksConfig {
+    /// Patterns of link paths, as written, that are not checked: links
+    /// into a deployed site or another one, such as `"*.html"` or
+    /// `"/docs/**"` (see [`crate::glob`]). A leading `/` is optional.
+    pub ignore: Vec<String>,
 }
 
 /// `[classes.NAME]`: what the nodes an author gives the class `NAME`
@@ -369,6 +380,7 @@ const SECTIONS: &[(&str, &[Key])] = &[
         "nav",
         &[("order", Kind::List, "order = [\"index.md\", \"guide.md\"]")],
     ),
+    ("links", &[("ignore", Kind::List, "ignore = [\"*.html\"]")]),
     ("classes", &[]),
     (
         "run",
@@ -620,6 +632,7 @@ impl Reader<'_> {
             ("style", "default", Read::Flag(flag)) => config.style.default = Some(flag),
             ("scripts", "enabled", Read::Flag(flag)) => config.scripts.enabled = Some(flag),
             ("nav", "order", Read::List(list)) => config.nav.order = list,
+            ("links", "ignore", Read::List(list)) => config.links.ignore = list,
             ("run", key, value) => self.keep_run(key, at, value),
             _ => {}
         }

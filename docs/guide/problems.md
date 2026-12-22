@@ -250,10 +250,11 @@ for example, has everything after the first value ignored.
 
 ```text
 lines.json:2:1: error[L0120]: text after the top-level value is ignored
+  help: fix the JSON at this place; a file that is not plain JSON, such as JSON with comments, can be left out with --exclude or [build] exclude
 ```
 
 To fix it, correct the JSON. To read JSON Lines, split the file into one
-file a value.
+file a value. A file that is not meant to be plain JSON can be left out.
 
 ### L0121: a problem in CSV (error)
 
@@ -262,9 +263,12 @@ header.
 
 ```text
 ragged.csv:2:1: error[L0121]: this row has 3 cells and the header has 2; the extra cell is keyed "column 3"
+  help: give each row as many cells as the header has, and close each quoted field; a file that is not plain CSV, such as one with comment lines, can be left out with --exclude or [build] exclude
 ```
 
-To fix it, give every row as many cells as the header has.
+To fix it, give every row as many cells as the header has. A file that is
+not plain CSV, such as one that starts with `#` comment lines, can be left
+out.
 
 ### L0130: Org read in another way (warning)
 
@@ -336,7 +340,9 @@ To fix it, give each node an id of its own.
 
 ### L0301: a broken local link (error)
 
-A link names a file that is not in the directory being built.
+A link names a file that is not in the directory being built. A URL in raw
+HTML, such as `<img src="gone.png">`, is checked too, and reported at its
+value.
 
 ```text
 docs/a.md:3:1: error[L0301]: broken local link to gone.md
@@ -357,7 +363,18 @@ docs/a.md:3:14: error[L0302]: link fragment #nope matches nothing in b.md
 ```
 
 To fix it, link to an id the page has. A heading's id is made as GitHub
-makes it: lower case, with spaces as `-`.
+makes it: lower case, with spaces as `-`, and without most punctuation,
+`.` included. When the page has an id that differs only in case or in
+`.`s, the help names it:
+
+```text
+docs/a.md:3:14: error[L0302]: link fragment #Version-0.1 matches nothing in b.md
+  help: did you mean #version-01? A fragment must match an id exactly, case and all
+```
+
+When the page writes `{#id}` after a heading but is read as GFM, which
+does not read it, the help says to read Markdown as the superset
+(`markdown = "gfmx"` under `[build]`).
 
 ### L0303: a link out of the directory being built (error)
 
@@ -390,7 +407,7 @@ To fix it, link to the file itself, or to a heading's id with `#id`.
 
 Two elements of one page have the same `id`, so a link to it finds only the
 first. Ids made for headings are kept apart (`b`, `b-1`); this is about ids
-an author gives.
+an author gives, with `{#id}` or in raw HTML (`<div id="d">`).
 
 ```text
 docs/a.md:5:1: error[L0401]: id #d is given to more than one element of a.html
@@ -400,16 +417,20 @@ docs/a.md:7:1: error[L0401]: id #d is given to more than one element of a.html
 ```
 
 To fix it, give each element an id of its own. `lim compile` reports the
-same for one file.
+same for one file, for ids given with `{#id}`.
 
 ### L0402: two files would write one page (error)
 
-Two sources would write the same file of the site. The build stops before
-writing anything, and lists every such pair. For example, `r.json` beside
-`r.md` is written to `r.json.html`, which `r.json.md` writes too.
+Two sources would write the same file of the site. Every such file is
+listed, and each is written from one of its sources, which the problem
+names; the others are left out of the site. The rest of the site is built,
+as it is with a broken link, and `--strict` makes the build fail. For
+example, `r.json` beside `r.md` is written to `r.json.html`, which
+`r.json.md` writes too. Pages come before copied files, so a page `a.md`
+beside a file `a.html` writes `a.html`, and the file is not copied.
 
 ```text
-error[L0402]: r.json and r.json.md would both be written to r.json.html
+error[L0402]: r.json and r.json.md would both be written to r.json.html; the build writes the one from r.json
   help: rename one of the files, move it to another directory, or leave it out with --exclude, so that each writes a page of its own
 ```
 
@@ -485,7 +506,9 @@ inside it, which the build skips.
 
 TeX in `$…$`, `$$…$$` or a `math` code block that does not parse, or that
 defines a macro, is too long or nests too deeply, is shown on the page as
-it is written, in a `code` element, instead of as math.
+it is written, in a `code` element, instead of as math. `lim build` and
+`lim check` report it, and so does `lim compile`, though it writes all TeX
+as it is written.
 
 ```text
 notes/a.md:4:1: warning[L0408]: TeX not rendered as math: parsing error: unbalanced group found, expected it to be closed with `}`

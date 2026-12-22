@@ -29,7 +29,8 @@
 //!    that leaves the directory and comes back in through its name finds
 //!    its page; one that stays outside is a diagnostic of its own. A
 //!    `?query` is not part of the path, and a `:LINE` or `:LINE:COL` after
-//!    the name of a file names the file.
+//!    the name of a file names the file. A URL in raw HTML (an `href`,
+//!    `src` or `poster`; see [`liminal_dialect::raw_html`]) is a link too.
 //! 5. Each page is rendered with its links to sources pointing at the
 //!    target pages' `.html` (percent-encoded), and links from the root
 //!    (`/img/a.png`) made relative, with backlinks and the shared nodes it
@@ -37,10 +38,13 @@
 //!    has them all). Headings get ids as GitHub gives them (see
 //!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. An
 //!    id an author wrote (`{#id}` in the Markdown superset) is written as
-//!    it is and no slug takes it; one given to more than one element of a
-//!    page, or that a footnote also has, is a diagnostic at each element
-//!    that has it. A page's title is the `title` of its front matter, or
-//!    else the text of its first heading, or else its path. A page whose
+//!    it is and no slug takes it, nor one raw HTML gives; one given to
+//!    more than one element of a page, or that a footnote also has, is a
+//!    diagnostic at each element that has it. A page's title is the
+//!    `title` of its front matter or an Org `#+TITLE:`, or else the text of
+//!    its first heading, or else what a page of data says (a chess game's
+//!    `Event`, a JSON object's `title`), or else its file's name as words
+//!    (see `render::name_title`). A page whose
 //!    front matter says `draft: true` is left out, unless `[build] drafts`
 //!    is on, and a link to it is a warning. With [`BuildOptions::graph`],
 //!    `graph.json` holds the merged graph as compact debug JSON; no page
@@ -49,13 +53,16 @@
 //!    description, Open Graph tags and the stylesheets, a bar of
 //!    breadcrumbs, a sidebar of the pages and subdirectories of the page's
 //!    own directory in navigation order, a table of contents for a long
-//!    page, and links to the previous and next pages. Where the site has
+//!    page, and links to the previous and next pages; the `[site] head`
+//!    and `footer` partials, their links written from the root made
+//!    relative to the page. Where the site has
 //!    no index page, or a directory has no index or README page, the site
 //!    writes one, unless `[site] index = "off"`. The site also writes the
 //!    built-in stylesheet and script under `_liminal/`, named for their
 //!    bytes, `404.html`, `search-index.json` (with scripts on), and, with
 //!    a base URL, `sitemap.xml`, `robots.txt` and the feed (see
-//!    [`files`]).
+//!    [`files`]). A `404.md` of the site's own is written to `404.html`
+//!    only: no sidebar, pager, sitemap, feed or search index lists it.
 //!
 //! A [`SiteBuilder`] keeps the site to build it again: after files change,
 //! it reads only those, renders again only the pages they affect, and
@@ -73,6 +80,7 @@ mod merged;
 mod outputs;
 mod render;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -264,9 +272,8 @@ fn summary(problems: usize, in_no_file: usize, files: usize, read: usize) -> Opt
 ///
 /// # Errors
 ///
-/// Fails if the root cannot be read, a page cannot be read, two sources
-/// would be written to the same file, the receipts file cannot be read, or
-/// the output directory is not empty and was not written by `lim build`,
+/// Fails if the root cannot be read, a page cannot be read, the receipts
+/// file cannot be read, or the output directory is not empty and was not written by `lim build`,
 /// or holds the root; or if the output directory is the settings' `[build]
 /// out` and leads out of the root (see
 /// [`check_out`](crate::config::check_out)).
@@ -277,10 +284,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 }
 
 /// Read, resolve and render the site described by `options` as
-/// [`build_site`] does, and report its problems, but write nothing. Two
-/// sources that would write the same file are a problem here, not a
-/// failure. An empty [`BuildOptions::out`] names no output directory to
-/// leave out of the reading.
+/// [`build_site`] does, and report its problems, but write nothing. An
+/// empty [`BuildOptions::out`] names no output directory to leave out of
+/// the reading.
 ///
 /// # Errors
 ///
@@ -296,14 +302,25 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
         layout: Layout::default(),
         problems: BTreeMap::new(),
         search: BTreeMap::new(),
+        collided: false,
     };
     let (mut built, outputs) = builder.make(None)?;
-    let collisions = outputs.collisions();
-    built.problems_in_no_file += collisions.len();
-    built.diagnostics.extend(collisions);
+    let _ = collided(&mut built, &outputs);
     in_file_order(&mut built.diagnostics);
     built.site = Some(Arc::new(builder.loaded));
     Ok(built)
+}
+
+/// Report each file of the site that two or more sources would write
+/// (L0402) with the other problems of `built`. One such file does not stop
+/// the build: it is written from one of them, which the problem names, as
+/// a broken link does not stop it either. Whether there was one.
+fn collided(built: &mut Built, outputs: &Outputs) -> bool {
+    let collisions = outputs.collisions();
+    built.problems_in_no_file += collisions.len();
+    let any = !collisions.is_empty();
+    built.diagnostics.extend(collisions);
+    any
 }
 
 /// Read the directory `options` describe as [`check_site`] does, but
@@ -367,6 +384,12 @@ pub struct SiteBuilder {
     /// Each page's entry in the search index, at the last build, with the
     /// body, page and title it was made from.
     search: BTreeMap<String, SearchEntry>,
+    /// Whether two sources wrote one file at the last build (L0402). The
+    /// next build is then made in full: the file holds what one source
+    /// wrote, and an edit may leave another as its only source, unchanged
+    /// and so not written again (a page made a draft beside a copied file
+    /// of its name, which must then replace it).
+    collided: bool,
 }
 
 /// A page's entry in the search index, and what it was made from.
@@ -419,9 +442,10 @@ impl SiteBuilder {
             layout: Layout::default(),
             problems: BTreeMap::new(),
             search: BTreeMap::new(),
+            collided: false,
         };
         let (mut built, outputs) = builder.make(None)?;
-        outputs.check()?;
+        builder.collided = collided(&mut built, &outputs);
         in_file_order(&mut built.diagnostics);
         prepare_out(&options.out)?;
         built.files_written = builder.write(&outputs)?;
@@ -458,7 +482,7 @@ impl SiteBuilder {
         check_output(&self.options)?;
         let fresh = !outputs::intact(&self.options.out, &self.written);
         let what = self.loaded.refresh(changed)?;
-        let affected = if fresh || changed.contains(FILE) {
+        let affected = if fresh || changed.contains(FILE) || self.collided {
             None
         } else {
             self.affected(&what)
@@ -477,7 +501,7 @@ impl SiteBuilder {
             self.problems.clear();
         }
         let (mut built, outputs) = self.make(affected.as_ref())?;
-        outputs.check()?;
+        self.collided = collided(&mut built, &outputs);
         in_file_order(&mut built.diagnostics);
         if fresh {
             prepare_out(&self.options.out)?;
@@ -607,6 +631,7 @@ impl SiteBuilder {
             let mut html = String::new();
             match content {
                 Content::Page(name) => {
+                    let _reading = liminal_workspace::reading::reading(name);
                     let info = &pages[name];
                     let file = workspace.file(name).expect("a page of the workspace");
                     let body = render::body(workspace, name, &info.page, pages);
@@ -737,10 +762,15 @@ impl SiteBuilder {
                 }
             }
         }
+        let partial = |text: String| partial_links(workspace, text);
         let parts = SiteParts {
             styles,
-            head: self.partial("head", site.head.as_deref(), diagnostics),
-            footer: self.partial("footer", site.footer.as_deref(), diagnostics),
+            head: self
+                .partial("head", site.head.as_deref(), diagnostics)
+                .map(partial),
+            footer: self
+                .partial("footer", site.footer.as_deref(), diagnostics)
+                .map(partial),
             favicon: self.favicon(&assets, diagnostics),
             generated,
             not_found: !written.contains(NOT_FOUND) && !assets.contains(NOT_FOUND),
@@ -973,6 +1003,7 @@ impl SiteBuilder {
         if let Some(base) = base_url(options) {
             let paths = pages
                 .values()
+                .filter(|info| info.listed())
                 .map(|info| info.page.as_str())
                 .chain(site.generated.values().map(String::as_str));
             outputs.add(
@@ -1066,8 +1097,8 @@ fn search_index(
     kept: &mut BTreeMap<String, SearchEntry>,
     pages: &BTreeMap<String, PageInfo>,
 ) -> Vec<u8> {
-    kept.retain(|name, _| pages.contains_key(name));
-    for (name, info) in pages {
+    kept.retain(|name, _| pages.get(name).is_some_and(PageInfo::listed));
+    for (name, info) in pages.iter().filter(|(_, info)| info.listed()) {
         let Some(body) = workspace.file(name).and_then(|file| file.body.as_ref()) else {
             kept.remove(name);
             continue;
@@ -1077,7 +1108,7 @@ fn search_index(
         });
         if !fresh {
             let url = liminal_dialect::html::encode_path(&info.page);
-            let entry = files::search_entry(&info.title, &url, &body.html);
+            let entry = files::search_entry(&info.title, &url, &without_queries(body));
             kept.insert(
                 name.clone(),
                 SearchEntry {
@@ -1090,6 +1121,81 @@ fn search_index(
         }
     }
     files::search_index(kept.values().map(|entry| entry.entry.as_str()))
+}
+
+/// The partial whose text is `text`, with each URL in its tags that names
+/// a path in the site, written from its root (`notes/a.md`, `/theme.css`,
+/// `../x.png` is not one), noted to be written relative to each page. A
+/// path to a source with a page names the page. A URL with a scheme or
+/// that starts with `//`, `#` or `?` is kept as written.
+fn partial_links(workspace: &Workspace, text: String) -> frame::Partial {
+    let mut links = Vec::new();
+    for attribute in liminal_dialect::raw_html::attributes(&text) {
+        if !attribute.is_link() {
+            continue;
+        }
+        let written = &text[attribute.value.clone()];
+        let path_length = written.find(['?', '#']).unwrap_or(written.len());
+        let path = liminal_dialect::raw_html::value(&written[..path_length]);
+        if path.is_empty() || path.starts_with("//") || links::has_scheme(&path) {
+            continue;
+        }
+        let Some(decoded) = liminal_workspace::percent_decode(&path) else {
+            continue;
+        };
+        let Some(mut to) = from_root(&decoded) else {
+            continue;
+        };
+        if let Some(page) = workspace.page_of(&to) {
+            page.clone_into(&mut to);
+        }
+        let start = attribute.value.start;
+        links.push((start..start + path_length, to));
+    }
+    frame::Partial { text, links }
+}
+
+/// `path`, written from the root of the site, as a site path: without a
+/// leading `/`, `.` or `..` (`None` if one climbs out of the root). A
+/// directory keeps its trailing `/`.
+fn from_root(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let last = segments.len() - 1;
+    for (at, segment) in segments.into_iter().enumerate() {
+        match segment {
+            "." => {}
+            "" if at < last => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(segment),
+        }
+    }
+    let mut site = parts.join("/");
+    let directory =
+        path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..") || path == ".";
+    if directory && !site.is_empty() && !site.ends_with('/') {
+        site.push('/');
+    }
+    Some(site)
+}
+
+/// A page's body without its `lim-query` blocks, for the search index: a
+/// block's query is not what the page shows, and the items it finds are
+/// found on their own pages.
+fn without_queries(body: &Body) -> Cow<'_, str> {
+    if body.queries.is_empty() {
+        return Cow::Borrowed(&body.html);
+    }
+    let mut html = String::with_capacity(body.html.len());
+    let mut at = 0;
+    for (range, _) in &body.queries {
+        html.push_str(body.html.get(at..range.start).unwrap_or_default());
+        at = range.end.max(at);
+    }
+    html.push_str(body.html.get(at..).unwrap_or_default());
+    Cow::Owned(html)
 }
 
 /// Check that the site may be written to the output directory: one the

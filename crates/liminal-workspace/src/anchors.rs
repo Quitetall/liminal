@@ -16,7 +16,7 @@ use std::ops::Range;
 use liminal_cir::view::NodeRef;
 use liminal_dialect::html::{Links, Page, encode_uri};
 use liminal_dialect::schema::Role;
-use liminal_dialect::{HirValue, Registry, author};
+use liminal_dialect::{HirValue, Registry, author, raw_html};
 use liminal_hir::reserved;
 use liminal_prose::kinds::{
     ALERT, CODE, CODE_BLOCK, DIV, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FRONT_MATTER, HEADING,
@@ -36,8 +36,10 @@ const AUTHOR_KINDS: [&str; 9] = [
 /// What a walk of a document found.
 #[derive(Debug, Default)]
 pub(crate) struct Walked {
-    /// Each link node: its range, destination and whether it is an image.
-    pub(crate) links: Vec<(Range<usize>, String, bool)>,
+    /// Each link: its range, destination, whether it is an image, and
+    /// whether it is a URL in raw HTML (see [`raw_html`]) rather than a
+    /// link node.
+    pub(crate) links: Vec<(Range<usize>, String, bool, bool)>,
     pub(crate) headings: Vec<Heading>,
     pub(crate) anchors: Vec<Anchor>,
     pub(crate) footnotes: Vec<FootnoteDefinition>,
@@ -188,7 +190,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
         {
             found
                 .links
-                .push((range.clone(), destination.to_owned(), node.is(IMAGE)));
+                .push((range.clone(), destination.to_owned(), node.is(IMAGE), false));
         }
         let mut in_footnote = in_footnote;
         if content {
@@ -213,7 +215,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                     if node.is(HTML_BLOCK) {
                         found.opaque.push(range.clone());
                     }
-                    raw_html_anchors(text, node, &range, &mut found.anchors);
+                    in_raw_html(text, node, &range, &mut found);
                 }
                 FRONT_MATTER => found.opaque.push(range.clone()),
                 PARAGRAPH if first_paragraph.is_none() && !in_footnote => {
@@ -352,8 +354,28 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
         .anchors
         .sort_by_key(|anchor| (anchor.range.start, anchor.range.end));
     found.duplicate_ids = duplicate_places(document, &duplicates);
+    // And each element of raw HTML whose id is another's.
+    let html = found
+        .anchors
+        .iter()
+        .filter(|anchor| anchor.kind == AnchorKind::Html && duplicates.contains(&anchor.id))
+        .map(|anchor| {
+            let at = anchor
+                .id_range
+                .clone()
+                .unwrap_or_else(|| anchor.range.clone());
+            (at, anchor.id.clone())
+        });
+    found.duplicate_ids.extend(html.collect::<Vec<_>>());
+    found
+        .duplicate_ids
+        .sort_by(|(a, x), (b, y)| (a.start, a.end, x).cmp(&(b.start, b.end, y)));
+    found.duplicate_ids.dedup();
 
-    found.title = liminal_prose::front_matter_title(document).or_else(|| first_heading(document));
+    found.title = liminal_prose::front_matter_title(document)
+        .or_else(|| keyword_title(document))
+        .or_else(|| first_heading(document))
+        .or_else(|| data_title(document));
     let front = |key: &str| liminal_prose::front_matter_string(document, key);
     found.front = crate::analysis::FrontMatter {
         description: front("description"),
@@ -424,15 +446,15 @@ fn footnote_anchors(
     }
 }
 
-/// The ids of the raw HTML of `node`, as the page writes it (GFM's tag
-/// filter applied), each at the place its value is spelled when it can be
-/// found.
-fn raw_html_anchors(
-    text: &str,
-    node: NodeRef<'_>,
-    range: &Range<usize>,
-    anchors: &mut Vec<Anchor>,
-) {
+/// The ids and links of the raw HTML of `node`, as the page writes it
+/// (GFM's tag filter applied; see [`liminal_dialect::raw_html`]).
+///
+/// An id is at the place its value is spelled when it can be found. A link
+/// is at the place of its value counted from the start of the node, as the
+/// renderer notes it (see `Page::note_href`): where the HTML is written as
+/// it is in the source, as it is outside lists and quotes, that is where
+/// it is spelled.
+fn in_raw_html(text: &str, node: NodeRef<'_>, range: &Range<usize>, found: &mut Walked) {
     let literal = node.own_literal().unwrap_or("");
     let written = if node.bool_attr("tagfilter") == Some(true) {
         if node.is(HTML_BLOCK) {
@@ -446,11 +468,33 @@ fn raw_html_anchors(
     let source = text.get(range.clone()).unwrap_or("");
     let same = source == written.as_ref();
     let mut from = 0;
-    for (id, spelled) in html_ids(&written) {
+    // The last id given, and the element it was given to: an `a` may give
+    // its id as both `id` and `name`.
+    let mut last: Option<(usize, String)> = None;
+    for attribute in raw_html::attributes(&written) {
+        let spelled = attribute.value.clone();
+        if attribute.is_link() {
+            found.links.push((
+                range.start + spelled.start..range.start + spelled.end,
+                raw_html::value(&written[spelled]).into_owned(),
+                attribute.is_embedded(),
+                true,
+            ));
+            continue;
+        }
+        if !attribute.is_id() {
+            continue;
+        }
+        let id = raw_html::value(&written[spelled.clone()]).into_owned();
+        let element = Some((attribute.tag_start, id.clone()));
+        if id.is_empty() || last == element {
+            continue;
+        }
+        last = element;
         let id_range = if same {
             Some(range.start + spelled.start..range.start + spelled.end)
         } else {
-            let value = &written[spelled];
+            let value = &written[spelled.clone()];
             source
                 .get(from..)
                 .and_then(|rest| rest.find(value))
@@ -459,7 +503,7 @@ fn raw_html_anchors(
                     range.start + from - value.len()..range.start + from
                 })
         };
-        anchors.push(Anchor {
+        found.anchors.push(Anchor {
             id,
             kind: AnchorKind::Html,
             range: range.clone(),
@@ -467,80 +511,6 @@ fn raw_html_anchors(
             heading: None,
         });
     }
-}
-
-/// `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#x27;` or `&#39;` decoded.
-fn unescape_attribute(value: &str) -> String {
-    value
-        .replace("&quot;", "\"")
-        .replace("&#x27;", "'")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-}
-
-/// The values of every `id` and `name` attribute of the tags of `html`,
-/// each with the range of its value as written. Tags are read as the site
-/// builder read them from rendered pages: from each `<` and a letter.
-pub(crate) fn html_ids(html: &str) -> Vec<(String, Range<usize>)> {
-    let b = html.as_bytes();
-    let skip_space = |mut i: usize| {
-        while i < b.len() && b[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        i
-    };
-    let mut ids = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'<' || !b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
-            i += 1;
-            continue;
-        }
-        i += 1;
-        while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'>' | b'/') {
-            i += 1;
-        }
-        loop {
-            while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'/') {
-                i += 1;
-            }
-            if i >= b.len() || b[i] == b'>' {
-                break;
-            }
-            let start = i;
-            while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/')
-            {
-                i += 1;
-            }
-            let name = &html[start..i];
-            let mut j = skip_space(i);
-            if j >= b.len() || b[j] != b'=' {
-                i = j;
-                continue;
-            }
-            j = skip_space(j + 1);
-            let value = if j < b.len() && matches!(b[j], b'"' | b'\'') {
-                let quote = char::from(b[j]);
-                let from = j + 1;
-                let end = html[from..].find(quote).map_or(b.len(), |n| from + n);
-                i = (end + 1).min(b.len());
-                from..end
-            } else {
-                let from = j;
-                while j < b.len() && !b[j].is_ascii_whitespace() && b[j] != b'>' {
-                    j += 1;
-                }
-                i = j;
-                from..j
-            };
-            if name.eq_ignore_ascii_case("id") || name.eq_ignore_ascii_case("name") {
-                ids.push((unescape_attribute(&html[value.clone()]), value));
-            }
-        }
-    }
-    ids
 }
 
 /// Where `id` is written in an attribute block (`{#id}`, `{id=id}`,
@@ -642,6 +612,75 @@ fn duplicate_places(
     found
 }
 
+/// `text` on one line: each run of white space one space, none at either
+/// end. `None` if nothing is left.
+fn one_line(text: &str) -> Option<String> {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then_some(line)
+}
+
+/// The title an Org document's `#+TITLE:` lines give it: their values, one
+/// after another, as Org joins them.
+fn keyword_title(document: NodeRef<'_>) -> Option<String> {
+    let values: Vec<&str> = document
+        .children()
+        .filter(|node| !node.is_shared() && node.is(liminal_org::KEYWORD))
+        .filter(|node| node.str_attr("key") == Some("TITLE"))
+        .filter_map(|node| node.str_attr("value"))
+        .collect();
+    one_line(&values.join(" "))
+}
+
+/// The title a document of data gives itself: the `Event` tag its PGN
+/// games share (`?`, unknown, is none), or else, for one game, its players,
+/// `White – Black`; or the string a JSON object's `title` member holds.
+fn data_title(document: NodeRef<'_>) -> Option<String> {
+    let top: Vec<NodeRef<'_>> = document
+        .children()
+        .filter(|node| !node.is_shared())
+        .collect();
+    let games: Vec<NodeRef<'_>> = top
+        .iter()
+        .copied()
+        .filter(|node| node.is("chess.game"))
+        .collect();
+    if !games.is_empty() {
+        let tag = |game: NodeRef<'_>, name: &str| {
+            game.children()
+                .find(|tag| tag.is("chess.tag") && tag.str_attr("name") == Some(name))
+                .and_then(|tag| tag.str_attr("value"))
+                .filter(|value| value.trim() != "?")
+                .and_then(one_line)
+        };
+        let events: Vec<Option<String>> = games.iter().map(|game| tag(*game, "Event")).collect();
+        if let Some(Some(event)) = events.first()
+            && events.iter().all(|other| other.as_ref() == Some(event))
+        {
+            return Some(event.clone());
+        }
+        if let [game] = games.as_slice()
+            && let (Some(white), Some(black)) = (tag(*game, "White"), tag(*game, "Black"))
+        {
+            return Some(format!("{white} \u{2013} {black}"));
+        }
+        return None;
+    }
+    let [object] = top.as_slice() else {
+        return None;
+    };
+    if !object.is(liminal_data::kinds::OBJECT) {
+        return None;
+    }
+    let member = object.children().find(|member| {
+        member.is(liminal_data::kinds::MEMBER) && member.str_attr("key") == Some("title")
+    })?;
+    let value = member.children().find(|value| !value.is_shared())?;
+    if !value.is(liminal_data::kinds::STRING) {
+        return None;
+    }
+    one_line(value.own_literal()?)
+}
+
 /// The text of the first heading of a document, in reading order, as the
 /// site titles a page.
 fn first_heading(document: NodeRef<'_>) -> Option<String> {
@@ -664,26 +703,6 @@ fn first_heading(document: NodeRef<'_>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ids_are_read_from_tags_only() {
-        let html = "<h2 id=\"a&amp;b\">x</h2><a name='n' href=\"#q\">id=\"no\"</a>\
-                    <p>id=&quot;no&quot;</p><span\nID=bare>";
-        let ids: Vec<(String, &str)> = html_ids(html)
-            .into_iter()
-            .map(|(id, range)| (id, &html[range]))
-            .collect();
-        assert_eq!(
-            ids,
-            [
-                ("a&b".to_owned(), "a&amp;b"),
-                ("n".to_owned(), "n"),
-                ("bare".to_owned(), "bare")
-            ]
-        );
-        assert_eq!(html_ids("<p id=\"open")[0].0, "open");
-        assert_eq!(html_ids("<"), Vec::new());
-    }
 
     #[test]
     fn written_ids_are_found_in_attribute_blocks() {

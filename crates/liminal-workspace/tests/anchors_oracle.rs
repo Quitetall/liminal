@@ -27,10 +27,11 @@ fn unescape_attribute(value: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// The oracle: the values of every `id` and `name` attribute of the tags
-/// of `html`, as `lim build` read them from rendered pages to check
-/// fragments (`liminal-cli`'s `site::anchors::html_ids`, kept here as it
-/// was).
+/// The oracle: the values of every `id` attribute, and of the `name` of
+/// every `a`, of the tags of `html`, as `lim build` read them from rendered
+/// pages to check fragments (`liminal-cli`'s `site::anchors::html_ids`,
+/// kept here as it was but for two changes that follow what a browser
+/// finds: a tag in a comment gives no id, and a `name` only an `a`'s).
 fn html_ids(html: &str) -> BTreeSet<String> {
     let b = html.as_bytes();
     let skip_space = |mut i: usize| {
@@ -42,14 +43,22 @@ fn html_ids(html: &str) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
     let mut i = 0;
     while i < b.len() {
+        if b[i..].starts_with(b"<!--") {
+            i = html[i + 4..]
+                .find("-->")
+                .map_or(b.len(), |end| i + 4 + end + 3);
+            continue;
+        }
         if b[i] != b'<' || !b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
             i += 1;
             continue;
         }
         i += 1;
+        let tag_start = i;
         while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'>' | b'/') {
             i += 1;
         }
+        let tag = &html[tag_start..i];
         loop {
             while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'/') {
                 i += 1;
@@ -83,7 +92,9 @@ fn html_ids(html: &str) -> BTreeSet<String> {
                 i = j;
                 &html[from..j]
             };
-            if name.eq_ignore_ascii_case("id") || name.eq_ignore_ascii_case("name") {
+            if name.eq_ignore_ascii_case("id")
+                || (name.eq_ignore_ascii_case("name") && tag.eq_ignore_ascii_case("a"))
+            {
                 ids.insert(unescape_attribute(value));
             }
         }
@@ -230,7 +241,8 @@ fn anchors_are_the_ids_of_the_rendered_html_of_tricky_pages() {
         "Text[^caf\u{e9} \"x\"] and[^it's].\n\n[^caf\u{e9} \"x\"]: A.\n[^it's]: B.\n",
         // Raw HTML ids and names, in blocks and inline, in a quote, in a
         // comment, and filtered by GFM's tag filter.
-        "<div id=\"a\">\n\nx <span name=\"b\">y</span>\n\n</div>\n\n> <p id=\"q\"\n> class=\"c\">\n\n\
+        "<div id=\"a\">\n\nx <span name=\"b\">y</span> <a name=\"an\" id=\"an\">z</a>\n\n</div>\n\n\
+         > <p id=\"q\"\n> class=\"c\">\n\n\
          <!-- <span id=\"c\"> -->\n\n<iframe id=\"filtered\"></iframe>\n\n<textarea id='t'>\n",
         // A heading slug that a footnote id would take.
         "# fn-1\n\nText[^1]\n\n[^1]: Note.\n",
