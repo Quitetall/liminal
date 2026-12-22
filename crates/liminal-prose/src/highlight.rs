@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use liminal_dialect::html::escape_html;
 use syntect::highlighting::{Color, FontStyle, Theme, ThemeSet};
@@ -151,10 +151,67 @@ pub(crate) fn highlight(language: &str, code: &str, out: &mut String) -> bool {
     if code.len() > MAX_CODE || code.split('\n').any(|line| line.len() > MAX_LINE) {
         return false;
     }
+    let memo = MEMO.get_or_init(Mutex::default);
+    let known = memo
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .by_language
+        .get(language)
+        .and_then(|codes| codes.get(code))
+        .cloned();
+    let html = known.unwrap_or_else(|| {
+        let html = highlight_new(language, code);
+        memo.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(language, code, html.as_deref());
+        html
+    });
+    html.is_some_and(|html| {
+        out.push_str(&html);
+        true
+    })
+}
+
+/// Code highlighted before, by language and code, so that a page read
+/// again after an edit does not highlight its code blocks again, nor a
+/// site the same code twice. Highlighting a short block costs a fraction
+/// of a millisecond, many times what the rest of rendering it costs.
+static MEMO: OnceLock<Mutex<Memo>> = OnceLock::new();
+
+/// How many bytes of code and highlighted HTML [`MEMO`] holds before it is
+/// emptied.
+const MEMO_BYTES: usize = 8 << 20;
+
+/// Highlighted code by language, then code: `None` if it could not be.
+#[derive(Default)]
+struct Memo {
+    by_language: HashMap<String, HashMap<String, Option<String>>>,
+    bytes: usize,
+}
+
+impl Memo {
+    fn insert(&mut self, language: &str, code: &str, html: Option<&str>) {
+        let bytes = language.len() + code.len() + html.map_or(0, str::len);
+        if self.bytes + bytes > MEMO_BYTES {
+            self.by_language.clear();
+            self.bytes = 0;
+        }
+        if bytes > MEMO_BYTES {
+            return;
+        }
+        self.bytes += bytes;
+        self.by_language
+            .entry(language.to_owned())
+            .or_default()
+            .insert(code.to_owned(), html.map(str::to_owned));
+    }
+}
+
+/// `code` highlighted as `language`, escaped, or `None` if no syntax
+/// claims the language or a line cannot be read.
+fn highlight_new(language: &str, code: &str) -> Option<String> {
     let highlighter = highlighter();
-    let Some(syntax) = highlighter.syntaxes.find_syntax_by_token(language) else {
-        return false;
-    };
+    let syntax = highlighter.syntaxes.find_syntax_by_token(language)?;
     let mut state = ParseState::new(syntax);
     let mut stack = ScopeStack::new();
     let mut classes: HashMap<Scope, Option<String>> = HashMap::new();
@@ -162,14 +219,10 @@ pub(crate) fn highlight(language: &str, code: &str, out: &mut String) -> bool {
     let mut open: Vec<bool> = Vec::new();
     let mut html = String::with_capacity(code.len() * 2);
     for line in LinesWithEndings::from(code) {
-        let Ok(ops) = state.parse_line(line, &highlighter.syntaxes) else {
-            return false;
-        };
+        let ops = state.parse_line(line, &highlighter.syntaxes).ok()?;
         let mut at = 0;
         for (index, op) in ops {
-            let Some(text) = line.get(at..index) else {
-                return false;
-            };
+            let text = line.get(at..index)?;
             escape_html(text, &mut html);
             at = index;
             let applied = stack.apply_with_hook(&op, |op, _| match op {
@@ -190,17 +243,14 @@ pub(crate) fn highlight(language: &str, code: &str, out: &mut String) -> bool {
                     }
                 }
             });
-            if applied.is_err() {
-                return false;
-            }
+            applied.ok()?;
         }
         escape_html(line.get(at..).unwrap_or(""), &mut html);
     }
     for _ in open.into_iter().filter(|open| *open) {
         html.push_str("</span>");
     }
-    out.push_str(&html);
-    true
+    Some(html)
 }
 
 /// The stylesheet for highlighted code: the light theme's rules under
