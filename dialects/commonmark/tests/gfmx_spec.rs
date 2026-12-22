@@ -58,13 +58,13 @@ fn registry() -> Registry {
 /// not shared.
 fn has_author_attributes(view: &GraphView<'_>) -> Option<String> {
     view.nodes().find_map(|node| {
-        let names: Vec<&String> = node
+        let names: Vec<&str> = node
             .attributes()
-            .keys()
+            .map(|(name, _)| name)
             .filter(|name| {
-                name.as_str() == liminal_dialect::author::CLASS
+                *name == liminal_dialect::author::CLASS
                     || name.starts_with(liminal_dialect::author::PREFIX)
-                    || (name.as_str() == liminal_dialect::author::ID && !node.is_shared())
+                    || (*name == liminal_dialect::author::ID && !node.is_shared())
             })
             .collect();
         (!names.is_empty()).then(|| format!("{} has {names:?}", node.kind()))

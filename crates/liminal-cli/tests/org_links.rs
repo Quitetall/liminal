@@ -31,6 +31,8 @@ fn org_file_links_are_local_links() {
     std::fs::write(root.join("sub/page.org"), "* Page\n").unwrap();
     let out = scratch("out");
     let built = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: root.clone(),
         out: out.clone(),
         graph: false,
@@ -89,6 +91,8 @@ fn searches_are_org_links_only() {
     let root = scratch("md-src");
     std::fs::write(root.join("a.md"), "[x](*Home)\n").unwrap();
     let built = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: root.clone(),
         out: scratch("md-out"),
         graph: false,
@@ -120,6 +124,8 @@ fn fragments_name_org_heading_ids() {
     std::fs::write(root.join("b.org"), "* Other\n").unwrap();
     let out = scratch("ids-out");
     let built = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: root.clone(),
         out: out.clone(),
         graph: false,

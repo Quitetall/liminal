@@ -99,7 +99,6 @@ fn attributes(node: NodeRef<'_>) -> Value {
     }
     let pairs: Vec<Value> = node
         .attributes()
-        .iter()
         .filter_map(|(name, value)| match (name.strip_prefix("attr."), value) {
             (Some(key), HirValue::String(value)) => Some(json!([key, value])),
             _ => None,

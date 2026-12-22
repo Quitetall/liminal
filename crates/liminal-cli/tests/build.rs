@@ -44,6 +44,8 @@ fn build(root: &Utf8Path, out: &Utf8Path) -> Built {
 
 fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
     build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: root.to_owned(),
         out: out.to_owned(),
         graph: false,
@@ -168,7 +170,9 @@ fn pages_link_to_pages_and_back() {
     ));
 
     let opening = read(&out, "notes/opening.html");
-    assert!(opening.contains("<a href=\"../index.html\">Index</a></nav>"));
+    assert!(opening.contains(
+        "<nav class=\"liminal-nav\"><a href=\"../index.html\">Index</a><span aria-hidden=\"true\">›</span>notes</nav>"
+    ));
     assert!(opening.contains("<a href=\"../positions/mate.html\">position page</a>"));
     assert!(opening.contains("<a href=\"../index.html\">index</a>"));
     assert!(!opening.contains(".md\""));
@@ -228,6 +232,8 @@ fn the_index_lists_every_page_and_the_shared_position() {
 fn graph_json_is_a_valid_v2_graph() {
     let out = scratch("graph");
     let built = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: site_root(),
         out: out.clone(),
         graph: true,
@@ -288,7 +294,7 @@ fn a_broken_local_link_is_a_diagnostic() {
         [
             format!("{}:3:16: broken local link to gone.md#x", root.join("a.md")),
             format!(
-                "{}:3:35: broken local link to ../../up.md",
+                "{}:3:35: local link leaves the directory being built: ../../up.md",
                 root.join("a.md")
             ),
         ]
@@ -297,6 +303,58 @@ fn a_broken_local_link_is_a_diagnostic() {
     assert!(a.contains("<a href=\"b.html\">b</a>"));
     assert!(a.contains("<a href=\"gone.md#x\">gone</a>"));
     assert!(a.contains("<a href=\"https://example.com/\">web</a>"));
+}
+
+/// A link that climbs out of the directory being built and back in through
+/// its own name, as generated docs often write `../../docs/x.md`, names the
+/// page, as it does on GitHub.
+#[test]
+fn a_link_back_in_through_the_root_name_finds_its_page() {
+    let parent = scratch("reenter");
+    let root = parent.join("docs");
+    std::fs::create_dir_all(root.join("gen")).unwrap();
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(
+        root.join("gen/a.md"),
+        "# A\n\n[b](../../docs/sub/b.md#b) and [up](../../README.md)\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("sub/b.md"), "# B\n").unwrap();
+    std::fs::write(parent.join("README.md"), "# Up\n").unwrap();
+    let out = scratch("reenter-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:3:32: local link leaves the directory being built: ../../README.md",
+            root.join("gen/a.md")
+        )]
+    );
+    let a = read(&out, "gen/a.html");
+    assert!(a.contains("<a href=\"../sub/b.html#b\">b</a>"), "{a}");
+    assert!(read(&out, "sub/b.html").contains("Linked from"));
+}
+
+/// An SVG image, a stylesheet or a script is copied as it is, not made a
+/// text page, so `<img src="d.svg">` shows the image.
+#[test]
+fn svg_css_and_js_files_are_assets() {
+    let root = scratch("web-assets");
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n";
+    std::fs::write(root.join("a.md"), "# A\n\n![d](d.svg) [s](S.CSS)\n").unwrap();
+    std::fs::write(root.join("d.svg"), svg).unwrap();
+    std::fs::write(root.join("S.CSS"), "p {}\n").unwrap();
+    std::fs::write(root.join("x.js"), "1;\n").unwrap();
+    let out = scratch("web-assets-out");
+    let built = build(&root, &out);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(built.pages.len(), 1);
+    assert_eq!(built.assets.len(), 3);
+    assert_eq!(read(&out, "d.svg"), svg);
+    assert!(!out.join("d.svg.html").exists());
+    let a = read(&out, "a.html");
+    assert!(a.contains("<img src=\"d.svg\" alt=\"d\" />"), "{a}");
+    assert!(a.contains("<a href=\"S.CSS\">s</a>"), "{a}");
 }
 
 /// A page saved with a byte order mark reads as one saved without: its
@@ -376,6 +434,8 @@ fn an_unmarked_directory_with_files_is_not_written_into() {
     let out = scratch("unmarked");
     std::fs::write(out.join("keep.txt"), "mine\n").unwrap();
     let error = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: site_root(),
         out: out.clone(),
         graph: false,
@@ -423,6 +483,8 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
     assert_eq!(again.pages, built.pages);
     assert!(
         build_site(&BuildOptions {
+            styles: Vec::new(),
+            default_style: true,
             root: root.clone(),
             out: root.clone(),
             graph: false,
@@ -436,6 +498,8 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
 
 fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
     let error = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: root.to_owned(),
         out: out.to_owned(),
         graph: false,
@@ -448,8 +512,11 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
 }
 
 /// Every `href="…"` of a page, in order.
+/// The `href`s of a page from its `<main>` on, leaving out the frame's
+/// breadcrumbs and sidebar.
 fn hrefs(html: &str) -> Vec<&str> {
-    html.split("href=\"")
+    html[html.find("<main>").unwrap_or(0)..]
+        .split("href=\"")
         .skip(1)
         .map(|rest| &rest[..rest.find('"').unwrap()])
         .collect()
@@ -495,12 +562,7 @@ fn generated_hrefs_are_percent_encoded() {
         assert!(index_hrefs.contains(&href), "{href} in {index_hrefs:?}");
     }
     let a = read(&out, "a.html");
-    let mut expected = vec![
-        "index.html",
-        "c%231.html",
-        "b.html?x=1",
-        "with%20space/s%20p.html",
-    ];
+    let mut expected = vec!["c%231.html", "b.html?x=1", "with%20space/s%20p.html"];
     expected.extend(question.then_some("what%3F.html"));
     expected.push("with%20space/s%20p.html");
     assert_eq!(hrefs(&a), expected);
@@ -820,6 +882,8 @@ fn a_graph_json_input_collides_only_with_graph() {
     std::fs::write(root.join("graph.json"), b"\xff\xfe").unwrap();
     let out = scratch("graph-collide-out");
     let error = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: root.clone(),
         out: out.clone(),
         graph: true,
@@ -1100,7 +1164,7 @@ fn same_name_files_each_get_a_page() {
     for href in ["r.json.html", "r.html", "sub/q.json.html"] {
         assert!(links.contains(&href), "{href} in {links:?}");
     }
-    assert!(hrefs(&read(&out, "sub/q.json.html")).contains(&"../index.html"));
+    assert!(read(&out, "sub/q.json.html").contains("<a href=\"../index.html\">Index</a>"));
 }
 
 /// `--exclude` leaves out what it matches, by name at any depth or by
@@ -1125,6 +1189,8 @@ fn exclude_leaves_out_what_it_matches() {
     }
     let out = scratch("exclude-out");
     let built = build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
         root: root.clone(),
         out: out.clone(),
         graph: false,
@@ -1169,4 +1235,92 @@ fn the_exclude_option_repeats() {
     assert!(out.join("a.html").is_file());
     assert!(!out.join("a.json.html").exists());
     assert!(!out.join("b.html").exists());
+}
+
+/// Every page carries the default stylesheet and a viewport, links its
+/// directories in breadcrumbs (to their `index.html`, else their README's
+/// page), and lists its own directory's pages and subdirectories in a
+/// sidebar, marking itself.
+#[test]
+fn pages_have_style_breadcrumbs_and_a_sidebar() {
+    let root = scratch("frame-src");
+    std::fs::create_dir_all(root.join("guide/setup")).unwrap();
+    std::fs::write(root.join("README.md"), "# Home\n").unwrap();
+    std::fs::write(root.join("guide/README.md"), "# Guide\n").unwrap();
+    std::fs::write(root.join("guide/usage.md"), "# Usage & more\n").unwrap();
+    std::fs::write(root.join("guide/setup/install.md"), "# Install\n").unwrap();
+    let out = scratch("frame-out");
+    let built = build_with(&root, &out, Markdown::Gfm);
+    assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+
+    let usage = read(&out, "guide/usage.html");
+    assert!(
+        usage.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+    );
+    assert!(usage.contains("<style>\n:root {"), "{usage}");
+    assert!(usage.contains(
+        "<nav class=\"liminal-nav\"><a href=\"../index.html\">Index</a><span aria-hidden=\"true\">›</span><a href=\"README.html\">guide</a></nav>"
+    ), "{usage}");
+    assert!(usage.contains("<aside class=\"liminal-pages\">\n<h2>guide</h2>\n<ul>\n<li><a href=\"README.html\">Guide</a></li>\n<li><a href=\"usage.html\" aria-current=\"page\">Usage &amp; more</a></li>\n<li class=\"liminal-dir\">setup/</li>\n</ul>\n</aside>"), "{usage}");
+
+    let install = read(&out, "guide/setup/install.html");
+    assert!(install.contains(
+        "<a href=\"../../index.html\">Index</a><span aria-hidden=\"true\">›</span><a href=\"../README.html\">guide</a><span aria-hidden=\"true\">›</span>setup</nav>"
+    ), "{install}");
+
+    let index = read(&out, "index.html");
+    assert!(index.contains("<li><a href=\"README.html\">Home</a></li>\n<li><a href=\"index.html\" aria-current=\"page\">Index</a></li>\n<li class=\"liminal-dir\"><a href=\"guide/README.html\">guide/</a></li>"), "{index}");
+    assert!(
+        index.ends_with("</section>\n</div>\n</div>\n</body>\n</html>\n"),
+        "{index}"
+    );
+}
+
+/// `--style` links a stylesheet of the directory, or a URL, from every
+/// page; `--no-default-style` leaves the default one out; a path the site
+/// does not copy is a problem.
+#[test]
+fn style_options_link_stylesheets() {
+    let root = scratch("style-src");
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(root.join("theme.css"), "body { color: red }\n").unwrap();
+    std::fs::write(root.join("docs/a.md"), "# A\n").unwrap();
+    let out = scratch("style-out");
+    let built = build_site(&BuildOptions {
+        styles: vec![
+            "./theme.css".to_owned(),
+            "https://example.com/x.css".to_owned(),
+            "missing.css".to_owned(),
+        ],
+        default_style: false,
+        root: root.clone(),
+        out: out.clone(),
+        graph: false,
+        receipts: None,
+        markdown: Markdown::Gfm,
+        exclude: Vec::new(),
+    })
+    .unwrap();
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{root}: --style missing.css names no file the site copies; give a path from {root} to a .css file in it, or a URL"
+        )]
+    );
+    assert_eq!(built.problems_in_no_file, 1);
+    let a = read(&out, "docs/a.html");
+    assert!(!a.contains("<style>"), "{a}");
+    assert!(a.contains("<link rel=\"stylesheet\" href=\"../theme.css\">\n<link rel=\"stylesheet\" href=\"https://example.com/x.css\">\n</head>"), "{a}");
+    assert_eq!(read(&out, "theme.css"), "body { color: red }\n");
+
+    let cli_out = scratch("style-cli-out");
+    lim_build_with(
+        &repo(),
+        root.as_str(),
+        cli_out.as_str(),
+        &["--style", "theme.css", "--no-default-style"],
+    );
+    assert!(
+        read(&cli_out, "docs/a.html").contains("<link rel=\"stylesheet\" href=\"../theme.css\">")
+    );
 }

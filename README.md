@@ -14,6 +14,17 @@ file is read as a chess game, not as a code block.
 listed under [How it is checked](#how-it-is-checked). Nothing is released, and
 the formats of the JSON outputs will change.
 
+## Installing
+
+Download a build for Linux, macOS (Apple silicon) or Windows from the
+[GitHub Releases](../../releases) page. Each archive has a SHA-256 sum.
+
+Or build it from a checkout:
+
+```sh
+cargo install --path crates/liminal-cli --locked
+```
+
 ## Try it
 
 You need Rust (the version is pinned in `rust-toolchain.toml`).
@@ -166,7 +177,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [--receipts FILE] [--graph] [--strict]
+lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [--style CSS]... [--no-default-style] [--receipts FILE] [--graph] [--strict]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -174,7 +185,9 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
 - Files are visited in sorted path order. Dot-files and dot-directories,
   directories named `target` and `SITE` itself are skipped, and symbolic
   links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset. A UTF-8 file no dialect claims, such as a `.toml` or `.yaml`
+  an asset, and so is an image, stylesheet or script that no dialect claims
+  (`.svg`, `.css`, `.js`, `.mjs`), so `![diagram](diagram.svg)` shows the
+  image. A UTF-8 file no dialect claims, such as a `.toml` or `.yaml`
   file, is a page of plain text, and is not a problem.
   Markdown files are read as GitHub Flavored Markdown, with
   `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
@@ -212,7 +225,12 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
 - Links
   between pages, such as `[notes](notes/opening.md)` or, in Org,
   `[[file:notes/opening.org][notes]]`, become `liminal.links-to` relations
-  and point at the target's `.html`. A link to a missing local file is a
+  and point at the target's `.html`. A link that climbs out of `DIR` and
+  back in through its name, such as `../../docs/a.md` in `docs/gen/b.md`,
+  finds its page, as on GitHub. A link that stays outside `DIR` is a
+  diagnostic of its own, `local link leaves the directory being built`,
+  since the site does not have the file even if GitHub shows it. A link to
+  a missing local file is a
   diagnostic, and so is a `#fragment` that matches no `id` of the page it
   names: a heading's, a footnote's, an author's, or one written in raw HTML. Org heading
   links (`[[*Heading]]`, `file:PATH::search`) are not resolved yet: they are
@@ -223,6 +241,16 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
   lists the other pages it shares nodes with, at most 20 for each node (the
   index lists them all), and its backlinks.
 - `index.html` lists every page and every node shared by two or more files.
+- Every page has a bar of links at the top: the index, then each directory
+  above the page, linked to that directory's `index.html` page or else its
+  README's page. A sidebar lists the pages in the page's own directory (at
+  most 100; the index has the rest) and its subdirectories.
+- Pages carry a built-in stylesheet, with a light and a dark scheme, and
+  work on phones. `--style theme.css` also links a stylesheet of your own
+  from every page, after the built-in one, so its rules win; give a path
+  from DIR to a `.css` file in it, or a URL. It may be given more than
+  once. `--no-default-style` leaves the built-in stylesheet out. Code blocks
+  are styled but not highlighted.
 - With `--graph`, `graph.json` holds the merged graph as debug JSON, written
   compactly on one line. It is for tools: no page links to it or needs it,
   and its format will change. Without `--graph` it is not written.
@@ -240,6 +268,41 @@ problems, after writing the site (see [Exit status](#exit-status)).
 `examples/site` is a small example: a Markdown note, a PGN game and a FEN
 position that all reach the same mating position.
 
+### Watching and serving
+
+```sh
+lim build DIR --out SITE --watch
+lim serve DIR [--out SITE] [--port 8000] [--host 127.0.0.1] [--markdown ...] [--exclude GLOB]... [--receipts FILE]
+```
+
+With `--watch`, `lim build` builds once and then keeps watching `DIR`.
+When a file it reads is added, removed or changed, it builds again and
+prints that build's problems, then a line saying it was built. Files the
+build skips (dot-files, `target`, `SITE`, excluded files) are not watched.
+The tree is polled about three times a second, by file name, size and
+modification time, and a burst of saves builds once. A build that fails
+prints its error and the watch goes on. It runs until interrupted (Ctrl-C).
+`--watch` cannot be combined with `--strict`.
+
+`lim serve` does the same and serves the site over HTTP at the address it
+prints, `http://127.0.0.1:8000/` unless that port is taken, in which case
+the next free one of the 19 after it is used. Without `--out` the site is
+written to a new directory in the system's temporary directory, readable
+only by you, which is not removed when the server is interrupted. Pages
+reload themselves after each build: the server adds a small script to each
+HTML page it sends, which asks `/__lim/version` once a second for the build
+count. The files in `SITE` are not changed.
+
+The server is for looking at a site on your own machine, not for
+publishing one. It listens on 127.0.0.1 unless `--host` says otherwise,
+answers only `GET` and `HEAD`, and serves files under `SITE` and nothing
+else: a path with `..`, a dot-name, a backslash or a colon, plain or
+percent-encoded, is refused, and so is a symbolic link that leads out of
+`SITE`. A directory is served as its `index.html`, never listed. On
+127.0.0.1 a request whose `Host` is not this machine is refused. Responses
+carry `X-Content-Type-Options: nosniff` and are not cached; a request's
+headers may take 8 KiB, and a connection idle for 10 seconds is closed.
+
 ## Determinism
 
 The same input gives the same bytes. A file's identity in the graph is its
@@ -247,7 +310,9 @@ path relative to the workspace root (`--workspace`, default `.`), normalized
 without touching the file system, so `a.md`, `./a.md` and the absolute path
 give the same graph. Graph ids are derived from that name and the content; the
 transaction of a build is derived from the sorted names and content hashes of
-its files. No clock time and no hash-map ordering reaches any output.
+its files. No clock time and no hash-map ordering reaches any output. The one exception in `lim build` is a link that climbs out of
+`DIR` and back in through its name (`../../docs/a.md`): whether it finds
+its page depends on the names of `DIR` and its parents.
 
 ## Exit status
 
@@ -309,7 +374,9 @@ dialect but PGN and FEN. `--to tree` reads a PGN or FEN file whole too. So does
 one very long list or block, or a JSON document whose values are nearly all
 under one key, since only top-level blocks, the children of a top-level JSON
 value or CSV table, and the rows of a top-level GFM table and the definitions
-of GFM footnotes are taken apart.
+of GFM footnotes are taken apart. `lim build` of 1,000 generated GFM files,
+3.7 MB in all, peaks at about 223 MiB (60 times the input), and of one 3.7 MB
+GFM file at about 309 MiB (85 times).
 
 Raw HTML in Markdown is passed through to the output. GFM's tag filter, which
 writes the `<` of `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`,
@@ -598,6 +665,15 @@ A dialect can also say that a document calls for outside work (`requests`).
   heading ids have no `user-content-` prefix, which GitHub adds. Instead, a
   heading never takes a footnote's id, so `# fn-1` beside footnote `1` gets
   `fn-1-1`.
+- GitHub's pages do more than GFM, and `gfm@0.29` does not do it: emoji
+  shortcodes (`:warning:`) stay as text, `> [!NOTE]` alerts are block
+  quotes (`--markdown gfmx` renders them as GitHub does), `$…$` and
+  `` ```math `` are text and code, `` ```mermaid `` is a code block, front
+  matter is not shown (GitHub shows it as a table), and raw HTML is not
+  sanitized. In a `lim build` site, a
+  link to a directory is a broken link (GitHub shows the directory), a
+  leading `/` means `DIR`, not the repository root, and a link out of `DIR`
+  is reported, since the site does not have the file.
 - Org is a subset (`org@0.1`). Tables, drawers, footnotes and timestamps are
   read as text.
 - A shared node in a site keeps the provenance of the first file that reaches

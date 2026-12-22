@@ -4,8 +4,12 @@
 //! L1 document and one caller-supplied [`WorkspaceBasis`]; the resulting graph
 //! is explicitly marked [`NodeFlags::DERIVED`] and retains source provenance.
 
+mod provenance;
 pub mod view;
 pub mod workspace;
+
+use provenance::ProvenanceBuilder;
+pub use provenance::ProvenanceMap;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -20,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Source location and identity of a derived graph subject (v4 §§10–11).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceProvenance {
     /// Durable source identity.
@@ -53,7 +57,7 @@ pub struct DerivedGraph {
     /// Derived relations sorted by ID.
     pub relations: Vec<Relation>,
     /// Provenance for every graph subject.
-    pub provenance: BTreeMap<ProvenanceSubject, SourceProvenance>,
+    pub provenance: ProvenanceMap,
 }
 
 /// Non-fatal resolution diagnostic.
@@ -238,7 +242,7 @@ pub fn to_debug_v1(
             basis: graph.basis.clone(),
             nodes: graph.nodes.clone(),
             relations: graph.relations.clone(),
-            provenance: BTreeMap::new(),
+            provenance: ProvenanceMap::new(),
         },
         holder,
         source,
@@ -247,7 +251,7 @@ pub fn to_debug_v1(
     debug.provenance = graph
         .provenance
         .iter()
-        .map(|(subject, value)| debug_provenance(*subject, value))
+        .map(|(subject, value)| debug_provenance(subject, &value))
         .collect();
     debug
 }
@@ -270,7 +274,7 @@ pub fn into_debug_v1(
     relations.sort_by_key(|relation| relation.id);
     // In subject order, as the map holds them.
     let provenance = provenance
-        .into_iter()
+        .iter()
         .map(|(subject, value)| debug_provenance(subject, &value))
         .collect();
     DebugGraphV1 {
@@ -939,8 +943,8 @@ pub fn resolve_with(
     let mut node_for = HashMap::<HirId, NodeId>::with_capacity(node_items);
     // Collected and sorted once: the map is then built in one pass, with
     // full nodes, rather than by a search and a split for each entry.
-    let mut provenance = Vec::with_capacity(2 * node_items + other_relations + 1);
-    provenance.push((
+    let mut provenance = ProvenanceBuilder::with_capacity(2 * node_items + other_relations + 1);
+    provenance.push(
         ProvenanceSubject::Node(document_id),
         SourceProvenance {
             source: source.source,
@@ -957,7 +961,7 @@ pub fn resolve_with(
             },
             identity_grade: IdentityGrade::Anchored,
         },
-    ));
+    );
     for item in &hir.items {
         let Some(name) = node_kind_name(&item.kind) else {
             continue;
@@ -996,7 +1000,7 @@ pub fn resolve_with(
             flags,
         });
         node_for.insert(item.id, id);
-        provenance.push((
+        provenance.push(
             ProvenanceSubject::Node(id),
             SourceProvenance {
                 source: source.source,
@@ -1004,7 +1008,7 @@ pub fn resolve_with(
                 range: item.range,
                 identity_grade: grade,
             },
-        ));
+        );
     }
     let mut relations = Vec::with_capacity(node_items + other_relations);
     for item in &hir.items {
@@ -1139,20 +1143,20 @@ pub fn resolve_with(
             nodes,
             relations,
             // Of two entries for one subject, the later stays.
-            provenance: provenance.into_iter().collect(),
+            provenance: provenance.finish(),
         },
         diagnostics,
     })
 }
 
 fn add_provenance(
-    provenance: &mut Vec<(ProvenanceSubject, SourceProvenance)>,
+    provenance: &mut ProvenanceBuilder,
     id: RelationId,
     range: SourceRange,
     source: SourceId,
     content_hash: ContentHash,
 ) {
-    provenance.push((
+    provenance.push(
         ProvenanceSubject::Relation(id),
         SourceProvenance {
             source,
@@ -1160,7 +1164,7 @@ fn add_provenance(
             range,
             identity_grade: IdentityGrade::Anchored,
         },
-    ));
+    );
 }
 
 fn unresolved(item: HirId, reference: &HirReference) -> ResolveDiagnostic {
@@ -2748,7 +2752,11 @@ mod resolve_bounds {
             let node = graph.nodes.iter().find(|n| n.id == id).expect("shared id");
             assert!(node.flags.contains(NodeFlags::HAS_DURABLE_ID));
             assert_eq!(
-                graph.provenance[&ProvenanceSubject::Node(id)].identity_grade,
+                graph
+                    .provenance
+                    .get(&ProvenanceSubject::Node(id))
+                    .expect("provenance")
+                    .identity_grade,
                 IdentityGrade::Explicit
             );
         }

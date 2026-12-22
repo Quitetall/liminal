@@ -8,7 +8,7 @@
 //! `contains` parent in each of those documents.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use liminal_graph::{Node, NodeFlags, PayloadRef, Relation, RelationFlags, Target};
 use liminal_hir::{HirItemKind, HirReference};
@@ -18,6 +18,7 @@ use liminal_source::SourceBasis;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::provenance::ProvenanceBuilder;
 use crate::{
     DebugJsonError, DebugProvenanceV1, DerivedGraph, DerivedPayloadV1, ProvenanceSubject,
     SourceProvenance, kind_id,
@@ -49,50 +50,112 @@ pub enum MergeConflict {
 /// at `basis`. Nodes are united by id: the first payload and provenance
 /// win, and a later, different payload is reported as a conflict.
 /// Relations are united by id. The result is sorted by id.
+///
+/// To merge graphs one at a time as they are made, without holding them
+/// all at once, use a [`Merger`]; the result is the same.
 pub fn merge(basis: WorkspaceBasis, graphs: Vec<DerivedGraph>) -> MergedGraph {
-    let mut nodes = BTreeMap::<NodeId, Node>::new();
-    let mut relations = BTreeMap::<RelationId, Relation>::new();
-    let mut provenance = BTreeMap::<ProvenanceSubject, SourceProvenance>::new();
-    let mut conflicts = Vec::new();
+    let mut merger = Merger::default();
     for graph in graphs {
-        for node in graph.nodes {
+        merger.add(graph);
+    }
+    merger.finish(basis)
+}
+
+/// A [`merge`] made one graph at a time: [`Merger::add`] each graph in
+/// sorted-path order, then [`Merger::finish`]. Each graph is folded in and
+/// dropped as it is added, so only the merged graph is held.
+///
+/// Nodes, relations and provenance are kept in the order they were added,
+/// with an index by id, and sorted once by [`Merger::finish`]: lists cost
+/// less than maps built up one entry at a time.
+#[derive(Debug, Default)]
+pub struct Merger {
+    nodes: Vec<Node>,
+    /// Position in `nodes` of each node, and in `provenance` of its
+    /// provenance, or `u32::MAX` if it has none.
+    node_at: HashMap<NodeId, (u32, u32)>,
+    relations: Vec<Relation>,
+    relation_ids: HashSet<RelationId>,
+    provenance: ProvenanceBuilder,
+    conflicts: Vec<MergeConflict>,
+}
+
+/// `index` as a `u32`, or `u32::MAX` if it does not fit.
+fn position(index: usize) -> u32 {
+    u32::try_from(index).unwrap_or(u32::MAX)
+}
+
+impl Merger {
+    /// Fold `graph` into the merge, after every graph added before it.
+    pub fn add(&mut self, graph: DerivedGraph) {
+        let DerivedGraph {
+            nodes,
+            relations,
+            provenance,
+            ..
+        } = graph;
+        self.nodes.reserve(nodes.len());
+        self.relations.reserve(relations.len());
+        for node in nodes {
             let subject = ProvenanceSubject::Node(node.id);
-            if let Some(kept) = nodes.get(&node.id) {
-                if kept.payload != node.payload {
-                    let kept_source = provenance
-                        .get(&subject)
-                        .map_or_else(|| SourceId::from_uuid(Uuid::nil()), |p| p.source);
-                    conflicts.push(MergeConflict::SharedPayloadDiffers {
+            if let Some(&(at, origin)) = self.node_at.get(&node.id) {
+                if self.nodes[at as usize].payload != node.payload {
+                    let kept_source = self
+                        .provenance
+                        .source_at(origin as usize)
+                        .unwrap_or_else(|| SourceId::from_uuid(Uuid::nil()));
+                    self.conflicts.push(MergeConflict::SharedPayloadDiffers {
                         node: node.id,
                         kept_source,
                     });
                 }
                 continue;
             }
-            if let Some(origin) = graph.provenance.get(&subject) {
-                provenance.insert(subject, origin.clone());
-            }
-            nodes.insert(node.id, node);
+            let origin = provenance.get(&subject).map_or(u32::MAX, |origin| {
+                position(self.provenance.push(subject, origin))
+            });
+            self.node_at
+                .insert(node.id, (position(self.nodes.len()), origin));
+            self.nodes.push(node);
         }
-        for relation in graph.relations {
-            if relations.contains_key(&relation.id) {
+        for relation in relations {
+            if !self.relation_ids.insert(relation.id) {
                 continue;
             }
             let subject = ProvenanceSubject::Relation(relation.id);
-            if let Some(origin) = graph.provenance.get(&subject) {
-                provenance.insert(subject, origin.clone());
+            if let Some(origin) = provenance.get(&subject) {
+                self.provenance.push(subject, origin);
             }
-            relations.insert(relation.id, relation);
+            self.relations.push(relation);
         }
     }
-    MergedGraph {
-        graph: DerivedGraph {
-            basis,
-            nodes: nodes.into_values().collect(),
-            relations: relations.into_values().collect(),
+
+    /// The merged graph at `basis`, and the conflicts found.
+    #[must_use]
+    pub fn finish(self, basis: WorkspaceBasis) -> MergedGraph {
+        let Self {
+            mut nodes,
+            node_at,
+            mut relations,
+            relation_ids,
             provenance,
-        },
-        conflicts,
+            conflicts,
+        } = self;
+        drop(node_at);
+        drop(relation_ids);
+        nodes.sort_unstable_by_key(|node| node.id);
+        relations.sort_unstable_by_key(|relation| relation.id);
+        nodes.shrink_to_fit();
+        relations.shrink_to_fit();
+        MergedGraph {
+            graph: DerivedGraph {
+                basis,
+                nodes,
+                relations,
+                provenance: provenance.finish(),
+            },
+            conflicts,
+        }
     }
 }
 
@@ -160,6 +223,7 @@ pub fn add_relations(
 ) {
     let before = graph.relations.len();
     let mut added = HashSet::new();
+    let mut provenances = Vec::new();
     for (source, target, provenance) in links {
         let id = workspace_relation_id(kind, source, target);
         let there = graph.relations[..before]
@@ -171,9 +235,10 @@ pub fn add_relations(
         graph
             .relations
             .push(workspace_relation(kind, id, source, target));
-        graph
-            .provenance
-            .insert(ProvenanceSubject::Relation(id), provenance);
+        provenances.push((ProvenanceSubject::Relation(id), provenance));
+    }
+    if !provenances.is_empty() {
+        graph.provenance.extend(provenances);
     }
     if graph.relations.len() > before {
         graph.relations.sort_unstable_by_key(|relation| relation.id);
@@ -243,7 +308,7 @@ pub fn to_debug_v2(graph: &DerivedGraph, mut sources: Vec<DebugSourceV2>) -> Deb
         .provenance
         .iter()
         .map(|(subject, value)| DebugProvenanceV1 {
-            subject: *subject,
+            subject,
             source: value.source,
             content_hash: value.content_hash,
             range: value.range,
@@ -472,8 +537,8 @@ mod tests {
             range: SourceRange { start: 0, end: 1 },
             identity_grade: IdentityGrade::Anchored,
         };
-        add_relation(&mut graph, reserved::LINKS_TO, from, to, provenance.clone());
-        add_relation(&mut graph, "custom", from, to, provenance.clone());
+        add_relation(&mut graph, reserved::LINKS_TO, from, to, provenance);
+        add_relation(&mut graph, "custom", from, to, provenance);
         add_relation(&mut graph, reserved::LINKS_TO, from, to, provenance);
         assert!(graph.relations.windows(2).all(|w| w[0].id < w[1].id));
         let view = GraphView::new(&graph).unwrap();
@@ -543,14 +608,14 @@ mod tests {
         };
         let links = [(a, b, at(0)), (b, a, at(1)), (a, b, at(2)), (a, a, at(3))];
         let mut one_by_one = graph.clone();
-        for (from, to, provenance) in links.clone() {
+        for (from, to, provenance) in links {
             add_relation(&mut one_by_one, reserved::LINKS_TO, from, to, provenance);
         }
         add_relation(&mut one_by_one, reserved::LINKS_TO, b, b, at(4));
         assert!(relations_moved() > 0);
         let moved = relations_moved();
         let mut at_once = graph;
-        add_relations(&mut at_once, reserved::LINKS_TO, links.clone());
+        add_relations(&mut at_once, reserved::LINKS_TO, links);
         add_relations(
             &mut at_once,
             reserved::LINKS_TO,

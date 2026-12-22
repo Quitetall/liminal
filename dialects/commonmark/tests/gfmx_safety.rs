@@ -76,7 +76,7 @@ fn unsafe_parts(registry: &Registry, dialect: &'static dyn Dialect, text: &str) 
     let mut raw = String::new();
     for node in view.nodes() {
         if !node.is("document") {
-            for name in node.attributes().keys() {
+            for (name, _) in node.attributes() {
                 if name.starts_with("liminal.") {
                     found.push(format!("{} has {name}", node.kind()));
                 }
