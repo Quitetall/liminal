@@ -21298,7 +21298,7 @@ mod tests {
     #[test]
     fn transform_negatives_are_shaped_like_their_category() {
         let mut rng = Rng(7);
-        assert!(transform_negative_input("empty", &mut rng).is_empty());
+        assert_eq!(transform_negative_input("empty", &mut rng), "");
         let span = transform_negative_input("invalid-span", &mut rng);
         assert!(
             span.contains("{#open\n") && span.contains("{# spaced }"),
@@ -21983,7 +21983,10 @@ mod tests {
 
         // A header mentioned mid-sentence is prose, not a table.
         let inline = format!("see {header} above\n");
-        assert!(markdown_tables(&inline, header).is_empty());
+        assert_eq!(
+            markdown_tables(&inline, header),
+            [] as [(usize, Vec<Vec<&str>>); 0]
+        );
     }
 
     /// Blind pass 1 at `6b36bbb9` (A01): the oracle closure followed only the
@@ -22726,7 +22729,7 @@ charlie
         // something else.
         let orphan = "100 fchmod(99, 0666)                    = 0\n100 +++ exited with 0 +++\n";
         let scan = scan_scope_trace(std::io::Cursor::new(orphan.as_bytes())).expect("scan");
-        assert!(scan.locked_write_candidates.is_empty());
+        assert_eq!(scan.locked_write_candidates, [] as [String; 0]);
 
         // Review of `f23bacd3`: a refused call wrote nothing.
         let refused = concat!(
@@ -23305,8 +23308,11 @@ charlie
             vec![("rename".to_owned(), "mv".to_owned())],
             "a nested group reads the same as a flat one"
         );
-        assert!(use_aliases("use std::io::Write as _;").is_empty());
-        assert!(use_aliases("let x = 1;").is_empty());
+        assert_eq!(
+            use_aliases("use std::io::Write as _;"),
+            [] as [(String, String); 0]
+        );
+        assert_eq!(use_aliases("let x = 1;"), [] as [(String, String); 0]);
 
         // A number is a threshold; a string that merely contains one is not.
         assert!(anchor_is_mutable_line("pub const MAX_NESTING: u16 = 256;"));
@@ -25049,11 +25055,11 @@ mod vstd_scan_controls {
             "{}",
             String::from_utf8_lossy(&lock.stderr)
         );
-        assert!(
+        assert_eq!(
             scan_concurrency_primitives(root)
                 .expect("safe alias")
-                .execution
-                .is_empty()
+                .execution,
+            Vec::<String>::new()
         );
 
         fs::write(

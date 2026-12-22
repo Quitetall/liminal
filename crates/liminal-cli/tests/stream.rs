@@ -697,6 +697,6 @@ fn a_refusal_after_partial_output_says_so() {
         b"1. e4 *\n1. e4 Ke9 *\n",
     );
     assert_eq!(small.status.code(), Some(3));
-    assert!(small.stdout.is_empty());
+    assert_eq!(small.stdout, [] as [u8; 0]);
     assert!(!String::from_utf8_lossy(&small.stderr).contains("incomplete"));
 }

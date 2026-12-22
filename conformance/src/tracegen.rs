@@ -643,7 +643,7 @@ pub fn import_trace(
             &format!("{sha}^"),
             sha,
         ])?;
-        for pair in tokens.chunks_exact(2) {
+        for pair in tokens.as_chunks::<2>().0 {
             let (status, path) = (&pair[0], &pair[1]);
             if !in_scope(path) {
                 continue;

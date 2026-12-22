@@ -154,7 +154,7 @@ fn pages_link_to_pages_and_back() {
             "readme.html",
         ]
     );
-    assert!(built.assets.is_empty());
+    assert_eq!(built.assets, [] as [Utf8PathBuf; 0]);
 
     let index = read(&out, "index.html");
     assert!(index.contains("<title>A small chess site</title>"));

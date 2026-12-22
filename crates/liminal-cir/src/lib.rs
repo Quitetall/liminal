@@ -1532,7 +1532,7 @@ mod tests {
     fn resolve_materializes_relations_and_provenance_at_basis() {
         let (hir, basis) = hir_fixture();
         let resolved = resolve(&hir, &basis).expect("basis-selected HIR resolves");
-        assert!(resolved.diagnostics.is_empty());
+        assert_eq!(resolved.diagnostics, [] as [ResolveDiagnostic; 0]);
         assert!(resolved.graph.nodes.len() >= 3);
         assert!(resolved.graph.relations.len() >= 3);
         assert_eq!(

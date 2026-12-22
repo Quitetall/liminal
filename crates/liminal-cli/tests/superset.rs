@@ -203,7 +203,7 @@ fn org_and_text_keep_the_text_of_the_superset_kinds() {
 #[test]
 fn the_superset_is_chosen_by_name() {
     let registry = dialects();
-    assert!(Gfmx.extensions().is_empty());
+    assert_eq!(Gfmx.extensions(), [] as [&str; 0]);
     assert_eq!(
         registry.by_id("gfmx@1").map(Dialect::id),
         Some("gfmx@1"),

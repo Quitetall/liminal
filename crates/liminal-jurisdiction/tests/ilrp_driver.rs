@@ -502,7 +502,7 @@ fn ilrp_recover_twice_is_noop() {
     let r1 = driver.recover_all().unwrap();
     assert!(r1.is_empty(), "all intents already terminal");
     let r2 = driver.recover_all().unwrap();
-    assert!(r2.is_empty());
+    assert_eq!(r2, [] as [(RepairId, IntentState); 0]);
     assert_eq!(
         owner.head().unwrap(),
         head_after_run,

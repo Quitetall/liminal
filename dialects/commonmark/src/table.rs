@@ -243,9 +243,9 @@ mod tests {
         assert_eq!(cells("`\\|` | x"), ["`\\|`", "x"]);
         assert_eq!(cells("a\t|\x0bb\x0c|"), ["a", "b\x0c"]);
         assert_eq!(cells("\x0ba \t| b\x0b"), ["\x0ba", "b\x0b"]);
-        assert!(cells("").is_empty());
-        assert!(cells("|").is_empty());
-        assert!(cells("|  \t").is_empty());
+        assert_eq!(cells(""), [] as [&str; 0]);
+        assert_eq!(cells("|"), [] as [&str; 0]);
+        assert_eq!(cells("|  \t"), [] as [&str; 0]);
     }
 
     #[test]

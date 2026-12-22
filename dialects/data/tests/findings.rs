@@ -121,7 +121,7 @@ fn comments_are_skipped_whole() {
 
     let (json, losses) = emit(&Json, array, &Json);
     assert_eq!(json, "[\n  1,\n  2\n]\n");
-    assert!(losses.is_empty());
+    assert_eq!(losses, [] as [Loss; 0]);
 
     assert_eq!(canonical(&Json, "// x\n[/* 3, */ 4] // 5"), "[\n  4\n]\n");
     assert_eq!(canonical(&Json, "[1, /*/ 2, */ 3]"), "[\n  1,\n  3\n]\n");
@@ -182,11 +182,11 @@ fn numbers_json_cannot_write_are_strings_and_lost() {
     );
     let (json, losses) = emit(&Json, "[0, -0.5e+3, 12]", &Json);
     assert_eq!(json, "[\n  0,\n  -0.5e+3,\n  12\n]\n");
-    assert!(losses.is_empty());
+    assert_eq!(losses, [] as [Loss; 0]);
     // CSV cells are strings; a number from CSV is never a JSON number.
     let (json, losses) = emit(&Csv, "n\n01\n", &Json);
     assert_eq!(json, "[\n  {\n    \"n\": \"01\"\n  }\n]\n");
-    assert!(losses.is_empty());
+    assert_eq!(losses, [] as [Loss; 0]);
 }
 
 // Finding 14: a short row does not turn the table into lists.
@@ -252,7 +252,7 @@ fn made_up_keys_are_unused_names() {
         ["this row has 3 cells and the header has 2; the extra cell is keyed \"column 4\""]
     );
     let (json, losses) = emit(&Csv, text, &Json);
-    assert!(losses.is_empty());
+    assert_eq!(losses, [] as [Loss; 0]);
     assert_eq!(json_keys(&json), ["x", "column 3", "column 4"]);
 
     let text = "a,column 3\n1,2,3,4\n5,6,7\n";

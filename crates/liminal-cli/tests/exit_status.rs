@@ -169,7 +169,7 @@ fn convert_strict_exits_4_after_writing_when_there_are_problems() {
         &[&["convert", "bad.pgn", "--to", "pgn"][..], &accepted].concat(),
     );
     assert_eq!(status(&to_stdout), Some(4), "{}", stderr(&to_stdout));
-    assert!(!to_stdout.stdout.is_empty());
+    assert_ne!(to_stdout.stdout, [] as [u8; 0]);
     assert!(stderr(&to_stdout).contains(ILLEGAL_SAYS));
     let lax = lim_in(
         &dir,
@@ -187,7 +187,7 @@ fn convert_strict_exits_4_after_writing_when_there_are_problems() {
         .concat(),
     );
     assert_eq!(status(&to_file), Some(4), "{}", stderr(&to_file));
-    assert!(to_file.stdout.is_empty());
+    assert_eq!(to_file.stdout, [] as [u8; 0]);
     assert_eq!(std::fs::read(dir.join("out.pgn")).unwrap(), lax.stdout);
 
     let lost = lim_in(
@@ -297,7 +297,7 @@ fn dash_output_is_standard_output() {
     }
     let named = lim_in(&dir, &["convert", "a.md", "--to", "org", "-o", "./-"]);
     assert_eq!(status(&named), Some(0), "{}", stderr(&named));
-    assert!(named.stdout.is_empty());
+    assert_eq!(named.stdout, [] as [u8; 0]);
     assert_eq!(std::fs::read_to_string(dir.join("-")).unwrap(), "* A\n");
 }
 
