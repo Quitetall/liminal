@@ -1,0 +1,17 @@
+# The Zed extension for Liminal. It is not part of Liminal's workspace: Zed
+# builds it to WebAssembly. It starts `lim lsp`, from PATH, from the
+# `lsp.liminal.binary.path` setting, or from a downloaded release.
+[workspace]
+
+[package]
+name = "zed-liminal"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.7.0"

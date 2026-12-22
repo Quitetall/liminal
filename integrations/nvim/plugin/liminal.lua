@@ -1,0 +1,16 @@
+if vim.g.loaded_liminal then
+  return
+end
+vim.g.loaded_liminal = true
+
+vim.api.nvim_create_user_command('LimPreview', function()
+  require('liminal').preview()
+end, { desc = 'Preview the Liminal site in a browser' })
+
+vim.api.nvim_create_user_command('LimCheck', function()
+  require('liminal').check()
+end, { desc = 'Check the Liminal workspace into the quickfix list' })
+
+vim.api.nvim_create_user_command('LimQuery', function(args)
+  require('liminal').query(args.args)
+end, { nargs = '+', desc = 'Query the Liminal workspace into the quickfix list' })
