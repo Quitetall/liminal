@@ -36,3 +36,42 @@ jobs:
           key: ${{ steps.beta.outputs.rustc }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
       - run: |
           'cargo' '+beta' 'check' '--workspace' '--all-targets'
+
+  # Two minutes of each fuzz target from its seeds (see fuzz/README.md).
+  # Optional: a failure is reported, with the inputs that failed, and does
+  # not fail the workflow.
+  fuzz:
+    name: fuzz (two minutes a target)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - id: nightly
+        run: echo "rustc=$(rustc +nightly -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          add-rust-environment-hash-key: "false"
+          key: ${{ steps.nightly.outputs.rustc }}-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.toml') }}
+          workspaces: fuzz -> ../target # .cargo/config.toml builds into the root target/
+      - run: |
+          'cargo' '+nightly' 'install' 'cargo-fuzz' '--locked'
+      - run: |
+          cp Cargo.lock fuzz/Cargo.lock
+          cd fuzz
+          cargo +nightly fuzz build --debug-assertions --sanitizer none
+          failed=""
+          for target in $(cargo +nightly fuzz list); do
+            ./run.sh "$target" 120 || failed="$failed $target"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::fuzz targets failed:$failed"
+            exit 1
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore

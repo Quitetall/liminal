@@ -15,12 +15,14 @@ check:
 
 fmt:
     cargo fmt --all
+    cargo fmt --manifest-path fuzz/Cargo.toml
     git ls-files -z -- '*.toml' | xargs -0 taplo fmt
 
 # Formatting, TOML layout and spelling. The held-out corpus is never passed
 # to a checker.
 fmt-check:
     cargo fmt --all --check
+    cargo fmt --manifest-path fuzz/Cargo.toml --check
     git ls-files -z -- '*.toml' | xargs -0 taplo fmt --check
     git ls-files -z -- ':!conformance/corpora/**' | xargs -0 typos --force-exclude
 

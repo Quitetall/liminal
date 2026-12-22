@@ -3,6 +3,10 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-22: Fuzzing uses cargo-fuzz on nightly, with libfuzzer-sys only
+  in `fuzz/`, a workspace of its own outside the main one; CI runs each
+  target two minutes a week, optionally. Seeds come from the repository's
+  own examples, docs and spec tests, never the held-out corpus.
 - 2026-12-22: `lim lsp` is built on lsp-server 0.10 and lsp-types 0.97 (which
   bring crossbeam-channel, fluent-uri and log), each checked by `cargo deny`.
 - 2026-12-22: `lim build` copies what no dialect claims as it is, and reads
