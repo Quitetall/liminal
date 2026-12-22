@@ -1368,7 +1368,13 @@ impl Workspace {
                         Code::OrgSearchLink,
                         format!(
                             "Org heading and search links are not resolved; left as written: \
-                             {destination}"
+                             {}",
+                            // Decoded to read, but with any control
+                            // character escaped, so `%1b` cannot reach a
+                            // terminal as an escape.
+                            shown_id(
+                                &percent_decode(destination).unwrap_or_else(|| destination.clone())
+                            )
                         ),
                     ));
                     None
@@ -1387,8 +1393,8 @@ impl Workspace {
                 fragments.push(at(
                     Code::MissingFragment,
                     format!(
-                        "link fragment #{fragment} matches nothing in {}",
-                        self.page_name(target)
+                        "link fragment #{} matches nothing in {target}",
+                        shown_id(fragment)
                     ),
                 ));
             }

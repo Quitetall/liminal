@@ -20,7 +20,8 @@ use std::ops::Range;
 
 use anyhow::{Context, Result};
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_dialect::line_index::LineIndex;
+use liminal_dialect::line_index::{Encoding, LineIndex};
+use liminal_dialect::problem::Span;
 use liminal_dialect::{Code, Problem};
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
@@ -42,9 +43,9 @@ pub struct Config {
     pub build: BuildConfig,
     /// `[style]`: the stylesheets of every page.
     pub style: StyleConfig,
-    /// `[scripts]`: read and kept for a later version.
+    /// `[scripts]`: whether pages carry the scripts `lim` ships.
     pub scripts: ScriptsConfig,
-    /// `[nav]`: read and kept for a later version.
+    /// `[nav]`: the order navigation lists pages in.
     pub nav: NavConfig,
     /// `[classes]`: a table of any shape, read and kept for a later
     /// version, as JSON values.
@@ -52,6 +53,25 @@ pub struct Config {
     /// The problems found in reading the file: keys it should not have, and
     /// values of the wrong type or not allowed.
     pub problems: Vec<Problem>,
+    /// Where each key that was read is in the file, by `section.key`, to
+    /// place a problem found later with what it names.
+    pub spans: BTreeMap<String, Span>,
+}
+
+impl Config {
+    /// A problem with `[section] key`: in the file, at the key when it was
+    /// read from one.
+    #[must_use]
+    pub fn problem_with(&self, section: &str, key: &str, problem: Problem) -> Problem {
+        let Some(file) = &self.file else {
+            return problem;
+        };
+        let problem = problem.in_file(file);
+        match self.spans.get(&format!("{section}.{key}")) {
+            Some(span) => problem.placed(span.clone()),
+            None => problem,
+        }
+    }
 }
 
 /// `[site]`.
@@ -68,6 +88,28 @@ pub struct SiteConfig {
     pub description: Option<String>,
     /// Its icon: a path from the root, or a URL.
     pub favicon: Option<String>,
+    /// A file in the root whose text goes at the end of every page's
+    /// `<head>`, as it is.
+    pub head: Option<String>,
+    /// A file in the root whose text goes in every page's `<footer>`, as
+    /// it is.
+    pub footer: Option<String>,
+    /// Whether the site writes index pages: one for the site when no page
+    /// is `index.html`, and one for each directory with no index or README
+    /// page. On unless `"off"`.
+    pub index: Option<IndexPages>,
+    /// Whether the site writes an Atom feed of its dated pages.
+    pub feed: Option<bool>,
+}
+
+/// `[site] index`: whether the site writes index pages where it has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexPages {
+    /// `"auto"`: an index page for the site and each directory that has
+    /// none of its own.
+    Auto,
+    /// `"off"`: none.
+    Off,
 }
 
 /// `[build]`.
@@ -85,6 +127,8 @@ pub struct BuildConfig {
     pub pages: Vec<String>,
     /// Patterns of files to copy as they are, even if a dialect claims them.
     pub copy: Vec<String>,
+    /// Whether pages whose front matter says `draft: true` are built.
+    pub drafts: Option<bool>,
 }
 
 /// `[style]`.
@@ -152,6 +196,10 @@ const SECTIONS: &[(&str, &[Key])] = &[
                 "description = \"Notes on chess openings\"",
             ),
             ("favicon", Kind::Text, "favicon = \"favicon.ico\""),
+            ("head", Kind::Text, "head = \"_head.html\""),
+            ("footer", Kind::Text, "footer = \"_footer.html\""),
+            ("index", Kind::Text, "index = \"off\""),
+            ("feed", Kind::Flag, "feed = true"),
         ],
     ),
     (
@@ -162,6 +210,7 @@ const SECTIONS: &[(&str, &[Key])] = &[
             ("out", Kind::Text, "out = \"site\""),
             ("pages", Kind::List, "pages = [\"*.log\"]"),
             ("copy", Kind::List, "copy = [\"downloads/*\"]"),
+            ("drafts", Kind::Flag, "drafts = true"),
         ],
     ),
     (
@@ -232,6 +281,8 @@ struct Reader<'a> {
     file: &'a Utf8Path,
     lines: LineIndex,
     config: Config,
+    /// Where `[site] feed` is, to say it needs `base_url`.
+    feed_at: Option<Range<usize>>,
 }
 
 impl Reader<'_> {
@@ -325,10 +376,44 @@ impl Reader<'_> {
         let config = &mut self.config;
         match (section, key, value) {
             ("site", "title", Read::Text(text)) => config.site.title = Some(text),
-            ("site", "base_url", Read::Text(text)) => config.site.base_url = Some(text),
             ("site", "lang", Read::Text(text)) => config.site.lang = Some(text),
             ("site", "description", Read::Text(text)) => config.site.description = Some(text),
             ("site", "favicon", Read::Text(text)) => config.site.favicon = Some(text),
+            ("site", "base_url", Read::Text(text)) if !is_http_url(&text) => self.problem(
+                Code::ConfigValue,
+                at,
+                format!("`[site] base_url` must be an http or https URL, not {text:?}"),
+                "write it like base_url = \"https://example.com/notes/\"".to_owned(),
+            ),
+            ("site", "base_url", Read::Text(text)) => config.site.base_url = Some(text),
+            ("site", key @ ("head" | "footer"), Read::Text(text)) => {
+                match outside_root(Utf8Path::new(&text)) {
+                    Some(why) => self.problem(
+                        Code::ConfigValue,
+                        at,
+                        format!("`[site] {key}` {why}: {text}"),
+                        "name a file inside the directory being built, such as \"_head.html\""
+                            .to_owned(),
+                    ),
+                    None if key == "head" => config.site.head = Some(text),
+                    None => config.site.footer = Some(text),
+                }
+            }
+            ("site", "index", Read::Text(text)) => match text.as_str() {
+                "auto" => config.site.index = Some(IndexPages::Auto),
+                "off" => config.site.index = Some(IndexPages::Off),
+                _ => self.problem(
+                    Code::ConfigValue,
+                    at,
+                    format!("`[site] index` must be \"auto\" or \"off\", not {text:?}"),
+                    "auto writes an index page where the site has none; off writes none"
+                        .to_owned(),
+                ),
+            },
+            ("site", "feed", Read::Flag(flag)) => {
+                config.site.feed = Some(flag);
+                self.feed_at = Some(at);
+            }
             ("build", "markdown", Read::Text(text)) => match text.as_str() {
                 "gfm" => config.build.markdown = Some(Markdown::Gfm),
                 "commonmark" => config.build.markdown = Some(Markdown::CommonMark),
@@ -363,6 +448,7 @@ impl Reader<'_> {
             ("build", "exclude", Read::List(list)) => config.build.exclude = list,
             ("build", "pages", Read::List(list)) => config.build.pages = list,
             ("build", "copy", Read::List(list)) => config.build.copy = list,
+            ("build", "drafts", Read::Flag(flag)) => config.build.drafts = Some(flag),
             ("style", "css", Read::List(list)) => config.style.css = list,
             ("style", "default", Read::Flag(flag)) => config.style.default = Some(flag),
             ("scripts", "enabled", Read::Flag(flag)) => config.scripts.enabled = Some(flag),
@@ -397,6 +483,13 @@ impl Reader<'_> {
                 continue;
             };
             if let Some(read) = self.read(section, entry, key.span(), value) {
+                let range = key.span();
+                let span = Span {
+                    start: self.lines.line_col(range.start, Encoding::Utf32),
+                    end: self.lines.line_col(range.end, Encoding::Utf32),
+                    range,
+                };
+                self.config.spans.insert(format!("{section}.{name}"), span);
                 self.keep(section, name, key.span(), read);
             }
         }
@@ -430,6 +523,7 @@ impl Config {
         let mut reader = Reader {
             file,
             lines,
+            feed_at: None,
             config: Config {
                 file: Some(file.to_owned()),
                 ..Config::default()
@@ -437,6 +531,22 @@ impl Config {
         };
         for (key, value) in table.get_ref() {
             reader.section(key, value);
+        }
+        if let (Some(true), None, Some(at)) = (
+            reader.config.site.feed,
+            &reader.config.site.base_url,
+            reader.feed_at.clone(),
+        ) {
+            reader.config.site.feed = None;
+            reader.problem(
+                Code::ConfigValue,
+                at,
+                "`[site] feed` needs `[site] base_url`: a feed names its pages by full URL"
+                    .to_owned(),
+                "add base_url = \"https://example.com/notes/\" under [site], or leave the \
+                 feed out"
+                    .to_owned(),
+            );
         }
         let mut config = reader.config;
         let start = |problem: &Problem| problem.span.as_ref().map(|span| span.range.start);
@@ -497,6 +607,39 @@ fn up(dir: &Utf8Path, levels: usize) -> Utf8PathBuf {
     } else {
         path
     }
+}
+
+/// Why `path`, a file the settings name, would not be a file inside the
+/// root that the site may show, if it would not: it must be a relative
+/// path below the root, without `..`, and not in or of a file or directory
+/// whose name starts with `.`, such as `.env` or `.git/config`.
+fn outside_root(path: &Utf8Path) -> Option<&'static str> {
+    use camino::Utf8Component;
+    let mut below = false;
+    for part in path.components() {
+        match part {
+            Utf8Component::Prefix(_) => return Some("names a drive or a share"),
+            Utf8Component::RootDir => return Some("is an absolute path"),
+            Utf8Component::ParentDir => return Some("climbs out of the root with `..`"),
+            Utf8Component::CurDir => {}
+            Utf8Component::Normal(name) if name.starts_with('.') => {
+                return Some("names a file or directory whose name starts with `.`");
+            }
+            Utf8Component::Normal(_) => below = true,
+        }
+    }
+    (!below).then_some("names the root itself")
+}
+
+/// Whether `text` is an `http:` or `https:` URL with a host, without
+/// spaces or control characters.
+fn is_http_url(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    ["http://", "https://"].iter().any(|scheme| {
+        lower
+            .strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+    }) && !text.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
 /// What `[build] out` says when it leads into a dot directory.
@@ -948,9 +1091,10 @@ mod tests {
     fn every_key_is_read() {
         let config = parse(
             "[site]\ntitle = \"T\"\nbase_url = \"https://e.com/\"\nlang = \"en\"\n\
-             description = \"D\"\nfavicon = \"f.ico\"\n\
+             description = \"D\"\nfavicon = \"f.ico\"\nhead = \"_head.html\"\n\
+             footer = \"parts/foot.html\"\nindex = \"off\"\nfeed = true\n\
              [build]\nmarkdown = \"gfmx\"\nexclude = [\"drafts\"]\nout = \"public\"\n\
-             pages = [\"*.log\"]\ncopy = [\"raw/*\"]\n\
+             pages = [\"*.log\"]\ncopy = [\"raw/*\"]\ndrafts = true\n\
              [style]\ncss = [\"a.css\", \"b.css\"]\ndefault = false\n\
              [scripts]\nenabled = true\n\
              [nav]\norder = [\"index.md\"]\n\
@@ -962,6 +1106,11 @@ mod tests {
         assert_eq!(config.site.lang.as_deref(), Some("en"));
         assert_eq!(config.site.description.as_deref(), Some("D"));
         assert_eq!(config.site.favicon.as_deref(), Some("f.ico"));
+        assert_eq!(config.site.head.as_deref(), Some("_head.html"));
+        assert_eq!(config.site.footer.as_deref(), Some("parts/foot.html"));
+        assert_eq!(config.site.index, Some(IndexPages::Off));
+        assert_eq!(config.site.feed, Some(true));
+        assert_eq!(config.build.drafts, Some(true));
         assert_eq!(config.build.markdown, Some(Markdown::Gfmx));
         assert_eq!(config.build.exclude, ["drafts"]);
         assert_eq!(config.build.out.as_deref(), Some(Utf8Path::new("public")));
@@ -1010,6 +1159,47 @@ mod tests {
         // What is right is still read.
         assert_eq!(config.build.pages, ["a"]);
         assert_eq!(config.build.markdown, None);
+    }
+
+    #[test]
+    fn site_values_are_checked() {
+        let config = parse(
+            "[site]\nbase_url = \"example.com\"\nhead = \"../h.html\"\n\
+             footer = \"/etc/f.html\"\nindex = \"none\"\nfeed = true\n",
+        );
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:2:1: error[L0704]: `[site] base_url` must be an http or https \
+                 URL, not \"example.com\"",
+                "Liminal.toml:3:1: error[L0704]: `[site] head` climbs out of the root with \
+                 `..`: ../h.html",
+                "Liminal.toml:4:1: error[L0704]: `[site] footer` is an absolute path: \
+                 /etc/f.html",
+                "Liminal.toml:5:1: error[L0704]: `[site] index` must be \"auto\" or \"off\", \
+                 not \"none\"",
+                "Liminal.toml:6:1: error[L0704]: `[site] feed` needs `[site] base_url`: a \
+                 feed names its pages by full URL",
+            ]
+        );
+        assert_eq!(config.site, SiteConfig::default());
+        // A hidden file or directory, such as `.env` or `.git`, is never
+        // shown in a page.
+        let config = parse("[site]\nhead = \".git/config\"\nfooter = \"a/.env\"\n");
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:2:1: error[L0704]: `[site] head` names a file or directory whose \
+                 name starts with `.`: .git/config",
+                "Liminal.toml:3:1: error[L0704]: `[site] footer` names a file or directory whose \
+                 name starts with `.`: a/.env",
+            ]
+        );
+        assert_eq!(config.site, SiteConfig::default());
+        let config =
+            parse("[site]\nbase_url = \"https://e.com/n/\"\nhead = \"./parts/head.html\"\n");
+        assert_eq!(said(&config), Vec::<String>::new());
+        assert_eq!(config.site.head.as_deref(), Some("./parts/head.html"));
     }
 
     #[test]

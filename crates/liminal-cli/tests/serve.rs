@@ -143,7 +143,12 @@ fn content_types() {
         ("graph.json", "application/json"),
         ("a.txt", "text/plain; charset=utf-8"),
         ("a.woff2", "font/woff2"),
-        ("a.wasm", "application/octet-stream"),
+        ("a.woff", "font/woff"),
+        ("favicon.ico", "image/x-icon"),
+        ("a.pdf", "application/pdf"),
+        ("sitemap.xml", "application/xml"),
+        ("a.wasm", "application/wasm"),
+        ("site.webmanifest", "application/manifest+json"),
         ("Makefile", "application/octet-stream"),
     ] {
         assert_eq!(content_type(Path::new(name)), kind, "{name}");
@@ -284,7 +289,21 @@ fn a_built_site_is_served_over_tcp() {
     assert!(get(port, "/").starts_with("HTTP/1.1 200 OK"));
     assert!(get(port, "/../secret").starts_with("HTTP/1.1 400 "));
     assert!(get(port, "/%2e%2e/secret").starts_with("HTTP/1.1 400 "));
-    assert!(get(port, "/missing.html").starts_with("HTTP/1.1 404 "));
+    // A missing page is answered with the site's page for one, its links
+    // made from the root, and live reload.
+    let missing = get(port, "/deep/missing.html");
+    assert!(missing.starts_with("HTTP/1.1 404 "), "{missing}");
+    assert!(missing.contains("\r\nContent-Type: text/html; charset=utf-8\r\n"));
+    assert!(
+        missing.contains("<head>\n<base href=\"/\">\n<meta charset"),
+        "{missing}"
+    );
+    assert!(missing.contains("<h1>Page not found</h1>"), "{missing}");
+    assert!(missing.contains("/__lim/version"));
+    std::fs::remove_file(out.join("404.html")).unwrap();
+    let missing = get(port, "/missing.html");
+    assert!(missing.starts_with("HTTP/1.1 404 "), "{missing}");
+    assert!(missing.ends_with("\r\n\r\nnot found\n"), "{missing}");
     assert!(
         exchange(port, b"POST /a.html HTTP/1.1\r\nHost: localhost\r\n\r\n")
             .starts_with("HTTP/1.1 405 ")
@@ -315,7 +334,8 @@ fn a_taken_port_falls_back_to_the_next() {
 }
 
 /// A directory without the marker of a build is not served: before the
-/// first build finishes, `lim serve` answers 503.
+/// first build finishes, `lim serve` answers 503 with a page that says
+/// where the problems are.
 #[test]
 fn only_a_built_site_is_served() {
     let dir = scratch("unbuilt");
@@ -330,7 +350,12 @@ fn only_a_built_site_is_served() {
     std::thread::spawn(move || serve(&listener, &site));
     let page = get(port, "/");
     assert!(page.starts_with("HTTP/1.1 503 "), "{page}");
-    assert!(page.ends_with("the site is not built yet\n"), "{page}");
+    assert!(page.contains("Retry-After: 1\r\n"), "{page}");
+    assert!(
+        page.contains("<h1>The site is not built yet</h1>"),
+        "{page}"
+    );
+    assert!(page.contains("<code>lim serve</code> says why"), "{page}");
     assert!(get(port, "/__lim/version").ends_with("\r\n\r\n0\n"));
     std::fs::write(dir.join(".liminal-site"), "marker").unwrap();
     assert!(get(port, "/").starts_with("HTTP/1.1 200 "));

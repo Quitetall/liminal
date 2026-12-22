@@ -5,8 +5,9 @@
 //! site by its path; `..`, `.` and dot-names, backslashes, colons, NUL and
 //! their percent-encoded forms are refused, and so is a path whose real
 //! location, with symbolic links resolved, is outside the site. A
-//! directory is served as its `index.html`, never as a listing. Each
-//! connection answers one request and closes.
+//! directory is served as its `index.html`, never as a listing. A path
+//! with nothing to serve is answered with the site's own `404.html`, if it
+//! has one. Each connection answers one request and closes.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
@@ -129,14 +130,27 @@ pub fn content_type(path: &Path) -> &'static str {
         Some("html" | "htm") => "text/html; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
-        Some("json") => "application/json",
-        Some("txt") => "text/plain; charset=utf-8",
+        Some("json" | "map") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
+        Some("xml") => "application/xml",
+        Some("atom") => "application/atom+xml",
+        Some("txt" | "md" | "csv") => "text/plain; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
+        Some("avif") => "image/avif",
+        Some("ico") => "image/x-icon",
+        Some("woff") => "font/woff",
         Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
+        Some("pdf") => "application/pdf",
+        Some("wasm") => "application/wasm",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mp3") => "audio/mpeg",
         _ => "application/octet-stream",
     }
 }
@@ -308,10 +322,7 @@ fn respond(lines: &[String], site: &Site, local: SocketAddr) -> (Response, bool)
     // Only a directory a build wrote is served: before the first build
     // finishes, or if the directory is not one, nothing in it is.
     if !site.root.join(MARKER).is_file() {
-        return (
-            Response::text("503 Service Unavailable", "the site is not built yet\n"),
-            head,
-        );
+        return (not_built(site, version), head);
     }
     let response = match resolve(&site.root, target) {
         Resolved::File(path) => match std::fs::read(&path) {
@@ -326,17 +337,95 @@ fn respond(lines: &[String], site: &Site, local: SocketAddr) -> (Response, bool)
                     body,
                 }
             }
-            Err(_) => Response::text("404 Not Found", "not found\n"),
+            Err(_) => not_found(site, version),
         },
         Resolved::Redirect(location) => {
             let mut response = Response::text("301 Moved Permanently", "moved\n");
             response.headers.push(("Location", location));
             response
         }
-        Resolved::NotFound => Response::text("404 Not Found", "not found\n"),
+        Resolved::NotFound => not_found(site, version),
         Resolved::Refused => Response::text("400 Bad Request", "refused path\n"),
     };
     (response, head)
+}
+
+/// The answer while no build has finished: a short page that says where
+/// the problems are, and, with live reload, shows the site once a build
+/// succeeds.
+fn not_built(site: &Site, version: u64) -> Response {
+    let mut body = b"<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>Not built yet</title></head>\n<body><h1>The site is not built yet</h1>\n\
+<p>The terminal running <code>lim serve</code> says why. Save a change to build it \
+again; this page shows the site once a build succeeds.</p>\n</body></html>\n"
+        .to_vec();
+    if site.live_reload {
+        body = with_reload(body, version);
+    }
+    let mut response = Response {
+        status: "503 Service Unavailable",
+        headers: vec![("Content-Type", "text/html; charset=utf-8".to_owned())],
+        body,
+    };
+    response.headers.push(("Retry-After", "1".to_owned()));
+    response
+}
+
+/// The answer for a path with nothing to serve: the site's `404.html`, with
+/// `<base href="/">` first in its head so that its links, made from the
+/// root of the site, work at any path; or else a line of text.
+fn not_found(site: &Site, version: u64) -> Response {
+    let page = match resolve(&site.root, "/404.html") {
+        Resolved::File(path) => std::fs::read(path).ok(),
+        _ => None,
+    };
+    let Some(mut body) = page else {
+        return Response::text("404 Not Found", "not found\n");
+    };
+    let at = body
+        .windows(6)
+        .position(|w| w.eq_ignore_ascii_case(b"<head>"))
+        .map_or(0, |at| at + 6);
+    body.splice(at..at, b"\n<base href=\"/\">".iter().copied());
+    if site.live_reload {
+        body = with_reload(body, version);
+    }
+    Response {
+        status: "404 Not Found",
+        headers: vec![("Content-Type", "text/html; charset=utf-8".to_owned())],
+        body,
+    }
+}
+
+/// Opens `url` in the user's web browser, with the program the system
+/// opens links with: `open` on macOS, `start` on Windows, else
+/// `xdg-open`. Returns once the program has started; it is waited for on a
+/// thread of its own.
+///
+/// # Errors
+///
+/// If the program cannot be started.
+pub fn open_browser(url: &str) -> io::Result<()> {
+    use std::process::{Command, Stdio};
+    let mut command = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "start", ""]);
+        command
+    } else {
+        Command::new("xdg-open")
+    };
+    let mut child = command
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::Builder::new()
+        .name("lim-open".to_owned())
+        .spawn(move || child.wait())
+        .map(drop)
 }
 
 /// Whether the `Host` header names this machine, when the server listens

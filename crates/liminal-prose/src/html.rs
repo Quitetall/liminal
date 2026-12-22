@@ -22,6 +22,7 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
+use liminal_dialect::Code;
 use liminal_dialect::html::{
     HtmlAttributes, HtmlBackend, Page, Pieces, encode_uri, escape_href, escape_html,
 };
@@ -540,7 +541,13 @@ fn code_block(node: NodeRef<'_>, page: &mut Page<'_>) {
         page.out.push_str("<div");
         attributes.write(&mut page.out);
         page.out.push('>');
-        crate::math::mathml(code, true, &mut page.out);
+        if let Some(why) = crate::math::mathml(code, true, &mut page.out) {
+            page.warn(
+                node,
+                Code::MathNotRendered,
+                format!("TeX not rendered as math: {why}"),
+            );
+        }
         page.out.push_str("</div>");
         cr(page);
         return;
@@ -725,7 +732,13 @@ impl HtmlBackend for ProseHtml {
                 let tex = node.own_literal().unwrap_or("");
                 let display = node.bool_attr("display") == Some(true);
                 if page.site().math {
-                    crate::math::math_span(tex, display, &mut page.out);
+                    if let Some(why) = crate::math::math_span(tex, display, &mut page.out) {
+                        page.warn(
+                            node,
+                            Code::MathNotRendered,
+                            format!("TeX not rendered as math: {why}"),
+                        );
+                    }
                 } else {
                     math_html(tex, display, &mut page.out);
                 }

@@ -146,7 +146,7 @@ fn fragments_name_org_heading_ids() {
     assert_eq!(
         said(&built),
         [format!(
-            "{}:4:3: error[L0302]: link fragment #nope matches nothing in a.html",
+            "{}:4:3: error[L0302]: link fragment #nope matches nothing in a.org",
             root.join("a.org")
         )]
     );

@@ -145,6 +145,11 @@ pub struct Rendered {
     /// link was read from (`0..0` if it has no provenance). A site builder
     /// that resolves links itself writes its own destinations there.
     pub hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+    /// What a backend could not render as it was written, such as TeX that
+    /// does not parse: the bytes of the source of the node (`0..0` if it
+    /// has no provenance), the problem's code, and why. A site builder
+    /// reports each.
+    pub warnings: Vec<(std::ops::Range<usize>, crate::Code, String)>,
 }
 
 /// HTML being written for one document.
@@ -162,6 +167,7 @@ pub struct Page<'a> {
     duplicate_ids: BTreeSet<String>,
     site: SiteOptions,
     hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+    warnings: Vec<(std::ops::Range<usize>, crate::Code, String)>,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -538,6 +544,7 @@ impl<'a> Page<'a> {
             duplicate_ids: BTreeSet::new(),
             site: SiteOptions::default(),
             hrefs: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 
@@ -709,11 +716,13 @@ impl<'a> Page<'a> {
         let href = self.href(link, destination);
         let start = self.out.len();
         escape_href(&href, &mut self.out);
-        let source = link.provenance().map_or(0..0, |p| {
-            usize::try_from(p.range.start).unwrap_or(usize::MAX)
-                ..usize::try_from(p.range.end).unwrap_or(usize::MAX)
-        });
-        self.hrefs.push((start..self.out.len(), source));
+        self.hrefs.push((start..self.out.len(), source_range(link)));
+    }
+
+    /// Note that `node` could not be rendered as it was written, with the
+    /// problem's code and why (see [`Rendered::warnings`]).
+    pub fn warn(&mut self, node: NodeRef<'_>, code: crate::Code, why: impl Into<String>) {
+        self.warnings.push((source_range(node), code, why.into()));
     }
 
     /// True the first time it is called with `key` on this page: for
@@ -740,8 +749,17 @@ impl<'a> Page<'a> {
             unrendered: self.unrendered,
             duplicate_ids: self.duplicate_ids,
             hrefs: self.hrefs,
+            warnings: self.warnings,
         }
     }
+}
+
+/// The bytes of the source `node` was read from, or `0..0`.
+fn source_range(node: NodeRef<'_>) -> std::ops::Range<usize> {
+    node.provenance().map_or(0..0, |p| {
+        usize::try_from(p.range.start).unwrap_or(usize::MAX)
+            ..usize::try_from(p.range.end).unwrap_or(usize::MAX)
+    })
 }
 
 /// The schema that renders a whole document: the primary schema of the

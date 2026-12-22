@@ -74,11 +74,22 @@ fn said(built: &Built) -> Vec<String> {
 /// Build `root` from scratch into a new directory, and compare what it
 /// writes and says with `out` and `built`.
 fn same_as_from_scratch(root: &Utf8Path, out: &Utf8Path, built: &Built, step: &str) {
+    same_as_built_anew(&options(root, out), built, step);
+}
+
+/// Build with `options` from scratch into a new directory, and compare
+/// what it writes and says with `options.out` and `built`.
+fn same_as_built_anew(options: &BuildOptions, built: &Built, step: &str) {
+    let out = &options.out;
     let fresh = Utf8PathBuf::from(format!("{out}-fresh"));
     if fresh.exists() {
         std::fs::remove_dir_all(&fresh).unwrap();
     }
-    let scratch = build_site(&options(root, &fresh)).unwrap();
+    let scratch = build_site(&BuildOptions {
+        out: fresh.clone(),
+        ..options.clone()
+    })
+    .unwrap();
     assert_eq!(said(built), said(&scratch), "{step}: problems");
     assert_eq!(built.summary(), scratch.summary(), "{step}: summary");
     assert_eq!(built.pages, scratch.pages, "{step}: pages");
@@ -128,11 +139,12 @@ fn a_rebuild_writes_what_a_build_from_scratch_writes() {
     let (mut builder, built) = SiteBuilder::new(&options(&root, &out)).unwrap();
     same_as_from_scratch(&root, &out, &built, "the first build");
 
-    // Text that changes nothing else writes one page.
+    // Text that changes nothing else writes one page, and the search
+    // index that holds its words.
     write("b.md", "# B\n\nOther text.\n\n## Part\n\nMore.\n");
     let built = builder.rebuild(&set(&["b.md"])).unwrap();
     same_as_from_scratch(&root, &out, &built, "an edit");
-    assert_eq!(built.files_written, 1);
+    assert_eq!(built.files_written, 2);
 
     // The same bytes write nothing.
     let built = builder.rebuild(&set(&["b.md"])).unwrap();
@@ -204,6 +216,126 @@ fn a_rebuild_writes_what_a_build_from_scratch_writes() {
     let built = builder.rebuild(&set(&["notes/data.bin"])).unwrap();
     same_as_from_scratch(&root, &out, &built, "an asset changed");
     assert_eq!(std::fs::read(out.join("notes/data.bin")).unwrap(), [8]);
+}
+
+/// With settings that use what the front matter says (order, drafts,
+/// dates, descriptions, contents), a feed, partials and a favicon, a
+/// rebuild after each edit still writes what a build from scratch writes.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_rebuild_with_site_settings_writes_what_a_build_from_scratch_writes() {
+    let root = scratch("settings");
+    let write = |name: &str, text: &str| {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let settings = "[site]\ntitle = \"Notes\"\nbase_url = \"https://example.com/notes\"\n\
+                    feed = true\nhead = \"_head.html\"\n\n[nav]\norder = [\"guide\", \"b.md\"]\n";
+    write("Liminal.toml", settings);
+    write("_head.html", "<meta name=\"x\" content=\"1\">\n");
+    write(
+        "a.md",
+        "---\ndate: 2026-01-02\n---\n# A\n\nSee [b](b.md) and [c](c.md).\n",
+    );
+    write("b.md", "---\ndescription: About B\n---\n# B\n\nText.\n");
+    write("c.md", "---\norder: 1\n---\n# C\n\n[guide](guide/one.md)\n");
+    write("guide/one.md", "# One\n\n## x\n\n## y\n\n## z\n\n## w\n");
+    write("guide/two.md", "# Two\n");
+    let config = liminal_cli::Config::parse(&root.join("Liminal.toml"), settings).unwrap();
+    let out = Utf8PathBuf::from(format!("{root}-out"));
+    if out.exists() {
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+    let options = BuildOptions {
+        config,
+        ..options(&root, &out)
+    };
+    let (mut builder, built) = SiteBuilder::new(&options).unwrap();
+    same_as_built_anew(&options, &built, "the first build");
+    for name in [
+        "feed.xml",
+        "sitemap.xml",
+        "robots.txt",
+        "guide/index.html",
+        "404.html",
+    ] {
+        assert!(out.join(name).is_file(), "{name}");
+    }
+    assert!(!out.join("_head.html").exists());
+
+    let steps: [Step<'_>; 13] = [
+        (
+            "a page made a draft",
+            &[("b.md", Some("---\ndraft: true\n---\n# B\n\nText.\n"))],
+        ),
+        (
+            "a draft made a page again",
+            &[("b.md", Some("---\ndescription: Now B\n---\n# B\n\nText.\n"))],
+        ),
+        (
+            "an order changed",
+            &[(
+                "c.md",
+                Some("---\norder: 9\n---\n# C\n\n[guide](guide/one.md)\n"),
+            )],
+        ),
+        (
+            "a date added",
+            &[(
+                "guide/two.md",
+                Some("---\ndate: 2026-02-03T04:05:06Z\n---\n# Two\n"),
+            )],
+        ),
+        (
+            "contents turned off",
+            &[(
+                "guide/one.md",
+                Some("---\ntoc: false\n---\n# One\n\n## x\n\n## y\n\n## z\n\n## w\n"),
+            )],
+        ),
+        (
+            "contents asked for",
+            &[(
+                "a.md",
+                Some("---\ndate: 2026-01-02\ntoc: true\n---\n# A\n\n## Part\n\nSee [b](b.md).\n"),
+            )],
+        ),
+        (
+            "the head partial changed",
+            &[("_head.html", Some("<meta name=\"x\" content=\"2\">\n"))],
+        ),
+        (
+            "a robots.txt of its own",
+            &[("robots.txt", Some("User-agent: *\nDisallow: /\n"))],
+        ),
+        ("a favicon", &[("favicon.ico", Some("icon"))]),
+        (
+            "an index page for a folder",
+            &[("guide/index.md", Some("# The guide\n"))],
+        ),
+        (
+            "the folder's index page removed",
+            &[("guide/index.md", None)],
+        ),
+        ("robots.txt removed", &[("robots.txt", None)]),
+        (
+            "a page moved into a new folder",
+            &[("c.md", None), ("more/c.md", Some("# C\n"))],
+        ),
+    ];
+    for (step, changes) in steps {
+        let mut changed = BTreeSet::new();
+        for (name, text) in changes {
+            match text {
+                Some(text) => write(name, text),
+                None => std::fs::remove_file(root.join(name)).unwrap(),
+            }
+            changed.insert((*name).to_owned());
+        }
+        let built = builder.rebuild(&changed).unwrap();
+        same_as_built_anew(&options, &built, step);
+    }
 }
 
 #[test]

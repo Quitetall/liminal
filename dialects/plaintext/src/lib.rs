@@ -42,7 +42,7 @@ impl Dialect for Text {
     }
 
     fn summary(&self) -> &'static str {
-        "Plain text: paragraphs separated by blank lines; also any file no other dialect claims"
+        "Plain text: paragraphs separated by blank lines"
     }
 
     fn extensions(&self) -> &'static [&'static str] {

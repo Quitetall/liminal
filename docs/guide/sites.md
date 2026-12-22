@@ -82,24 +82,161 @@ Each page has the same frame:
 - **Title.** The page's title, then the site's: `Setup · My notes`. The
   page's title is the `title` of its front matter, else its first
   heading, else its path. The site's is `title` under `[site]`.
-- **Bar at the top.** A link to the index, named for the site, then each
-  directory above the page. A directory links to its `index` page, else
-  its `README` page.
-- **Sidebar.** The pages of the page's own directory, sorted by path (at
-  most 100; the index has the rest), then its subdirectories. A
-  subdirectory with no `index` or `README` page is shown without a link.
-- **After the text.** The pages that link here, under *Linked from*, and
-  the pages that share a node with this one, such as a chess position.
+- **Bar at the top.** Breadcrumbs: a link to the index, named for the
+  site, then each directory above the page. A directory links to its
+  `index` page, else its `README` page, else the index page the site
+  writes for it. The search box sits at the right.
+- **Sidebar.** The pages of the page's own directory, in navigation order
+  (at most 100; the directory's index has the rest), then its
+  subdirectories. On a phone it folds into a *Pages* button above the
+  text.
+- **Contents.** A page with four headings or more lists them under *On
+  this page*: beside the text on a wide screen, folded above it on a
+  narrow one. The first heading is left out when it is the page's title.
+- **After the text.** The pages that link here, under *Linked from*; the
+  pages that share a node with this one, such as a chess position; and
+  links to the previous and next pages in navigation order.
 
-On the page itself, each heading has a `#` link, wide tables scroll, and
-images load lazily. Code is highlighted and math is MathML, as
-[Writing](writing.md#code-blocks) describes.
+On the page itself, each heading has a `#` link, links in the text are
+underlined, wide tables scroll, and images load lazily. A page of data,
+such as a CSV table or a chess game, or of plain text, is headed with its
+title. Code is
+highlighted, with a *Copy* button, and math is MathML, as
+[Writing](writing.md#code-blocks) describes. Each page starts with a
+*Skip to content* link for keyboard readers, and prints without its
+frame.
 
-## The index page
+The head of each page holds what search engines and link previews read:
+`lang` from `[site] lang` (else `en`), a description, Open Graph tags, the
+site's icon, and `<meta name="generator">`. With `base_url` set, it also
+holds the page's canonical URL.
 
-`index.html` lists every page, with its path, dialect and title, and every
-node that two or more files share. If you write an `index.md`, it is the
-index page, and the list follows your text. If not, `lim build` writes one.
+## Front matter
+
+A Markdown page's YAML front matter may say how the site shows it:
+
+```markdown
+---
+title: Setting up
+description: How to install the tools and check that they work.
+date: 2026-12-22
+order: 2
+toc: true
+draft: false
+---
+```
+
+| Key | What it does |
+|---|---|
+| `title` | The page's title, in its `<title>`, the sidebar, breadcrumbs and links to it. |
+| `description` | The page's meta description and Open Graph description. Without one, the start of the page's first paragraph is used, cut at about 160 characters. |
+| `date` | When the page was written, as `2026-12-22` or `2026-12-22T09:30:00Z`. Dated pages go in the feed. |
+| `order` | A whole number: pages with one come first in navigation, lowest first, before pages without one. |
+| `toc` | `true` shows the contents list even with fewer than four headings, `false` hides it. |
+| `draft` | `true` leaves the page out of the site, unless `[build] drafts = true`: out of every file it writes, the search index, the feed and `graph.json` too. A link to a draft is a warning. |
+
+A value the site cannot read, such as `draft: maybe`, is a warning
+(`L0410`) at that line, and is ignored.
+
+## Navigation order
+
+The sidebar, and the previous and next links, list each directory's pages
+in this order:
+
+1. Pages named in `order` under [`[nav]`](config.md#nav), in that order.
+2. The directory's `index` or `README` page.
+3. Pages whose front matter gives an `order`, lowest first.
+4. The rest, by path.
+
+Subdirectories follow their directory's pages, those named in `[nav]
+order` first, then by name. The previous and next links walk the whole
+site in this order, a directory's pages before its subdirectories'.
+
+```toml
+[nav]
+order = ["install.md", "writing.md", "reference"]
+```
+
+Each entry is a path from the root: a source file such as `install.md`,
+or a directory such as `reference`.
+
+## Index pages
+
+If you write an `index.md` at the root, it is the site's index page, as
+you wrote it. If not, `lim build` writes `index.html`: it lists every page
+by title, folder by folder, then every node that two or more files share.
+
+A directory with no `index` or `README` page gets an `index.html` too,
+listing its pages and subdirectories, so every breadcrumb has somewhere to
+go. `[site] index = "off"` writes none of these.
+
+## Search
+
+Every page has a search box. It searches the titles, headings and text of
+every page, on the reader's machine, with no server and nothing fetched
+from elsewhere: the site writes its words to `search-index.json`, which
+the box loads the first time it is used. Results link to the section that
+matched. Press `/` to jump to the box.
+
+The index is compact: one entry per section, with the start of its text
+and the other words in it once each. For this guide, 95 KB of Markdown,
+it is about 60 KB, and 23 KB as a host compresses it.
+
+## Scripts
+
+Pages load one small script that `lim` ships, for the search box, the
+*Copy* buttons on code, and to keep the sidebar open on older browsers.
+Everything on the page works without it, apart from search and copying.
+
+`[scripts] enabled = false` leaves the script out of every page, and
+`search-index.json` with it. `lim serve` then does not reload pages after
+a build either.
+
+## Files the site writes
+
+Besides the pages and copied files, `lim build` writes:
+
+| File | What it is |
+|---|---|
+| `_liminal/site-HASH.css` | The built-in stylesheet. |
+| `_liminal/site-HASH.js` | The script, unless scripts are off. |
+| `search-index.json` | The search index, unless scripts are off. |
+| `404.html` | The page a host shows for an address with no page, unless you have one. |
+| `sitemap.xml` | Every page's URL, for search engines, when `base_url` is set. |
+| `robots.txt` | Points to the sitemap, when `base_url` is set, unless you have one. |
+| `feed.xml` | An Atom feed of the dated pages, newest first, with `[site] feed = true`. |
+
+The names of the stylesheet and script hold a hash of their bytes, so a
+browser never keeps an old copy after an upgrade. GitHub Pages and most
+hosts show `404.html` for a missing page on their own. It links from the
+root of the site, so set `base_url` for it to work at any depth.
+
+## Your own head and footer
+
+```toml
+[site]
+head = "_partials/head.html"
+footer = "_partials/footer.html"
+favicon = "icon.svg"
+```
+
+`head` names a file whose text goes at the end of every page's `<head>`,
+as it is: analytics, fonts, a web manifest. `footer` names one whose text
+goes in a `<footer>` after the text of every page. Both are paths from the
+root to regular files in it; the files are not copied. Since their text
+goes into every page, a path through a file or directory whose name
+starts with `.`, such as `.env` or `.git/config`, is refused (`L0704`),
+and so is a symbolic link that leads out of the root or to such a file,
+or a path that names no file (`L0409`).
+
+`favicon` is a file the site copies, or a URL. Without it, a
+`favicon.ico` at the root is used if there is one.
+
+## Links from the root
+
+A link written from the root of the site, such as `/notes/a.md` or
+`/diagram.svg`, is made relative on each page, so the site still works
+when it is published at a path such as `https://you.github.io/notes/`.
 
 ## Styles
 
@@ -115,7 +252,8 @@ css = ["theme.css"]
 ```
 
 - Every page carries a built-in stylesheet, with a light and a dark
-  scheme that follow the reader's system setting. Pages work on phones.
+  scheme that follow the reader's system setting. Pages work on phones,
+  and print without the frame.
 - `css` under `[style]`, or `--style CSS`, links a stylesheet of your own
   from every page, after the built-in one, so your rules win. Give a path
   from the directory being built to a `.css` file in it, or a URL. A path
@@ -125,8 +263,9 @@ css = ["theme.css"]
 
 The built-in stylesheet sets its colours as variables on `:root`, such as
 `--text`, `--back`, `--panel`, `--line` and `--link`. The frame's parts
-have the classes `liminal-nav`, `liminal-pages`, `liminal-content`,
-`liminal-backlinks` and `liminal-index`.
+have the classes `liminal-header`, `liminal-nav`, `liminal-search`,
+`liminal-pages`, `liminal-toc`, `liminal-content`, `liminal-backlinks`,
+`liminal-pager`, `liminal-footer` and `liminal-index`.
 
 ## Preview while you write
 
@@ -136,19 +275,23 @@ lim serve
 
 ```text
 serving site at http://127.0.0.1:8000/ (Ctrl-C to stop)
-built site (4 pages, 0 files copied); watching . for changes
+[14:03:22] built 4 pages in 0.02 s
+watching . for changes
 ```
 
 `lim serve` builds the site, serves it, and builds again when a file
-changes. Pages in the browser reload after each build.
+changes, with the time at the start of each build's line. Pages in the
+browser reload after each build. `lim build --watch` builds again the
+same way, without serving.
 
 - It listens on `127.0.0.1:8000`. If that port is taken, it tries the next
   19. `--port` and `--host` change this.
-- It writes the site to `--out`, else to `out` under `[build]`, else to a
-  new directory in the system's temporary directory.
+- It writes the site to `-o` (`--out`), else to `out` under `[build]`,
+  else to a new directory in the system's temporary directory.
 - It is for your own machine, not for publishing: it answers only `GET`
   and `HEAD`, and serves only files under the site directory.
 - It reads `Liminal.toml` once. Restart it after you change the settings.
+- An address with no page is answered with the site's `404.html`.
 
 `lim build --watch` does the same without serving: it builds, then builds
 again after each change and prints that build's problems. It cannot be

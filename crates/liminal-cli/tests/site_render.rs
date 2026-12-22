@@ -56,9 +56,17 @@ fn a_built_page_is_rendered_for_the_web() {
         config: liminal_cli::Config::default(),
     })
     .unwrap();
-    assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+    // TeX that is not rendered is a warning at its place.
+    let said: Vec<String> = built.diagnostics.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [format!(
+            "{root}/notes.md:17:80: warning[L0408]: TeX not rendered as math: parsing error: \
+             expected a token"
+        )]
+    );
     let page = std::fs::read_to_string(out.join("notes.html")).unwrap();
-    let main = &page[page.find("<main>").unwrap()..page.find("</main>").unwrap()];
+    let main = &page[page.find("<main").unwrap()..page.find("</main>").unwrap()];
 
     // Highlighted code with its caption; code no syntax claims stays plain.
     assert!(
@@ -70,7 +78,11 @@ fn a_built_page_is_rendered_for_the_web() {
     );
     assert!(main.contains("<span class=\"hl-comment\">"), "{main}");
     assert!(
-        main.contains("<pre><code class=\"language-toml\">key = 1\n</code></pre>"),
+        main.contains(
+            "<pre><code class=\"language-toml\"><span class=\"hl-entity hl-name hl-tag\">key</span> \
+             <span class=\"hl-keyword hl-operator\">=</span> \
+             <span class=\"hl-constant hl-numeric\">1</span>"
+        ),
         "{main}"
     );
 
@@ -122,8 +134,10 @@ fn a_built_page_is_rendered_for_the_web() {
     );
 
     // The stylesheet colours the highlighting in both schemes.
+    let style = &page[page.find("href=\"_liminal/site-").unwrap() + 6..];
+    let style = std::fs::read_to_string(out.join(&style[..style.find('"').unwrap()])).unwrap();
     assert!(
-        page.contains("@media (prefers-color-scheme: dark) { /* base16-ocean.dark */"),
+        style.contains("@media (prefers-color-scheme: dark) { /* base16-ocean.dark */"),
         "the default style has the dark theme"
     );
 }

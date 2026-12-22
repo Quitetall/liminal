@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use liminal_cir::view::GraphView;
+use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::{DerivedGraph, ResolveDiagnosticCode};
-use liminal_dialect::html::{Links, Page, SiteOptions, render_into};
+use liminal_dialect::html::{Links, Page, Rendered, SiteOptions, render_into};
 use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, pipeline};
 use liminal_hir::reserved;
@@ -71,6 +71,8 @@ pub struct SharedNode {
 pub struct FileAnalysis {
     /// The file's name, relative to the workspace root and `/`-separated.
     pub name: String,
+    /// How long it took to analyse: to read, resolve and render it.
+    pub elapsed: std::time::Duration,
     /// The id of the dialect it was read with, such as `gfm@0.29`.
     pub dialect: &'static str,
     /// Whether the dialect's primary schema is `prose@1`: the file is a
@@ -121,6 +123,8 @@ pub struct FileAnalysis {
     /// The text of the first paragraph, as plain text on one line, cut
     /// after about [`SUMMARY_CHARS`] characters.
     pub summary: Option<String>,
+    /// What the front matter says about the page beyond its title.
+    pub front: FrontMatter,
     /// The ids of the effect requests the file makes, when receipts were
     /// given.
     pub requests: Vec<String>,
@@ -138,6 +142,23 @@ pub struct FileAnalysis {
     pub shared: Vec<SharedNode>,
     /// The anchors' indices, sorted by id.
     by_id: Vec<u32>,
+}
+
+/// What a page's front matter says about it for a site, each value as
+/// written: a YAML string, or the text of another scalar, such as `true`.
+/// The site reads them; a page without front matter has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FrontMatter {
+    /// `description`: a sentence about the page.
+    pub description: Option<String>,
+    /// `date`: when it was written, such as `2026-12-22`.
+    pub date: Option<String>,
+    /// `order`: where navigation lists it among its directory's pages.
+    pub order: Option<String>,
+    /// `draft`: whether it is left out of the site.
+    pub draft: Option<String>,
+    /// `toc`: whether it shows a table of contents.
+    pub toc: Option<String>,
 }
 
 /// How many characters of the first paragraph [`FileAnalysis::summary`]
@@ -402,7 +423,7 @@ fn unused_footnotes(
 
 /// The body of a page as rendered, with each link's `href` tied to the
 /// link of `links` it was written from.
-fn body(rendered: liminal_dialect::html::Rendered, links: &[Link]) -> Arc<Body> {
+fn body(rendered: Rendered, links: &[Link]) -> Arc<Body> {
     let at: std::collections::HashMap<(usize, usize), usize> = links
         .iter()
         .enumerate()
@@ -433,6 +454,20 @@ pub fn analyze(
     dialect: &'static dyn Dialect,
     options: &AnalyzeOptions<'_>,
 ) -> FileAnalysis {
+    let started = std::time::Instant::now();
+    let mut analysis = analyze_untimed(registry, name, text, dialect, options);
+    analysis.elapsed = started.elapsed();
+    analysis
+}
+
+/// [`analyze`], but for [`FileAnalysis::elapsed`].
+fn analyze_untimed(
+    registry: &Registry,
+    name: &str,
+    text: Arc<str>,
+    dialect: &'static dyn Dialect,
+    options: &AnalyzeOptions<'_>,
+) -> FileAnalysis {
     let lines = LineIndex::new(&text);
     let hash = ContentHash::of(text.as_bytes());
     let mut problems = Vec::new();
@@ -457,11 +492,14 @@ pub fn analyze(
                 if let Some(document) = view.document_at(name) {
                     walked = crate::anchors::walk(registry, &text, document);
                     if let Some(site) = options.body {
-                        let mut page = Page::new(registry, Links::Verbatim)
-                            .with_heading_ids()
-                            .with_site(site);
-                        render_into(document, &mut page);
-                        rendered = Some(page.finish());
+                        rendered = Some(render_body(
+                            registry,
+                            name,
+                            document,
+                            site,
+                            &lines,
+                            &mut problems,
+                        ));
                     }
                     shared = shared_nodes(graph, &view, document);
                 }
@@ -485,6 +523,7 @@ pub fn analyze(
         // Before the walk's parts are moved in.
         unused_footnotes: unused_footnotes(dialect, &text, &walked),
         name: name.to_owned(),
+        elapsed: std::time::Duration::ZERO,
         dialect: dialect.id(),
         prose,
         hash,
@@ -501,6 +540,7 @@ pub fn analyze(
         classes: walked.classes,
         title: walked.title,
         summary: walked.summary,
+        front: walked.front,
         requests,
         index: PositionIndex::default(),
         graph: graph.filter(|_| options.keep_graph).map(Arc::new),
@@ -522,15 +562,40 @@ pub fn analyze(
     analysis
 }
 
+/// The page of `document`, rendered for a site with `site`, its warnings
+/// added to `problems` in the file `name`, whose lines are `lines`.
+fn render_body(
+    registry: &Registry,
+    name: &str,
+    document: NodeRef<'_>,
+    site: SiteOptions,
+    lines: &LineIndex,
+    problems: &mut Vec<Problem>,
+) -> Rendered {
+    let mut page = Page::new(registry, Links::Verbatim)
+        .with_heading_ids()
+        .with_site(site);
+    render_into(document, &mut page);
+    let rendered = page.finish();
+    for (range, code, why) in &rendered.warnings {
+        problems.push(
+            Problem::new(*code, why.clone())
+                .in_file(name)
+                .at(range.clone(), lines),
+        );
+    }
+    rendered
+}
+
 /// The shared nodes of `graph`, whose view is `view`, that the page
 /// `document` holds: those it holds directly in its order, then the others
 /// by id.
 fn shared_nodes(
     graph: &DerivedGraph,
     view: &GraphView<'_>,
-    document: liminal_cir::view::NodeRef<'_>,
+    document: NodeRef<'_>,
 ) -> Vec<SharedNode> {
-    let make = |node: liminal_cir::view::NodeRef<'_>, top: bool| SharedNode {
+    let make = |node: NodeRef<'_>, top: bool| SharedNode {
         id: node.id(),
         name: node.str_attr("id").map(str::to_owned),
         kind: node.kind().to_owned(),

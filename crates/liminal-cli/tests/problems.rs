@@ -250,6 +250,8 @@ fn every_code_is_produced() {
             ("src/b.md", b"# B {#d}\n\n[q]{#d}\n"),
             ("src/o.org", b"* A\n[[*Home]]\n"),
             ("src/latin.md", b"# Caf\xe9\n"),
+            ("src/fm.md", b"---\ndraft: maybe\n---\n# F\n"),
+            ("src/math.md", b"$\\nocommand{x}$\n"),
         ],
     );
     {
@@ -273,6 +275,7 @@ fn every_code_is_produced() {
         0,
         &[
             "L0002", "L0004", "L0301", "L0302", "L0303", "L0304", "L0401", "L0403", "L0404",
+            "L0408", "L0410",
         ],
     );
     seen.extend(codes);
@@ -352,6 +355,12 @@ fn every_code_is_produced() {
         seen.extend(expect(&settings, &["check"], 1, &["L0707"]));
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
     }
+    std::fs::write(
+        settings.join("Liminal.toml"),
+        "[site]\nhead = \"nope.html\"\n",
+    )
+    .unwrap();
+    seen.extend(expect(&settings, &["check"], 4, &["L0409"]));
     std::fs::write(settings.join("Liminal.toml"), "[site\n").unwrap();
     seen.extend(expect(&settings, &["check"], 1, &["L0701"]));
 

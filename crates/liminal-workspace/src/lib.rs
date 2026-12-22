@@ -92,7 +92,8 @@ impl std::error::Error for Problems {}
 
 pub use analysis::{
     AnalyzeOptions, Anchor, AnchorKind, Body, FileAnalysis, FootnoteDefinition, FootnoteReference,
-    Heading, Link, LinkDefinition, LinkKind, LinkSyntax, SUMMARY_CHARS, SharedNode, analyze,
+    FrontMatter, Heading, Link, LinkDefinition, LinkKind, LinkSyntax, SUMMARY_CHARS, SharedNode,
+    analyze,
 };
 pub use index::{Item, PositionIndex};
 pub use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
