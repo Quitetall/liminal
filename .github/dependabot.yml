@@ -1,12 +1,20 @@
 version: 2
 updates:
+  # Actions are pinned to commit SHAs, with the version in a comment;
+  # Dependabot updates both. One pull request a week for all of them.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     # Lockfile maintenance only; workspace [workspace.dependencies] bumps stay deliberate.
     versioning-strategy: lockfile-only
+    groups:
+      lockfile:
+        patterns: ["*"]
