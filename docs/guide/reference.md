@@ -315,8 +315,11 @@ checked 3 files in 0.01 s
 
 The count of files is of the pages and copied files read; `Liminal.toml`
 is counted only when a problem is in it. Paths are shown with `/` between
-their parts on every system, Windows too, in problems, JSON, query results
-and the lines that say what was written.
+their parts on every system, Windows too, in problems, JSON, query results,
+the counts of what `lim convert` loses, and the lines that say what was
+read, served or written. A message that passes on an error from the
+system, such as a file that cannot be read, may show a path as the system
+writes it.
 
 With `--message-format json`, each line of standard error is one JSON
 object instead, for editors and CI:

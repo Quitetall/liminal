@@ -83,7 +83,10 @@ pub(crate) fn fmt(args: &Fmt, started: Instant) -> ExitCode {
                 if args.check {
                     listed.push(file.as_str());
                 } else if print::verbose() {
-                    note(format_args!("formatted {file}"));
+                    note(format_args!(
+                        "formatted {}",
+                        liminal_cli::report::slashed(file.as_str())
+                    ));
                 }
             }
             Outcome::Refused => refused += 1,
