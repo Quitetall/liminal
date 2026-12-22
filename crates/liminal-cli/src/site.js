@@ -1,7 +1,7 @@
 // The script every page of a site `lim build` writes carries, unless
-// scripts are off: a search box, a copy button for each code block, and the
-// sidebar and table of contents opened on wide screens in browsers whose
-// stylesheet cannot open them. No dependencies; nothing leaves the site.
+// scripts are off: a search box, a copy button for each code block, the
+// sidebar and table of contents opened on wide screens, and keyboard focus
+// for regions that scroll. No dependencies; nothing leaves the site.
 (function () {
   "use strict";
   var script = document.currentScript;
@@ -14,18 +14,49 @@
     status.textContent = text;
   }
 
-  // Wide screens show the sidebar and contents open. The stylesheet does so
-  // where it can style a <details> element's content; elsewhere, open them.
-  var styled = window.CSS && CSS.supports && CSS.supports("selector(::details-content)");
-  function wide(rem) {
-    return window.matchMedia && window.matchMedia("(min-width: " + rem + "rem)").matches;
+  // Wide screens show the sidebar and contents open, narrow ones folded.
+  // The stylesheet shows them where it can style a <details> element's
+  // content; opening them too tells assistive technology they are open,
+  // and does it in browsers whose stylesheet cannot.
+  function fold(selector, rem) {
+    var details = document.querySelector(selector);
+    if (!details || !window.matchMedia) return;
+    var query = window.matchMedia("(min-width: " + rem + "rem)");
+    details.open = query.matches;
+    var follow = function () {
+      details.open = query.matches;
+    };
+    if (query.addEventListener) query.addEventListener("change", follow);
   }
-  if (!styled) {
-    var pages = document.querySelector(".liminal-pages > details");
-    if (pages && wide(48.0625)) pages.open = true;
-    var toc = document.querySelector(".liminal-toc > details");
-    if (toc && wide(75)) toc.open = true;
+  fold(".liminal-pages > details", 48.0625);
+  fold(".liminal-toc > details", 75);
+
+  // A region that scrolls sideways, such as a long line of code or a wide
+  // table, takes keyboard focus so it can be scrolled without a mouse.
+  var scrollers = document.querySelectorAll(
+    "main pre, main .liminal-table, main .math.display, .liminal-toc"
+  );
+  function focusable() {
+    for (var i = 0; i < scrollers.length; i++) {
+      var region = scrollers[i];
+      var scrolls =
+        region.scrollWidth > region.clientWidth + 1 ||
+        region.scrollHeight > region.clientHeight + 1;
+      if (scrolls && !region.hasAttribute("tabindex")) {
+        region.setAttribute("tabindex", "0");
+        region.setAttribute("data-liminal-focus", "");
+      } else if (!scrolls && region.hasAttribute("data-liminal-focus")) {
+        region.removeAttribute("tabindex");
+        region.removeAttribute("data-liminal-focus");
+      }
+    }
   }
+  focusable();
+  var resized = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(resized);
+    resized = setTimeout(focusable, 150);
+  });
 
   // A copy button on each code block.
   function copy(text, button) {

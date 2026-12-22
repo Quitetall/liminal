@@ -22,7 +22,7 @@ pub(super) const FEED: &str = "feed.xml";
 
 /// How many characters of a section the search index keeps as they are,
 /// to show around a match. Of the rest, it keeps each word once.
-const SNIPPET_CHARS: usize = 240;
+const SNIPPET_CHARS: usize = 120;
 
 /// How many entries the feed lists: the latest.
 const FEED_ENTRIES: usize = 50;

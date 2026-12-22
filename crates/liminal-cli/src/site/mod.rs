@@ -552,6 +552,15 @@ impl SiteBuilder {
                         toc: toc.as_deref(),
                     };
                     frame.start(&mut html, &head);
+                    // A page of data, such as a table or a game, or of
+                    // plain text, has no heading of its own: it is headed
+                    // with its title.
+                    let plain = !file.prose || file.dialect.starts_with("text@");
+                    if plain && !file.headings.iter().any(|heading| heading.level == 1) {
+                        html.push_str("<h1>");
+                        liminal_dialect::html::escape_html(&info.title, &mut html);
+                        html.push_str("</h1>\n");
+                    }
                     html.push_str(&body);
                     if !body.is_empty() && !body.ends_with('\n') {
                         html.push('\n');

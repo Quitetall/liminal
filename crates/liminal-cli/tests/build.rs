@@ -202,6 +202,11 @@ fn pages_link_to_pages_and_back() {
     ));
     assert!(opening.contains("<table class=\"chess-board\" role=\"img\""));
 
+    // A page of data, without a heading of its own, is headed with its
+    // title; a document is not.
+    let opera = read(&out, "games/opera.html");
+    assert!(opera.contains("<main id=\"liminal-main\">\n<h1>games/opera.pgn</h1>\n"));
+    assert!(!opening.contains("<h1>Notes on the opening</h1>\n<div"));
     let mate = read(&out, "positions/mate.html");
     assert!(mate.contains("<a href=\"../index.html\">A small chess site</a>"));
     assert!(mate.contains("<a href=\"../notes/opening.html\">Notes on the opening</a>"));

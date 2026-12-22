@@ -98,7 +98,9 @@ Each page has the same frame:
   links to the previous and next pages in navigation order.
 
 On the page itself, each heading has a `#` link, links in the text are
-underlined, wide tables scroll, and images load lazily. Code is
+underlined, wide tables scroll, and images load lazily. A page of data,
+such as a CSV table or a chess game, or of plain text, is headed with its
+title. Code is
 highlighted, with a *Copy* button, and math is MathML, as
 [Writing](writing.md#code-blocks) describes. Each page starts with a
 *Skip to content* link for keyboard readers, and prints without its
@@ -177,8 +179,8 @@ the box loads the first time it is used. Results link to the section that
 matched. Press `/` to jump to the box.
 
 The index is compact: one entry per section, with the start of its text
-and the other words in it once each. For a site of 1,000 pages of a few
-paragraphs each, it is about 1.5 MB, 0.3 MB compressed.
+and the other words in it once each. For this guide, 95 KB of Markdown,
+it is about 60 KB, and 23 KB as a host compresses it.
 
 ## Scripts
 

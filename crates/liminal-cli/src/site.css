@@ -94,6 +94,7 @@ main a:hover { text-decoration-thickness: 2px; }
 .liminal-pages ul, .liminal-toc ul { list-style: none; margin: 0; padding: 0; }
 .liminal-pages li, .liminal-toc li { margin: 0.2rem 0; }
 .liminal-pages a[aria-current] { font-weight: 600; color: var(--text); }
+.liminal-pages details, .liminal-toc details { margin: 0; }
 .liminal-label { display: none; }
 .liminal-pages summary, .liminal-toc summary, .liminal-label {
   cursor: pointer;
@@ -116,7 +117,12 @@ main a:hover { text-decoration-thickness: 2px; }
 .liminal-toc > details { padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
 .liminal-toc a { color: var(--muted); }
 .liminal-toc a:hover { color: var(--link); }
+/* Wide screens show the sidebar and contents open, with a label in place
+   of the control that folds them: open, or closed (with no script) where
+   the browser can style the content of a closed <details>. */
 @media (min-width: 48.0625rem) {
+  .liminal-pages > details[open] > summary { display: none; }
+  .liminal-pages > details[open] > .liminal-label { display: block; }
   @supports selector(::details-content) {
     .liminal-pages > details > summary { display: none; }
     .liminal-pages > details > .liminal-label { display: block; }
@@ -141,6 +147,8 @@ main a:hover { text-decoration-thickness: 2px; }
   }
   .liminal-has-toc > .liminal-article { grid-column: 1; grid-row: 1; }
   .liminal-toc > details { padding: 0 0 0 1rem; border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+  .liminal-toc > details[open] > summary { display: none; }
+  .liminal-toc > details[open] > .liminal-label { display: block; }
   @supports selector(::details-content) {
     .liminal-toc > details > summary { display: none; }
     .liminal-toc > details > .liminal-label { display: block; }
