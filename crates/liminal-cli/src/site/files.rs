@@ -270,7 +270,12 @@ fn decode_into(text: &str, out: &mut String) {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+        // The `;` is looked for in bytes: the first 12 can end inside a
+        // character, and `;` is never part of one.
+        let Some(end) = rest.as_bytes()[..rest.len().min(12)]
+            .iter()
+            .position(|&byte| byte == b';')
+        else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -398,6 +403,42 @@ pub(super) fn feed(base: &str, title: &str, pages: &BTreeMap<String, PageInfo>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An `&` followed by characters of several bytes, where the 12 bytes
+    /// looked at for a `;` end inside one, used to crash the build.
+    #[test]
+    fn references_are_decoded_beside_characters_of_several_bytes() {
+        for (text, want) in [
+            ("x < 東京都", "x < 東京都"),
+            ("x &lt; 東京都", "x < 東京都"),
+            ("a &───", "a &───"),
+            ("&東京都;", "&東京都;"),
+            ("é&eacute;&#233;&amp;", "é&eacute;é&"),
+        ] {
+            let mut out = String::new();
+            decode_into(text, &mut out);
+            assert_eq!(out, want, "{text}");
+        }
+        for len in 0..16 {
+            let text = format!("&{}", "都".repeat(len));
+            let mut out = String::new();
+            decode_into(&text, &mut out);
+            assert_eq!(out, text);
+        }
+    }
+
+    proptest::proptest! {
+        /// Any text, tags and references among characters of several
+        /// bytes, is read into sections without a panic.
+        #[test]
+        fn any_page_text_is_read_without_a_panic(
+            html in r"(<[a-z0-9 =/\x22]{0,12}>|&[#a-z0-9]{0,8};?|[a-z &<>;#東京都é─\n]){0,40}"
+        ) {
+            let _ = sections(&html);
+            let mut out = String::new();
+            decode_into(&html, &mut out);
+        }
+    }
 
     #[test]
     fn sections_split_at_headings_and_skip_anchors_and_tex() {
