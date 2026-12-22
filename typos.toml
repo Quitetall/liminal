@@ -14,13 +14,16 @@ extend-ignore-re = [
   # tables and their generator.
   "\\bNd\\b",
   # `café` with its last letter written as an escape (`caf\xe9`, `caf\u{e9}`,
-  # `caf%C3%A9`), in tests of non-ASCII and non-UTF-8 input.
-  "\\b[Cc]af(\\\\x|\\\\u|%C3)",
+  # `caf%C3%A9`) or shown as U+FFFD, in tests and docs of non-ASCII and
+  # non-UTF-8 input.
+  "\\b[Cc]af(\\\\x|\\\\u|%C3|\uFFFD)",
 ]
 
 [default.extend-words]
 # EPD operation code "analysis count: nodes", from the PGN standard.
 acn = "acn"
+# A misspelled `Liminal.toml` key, in tests of problem L0702.
+titel = "titel"
 
 [files]
 extend-exclude = [
