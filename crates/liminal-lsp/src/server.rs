@@ -261,7 +261,7 @@ pub(crate) fn run(connection: Connection, config: &Config) -> Result<(), Error> 
     };
     let mut roots: Vec<PathBuf> = Vec::new();
     for root in client_roots(&params) {
-        let root = state::root_for(&root);
+        let root = server.discover(&root);
         if !roots.contains(&root) {
             roots.push(root);
         }
@@ -407,6 +407,16 @@ impl Server {
     }
 
     /// Shows the user `message`: 1 an error, 2 a warning, 3 information.
+    /// The root for the folder `dir` (see [`state::discover`]), telling
+    /// the user why a `Liminal.toml` found is not used.
+    fn discover(&self, dir: &std::path::Path) -> PathBuf {
+        let found = state::discover(dir);
+        if let Some(why) = found.refused {
+            self.show(2, why);
+        }
+        found.root
+    }
+
     pub(crate) fn show(&self, kind: u8, message: impl Into<String>) {
         self.notify(
             "window/showMessage",
@@ -772,10 +782,15 @@ impl Server {
         }
         let path = convert::uri_to_path(uri)?;
         let dir = path.parent()?.to_owned();
-        match state::marked_root(&dir) {
-            Some(root) => self.add_folder(root, false),
-            None => self.add_folder(dir, true),
-        };
+        let found = state::discover(&dir);
+        if let Some(why) = &found.refused {
+            self.show(2, why.clone());
+        }
+        if found.marked {
+            self.add_folder(found.root, false);
+        } else {
+            self.add_folder(dir, true);
+        }
         self.locate(uri)
     }
 
@@ -1029,7 +1044,7 @@ impl Server {
             let Some(path) = convert::uri_to_path(&removed.uri) else {
                 continue;
             };
-            let root = state::root_for(&path);
+            let root = state::discover(&path).root;
             let Some(index) = self
                 .folders
                 .iter()
@@ -1068,7 +1083,7 @@ impl Server {
             let Some(path) = convert::uri_to_path(&added.uri) else {
                 continue;
             };
-            let root = state::root_for(&path);
+            let root = self.discover(&path);
             if !self
                 .folders
                 .iter()

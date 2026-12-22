@@ -71,31 +71,77 @@ pub(crate) fn options(root: &Path) -> WorkspaceOptions {
     }
 }
 
-/// The nearest directory at or above `dir` that holds a `Liminal.toml`,
-/// looking as `lim build` does: not in the user's home directory or above
-/// it, nor across a file system boundary, since a `Liminal.toml` there
-/// could be anyone's and would widen the workspace to all below it.
-pub(crate) fn marked_root(dir: &Path) -> Option<PathBuf> {
+/// Where the root of a folder is, as [`discover`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Discovered {
+    /// The root: the directory of a trusted `Liminal.toml`, or else the
+    /// folder itself.
+    pub(crate) root: PathBuf,
+    /// Whether a trusted `Liminal.toml` marks the root.
+    pub(crate) marked: bool,
+    /// Why a `Liminal.toml` found was refused, to tell the user.
+    pub(crate) refused: Option<String>,
+}
+
+/// The root for the folder `dir`: the nearest directory at or above it
+/// holding a `Liminal.toml`, looked for as `lim build` looks: not in the
+/// user's home directory or above it, nor across a file system boundary,
+/// and a symbolic link is none. The file found must pass `lim build`'s
+/// checks of who may have written it (`config::find`, which fails closed);
+/// a refused one marks nothing, and the root is the folder itself.
+///
+/// To be replaced by a shared search in `liminal-workspace` that starts
+/// from a given directory, when there is one: `config::find` searches only
+/// from the current directory.
+pub(crate) fn discover(dir: &Path) -> Discovered {
+    let unmarked = |refused: Option<String>| Discovered {
+        root: dir.to_owned(),
+        marked: false,
+        refused,
+    };
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .and_then(|home| fs::canonicalize(home).ok());
-    let start = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+    let Ok(start) = fs::canonicalize(dir) else {
+        return unmarked(None);
+    };
     let device = device_of(&start);
     for (levels, at) in start.ancestors().enumerate() {
         let stop = levels > 0
             && (home.as_deref() == Some(at) || device.is_some() && device != device_of(at));
         if stop {
-            return None;
+            break;
         }
-        if fs::symlink_metadata(at.join(config::FILE)).is_ok_and(|meta| meta.is_file()) {
-            // Spelled as the client spells `dir`, `levels` up.
-            return dir
-                .ancestors()
-                .nth(levels)
-                .map(Path::to_owned)
-                .or(Some(at.to_owned()));
+        let file = at.join(config::FILE);
+        if !fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file()) {
+            continue;
         }
+        let checked = match camino::Utf8Path::from_path(at) {
+            Some(utf8) => config::find(Settings::Find(Some(utf8)))
+                .map(|_| ())
+                .map_err(|error| format!("{error:#}")),
+            None => Err("its path is not UTF-8".to_owned()),
+        };
+        if let Err(error) = checked {
+            return unmarked(Some(format!(
+                "{} is not used: {error}. Files are read from {} alone.",
+                file.display(),
+                dir.display()
+            )));
+        }
+        // The folder as the client spells it, `levels` up, if that is the
+        // directory checked; else the checked directory itself.
+        let root = dir
+            .ancestors()
+            .nth(levels)
+            .filter(|lexical| fs::canonicalize(lexical).is_ok_and(|real| real == at))
+            .map_or_else(|| at.to_owned(), Path::to_owned);
+        return Discovered {
+            root,
+            marked: true,
+            refused: None,
+        };
     }
-    None
+    unmarked(None)
 }
 
 /// The device `dir` is on, where the system says.
@@ -110,12 +156,6 @@ fn device_of(dir: &Path) -> Option<u64> {
         let _ = dir;
         None
     }
-}
-
-/// The root for a folder the client names: [`marked_root`], or else the
-/// folder itself.
-pub(crate) fn root_for(folder: &Path) -> PathBuf {
-    marked_root(folder).unwrap_or_else(|| folder.to_owned())
 }
 
 /// The Markdown the `Liminal.toml` in `root` says to read `.md` files as,
@@ -482,21 +522,46 @@ mod tests {
     }
 
     #[test]
-    fn the_root_is_the_nearest_marked_directory() {
+    fn the_root_is_the_nearest_trusted_marked_directory() {
+        use std::os::unix::fs::PermissionsExt as _;
         let dir = liminal_scratch::ScratchDir::new("lsp-state-marked").expect("root");
-        let root: &Path = dir.as_ref();
+        let root = fs::canonicalize(dir.as_std_path()).expect("canonical");
         fs::create_dir_all(root.join("site/notes/deep")).expect("dirs");
         fs::write(root.join("site/Liminal.toml"), "").expect("write");
-        assert_eq!(root_for(&root.join("site/notes/deep")), root.join("site"));
-        assert_eq!(root_for(&root.join("site")), root.join("site"));
-        // A Liminal.toml that is a symbolic link does not mark a root.
+        let found = discover(&root.join("site/notes/deep"));
+        assert_eq!((found.root, found.marked), (root.join("site"), true));
+        assert_eq!(discover(&root.join("site")).root, root.join("site"));
+        // Opened through a symbolic link into the site: the root is the
+        // site as checked, not the directory above the link.
+        symlink(root.join("site/notes"), root.join("notes-link")).expect("link");
+        let found = discover(&root.join("notes-link"));
+        assert_eq!((found.root, found.marked), (root.join("site"), true));
+        // A Liminal.toml that is a symbolic link marks nothing.
         fs::create_dir(root.join("other")).expect("dir");
         symlink(
             root.join("site/Liminal.toml"),
             root.join("other/Liminal.toml"),
         )
         .expect("link");
-        assert_eq!(marked_root(&root.join("other")), None);
+        let found = discover(&root.join("other"));
+        assert_eq!(
+            (found.root.clone(), found.marked),
+            (root.join("other"), false)
+        );
+        // One that anyone may write is refused, and the folder is its own
+        // root.
+        let file = root.join("site/Liminal.toml");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).expect("mode");
+        let found = discover(&root.join("site/notes"));
+        assert_eq!((found.root, found.marked), (root.join("site/notes"), false));
+        assert!(
+            found
+                .refused
+                .is_some_and(|why| why.contains("Liminal.toml"))
+        );
+        let found = discover(&root.join("site"));
+        assert_eq!((found.root, found.marked), (root.join("site"), false));
+        assert!(found.refused.is_some());
     }
 
     #[test]
