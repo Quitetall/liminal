@@ -570,7 +570,10 @@ impl<'a> Sink<'a> {
         let summary: Vec<Message> = self
             .counts
             .iter()
-            .map(|(label, count)| Message::Note(format!("{}: {count} lost: {label}", self.path)))
+            .map(|(label, count)| {
+                let path = crate::report::slashed(self.path.as_str());
+                Message::Note(format!("{path}: {count} lost: {label}"))
+            })
             .collect();
         let held = std::mem::take(&mut self.held);
         match self.job {
