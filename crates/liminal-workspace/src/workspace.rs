@@ -1,6 +1,6 @@
 //! The workspace: every file's analysis, and the answers across files.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -182,6 +182,52 @@ pub struct Workspace {
     dirs: BTreeMap<String, Option<String>>,
     /// The links to each file: the file they are in and their index.
     incoming: HashMap<String, Vec<(String, u32)>>,
+    /// The files whose links look up each name (see [`Entry::keys`]), so
+    /// that when names change only the links they could change are
+    /// resolved again.
+    by_key: HashMap<String, BTreeSet<String>>,
+}
+
+/// A file's link targets, and the names they look up (see
+/// [`Entry::keys`]).
+type Resolved = (Vec<Target>, Vec<String>);
+
+/// What changed of the workspace's names, for resolving links again.
+#[derive(Debug, Default)]
+struct Renamed {
+    /// Names of files and assets added, removed, or moved between the
+    /// two, and of documents that stopped being one or became one.
+    touched: BTreeSet<String>,
+    /// Whether the names left out changed: every link is resolved again.
+    everything: bool,
+}
+
+impl Renamed {
+    fn any(&self) -> bool {
+        self.everything || !self.touched.is_empty()
+    }
+}
+
+/// Add to `keys` each key whose value differs between `before` and
+/// `after`, or that only one has.
+fn changed_keys<'a, V: PartialEq + 'a>(
+    before: impl IntoIterator<Item = (&'a String, &'a V)>,
+    after: &impl Fn(&str) -> Option<&'a V>,
+    after_keys: impl IntoIterator<Item = &'a String>,
+    keys: &mut BTreeSet<String>,
+) {
+    let mut seen = HashSet::new();
+    for (key, value) in before {
+        seen.insert(key.as_str());
+        if after(key) != Some(value) {
+            keys.insert(key.clone());
+        }
+    }
+    for key in after_keys {
+        if !seen.contains(key.as_str()) {
+            keys.insert(key.clone());
+        }
+    }
 }
 
 /// A file to analyse: its name, text and dialect.
@@ -197,6 +243,9 @@ pub(crate) struct Entry {
     document: bool,
     /// Where each of its links points.
     pub(crate) targets: Vec<Target>,
+    /// The names its links look up in the tables of names: each local
+    /// path from the root (`""` for the root itself), sorted, once each.
+    keys: Vec<String>,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -298,6 +347,7 @@ impl Workspace {
             renamed: BTreeMap::new(),
             dirs: BTreeMap::new(),
             incoming: HashMap::new(),
+            by_key: HashMap::new(),
         }
     }
 
@@ -403,25 +453,25 @@ impl Workspace {
         left_out: Option<BTreeSet<String>>,
     ) -> Changed {
         let mut changed = Changed::default();
-        let mut names = false;
+        let mut names = Renamed::default();
         if let Some(left_out) = left_out
             && left_out != self.excluded
         {
             self.excluded = left_out;
-            names = true;
+            names.everything = true;
         }
         for name in removed {
-            if self.assets.remove(&name) {
-                names = true;
-            } else if let Some(old) = self.files.remove(&name) {
+            if !self.assets.remove(&name) {
+                let Some(old) = self.files.remove(&name) else {
+                    continue;
+                };
                 for target in target_files(&name, &old.targets) {
                     changed.backlinks_changed.insert(target.to_owned());
                 }
+                self.unlink(&name, &old.targets, &old.keys);
                 changed.titles_changed.insert(name.clone());
-                names = true;
-            } else {
-                continue;
             }
+            names.touched.insert(name.clone());
             changed.files.insert(name.clone());
             changed.removed.insert(name);
         }
@@ -434,13 +484,14 @@ impl Workspace {
                 for target in target_files(&name, &old.targets) {
                     changed.backlinks_changed.insert(target.to_owned());
                 }
+                self.unlink(&name, &old.targets, &old.keys);
                 changed.titles_changed.insert(name.clone());
             }
             self.assets.insert(name.clone());
+            names.touched.insert(name.clone());
             changed.files.insert(name);
-            names = true;
         }
-        if analysed.is_empty() && !names {
+        if analysed.is_empty() && !names.any() {
             return changed;
         }
         self.insert_into(analysed, names, &mut changed);
@@ -550,28 +601,42 @@ impl Workspace {
     /// Put analyses in, and make the tables across files again.
     fn put(&mut self, analyses: Vec<FileAnalysis>) -> Changed {
         let mut changed = Changed::default();
-        self.insert_into(analyses, false, &mut changed);
+        self.insert_into(analyses, Renamed::default(), &mut changed);
         changed
     }
 
     /// Put analyses in, after the names of the workspace changed if
     /// `names`, and resolve the links that may point elsewhere now.
-    fn insert_into(&mut self, analyses: Vec<FileAnalysis>, mut names: bool, changed: &mut Changed) {
+    fn insert_into(
+        &mut self,
+        analyses: Vec<FileAnalysis>,
+        mut names: Renamed,
+        changed: &mut Changed,
+    ) {
         let mut before = Vec::with_capacity(analyses.len());
         for analysis in analyses {
             let name = analysis.name.clone();
-            names |= self.assets.remove(&name);
+            let was_asset = self.assets.remove(&name);
             let document = analysis.prose && self.registry.for_file_name(&name).is_some();
             let entry = Entry {
                 analysis: Arc::new(analysis),
                 document,
                 targets: Vec::new(),
+                keys: Vec::new(),
             };
             let old = self.files.insert(name.clone(), entry);
             match &old {
                 // A document that stops being one may give up its page.
-                Some(old) => names |= old.document != document,
-                None => names = true,
+                Some(old) => {
+                    if was_asset || old.document != document {
+                        names.touched.insert(name.clone());
+                    }
+                    // Its links are resolved again, under new keys.
+                    self.unlink(&name, &[], &old.keys);
+                }
+                None => {
+                    names.touched.insert(name.clone());
+                }
             }
             before.push((name, old));
         }
@@ -593,14 +658,20 @@ impl Workspace {
                 changed.anchors_changed.insert(name.clone());
             }
         }
-        if names {
+        if names.any() {
             let mut olds: HashMap<String, Vec<Target>> = HashMap::new();
+            let mut fresh = Vec::with_capacity(before.len());
             for (name, old) in before {
                 if let Some(old) = old {
-                    olds.insert(name, old.targets);
+                    olds.insert(name.clone(), old.targets);
                 }
+                fresh.push(name);
             }
-            self.relink_all(olds, changed);
+            if names.everything || self.by_key.is_empty() {
+                self.relink_all(olds, changed);
+            } else {
+                self.relink_touched(olds, &fresh, names.touched, changed);
+            }
             changed.names_changed = true;
         } else {
             for (name, old) in before {
@@ -628,7 +699,7 @@ impl Workspace {
     /// the same; `old` is where they pointed before.
     /// The targets of the links of every file, by file name: resolved on
     /// several threads, since each file's are its own.
-    fn all_link_targets(&self) -> Vec<(String, Vec<Target>)> {
+    fn all_link_targets(&self) -> Vec<(String, Resolved)> {
         let files: Vec<(&String, &FileAnalysis)> = self
             .files
             .iter()
@@ -661,16 +732,19 @@ impl Workspace {
         })
     }
 
-    fn relink(&mut self, name: &str, old: &[Target], changed: &mut Changed) {
+    fn relink(&mut self, name: &str, old: &[Target], changed: &mut Changed) -> bool {
         let Some(entry) = self.files.get(name) else {
-            return;
+            return false;
         };
         let analysis = Arc::clone(&entry.analysis);
-        let targets: Vec<Target> = self.link_targets(&analysis);
-        for target in old.iter().filter_map(Target::file) {
-            if let Some(links) = self.incoming.get_mut(target) {
-                links.retain(|(from, _)| from != name);
-            }
+        let old_keys = entry.keys.clone();
+        let (targets, keys) = self.link_targets(&analysis);
+        self.unlink(name, old, &old_keys);
+        for key in &keys {
+            self.by_key
+                .entry(key.clone())
+                .or_default()
+                .insert(name.to_owned());
         }
         for (at, target) in targets.iter().enumerate() {
             if let Some(target) = target.file() {
@@ -683,8 +757,33 @@ impl Workspace {
         for target in target_files(name, old).symmetric_difference(&target_files(name, &targets)) {
             changed.backlinks_changed.insert((*target).to_owned());
         }
+        let moved = old != targets.as_slice();
         if let Some(entry) = self.files.get_mut(name) {
             entry.targets = targets;
+            entry.keys = keys;
+        }
+        moved
+    }
+
+    /// Forget the links of file `name`, which pointed at `targets` and
+    /// looked up `keys`: gone from [`Workspace::incoming`] and the index
+    /// of keys.
+    fn unlink(&mut self, name: &str, targets: &[Target], keys: &[String]) {
+        for target in targets.iter().filter_map(Target::file) {
+            if let Some(links) = self.incoming.get_mut(target) {
+                links.retain(|(from, _)| from != name);
+                if links.is_empty() {
+                    self.incoming.remove(target);
+                }
+            }
+        }
+        for key in keys {
+            if let Some(files) = self.by_key.get_mut(key) {
+                files.remove(name);
+                if files.is_empty() {
+                    self.by_key.remove(key);
+                }
+            }
         }
     }
 
@@ -700,7 +799,11 @@ impl Workspace {
             }
         }
         let mut incoming: HashMap<String, Vec<(String, u32)>> = HashMap::new();
-        for (name, targets) in self.all_link_targets() {
+        let mut by_key: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (name, (targets, keys)) in self.all_link_targets() {
+            for key in &keys {
+                by_key.entry(key.clone()).or_default().insert(name.clone());
+            }
             for (at, target) in targets.iter().enumerate() {
                 if let Some(target) = target.file() {
                     incoming
@@ -721,6 +824,9 @@ impl Workspace {
                 changed.backlinks_changed.insert((*target).to_owned());
             }
             *slot = targets;
+            if let Some(entry) = self.files.get_mut(&name) {
+                entry.keys = keys;
+            }
         }
         // The links to a page that moved point at it under its new name.
         for (name, page) in &self.pages {
@@ -743,6 +849,78 @@ impl Workspace {
             .links_changed
             .retain(|name| self.files.contains_key(name));
         self.incoming = incoming;
+        self.by_key = by_key;
+    }
+
+    /// Make the tables of names again, and resolve again the links that
+    /// look up a name whose entry changed (see [`Entry::keys`]), and
+    /// those of the files `fresh`, analysed again; `olds` holds the
+    /// targets of those, from before. What [`Workspace::relink_all`]
+    /// does, for the links a change of names could change.
+    fn relink_touched(
+        &mut self,
+        mut olds: HashMap<String, Vec<Target>>,
+        fresh: &[String],
+        touched: BTreeSet<String>,
+        changed: &mut Changed,
+    ) {
+        let pages_before = std::mem::take(&mut self.pages);
+        let sources_before = std::mem::take(&mut self.sources);
+        let dirs_before = std::mem::take(&mut self.dirs);
+        self.tables();
+        let mut keys = touched;
+        changed_keys(
+            &sources_before,
+            &|key| self.sources.get(key),
+            self.sources.keys(),
+            &mut keys,
+        );
+        changed_keys(
+            &dirs_before,
+            &|key| self.dirs.get(key),
+            self.dirs.keys(),
+            &mut keys,
+        );
+        let mut moved_pages = Vec::new();
+        for (name, page) in &self.pages {
+            if pages_before.get(name).is_some_and(|before| before != page) {
+                changed.files.insert(name.clone());
+                moved_pages.push(name.clone());
+            }
+        }
+        for removed in &changed.removed {
+            if let Some(links) = self.incoming.get(removed) {
+                changed
+                    .links_changed
+                    .extend(links.iter().map(|(from, _)| from.clone()));
+            }
+        }
+        let mut again: BTreeSet<String> = fresh.iter().cloned().collect();
+        for key in &keys {
+            if let Some(files) = self.by_key.get(key) {
+                again.extend(files.iter().cloned());
+            }
+        }
+        for name in again {
+            let Some(entry) = self.files.get(&name) else {
+                continue;
+            };
+            let old = olds.remove(&name).unwrap_or_else(|| entry.targets.clone());
+            if self.relink(&name, &old, changed) && !changed.files.contains(&name) {
+                changed.links_changed.insert(name);
+            }
+        }
+        // The links to a page that moved point at it under its new name.
+        for name in moved_pages {
+            if let Some(links) = self.incoming.get(&name) {
+                changed
+                    .links_changed
+                    .extend(links.iter().map(|(from, _)| from.clone()));
+            }
+        }
+        changed
+            .links_changed
+            .retain(|name| self.files.contains_key(name));
     }
 
     /// The tables of names: each source's page, the directories, and each
@@ -822,13 +1000,17 @@ impl Workspace {
     }
 
     /// Where each link of `analysis` points.
-    fn link_targets(&self, analysis: &FileAnalysis) -> Vec<Target> {
+    fn link_targets(&self, analysis: &FileAnalysis) -> Resolved {
         let org = analysis.dialect.split('@').next() == Some("org");
-        analysis
+        let mut keys = Vec::new();
+        let targets = analysis
             .links
             .iter()
-            .map(|link| self.resolve_in(&analysis.name, org, &link.destination))
-            .collect()
+            .map(|link| self.resolve_keyed(&analysis.name, org, &link.destination, &mut keys))
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        (targets, keys)
     }
 
     /// Remove the page or asset `name`.
@@ -972,6 +1154,18 @@ impl Workspace {
     /// Where `destination`, written in file `from` (an Org file if `org`),
     /// points.
     pub(crate) fn resolve_in(&self, from: &str, org: bool, destination: &str) -> Target {
+        self.resolve_keyed(from, org, destination, &mut Vec::new())
+    }
+
+    /// As [`Workspace::resolve_in`], adding to `keys` each name looked up
+    /// in the tables of names.
+    fn resolve_keyed(
+        &self,
+        from: &str,
+        org: bool,
+        destination: &str,
+        keys: &mut Vec<String>,
+    ) -> Target {
         if org && is_org_search(destination) {
             return Target::OrgSearch;
         }
@@ -979,7 +1173,10 @@ impl Workspace {
             && !has_scheme(path)
             && !path.starts_with("//")
             && let Local::File(name) = local_target(&self.root, from, path)
-            && let Some(Target::File { name, .. }) = self.file_target(name)
+            && let Some(Target::File { name, .. }) = {
+                keys.push(name.clone());
+                self.file_target(name)
+            }
         {
             return Target::File {
                 name,
@@ -996,17 +1193,23 @@ impl Workspace {
                     Target::Empty
                 }
             }
-            Local::Root => self.directory_target(""),
-            Local::File(name) => self.file_target(name.clone()).unwrap_or_else(|| {
-                if self.is_excluded(&name) {
-                    Target::Excluded { path: name }
-                } else {
-                    Target::Missing {
-                        path: name,
-                        directory: false,
+            Local::Root => {
+                keys.push(String::new());
+                self.directory_target("")
+            }
+            Local::File(name) => {
+                keys.push(name.clone());
+                self.file_target(name.clone()).unwrap_or_else(|| {
+                    if self.is_excluded(&name) {
+                        Target::Excluded { path: name }
+                    } else {
+                        Target::Missing {
+                            path: name,
+                            directory: false,
+                        }
                     }
-                }
-            }),
+                })
+            }
             // The path as written, escapes and all, from the root.
             Local::Unreadable => {
                 let written = &destination[..path_end(destination)];
