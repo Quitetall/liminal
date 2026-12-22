@@ -195,6 +195,14 @@ A name or extension listed is what --dialect takes in `lim compile`,
 `lim convert`. A file no dialect claims is read as text@1 by
 `lim compile` and `lim convert`; `lim build` copies it as it is.";
 
+/// What `lim lsp --help` says.
+const LSP_ABOUT: &str = "\
+Run the language server on standard input and output, for editors
+
+Problems as you type, go to definition, backlinks, completion and
+rename across a directory of documents. See
+https://quitetall.github.io/liminal/editors.html";
+
 const COMPLETIONS_EXAMPLES: &str = "\
 Examples:
   lim completions bash > ~/.local/share/bash-completion/completions/lim
@@ -232,7 +240,7 @@ enum Cmd {
     Build {
         #[command(flatten)]
         site: SiteArgs,
-        /// Where to write the site [default: `out` under [build]]
+        /// Where to write the site [default: `out` under `[build]`]
         #[arg(short = 'o', long, value_name = "SITE")]
         out: Option<Utf8PathBuf>,
         /// Also write the merged graph to SITE/graph.json (its format will
@@ -254,7 +262,7 @@ enum Cmd {
     Serve {
         #[command(flatten)]
         site: SiteArgs,
-        /// Where to write the site [default: `out` under [build], else a
+        /// Where to write the site [default: `out` under `[build]`, else a
         /// temporary directory]
         #[arg(short = 'o', long, value_name = "SITE")]
         out: Option<Utf8PathBuf>,
@@ -283,7 +291,7 @@ enum Cmd {
         #[command(flatten)]
         settings: SettingsArgs,
         /// Read and write .md files as this Markdown [default: `markdown`
-        /// under [build], else gfm]
+        /// under `[build]`, else gfm]
         #[arg(long, value_enum, visible_alias = "dialect", value_name = "MARKDOWN")]
         markdown: Option<Markdown>,
         /// Leave out what this pattern matches (may be repeated)
@@ -373,12 +381,10 @@ enum Cmd {
         #[command(subcommand)]
         cmd: EffectsCmd,
     },
-    /// Run the language server on standard input and output, for editors
-    ///
-    /// Problems as you type, go to definition, backlinks, completion and
-    /// rename across a directory of documents. See
-    /// https://quitetall.github.io/liminal/editors.html
-    #[command(verbatim_doc_comment)]
+    #[command(
+        about = "Run the language server on standard input and output, for editors",
+        long_about = LSP_ABOUT,
+    )]
     Lsp,
     #[command(
         about = "Print shell completions for bash, zsh, fish, elvish or PowerShell",
@@ -417,7 +423,7 @@ struct SiteArgs {
     dir: Option<Utf8PathBuf>,
     #[command(flatten)]
     settings: SettingsArgs,
-    /// Read .md files as this Markdown [default: `markdown` under [build],
+    /// Read .md files as this Markdown [default: `markdown` under `[build]`,
     /// else gfm]
     #[arg(long, value_enum, visible_alias = "dialect", value_name = "MARKDOWN")]
     markdown: Option<Markdown>,
