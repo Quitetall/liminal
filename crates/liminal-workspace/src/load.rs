@@ -517,6 +517,7 @@ impl Loaded {
         )?;
         self.walk_problems = found.problems;
         self.truncated = found.truncated;
+        self.workspace.set_unread(found.truncated);
         let mut seen = HashSet::with_capacity(found.files.len());
         let mut to_read = Vec::new();
         let mut assets = Vec::new();

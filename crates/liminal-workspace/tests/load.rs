@@ -86,6 +86,50 @@ fn a_root_is_read_shallow_or_capped_as_asked() {
     assert_eq!(capped.workspace.files().count(), 2);
 }
 
+/// A walk that stops at its cap has read the files nearest the root first,
+/// and a link to a file it did not read, but which is on disk, is not
+/// called broken (a project's own pages beside a deep vendored tree).
+#[test]
+fn a_capped_walk_reads_near_files_first_and_trusts_the_disk() {
+    let dir = liminal_scratch::ScratchDir::new("load-capped-near").expect("scratch");
+    let root = dir.path();
+    let mut files = vec![
+        (
+            "index.md".to_owned(),
+            "[plan](plan.md) [deep](a/b/c/d/z.md) [gone](gone.md)\n".to_owned(),
+        ),
+        ("plan.md".to_owned(), "# Plan\n".to_owned()),
+    ];
+    for n in 0..30 {
+        files.push((format!("a/b/c/d/page{n:02}.md"), format!("# Page {n}\n")));
+    }
+    files.push(("a/b/c/d/z.md".to_owned(), "# Z\n".to_owned()));
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    write(root, &borrowed);
+    let capped = LoadOptions {
+        max_files: Some(10),
+        ..LoadOptions::default()
+    };
+    let loaded = load(root, &Config::default(), &capped).expect("load");
+    assert!(loaded.truncated());
+    let names = pages(&loaded);
+    assert!(names.contains(&"index.md".to_owned()), "{names:?}");
+    assert!(names.contains(&"plan.md".to_owned()), "{names:?}");
+    assert!(!names.contains(&"a/b/c/d/z.md".to_owned()), "{names:?}");
+    // z.md was not read but is there; gone.md is not there at all.
+    let problems: Vec<String> = loaded
+        .workspace
+        .problems("index.md")
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("gone.md"), "{problems:?}");
+}
+
 #[test]
 fn a_change_matters_only_where_the_walk_reads() {
     let dir = liminal_scratch::ScratchDir::new("load-may-hold").expect("scratch");

@@ -199,6 +199,9 @@ pub struct Workspace {
     /// that when names change only the links they could change are
     /// resolved again.
     by_key: HashMap<String, BTreeSet<String>>,
+    /// Whether the root has files this workspace did not read (see
+    /// [`Workspace::set_unread`]).
+    unread: bool,
 }
 
 /// A file's link targets, and the names they look up (see
@@ -534,7 +537,26 @@ impl Workspace {
             dirs: BTreeMap::new(),
             incoming: HashMap::new(),
             by_key: HashMap::new(),
+            unread: false,
         }
+    }
+
+    /// Say whether the root has files this workspace did not read, because
+    /// a walk stopped at its limit. A link to a file that was not read is
+    /// then looked for on disk, and is not called broken when it is there.
+    pub fn set_unread(&mut self, unread: bool) {
+        self.unread = unread;
+    }
+
+    /// Whether `name`, a file the workspace did not read, is on disk under
+    /// a root not read in full.
+    fn unread_on_disk(&self, name: &str) -> bool {
+        self.unread
+            && self
+                .options
+                .root
+                .as_ref()
+                .is_some_and(|root| crate::config::under(root, name).is_file())
     }
 
     /// Read files the registry gives the dialect `id` with `dialect`
@@ -1517,6 +1539,10 @@ impl Workspace {
             };
             let destination = &link.destination;
             let checked = match target {
+                Target::Missing {
+                    path,
+                    directory: false,
+                } if self.unread_on_disk(path) => None,
                 Target::Missing { path, directory } => {
                     let problem = at(
                         Code::BrokenLink,
