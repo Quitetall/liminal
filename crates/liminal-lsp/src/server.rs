@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use liminal_workspace::{Changed, Encoding, FileAnalysis, LineIndex, Workspace};
+use liminal_workspace::{Changed, Encoding, FileAnalysis, LineIndex, Markdown};
 use lsp_server::{
     Connection, ErrorCode, Message, Notification, Request, RequestId, Response, ResponseError,
 };
@@ -560,7 +560,7 @@ impl Server {
                         panic_message(&*panic)
                     ));
                     (
-                        Workspace::new(dialects(), state::options(&root)),
+                        state::workspace(dialects(), &root, Markdown::Gfm),
                         walk::Unread::new(),
                         false,
                     )
@@ -772,11 +772,7 @@ impl Server {
         }
         let path = convert::uri_to_path(uri)?;
         let dir = path.parent()?.to_owned();
-        let marked = dir
-            .ancestors()
-            .find(|dir| dir.join("Liminal.toml").is_file())
-            .map(std::path::Path::to_owned);
-        match marked {
+        match state::marked_root(&dir) {
             Some(root) => self.add_folder(root, false),
             None => self.add_folder(dir, true),
         };

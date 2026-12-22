@@ -177,6 +177,33 @@ fn renaming_an_explicit_id_updates_its_links() {
 }
 
 #[test]
+fn a_written_id_is_renamed_where_liminal_toml_reads_markdown_as_gfmx() {
+    let a = "[x](b.md#old)\n";
+    let b = "# B\n\n## Title {#old}\n\nA [span]{#twice} and [another]{#twice}.\n";
+    let mut client = Client::new(&[
+        ("Liminal.toml", "[build]\nmarkdown = \"gfmx\"\n"),
+        ("a.md", a),
+        ("b.md", b),
+    ]);
+    client.wait_loaded();
+    assert_eq!(client.codes("b.md"), ["L0401", "L0401"]);
+    client.open("b.md");
+    let column =
+        u32::try_from(b.lines().nth(2).expect("line").find("old").expect("old")).expect("column");
+    let prepared = client.request(
+        "textDocument/prepareRename",
+        client.at("b.md", 2, column + 1),
+    );
+    assert_eq!(prepared["placeholder"], "old");
+    let mut params = client.at("b.md", 2, column + 1);
+    params["newName"] = json!("new");
+    let edit = client.request("textDocument/rename", params);
+    assert!(apply(b, &edit, &client.uri("b.md")).starts_with("# B\n\n## Title {#new}\n"));
+    assert_eq!(apply(a, &edit, &client.uri("a.md")), "[x](b.md#new)\n");
+    client.shutdown();
+}
+
+#[test]
 fn renaming_a_link_renames_its_file_and_every_link() {
     let a = "[b](b.md) [again](./b.md#x)\n";
     let c = "[b](notes/../b.md)\n";

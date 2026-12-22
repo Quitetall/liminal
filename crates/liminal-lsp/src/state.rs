@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use camino::Utf8PathBuf;
 use liminal_dialect::{Problem, Registry};
-use liminal_workspace::{Changed, Workspace, WorkspaceOptions};
+use liminal_workspace::config::{self, Settings};
+use liminal_workspace::{Changed, Markdown, Workspace, WorkspaceOptions};
 use lsp_types::{Diagnostic, Uri};
 
 use crate::convert;
@@ -70,14 +71,76 @@ pub(crate) fn options(root: &Path) -> WorkspaceOptions {
     }
 }
 
-/// The root for a folder the client names: the nearest directory at or
-/// above it holding a `Liminal.toml`, or else the folder itself.
+/// The nearest directory at or above `dir` that holds a `Liminal.toml`,
+/// looking as `lim build` does: not in the user's home directory or above
+/// it, nor across a file system boundary, since a `Liminal.toml` there
+/// could be anyone's and would widen the workspace to all below it.
+pub(crate) fn marked_root(dir: &Path) -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .and_then(|home| fs::canonicalize(home).ok());
+    let start = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+    let device = device_of(&start);
+    for (levels, at) in start.ancestors().enumerate() {
+        let stop = levels > 0
+            && (home.as_deref() == Some(at) || device.is_some() && device != device_of(at));
+        if stop {
+            return None;
+        }
+        if fs::symlink_metadata(at.join(config::FILE)).is_ok_and(|meta| meta.is_file()) {
+            // Spelled as the client spells `dir`, `levels` up.
+            return dir
+                .ancestors()
+                .nth(levels)
+                .map(Path::to_owned)
+                .or(Some(at.to_owned()));
+        }
+    }
+    None
+}
+
+/// The device `dir` is on, where the system says.
+fn device_of(dir: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::metadata(dir).ok().map(|meta| meta.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// The root for a folder the client names: [`marked_root`], or else the
+/// folder itself.
 pub(crate) fn root_for(folder: &Path) -> PathBuf {
-    folder
-        .ancestors()
-        .find(|dir| dir.join("Liminal.toml").is_file())
-        .unwrap_or(folder)
-        .to_owned()
+    marked_root(folder).unwrap_or_else(|| folder.to_owned())
+}
+
+/// The Markdown the `Liminal.toml` in `root` says to read `.md` files as,
+/// read with `lim build`'s checks; GFM when there is none, or it cannot be
+/// read or trusted.
+pub(crate) fn markdown(root: &Path) -> Markdown {
+    let Some(root) = camino::Utf8Path::from_path(root) else {
+        return Markdown::Gfm;
+    };
+    match config::find(Settings::Find(Some(root))) {
+        Ok((_, settings)) => settings.build.markdown.unwrap_or_default(),
+        Err(error) => {
+            crate::transport::log(format_args!("lim lsp: {root}/{}: {error:#}", config::FILE));
+            Markdown::Gfm
+        }
+    }
+}
+
+/// A new workspace rooted at `root`, reading Markdown as `markdown`.
+pub(crate) fn workspace(registry: Registry, root: &Path, markdown: Markdown) -> Workspace {
+    let mut workspace = Workspace::new(registry, options(root));
+    if markdown != Markdown::Gfm {
+        workspace.read_as(Markdown::Gfm.dialect().id(), markdown.dialect());
+    }
+    workspace
 }
 
 /// What syncing files from disk changed.
@@ -97,7 +160,7 @@ impl Folder {
         let canonical = Some(real_root.clone()).filter(|c| *c != root);
         Self {
             real_root,
-            workspace: Workspace::new(registry, options(&root)),
+            workspace: workspace(registry, &root, markdown(&root)),
             root,
             canonical,
             shallow,
@@ -313,7 +376,7 @@ pub(crate) fn load(
     shallow: bool,
     progress: &dyn Fn(Progress),
 ) -> (Workspace, Unread, bool) {
-    let mut workspace = Workspace::new(registry, options(root));
+    let mut workspace = workspace(registry, root, markdown(root));
     let walked = walk::walk(root, workspace.registry(), shallow);
     for dir in &walked.skipped {
         let _ = workspace.exclude(dir);
@@ -416,6 +479,24 @@ mod tests {
         symlink(out.join("secret.md"), root.join("real.md")).expect("link");
         let _ = folder.sync("real.md", &closed);
         assert!(!folder.workspace.contains("real.md"));
+    }
+
+    #[test]
+    fn the_root_is_the_nearest_marked_directory() {
+        let dir = liminal_scratch::ScratchDir::new("lsp-state-marked").expect("root");
+        let root: &Path = dir.as_ref();
+        fs::create_dir_all(root.join("site/notes/deep")).expect("dirs");
+        fs::write(root.join("site/Liminal.toml"), "").expect("write");
+        assert_eq!(root_for(&root.join("site/notes/deep")), root.join("site"));
+        assert_eq!(root_for(&root.join("site")), root.join("site"));
+        // A Liminal.toml that is a symbolic link does not mark a root.
+        fs::create_dir(root.join("other")).expect("dir");
+        symlink(
+            root.join("site/Liminal.toml"),
+            root.join("other/Liminal.toml"),
+        )
+        .expect("link");
+        assert_eq!(marked_root(&root.join("other")), None);
     }
 
     #[test]
