@@ -435,8 +435,7 @@ fn site_options(
             let out = config.build.out.as_ref()?;
             Some(liminal_cli::config::under(&root, out))
         })
-        .map(|out| liminal_cli::config::normal(&out))
-        .unwrap_or_default();
+        .map_or_else(Utf8PathBuf::new, |out| liminal_cli::config::normal(&out));
     Ok(liminal_cli::BuildOptions {
         out,
         graph: false,
