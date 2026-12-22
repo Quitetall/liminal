@@ -479,6 +479,7 @@ dependencies = [
  "liminal-effect",
  "liminal-hir",
  "liminal-id",
+ "liminal-lsp",
  "liminal-org",
  "liminal-plaintext",
  "liminal-prose",

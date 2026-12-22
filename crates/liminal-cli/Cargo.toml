@@ -25,6 +25,7 @@ liminal-dialect.workspace = true
 liminal-effect.workspace = true
 liminal-hir.workspace = true
 liminal-id.workspace = true
+liminal-lsp.workspace = true
 liminal-org.workspace = true
 liminal-plaintext.workspace = true
 liminal-tessel.workspace = true
