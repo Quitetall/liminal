@@ -378,6 +378,13 @@ impl Loaded {
                 receipts: options.receipts.clone(),
                 bodies: options.bodies,
                 classes: config.classes.clone(),
+                ignore_links: config
+                    .links
+                    .ignore
+                    .iter()
+                    .map(String::as_str)
+                    .map(Glob::new)
+                    .collect(),
             },
         );
         if options.markdown != Markdown::Gfm {

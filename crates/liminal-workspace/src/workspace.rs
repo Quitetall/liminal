@@ -42,6 +42,9 @@ pub struct WorkspaceOptions {
     /// attributes do not say what it declares has a problem (see
     /// [`Workspace::problems`]).
     pub classes: BTreeMap<String, ClassDecl>,
+    /// Patterns of link paths, as written, that are not checked (see
+    /// [`crate::config::LinksConfig::ignore`]).
+    pub ignore_links: Vec<crate::glob::Glob>,
 }
 
 /// What an update changed, so the site builder can render again only the
@@ -546,6 +549,22 @@ impl Workspace {
     /// then looked for on disk, and is not called broken when it is there.
     pub fn set_unread(&mut self, unread: bool) {
         self.unread = unread;
+    }
+
+    /// Whether a link to `destination` is not checked: its path, as written
+    /// and without a leading `/`, matches a pattern of
+    /// [`WorkspaceOptions::ignore_links`].
+    fn link_ignored(&self, destination: &str) -> bool {
+        if self.options.ignore_links.is_empty() {
+            return false;
+        }
+        let path = destination[..path_end(destination)].trim_start_matches('/');
+        !path.is_empty()
+            && self
+                .options
+                .ignore_links
+                .iter()
+                .any(|glob| glob.matches(path))
     }
 
     /// Whether `name`, a file the workspace did not read, is on disk under
@@ -1553,6 +1572,9 @@ impl Workspace {
         let page = self.page_name(name);
         let mut fragments = Vec::new();
         for (link, target) in file.links.iter().zip(&entry.targets) {
+            if self.link_ignored(&link.destination) {
+                continue;
+            }
             let at = |code: Code, says: String| {
                 Problem::new(code, says)
                     .in_file(&display)

@@ -134,7 +134,9 @@ a.md:3:1: error[L0401]: id #b is given to more than one element of a.html
 | [`L0401`](problems.md#l0401-a-duplicate-id-in-a-page-error) | error | One id is given to two elements of a page |
 
 `lim check` exits 4 on any error. Run it in CI to keep links from
-breaking. `lim build` reports the same problems, and still writes the
+breaking. Links that `lim` cannot check, such as links into a deployed
+site, can be left unchecked with `[links] ignore` (see
+[Settings](config.md#links)). `lim build` reports the same problems, and still writes the
 site.
 
 ### Links to directories

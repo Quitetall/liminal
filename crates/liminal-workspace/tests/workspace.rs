@@ -281,6 +281,31 @@ fn an_unmatched_fragment_names_what_was_likely_meant() {
     assert!(!helps[3].contains("did you mean"), "{helps:?}");
 }
 
+/// Links whose path, as written, matches a `[links] ignore` pattern are
+/// not checked: links into a deployed site or another one.
+#[test]
+fn ignored_links_are_not_checked() {
+    let workspace = workspace_with(
+        WorkspaceOptions {
+            root: Some(Utf8PathBuf::from("book")),
+            ignore_links: ["*.html", "/copilot/**", "../reference/**"]
+                .into_iter()
+                .map(liminal_workspace::glob::Glob::new)
+                .collect(),
+            ..WorkspaceOptions::default()
+        },
+        &[(
+            "a.md",
+            "[a](../appendix-00.html) [b](/copilot/how-tos/x) [c](../reference/items/unions.html#u) \
+             [d](/codespaces/x) [e](gone.md)\n",
+        )],
+    );
+    let said = said(&workspace);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("/codespaces/x"), "{said:?}");
+    assert!(said[1].contains("gone.md"), "{said:?}");
+}
+
 /// The site builder's tests of Org links and of ids in the superset, with
 /// the same problems.
 #[test]
