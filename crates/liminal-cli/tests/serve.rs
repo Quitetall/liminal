@@ -39,6 +39,7 @@ fn options(root: &Utf8Path, out: &Utf8Path) -> BuildOptions {
         exclude: Vec::new(),
         styles: Vec::new(),
         default_style: true,
+        config: liminal_cli::Config::default(),
     }
 }
 

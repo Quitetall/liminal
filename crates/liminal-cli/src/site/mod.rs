@@ -74,14 +74,13 @@ use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId};
 use self::anchors::{duplicate_places, html_ids};
 use self::frame::{Frame, site_styles};
 use self::links::{LinkOutcome, find_links, percent_decode};
-use self::outputs::{
-    GRAPH_JSON, MARKER, MARKER_TEXT, MERGED_GRAPH, Outputs, prepare_out, read_receipts,
-};
+use self::outputs::{GRAPH_JSON, MERGED_GRAPH, Outputs, prepare_out, read_receipts};
 use self::render::{
     PageInfo, first_heading, index_section, page_sections, resolve_page, shared_counts,
 };
 use self::walk::{Source, is_web_asset, lexical, out_within_root, share_pages, walk};
 use crate::compile::dialects;
+use crate::config::{Config, FILE};
 use crate::glob::Glob;
 
 /// Which Markdown `lim build` reads `.md` and `.markdown` files as.
@@ -112,13 +111,32 @@ pub struct BuildOptions {
     /// The Markdown that Markdown files are read as.
     pub markdown: Markdown,
     /// Files and directories not to read, as patterns (see the README,
-    /// Building a directory). A pattern that matches nothing is reported.
+    /// Building a directory), besides those of `[build] exclude`. A
+    /// pattern here that matches nothing is reported.
     pub exclude: Vec<String>,
-    /// Stylesheets every page links after the default one: a path from
-    /// the directory read to a `.css` file in it, or a URL.
+    /// Stylesheets every page links after the default one and those of
+    /// `[style] css`: a path from the directory read to a `.css` file in
+    /// it, or a URL.
     pub styles: Vec<String>,
     /// Whether every page carries the default stylesheet.
     pub default_style: bool,
+    /// The settings of the site's `Liminal.toml`, or none. The fields above
+    /// are what the command line and the settings come to together; these
+    /// add what only the settings say, and their problems, which are
+    /// reported with the site's.
+    pub config: Config,
+}
+
+impl BuildOptions {
+    /// Every exclude pattern: those of the settings, then those given.
+    pub(crate) fn excludes(&self) -> impl Iterator<Item = &str> {
+        self.config
+            .build
+            .exclude
+            .iter()
+            .chain(&self.exclude)
+            .map(String::as_str)
+    }
 }
 
 /// The result of building a site.
@@ -215,8 +233,48 @@ fn summary(problems: usize, in_no_file: usize, files: usize, read: usize) -> Opt
 /// viewed, two sources would be written to the same file, the receipts file
 /// cannot be read, or the output directory is not empty and was not written
 /// by `lim build`, or holds the root.
-#[allow(clippy::too_many_lines)]
 pub fn build_site(options: &BuildOptions) -> Result<Built> {
+    let (mut built, outputs) = make_site(options)?;
+    outputs.check()?;
+    in_file_order(&mut built.diagnostics);
+    prepare_out(&options.out)?;
+    outputs.write(&options.out)?;
+    Ok(built)
+}
+
+/// Read, resolve and render the site described by `options` as
+/// [`build_site`] does, and report its problems, but write nothing. Two
+/// sources that would write the same file are a problem here, not a
+/// failure. An empty [`BuildOptions::out`] names no output directory to
+/// leave out of the reading.
+///
+/// # Errors
+///
+/// Fails if the root cannot be read, a page cannot be lowered, resolved or
+/// viewed, the receipts file cannot be read, or the output directory holds
+/// the root.
+pub fn check_site(options: &BuildOptions) -> Result<Built> {
+    let (mut built, outputs) = make_site(options)?;
+    let collisions = outputs.collisions();
+    built.problems_in_no_file += collisions.len();
+    built.diagnostics.extend(collisions);
+    in_file_order(&mut built.diagnostics);
+    Ok(built)
+}
+
+/// Sort `problems` by file, then by where each starts, so that a file's
+/// problems read from top to bottom. A problem about a whole file comes
+/// before those placed in it, and one about no file first of all; problems
+/// at one place keep the order they were found in.
+fn in_file_order(problems: &mut [Problem]) {
+    let start = |problem: &Problem| problem.span.as_ref().map(|span| span.range.start);
+    problems.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| start(a).cmp(&start(b))));
+}
+
+/// The site described by `options`, read, resolved and rendered: what was
+/// found, and the files to write.
+#[allow(clippy::too_many_lines)]
+fn make_site(options: &BuildOptions) -> Result<(Built, Outputs)> {
     let root = &options.root;
     match fs::metadata(root) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -226,17 +284,28 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         Ok(meta) if !meta.is_dir() => bail!("{root} is not a directory"),
         Ok(_) => {}
     }
-    let skip = out_within_root(root, &options.out)?;
+    let skip = if options.out.as_str().is_empty() {
+        None
+    } else {
+        out_within_root(root, &options.out)?
+    };
     let registry = dialects();
-    let mut diagnostics = Vec::new();
+    let mut diagnostics = options.config.problems.clone();
+    let mut in_file = BTreeSet::new();
+    if !diagnostics.is_empty() {
+        in_file.insert(FILE.to_owned());
+    }
     let receipts = read_receipts(options.receipts.as_deref())?;
 
     let mut sources = Vec::new();
     let mut asset_files = Vec::new();
-    let exclude: Vec<Glob> = options.exclude.iter().map(|g| Glob::new(g)).collect();
+    let exclude: Vec<Glob> = options.excludes().map(Glob::new).collect();
     let mut used = vec![false; exclude.len()];
     let walked = walk(root, skip.as_deref(), &exclude, &mut used, &mut diagnostics)?;
-    for (glob, used) in exclude.iter().zip(&used) {
+    // A pattern of the settings may match nothing in some trees; one given
+    // on the command line was meant for this one.
+    let given = exclude.len() - options.exclude.len();
+    for (glob, used) in exclude.iter().zip(&used).skip(given) {
         if !used {
             diagnostics.push(
                 Problem::new(
@@ -247,8 +316,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             );
         }
     }
-    let mut in_no_file = diagnostics.len();
-    let mut in_file = BTreeSet::new();
+    let mut in_no_file = diagnostics.len() - options.config.problems.len();
     for file in walked {
         let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
         if is_web_asset(&file.name) && registry.for_file_name(&file.name).is_none() {
@@ -442,7 +510,13 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 
     let has_index = sources.iter().any(|source| source.page == "index.html");
     let styles = site_styles(options, &assets, &mut diagnostics);
-    in_no_file += diagnostics.len() - before_styles;
+    for problem in &diagnostics[before_styles..] {
+        if problem.file.is_some() && problem.file == options.config.file {
+            in_file.insert(FILE.to_owned());
+        } else {
+            in_no_file += 1;
+        }
+    }
     let frame = Frame::new(options, styles, &pages, !has_index);
     let counts = shared_counts(&view);
     let mut outputs = Outputs::default();
@@ -516,7 +590,6 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         outputs.add(GRAPH_JSON.to_owned(), json, MERGED_GRAPH);
     }
     drop(view);
-    outputs.check()?;
 
     fragments.sort();
     fragments.dedup();
@@ -534,24 +607,15 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         in_file.insert(source.name.clone());
     }
 
-    let out = &options.out;
-    prepare_out(out)?;
-    fs::write(out.join(MARKER), MARKER_TEXT).with_context(|| format!("write {out}/{MARKER}"))?;
-    for (path, (bytes, _)) in &outputs.files {
-        let target = out.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
-        }
-        fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
-    }
-    Ok(Built {
+    let built = Built {
         pages: written_pages,
         assets: written_assets,
         diagnostics,
         files_with_problems: in_file,
         problems_in_no_file: in_no_file,
         graph,
-    })
+    };
+    Ok((built, outputs))
 }
 
 #[cfg(test)]

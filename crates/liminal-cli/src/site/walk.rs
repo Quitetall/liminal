@@ -12,6 +12,7 @@ use liminal_dialect::line_index::LineIndex;
 use liminal_dialect::{Code, Dialect, Problem};
 
 use super::outputs::MARKER;
+use crate::config::{FILE, under};
 use crate::glob::Glob;
 use crate::report::Problems;
 
@@ -47,7 +48,7 @@ impl Source {
         message: String,
     ) -> Problem {
         Problem::new(code, message)
-            .in_file(root.join(&self.name))
+            .in_file(under(root, &self.name))
             .at(range, self.lines())
     }
 }
@@ -152,7 +153,8 @@ pub(super) fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<
     Ok(None)
 }
 
-/// Every file under `root`, sorted by relative name in byte order.
+/// Every file under `root`, sorted by relative name in byte order, but for
+/// the root's `Liminal.toml`.
 ///
 /// A file or directory an `exclude` pattern matches is left out, and the
 /// patterns that matched are marked in `used`.
@@ -169,7 +171,7 @@ pub(super) fn walk(
         let path = if dir.is_empty() {
             root.to_owned()
         } else {
-            root.join(&dir)
+            under(root, &dir)
         };
         let entries = fs::read_dir(&path).with_context(|| format!("read {path}"))?;
         for entry in entries {
@@ -183,7 +185,7 @@ pub(super) fn walk(
                 diagnostics.push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
                 continue;
             };
-            if file_name.starts_with('.') {
+            if file_name.starts_with('.') || (dir.is_empty() && file_name == FILE) {
                 continue;
             }
             let name = if dir.is_empty() {
@@ -213,7 +215,7 @@ pub(super) fn walk(
                 }
             } else if kind.is_file() {
                 files.push(Walked {
-                    path: root.join(&name),
+                    path: under(root, &name),
                     name,
                 });
             }

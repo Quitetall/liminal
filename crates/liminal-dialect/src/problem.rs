@@ -162,7 +162,7 @@ codes! {
         "build a directory that holds both files, or link with a full URL"
     );
     /// An Org heading or search link, which is left as written.
-    OrgSearchLink = "L0304", Warning, Some(
+    OrgSearchLink = "L0304", Note, Some(
         "link to the file itself; Org heading and search links are not resolved yet"
     );
 
@@ -219,6 +219,21 @@ codes! {
     /// Receipts that answer the same request differently.
     ConflictingReceipts = "L0604", Warning, Some(
         "keep one receipt for each request in the receipts file"
+    );
+
+    /// A `Liminal.toml` that is not TOML.
+    ConfigSyntax = "L0701", Error, Some(
+        "fix the TOML at this place; docs/guide/config.md shows every key"
+    );
+    /// A section or key `Liminal.toml` does not have.
+    UnknownConfigKey = "L0702", Error, None;
+    /// A value of the wrong type in `Liminal.toml`.
+    ConfigType = "L0703", Error, None;
+    /// A value of the right type that is not allowed in `Liminal.toml`.
+    ConfigValue = "L0704", Error, None;
+    /// A file `lim init` would overwrite.
+    InitWouldOverwrite = "L0705", Error, Some(
+        "run lim init in a new or empty directory, or move the file away first"
     );
 }
 

@@ -29,7 +29,7 @@ use liminal_dialect::line_index::LineCol;
 use liminal_dialect::pipeline::{self, PipelineError};
 use liminal_dialect::problem::Span;
 use liminal_dialect::stream::{Located, Place, Places, Stream, StreamError};
-use liminal_dialect::{Code, Dialect, Part, Problem, Registry};
+use liminal_dialect::{Code, Dialect, Part, Problem, Registry, Severity};
 
 use crate::compile::{
     CompileTarget, choose_dialect, dialect_named, dialects, lossy_refusal, misread_refusal,
@@ -66,8 +66,8 @@ pub struct StreamDone {
     /// input was not read exactly as written. Nothing was written then,
     /// unless the output passed [`StreamOptions::hold`].
     pub refused: bool,
-    /// How many diagnostics were reported: problems in the input, not
-    /// losses.
+    /// How many diagnostics `--strict` counts were reported: problems in
+    /// the input that are errors or warnings, not notes, and not losses.
     pub diagnostics: usize,
 }
 
@@ -490,7 +490,11 @@ impl<'a> Sink<'a> {
         losses: Vec<Problem>,
         text: String,
     ) -> Result<(), StreamFailed> {
-        self.diagnostics += diagnostics.len() + resolving.len();
+        self.diagnostics += diagnostics
+            .iter()
+            .chain(&resolving)
+            .filter(|problem| problem.severity != Severity::Note)
+            .count();
         self.found.misread |= found > 0 || !resolving.is_empty();
         self.found.lossy |= !losses.is_empty();
         // The text read back must start as written (see `marked`).

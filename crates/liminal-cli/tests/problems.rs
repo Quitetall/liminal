@@ -311,6 +311,27 @@ fn every_code_is_produced() {
         ));
     }
 
+    // Settings.
+    let settings = scratch(
+        "settings",
+        &[
+            (
+                "Liminal.toml",
+                b"[site]\ntitel = \"x\"\nlang = 1\n[build]\nmarkdown = \"rst\"\n",
+            ),
+            ("a.md", b"# A\n"),
+        ],
+    );
+    seen.extend(expect(
+        &settings,
+        &["check"],
+        4,
+        &["L0702", "L0703", "L0704"],
+    ));
+    seen.extend(expect(&settings, &["init"], 1, &["L0705"]));
+    std::fs::write(settings.join("Liminal.toml"), "[site\n").unwrap();
+    seen.extend(expect(&settings, &["check"], 1, &["L0701"]));
+
     let elsewhere: BTreeSet<&str> = ELSEWHERE.iter().map(|(code, _)| *code).collect();
     let missing: Vec<&str> = Code::ALL
         .iter()

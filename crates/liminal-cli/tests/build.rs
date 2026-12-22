@@ -52,6 +52,7 @@ fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
         receipts: None,
         markdown,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap()
 }
@@ -245,6 +246,7 @@ fn graph_json_is_a_valid_v2_graph() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     let text = read(&out, "graph.json");
@@ -474,6 +476,7 @@ fn an_unmarked_directory_with_files_is_not_written_into() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     assert!(error.to_string().contains("refusing to write"), "{error}");
@@ -523,6 +526,7 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
             receipts: None,
             markdown: Markdown::CommonMark,
             exclude: Vec::new(),
+            config: liminal_cli::Config::default(),
         })
         .is_err()
     );
@@ -538,6 +542,7 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     format!("{error:#}")
@@ -922,6 +927,7 @@ fn a_graph_json_input_collides_only_with_graph() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     let error = format!("{error:#}");
@@ -1236,6 +1242,7 @@ fn exclude_leaves_out_what_it_matches() {
             "*.png".to_owned(),
             "nothing/*".to_owned(),
         ],
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
@@ -1333,6 +1340,7 @@ fn style_options_link_stylesheets() {
         receipts: None,
         markdown: Markdown::Gfm,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(

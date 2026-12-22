@@ -3,6 +3,11 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-22: A site's settings live in `Liminal.toml`, found by walking up
+  from the directory given; the command line wins over them. It is read with
+  `toml` 1 (parsing only, no serde), whose spans place each problem at its
+  key; the unused `toml` 0.8 entry is gone. Keys for later work (`base_url`,
+  `lang`, `nav`, `scripts`, `classes`) are read and kept now.
 - 2026-12-22: Liminal is "a compiler for your own writing": plain files in the
   editor you use, checked as you type, built into sites, programs and other
   formats. Next: diagnostics with positions, an incremental workspace, `lim

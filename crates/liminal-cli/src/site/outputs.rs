@@ -14,7 +14,7 @@ use crate::report::Problems;
 /// may clear.
 pub(super) const MARKER: &str = ".liminal-site";
 
-pub(super) const MARKER_TEXT: &str = "This directory was written by lim build. \
+const MARKER_TEXT: &str = "This directory was written by lim build. \
 Every build replaces its contents.\n";
 
 /// Where `--graph` writes the merged graph in the site.
@@ -48,9 +48,15 @@ impl Outputs {
     /// Fail, with a problem for every collision, if two sources write one
     /// file.
     pub(super) fn check(&self) -> Result<()> {
-        if self.collisions.is_empty() {
+        let problems = self.collisions();
+        if problems.is_empty() {
             return Ok(());
         }
+        Err(Problems(problems).into())
+    }
+
+    /// A problem for every file two or more sources would write.
+    pub(super) fn collisions(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
         for (path, sources) in &self.collisions {
             let mut sources = sources.clone();
@@ -72,7 +78,22 @@ impl Outputs {
             }
             problems.push(problem);
         }
-        Err(Problems(problems).into())
+        problems
+    }
+
+    /// Write every file into `out`, after the [`MARKER`]; `out` must be
+    /// ready (see [`prepare_out`]).
+    pub(super) fn write(&self, out: &Utf8Path) -> Result<()> {
+        fs::write(out.join(MARKER), MARKER_TEXT)
+            .with_context(|| format!("write {out}/{MARKER}"))?;
+        for (path, (bytes, _)) in &self.files {
+            let target = out.join(path);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
+            }
+            fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
+        }
+        Ok(())
     }
 }
 
