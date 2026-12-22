@@ -50,10 +50,12 @@ const MAX_LINE: usize = 4096;
 /// deep ones would add about 8 KB to every page.
 const MAX_SELECTOR_SCOPES: usize = 3;
 
-/// The syntaxes, and the atoms the themes' rules name.
+/// The syntaxes, the atoms the stylesheet's rules name, and the scopes
+/// its selectors are made of, each as a set of atoms.
 struct Highlighter {
     syntaxes: SyntaxSet,
     atoms: HashSet<String>,
+    selectors: Vec<HashSet<String>>,
 }
 
 /// The highlighter, made the first time code is highlighted.
@@ -61,19 +63,40 @@ fn highlighter() -> &'static Highlighter {
     static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
     HIGHLIGHTER.get_or_init(|| {
         let themes = ThemeSet::load_defaults();
-        let mut atoms = HashSet::new();
+        let mut selectors = Vec::new();
         for (name, _) in [LIGHT, DARK] {
             for item in themes.themes.get(name).map_or(&[][..], |t| &t.scopes) {
                 for selector in &item.scope.selectors {
-                    for scope in selector.extract_scopes() {
-                        atoms.extend(scope_atoms(scope).into_iter().flatten());
+                    let scopes = selector.extract_scopes();
+                    if scopes.len() > MAX_SELECTOR_SCOPES {
+                        continue;
+                    }
+                    let parts: Vec<HashSet<String>> = scopes
+                        .into_iter()
+                        .filter_map(scope_atoms)
+                        .map(|atoms| atoms.into_iter().collect())
+                        .collect();
+                    // An outer part that a later part includes (`.hl-meta`
+                    // before `.hl-meta.hl-structure`) is matched by the
+                    // later part's own spans, so it needs no span of its own.
+                    for (at, part) in parts.iter().enumerate() {
+                        if !parts[at + 1..].iter().any(|later| part.is_subset(later)) {
+                            selectors.push(part.clone());
+                        }
                     }
                 }
             }
         }
+        selectors.sort_by_key(|atoms| {
+            let mut atoms: Vec<_> = atoms.iter().cloned().collect();
+            atoms.sort();
+            atoms
+        });
+        selectors.dedup();
         Highlighter {
             syntaxes: SyntaxSet::load_defaults_newlines(),
-            atoms,
+            atoms: selectors.iter().flatten().cloned().collect(),
+            selectors,
         }
     })
 }
@@ -96,13 +119,20 @@ fn scope_atoms(scope: Scope) -> Option<Vec<String>> {
 
 impl Highlighter {
     /// The `class` of a span for `scope`: its atoms that a theme names,
-    /// each after [`PREFIX`]; `None` if there are none.
+    /// each after [`PREFIX`]. `None` when no part of a selector would
+    /// match the span, as for `meta.block`: most scopes are of that kind,
+    /// and a span for each would be most of the page.
     fn class(&self, scope: Scope) -> Option<String> {
-        let mut class = String::new();
-        for atom in scope_atoms(scope)?
+        let atoms = scope_atoms(scope)?;
+        if !self
+            .selectors
             .iter()
-            .filter(|atom| self.atoms.contains(*atom))
+            .any(|selector| selector.iter().all(|atom| atoms.contains(atom)))
         {
+            return None;
+        }
+        let mut class = String::new();
+        for atom in atoms.iter().filter(|atom| self.atoms.contains(*atom)) {
             if !class.is_empty() {
                 class.push(' ');
             }
@@ -379,6 +409,13 @@ mod tests {
         assert!(html.contains("<span class=\"hl-comment\">"), "{html}");
         assert!(!html.contains("hl-rust"), "{html}");
         assert!(!html.contains("hl-line"), "{html}");
+        // No rule of either theme matches a block or its braces.
+        let html = lit("rust", "fn f() { 1 }\n").unwrap();
+        assert!(!html.contains("hl-block"), "{html}");
+        assert!(
+            html.contains("<span class=\"hl-constant hl-numeric\">1</span>"),
+            "{html}"
+        );
     }
 
     #[test]
