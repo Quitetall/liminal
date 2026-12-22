@@ -549,14 +549,35 @@ impl Workspace {
     }
 
     /// Whether `name`, a file the workspace did not read, is on disk under
-    /// a root not read in full.
+    /// a root not read in full. Only a plain name from the root is looked
+    /// for (no `..`, no root or drive, no `\\` or `:`, so nothing outside
+    /// the root, such as a network share, is touched), and each part is
+    /// looked at without following a symbolic link, as the walk does.
     fn unread_on_disk(&self, name: &str) -> bool {
-        self.unread
-            && self
-                .options
-                .root
-                .as_ref()
-                .is_some_and(|root| crate::config::under(root, name).is_file())
+        let Some(root) = self.options.root.as_ref().filter(|_| self.unread) else {
+            return false;
+        };
+        let plain = |part: &str| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0'])
+        };
+        if !name.split('/').all(plain) {
+            return false;
+        }
+        let mut path = root.clone();
+        let mut parts = name.split('/').peekable();
+        while let Some(part) = parts.next() {
+            path.push(part);
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                return false;
+            };
+            if parts.peek().is_none() {
+                return meta.is_file();
+            }
+            if !meta.is_dir() {
+                return false;
+            }
+        }
+        false
     }
 
     /// Read files the registry gives the dialect `id` with `dialect`

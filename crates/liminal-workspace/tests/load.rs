@@ -130,6 +130,44 @@ fn a_capped_walk_reads_near_files_first_and_trusts_the_disk() {
     assert!(problems[0].contains("gone.md"), "{problems:?}");
 }
 
+/// Only plain names under the root are looked for on disk: not a path
+/// out of it, not one through a symbolic link.
+#[cfg(unix)]
+#[test]
+fn unread_targets_are_looked_for_only_inside_the_root() {
+    let dir = liminal_scratch::ScratchDir::new("load-capped-inside").expect("scratch");
+    let root = dir.path().join("root");
+    let outside = dir.path().join("outside");
+    write(&outside, &[("secret.md", "# S\n"), ("sub/s.md", "# S\n")]);
+    let mut files = vec![(
+        "index.md".to_owned(),
+        "[a](link.md) [b](linked/s.md) [c](/../outside/secret.md)\n".to_owned(),
+    )];
+    for n in 0..30 {
+        files.push((format!("deep/page{n:02}.md"), format!("# Page {n}\n")));
+    }
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    write(&root, &borrowed);
+    std::os::unix::fs::symlink(outside.join("secret.md"), root.join("link.md")).expect("link");
+    std::os::unix::fs::symlink(outside.join("sub"), root.join("linked")).expect("link");
+    let capped = LoadOptions {
+        max_files: Some(5),
+        ..LoadOptions::default()
+    };
+    let loaded = load(&root, &Config::default(), &capped).expect("load");
+    assert!(loaded.truncated());
+    let problems: Vec<String> = loaded
+        .workspace
+        .problems("index.md")
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(problems.len(), 3, "{problems:?}");
+}
+
 #[test]
 fn a_change_matters_only_where_the_walk_reads() {
     let dir = liminal_scratch::ScratchDir::new("load-may-hold").expect("scratch");
