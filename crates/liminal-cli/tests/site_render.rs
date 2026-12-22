@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use camino::Utf8PathBuf;
+use liminal_cli::report::slashed;
 use liminal_cli::{BuildOptions, Markdown, build_site};
 
 /// A fresh, empty scratch directory for one test.
@@ -199,9 +200,10 @@ fn compile_output_is_unchanged() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         format!(
-            "{file}:17:80: warning[L0408]: TeX not rendered as math: parsing error: expected a \
+            "{}:17:80: warning[L0408]: TeX not rendered as math: parsing error: expected a \
              token\n  help: fix the TeX; if it is not meant as math, write it in a code span or \
-             escape its `$`\n"
+             escape its `$`\n",
+            slashed(file.as_str())
         )
     );
     // A long file, written in parts, says so too, at the place in the file.
@@ -216,7 +218,10 @@ fn compile_output_is_unchanged() {
     assert!(output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stderr.starts_with(&format!("{long}:40001:8: warning[L0408]")),
+        stderr.starts_with(&format!(
+            "{}:40001:8: warning[L0408]",
+            slashed(long.as_str())
+        )),
         "{stderr}"
     );
 }
