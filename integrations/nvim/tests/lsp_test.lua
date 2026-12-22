@@ -1,5 +1,5 @@
 -- Drives `lim lsp` through Neovim's own client: diagnostics, go to
--- definition and rename across files. Run by tests/run.sh.
+-- definition, rename across files and :LimQuery. Run by tests/run.sh.
 local failures = 0
 
 local function check(ok, what)
@@ -21,7 +21,7 @@ local root = vim.fn.tempname()
 vim.fn.mkdir(root, 'p')
 write(root .. '/Liminal.toml', '')
 write(root .. '/a.md', '# A\n\nSee [the real part](b.md#real) and [nothing](c.md).\n')
-write(root .. '/b.md', '# B\n\n## Real\n\nText.\n')
+write(root .. '/b.md', '# B\n\n## Real\n\nText.\n\n- [ ] Write it\n- [x] Read it\n')
 
 local function main()
   require('liminal').setup({ cmd = { vim.env.LIM or 'lim', 'lsp' } })
@@ -88,6 +88,41 @@ local function main()
   local b_text = table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), '\n')
   check(b_text:find('## Better', 1, true) ~= nil, 'the heading is renamed')
   check(a_text:find('b.md#better', 1, true) ~= nil, 'the link in a.md follows the rename')
+
+  -- :LimQuery puts what a query finds in the quickfix list.
+  vim.fn.setqflist({}, 'r')
+  vim.cmd('LimQuery kind:task attr.done=false')
+  check(
+    vim.wait(5000, function()
+      return #vim.fn.getqflist() > 0
+    end, 20),
+    'the query fills the quickfix list'
+  )
+  local items = vim.fn.getqflist()
+  local first = items[1] or {}
+  check(#items == 1, 'one open task (got ' .. #items .. ')')
+  check(
+    first.bufnr ~= nil and vim.api.nvim_buf_get_name(first.bufnr):sub(-5) == '/b.md' and first.lnum == 7,
+    'the task is on line 7 of b.md'
+  )
+  check(first.text == '[task] Write it done=false', 'the item says what it is (got ' .. tostring(first.text) .. ')')
+  vim.cmd('cclose')
+
+  -- A query that does not parse is an error that says why.
+  local said
+  local notify = vim.notify
+  vim.notify = function(message, level)
+    said = { message = message, level = level }
+  end
+  require('liminal').query('kind:nope')
+  vim.wait(5000, function()
+    return said ~= nil
+  end, 20)
+  vim.notify = notify
+  check(
+    said ~= nil and said.level == vim.log.levels.ERROR and said.message:find('`nope` is not a kind', 1, true) ~= nil,
+    'a malformed query is an error'
+  )
 
 end
 

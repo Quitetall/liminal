@@ -5,8 +5,10 @@ commands. Needs Neovim 0.11 or later and `lim` on your PATH.
 
 - `:LimPreview` builds the site and opens it in your browser.
 - `:LimCheck` checks the whole workspace and fills the quickfix list.
-- `:LimQuery QUERY` lists the matching blocks in the quickfix list, for
-  example `:LimQuery class:task attr.status!=done`.
+- `:LimQuery QUERY` lists what a query finds (headings, tasks and nodes
+  with classes or attributes) in the quickfix list, for example
+  `:LimQuery class:task attr.status!=done`. The query language is in the
+  guide's `query.md`.
 
 ## LazyVim
 
