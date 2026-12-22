@@ -603,6 +603,10 @@ carry.
 These are reported when a receipts file is given with `--receipts`. Each is
 counted for the file, or for the site.
 
+Code blocks marked `run` (see [Running code blocks](run.md)) have problems
+here too, each at the block's first line. L0601 and L0602 cover them as
+well, and L0605 and L0606 are theirs alone.
+
 ### L0601: requests with no receipt (warning)
 
 The file asks for work that the receipts file has no receipt for, so its
@@ -615,6 +619,17 @@ start.fen: warning[L0601]: requests with no receipt yet: 1
 
 To fix it, run the work and pass the new receipts file.
 
+A code block marked `run` has this problem when it has not been run yet.
+It is reported only when the workspace has a `.liminal/receipts`
+directory, so a page whose blocks were never run checks clean.
+
+```text
+notes.md:3:1: warning[L0601]: this block has not been run yet
+  help: run it with `lim run`; `--block tally` runs this one alone
+```
+
+To fix it, run the block with `lim run`.
+
 ### L0602: receipts that report a failure (warning)
 
 The receipts for some of the file's requests say the work failed.
@@ -625,6 +640,17 @@ start.fen: warning[L0602]: receipts that report a failure: 1
 ```
 
 To fix it, see why in the receipts file, fix that, and run the work again.
+
+A code block marked `run` has this problem when `lim run` could not start
+it, for example because its interpreter is not installed. A block that ran
+and failed is not a problem: the page shows its output and exit status.
+
+```text
+notes.md:3:1: warning[L0602]: this block could not be run: python3 was not found
+  help: fix that, then run it again with `lim run`; `--block 1` runs this one alone
+```
+
+To fix it, fix what the message says, and run the block again.
 
 ### L0603: receipts nothing asks for (warning)
 
@@ -650,6 +676,33 @@ start.fen: warning[L0604]: receipts not used, because an earlier one answers the
 ```
 
 To fix it, keep one receipt for each request.
+
+### L0605: a code block that changed since it was run (warning)
+
+The code of a block marked `run` is not the code its output came from.
+The page still shows the old output, marked as out of date.
+
+```text
+notes.md:3:1: warning[L0605]: this block changed since it was run; the output shown is from before
+  help: run it again with `lim run`; `--block tally` runs this one alone
+```
+
+To fix it, run the block again with `lim run`. A block is matched to its
+old output by its name, so give it an id, such as `{#tally}`, to keep the
+match when blocks move.
+
+### L0606: a code block `lim run` cannot run (warning)
+
+A block is marked `run`, but `lim run` does not run its language. It is
+shown as code, with no output.
+
+```text
+notes.md:3:1: warning[L0606]: `ruby` blocks cannot be run, so this one is shown as code
+  help: lim run runs sh, bash, python, c, rust, lean and tessel blocks; take `run` out of the info string to show the block as code alone
+```
+
+To fix it, take `run` out of the info string, or write the block in a
+language `lim run` runs.
 
 ## L07xx: settings
 

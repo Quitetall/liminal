@@ -50,6 +50,8 @@ pub struct Config {
     /// `[classes]`: what each class an author gives nodes declares of
     /// their attributes, by class name.
     pub classes: BTreeMap<String, ClassDecl>,
+    /// `[run]`: the limits `lim run` runs code blocks under.
+    pub run: RunConfig,
     /// The problems found in reading the file: keys it should not have, and
     /// values of the wrong type or not allowed.
     pub problems: Vec<Problem>,
@@ -147,6 +149,25 @@ pub struct ScriptsConfig {
     /// Whether pages may run scripts.
     pub enabled: Option<bool>,
 }
+
+/// `[run]`: how `lim run` runs the code blocks marked `run`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunConfig {
+    /// How many seconds a block may take, compiling included.
+    pub timeout: Option<u64>,
+    /// The most bytes of each of a block's standard output and standard
+    /// error that are kept.
+    pub max_output: Option<u64>,
+    /// The names of environment variables a block sees besides the few it
+    /// always does (see `docs/guide/run.md`).
+    pub env: Vec<String>,
+}
+
+/// The longest `[run] timeout`, in seconds: a day.
+pub const MAX_RUN_TIMEOUT: u64 = 24 * 60 * 60;
+
+/// The largest `[run] max_output`, in bytes: 1 MiB.
+pub const MAX_RUN_OUTPUT: u64 = 1 << 20;
 
 /// `[nav]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -285,6 +306,8 @@ enum Kind {
     Flag,
     List,
     Markdown,
+    /// A whole number above zero.
+    Count,
 }
 
 impl Kind {
@@ -292,6 +315,7 @@ impl Kind {
         match self {
             Kind::Text => "a string",
             Kind::Flag => "true or false",
+            Kind::Count => "a whole number above 0",
             Kind::List => "a list of strings",
             Kind::Markdown => "one of \"gfm\", \"commonmark\" and \"gfmx\"",
         }
@@ -349,6 +373,14 @@ const SECTIONS: &[(&str, &[Key])] = &[
         &[("order", Kind::List, "order = [\"index.md\", \"guide.md\"]")],
     ),
     ("classes", &[]),
+    (
+        "run",
+        &[
+            ("timeout", Kind::Count, "timeout = 30"),
+            ("max_output", Kind::Count, "max_output = 65536"),
+            ("env", Kind::List, "env = [\"PYTHONPATH\"]"),
+        ],
+    ),
 ];
 
 /// A value read for a key.
@@ -356,6 +388,7 @@ enum Read {
     Text(String),
     Flag(bool),
     List(Vec<String>),
+    Count(u64),
 }
 
 /// What a TOML value is, for a message.
@@ -401,7 +434,8 @@ impl Reader<'_> {
         let name = key.get_ref();
         let help = match Self::home(name) {
             Some(section) => format!("put it under [{section}]"),
-            None => "the sections are [site], [build], [style], [scripts], [nav] and [classes]"
+            None => "the sections are [site], [build], [style], [scripts], [nav], [classes] \
+                     and [run]"
                 .to_owned(),
         };
         let says = format!("`{name}` is not a section of {FILE}");
@@ -449,6 +483,26 @@ impl Reader<'_> {
                 Some(Read::Text(text.to_string()))
             }
             (Kind::Flag, DeValue::Boolean(flag)) => Some(Read::Flag(*flag)),
+            (Kind::Count, DeValue::Integer(number)) => {
+                // A number too large for 64 bits is read as the largest,
+                // which every key's own bound then refuses.
+                match i128::from_str_radix(number.as_str(), number.radix()) {
+                    Ok(count) if count > 0 => {
+                        Some(Read::Count(u64::try_from(count).unwrap_or(u64::MAX)))
+                    }
+                    Err(_) if !number.as_str().starts_with('-') => Some(Read::Count(u64::MAX)),
+                    _ => {
+                        let says = format!("`[{section}] {key}` must be above 0, not {number}");
+                        self.problem(
+                            Code::ConfigValue,
+                            value.span(),
+                            says,
+                            format!("write it like {example}"),
+                        );
+                        None
+                    }
+                }
+            }
             (Kind::List, DeValue::Array(items)) => {
                 let mut list = Vec::with_capacity(items.len());
                 for item in &**items {
@@ -463,6 +517,38 @@ impl Reader<'_> {
                 wrong(self, at, what(other));
                 None
             }
+        }
+    }
+
+    /// Keep `value`, read for `[run] key`.
+    fn keep_run(&mut self, key: &str, at: Range<usize>, value: Read) {
+        let run = &mut self.config.run;
+        match (key, value) {
+            ("timeout", Read::Count(seconds)) if seconds > MAX_RUN_TIMEOUT => self.problem(
+                Code::ConfigValue,
+                at,
+                format!("`[run] timeout` must be at most {MAX_RUN_TIMEOUT} seconds, not {seconds}"),
+                "give the seconds a block may take, such as timeout = 30".to_owned(),
+            ),
+            ("timeout", Read::Count(seconds)) => run.timeout = Some(seconds),
+            ("max_output", Read::Count(bytes)) if bytes > MAX_RUN_OUTPUT => self.problem(
+                Code::ConfigValue,
+                at,
+                format!("`[run] max_output` must be at most {MAX_RUN_OUTPUT} bytes, not {bytes}"),
+                "give the bytes of output kept, such as max_output = 65536".to_owned(),
+            ),
+            ("max_output", Read::Count(bytes)) => run.max_output = Some(bytes),
+            ("env", Read::List(list)) => match list.iter().find(|name| !env_name(name)) {
+                Some(bad) => self.problem(
+                    Code::ConfigValue,
+                    at,
+                    format!("`[run] env` lists {bad:?}, which is not a variable's name"),
+                    "list names of letters, digits and _, such as env = [\"PYTHONPATH\"]"
+                        .to_owned(),
+                ),
+                None => run.env = list,
+            },
+            _ => {}
         }
     }
 
@@ -548,6 +634,7 @@ impl Reader<'_> {
             ("style", "default", Read::Flag(flag)) => config.style.default = Some(flag),
             ("scripts", "enabled", Read::Flag(flag)) => config.scripts.enabled = Some(flag),
             ("nav", "order", Read::List(list)) => config.nav.order = list,
+            ("run", key, value) => self.keep_run(key, at, value),
             _ => {}
         }
     }
@@ -882,6 +969,14 @@ fn is_http_url(text: &str) -> bool {
             .strip_prefix(scheme)
             .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
     }) && !text.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// Whether `name` may name an environment variable for `[run] env`:
+/// letters, digits and `_`, not starting with a digit.
+fn env_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// What `[build] out` says when it leads into a dot directory.
@@ -1378,6 +1473,35 @@ mod tests {
             }
         );
         assert_eq!(config.classes["aside"], ClassDecl::default());
+    }
+
+    #[test]
+    fn run_limits_are_read_and_checked() {
+        let config = parse("[run]\ntimeout = 5\nmax_output = 0x400\nenv = [\"PYTHONPATH\"]\n");
+        assert_eq!(
+            config.run,
+            RunConfig {
+                timeout: Some(5),
+                max_output: Some(1024),
+                env: vec!["PYTHONPATH".to_owned()],
+            }
+        );
+        let config =
+            parse("[run]\ntimeout = 0\nmax_output = 99999999999999999999999\nenv = [\"A=B\"]\n");
+        assert_eq!(config.run, RunConfig::default());
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:2:11: error[L0704]: `[run] timeout` must be above 0, not 0",
+                "Liminal.toml:3:1: error[L0704]: `[run] max_output` must be at most 1048576 \
+                 bytes, not 18446744073709551615",
+                "Liminal.toml:4:1: error[L0704]: `[run] env` lists \"A=B\", which is not a \
+                 variable's name",
+            ]
+        );
+        let config = parse("[run]\ntimeout = \"long\"\n");
+        assert_eq!(config.run.timeout, None);
+        assert_eq!(said(&config).len(), 1);
     }
 
     #[test]

@@ -15,6 +15,7 @@ use liminal_id::{ContentHash, NodeId};
 
 use crate::element::{Element, QueryBlock};
 use crate::index::{Item, PositionIndex};
+use crate::run::{RunBlock, RunReceipts};
 use crate::syntax;
 use crate::target::{has_scheme, is_org_search, percent_decode};
 
@@ -29,6 +30,10 @@ pub struct AnalyzeOptions<'a> {
     /// Receipts from an effect runner, whose results the file's requests
     /// are given (see `lim build --receipts`).
     pub receipts: Option<&'a [Receipt]>,
+    /// The receipts of `lim run`, whose output the file's code blocks
+    /// marked `run` show (see [`crate::run`]). `None` is a workspace with
+    /// no receipts directory.
+    pub runs: Option<&'a RunReceipts>,
     /// Render the page's body as `lim build` does, with heading ids and
     /// these site options, into [`FileAnalysis::body`].
     pub body: Option<SiteOptions>,
@@ -124,6 +129,9 @@ pub struct FileAnalysis {
     pub elements: Vec<Element>,
     /// The `lim-query` blocks, in source order.
     pub query_blocks: Vec<QueryBlock>,
+    /// The code blocks marked `run`, in source order, each with what the
+    /// receipts of `lim run` say of it.
+    pub run_blocks: Vec<RunBlock>,
     /// The byte range of each code block, in source order.
     pub code_blocks: Vec<Range<usize>>,
     /// Ids given to more than one element of the page, each with the range
@@ -484,6 +492,7 @@ pub fn analyze(
 }
 
 /// [`analyze`], but for [`FileAnalysis::elapsed`].
+#[allow(clippy::too_many_lines)]
 fn analyze_untimed(
     registry: &Registry,
     name: &str,
@@ -509,19 +518,27 @@ fn analyze_untimed(
     let mut walked = crate::anchors::Walked::default();
     let mut rendered = None;
     let mut shared = Vec::new();
+    let mut run_blocks = Vec::new();
     if let Some(graph) = &graph {
         match GraphView::new(graph) {
             Ok(view) => {
                 if let Some(document) = view.document_at(name) {
                     walked = crate::anchors::walk(registry, &text, document);
                     query_problems(name, &walked.query_blocks, &lines, &mut problems);
+                    if crate::run::may_hold_runs(&text) {
+                        run_blocks = runs_of(document, name, options.runs, &lines, &mut problems);
+                    }
                     if let Some(site) = options.body {
+                        let marked = Marked {
+                            queries: &walked.query_blocks,
+                            runs: &run_blocks,
+                        };
                         rendered = Some(render_body(
                             registry,
                             name,
                             document,
                             site,
-                            &walked.query_blocks,
+                            &marked,
                             &lines,
                             &mut problems,
                         ));
@@ -565,6 +582,7 @@ fn analyze_untimed(
         classes: walked.classes,
         elements: walked.elements,
         query_blocks: walked.query_blocks,
+        run_blocks,
         title: walked.title,
         summary: walked.summary,
         front: walked.front,
@@ -627,8 +645,39 @@ fn query_problems(
     }
 }
 
+/// The code blocks marked `run` of `document`, the file `name` whose lines
+/// are `lines`, with what `runs` say of each, their problems added to
+/// `problems`.
+fn runs_of(
+    document: NodeRef<'_>,
+    name: &str,
+    runs: Option<&RunReceipts>,
+    lines: &LineIndex,
+    problems: &mut Vec<Problem>,
+) -> Vec<RunBlock> {
+    let none = RunReceipts::default();
+    let runs = runs.unwrap_or(&none);
+    let blocks = crate::run::blocks(document, name, runs);
+    problems.extend(crate::run::problems(
+        name,
+        &blocks,
+        lines,
+        runs.is_present(),
+    ));
+    blocks
+}
+
+/// The code blocks a page's body is rendered with something of its own
+/// for: query blocks, whose results a site writes in their place, and
+/// blocks marked `run`, whose output goes after them.
+struct Marked<'a> {
+    queries: &'a [QueryBlock],
+    runs: &'a [RunBlock],
+}
+
 /// The page of `document`, rendered for a site with `site`, noting where
-/// each query block of `blocks` whose query parses is written, its
+/// each query block of `marked` whose query parses is written, with the
+/// output of each of its blocks marked `run` after the block, its
 /// warnings added to `problems` in the file `name`, whose lines are
 /// `lines`.
 fn render_body(
@@ -636,21 +685,24 @@ fn render_body(
     name: &str,
     document: NodeRef<'_>,
     site: SiteOptions,
-    blocks: &[QueryBlock],
+    marked: &Marked<'_>,
     lines: &LineIndex,
     problems: &mut Vec<Problem>,
 ) -> Rendered {
-    let marks = blocks
+    let marks = marked
+        .queries
         .iter()
         .filter(|block| block.query.is_ok())
         .map(|block| block.range.clone())
+        .chain(marked.runs.iter().map(|block| block.range.clone()))
         .collect();
     let mut page = Page::new(registry, Links::Verbatim)
         .with_heading_ids()
         .with_site(site)
         .with_marks(marks);
     render_into(document, &mut page);
-    let rendered = page.finish();
+    let mut rendered = page.finish();
+    crate::run::insert_outputs(&mut rendered, marked.runs);
     for (range, code, why) in &rendered.warnings {
         problems.push(
             Problem::new(*code, why.clone())

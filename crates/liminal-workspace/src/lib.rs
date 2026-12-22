@@ -12,8 +12,9 @@
 //!    footnotes' ids and `id`/`name` attributes of raw HTML), its outline,
 //!    its footnotes, its title and first paragraph, the [`Element`]s a
 //!    [`Query`] finds (headings, tasks and nodes an author gave an id, class
-//!    or attribute) and its `lim-query` blocks, and a [`PositionIndex`]
-//!    from a byte offset to what is there.
+//!    or attribute), its `lim-query` blocks, its code blocks marked `run`
+//!    with what their receipts say ([`run`]), and a [`PositionIndex`] from
+//!    a byte offset to what is there.
 //! 2. **Every file.** A [`Workspace`] holds the analyses of every page of a
 //!    directory and the names of its other files (assets), and answers
 //!    across files: where each link points ([`Target`]), every problem,
@@ -55,6 +56,7 @@ mod index;
 mod load;
 pub mod query;
 mod rename;
+pub mod run;
 mod syntax;
 mod target;
 mod text;
@@ -110,6 +112,7 @@ pub use load::{
 };
 pub use query::{Match, Query, QueryError};
 pub use rename::{Edits, Rename, RenameError, TextEdit};
+pub use run::{RunBlock, RunReceipts, RunState};
 pub use target::{Target, Via, percent_decode};
 pub use workspace::{
     Analyzer, Changed, Location, PathCompletion, Reference, Summary, Workspace, WorkspaceOptions,
