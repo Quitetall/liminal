@@ -1,6 +1,6 @@
 [package]
 name = "liminal-id"
-description = "Identity grades and ID vocabulary for the Liminal semantic kernel (spec v4 §4.1, §19, §44)."
+description = "Ids, identity grades and content hashes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

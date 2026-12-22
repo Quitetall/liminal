@@ -1,0 +1,30 @@
+# Decisions
+
+One dated line each, newest first. The decision records before 2026-12-22 are
+at the `archive/governance` tag (`docs/adr/`).
+
+- 2026-12-22: Liminal is "a compiler for your own writing": plain files in the
+  editor you use, checked as you type, built into sites, programs and other
+  formats. Next: diagnostics with positions, an incremental workspace, `lim
+  lsp` with Zed and Neovim support, site and CLI polish, `lim query`, `lim
+  run`, then 0.2.0.
+- 2026-12-22: The governance and qualification process (stages, HAQ
+  qualification, assurance catalog, formal bootstrap, Phase -1 toy gates) is
+  retired and archived at `archive/governance`. CI runs formatting, clippy,
+  tests on three platforms, docs and `cargo deny`.
+- 2026-12-22: Built pages may load small scripts that `lim` ships (search,
+  copy buttons); nothing loads from the network, and `--no-scripts` turns
+  them off.
+- 2026-12-22: Crates allowed for the next work, each checked by `cargo deny`
+  before it lands: lsp-server and lsp-types (the language server), syntect
+  with `default-fancy` (highlighting), a TeX to MathML crate (math),
+  clap_complete and clap_mangen (completions and man page).
+- 2026-12-22: The workspace tracks stable Rust; `rust-version` follows it.
+- 2026-12-22: Version 0.1.0 prepared; the first published release will be
+  0.2.0.
+- 2026-12-20: syn 3 replaces syn 2 (it was pinned for a tool now archived).
+- 2026-11-13: CommonMark first; a dialect is a schema translated into the
+  graph. GFM is the default for `.md`; `gfmx@1` is the superset.
+- 2026-11-13: BLUT (AGPL-3.0, a separate project) runs effects. Liminal and
+  BLUT share only files: requests, plans and receipts.
+- Apache-2.0, single license.

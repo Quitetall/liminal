@@ -1,6 +1,6 @@
 //! cmark-gfm's behaviour in GFM tables, task list items and footnote
 //! definitions, quirks included, which `gfm@0.29` matches (track `blocks`
-//! of `docs/build/gfm-plan.md`).
+//! of `docs/design/gfm-plan.md`).
 //!
 //! Each case in [`CASES`] renders as cmark-gfm 0.29.0.gfm.14 renders it
 //! (`--unsafe` with all six extensions), byte for byte, through the syntax

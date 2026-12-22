@@ -1,7 +1,7 @@
 //! The Markdown superset (`gfmx@1`) and every other dialect `lim` knows.
 //!
 //! The superset's emitter carries every kind the superset adds and the
-//! author's attributes (track `emit` of `docs/build/superset-plan.md`).
+//! author's attributes (track `emit` of `docs/design/superset-plan.md`).
 //! Every other emitter must report them lost rather than drop them
 //! silently: each new kind as a lost kind, or with a note on the node
 //! where the emitter writes it some other way (GFM and CommonMark write

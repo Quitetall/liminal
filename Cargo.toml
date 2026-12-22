@@ -1,78 +1,42 @@
-# Liminal workspace root.
-#
-# Layout follows spec v4 §117 (Part XXI) with one amendment: crates/liminal-jurisdiction
-# (spec/rfc/0001). domains/*, backends/*, integrations/*, apps/* join `members` when
-# their first crate lands (Phase 5+ / Phase 9+ per spec v4 Part XXII).
+# Liminal workspace: the core crates in crates/, one crate per dialect in
+# dialects/. integrations/ holds editor integrations and the BLUT cookbook,
+# each outside this workspace.
 
 [workspace]
 resolver = "3"
-members = ["crates/*", "dialects/*", "conformance", "benches", "conformance/spikes/*"]
+members = ["crates/*", "dialects/*"]
 
 [workspace.package]
-version = "0.1.0"                                       # owner chose 0.1.0 for the first release on 2026-12-22 (ADR-0002: publishing is a deliberate bump)
+version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"                                  # tracks rust-toolchain.toml; NOT an MSRV promise pre-publish (ADR-0002)
-license = "Apache-2.0"                                  # ADR-0001
+rust-version = "1.100"                                  # tracks rust-toolchain.toml (stable)
+license = "Apache-2.0"
 repository = "https://github.com/briankhanglam/liminal"
 authors = ["Brian Lam <briankhanglam@gmail.com>"]
-publish = false                                         # nothing publishes before Phase 0 ratifies the constitution
+publish = false                                         # binaries ship through GitHub releases, not crates.io
 
 [workspace.dependencies]
-# ---- external; deliberately minimal — every addition needs a spec citation ----
+# ---- external: few, each recorded in docs/decisions.md ----
 serde = { version = "1", features = ["derive"] }
-serde_json = "1" # human-inspectable intent log / overlay payloads (falsification > speed)
-thiserror = "2" # library error enums
-anyhow = "1" # binaries and the conformance harness only
-camino = { version = "1", features = ["serde1"] } # UTF-8 paths for PathId / file Holders
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] } # bins only
-uuid = { version = "1", features = [
-  "v5",
-  "v7",
-  "serde",
-] } # 128-bit persistent IDs (v4 §44); v5 = deterministic id from a well-known external source name (M08 reactor)
-blake3 = "1" # ContentHash / content addressing (v4 §19.3, §47)
-sha2 = "0.10" # SHA-256 metadata for minimized regression corpus provenance
-zstd = "0.13" # heldout-corpus trace compression (AM-11.6): imported histories stored .zst in-tree
-crc32fast = "1" # log record checksums (v4 §92)
-fs4 = "0.13" # advisory single-writer lock; survives SIGABRT where O_EXCL lockfiles would not
-same-file = "=1.0.6" # compare held store-lock identity, not only path spelling
+serde_json = "1"
+thiserror = "2"                                            # library error enums
+anyhow = "1"                                               # the lim binary and tests
+camino = { version = "1", features = ["serde1"] }          # UTF-8 paths
+uuid = { version = "1", features = ["v5", "v7", "serde"] } # node and relation ids
+blake3 = "1"                                               # content hashes
 clap = { version = "4", features = ["derive"] }
-toml = "0.8" # scenario fixture loading (conformance harness)
-insta = { version = "1", features = ["glob", "redactions"] }
+toml = "0.8"                                               # front matter and config
 proptest = "1"
-divan = "0.1"
-rand = { version = "0.9", default-features = false, features = [
-  "small_rng",
-  "std",
-  "std_rng",
-] } # M07 identity-corpus seeded determinism (D07.4: SmallRng::seed_from_u64)
 
 # ---- internal ----
 liminal-id = { path = "crates/liminal-id" }
 liminal-scratch = { path = "crates/liminal-scratch" }
-liminal-safety = { path = "crates/liminal-safety" }
 liminal-graph = { path = "crates/liminal-graph" }
 liminal-revision = { path = "crates/liminal-revision" }
-liminal-text = { path = "crates/liminal-text" }
 liminal-source = { path = "crates/liminal-source" }
 liminal-cst = { path = "crates/liminal-cst" }
 liminal-hir = { path = "crates/liminal-hir" }
 liminal-cir = { path = "crates/liminal-cir" }
-liminal-query = { path = "crates/liminal-query" }
-liminal-transform = { path = "crates/liminal-transform" }
-liminal-format = { path = "crates/liminal-format" }
-liminal-resource = { path = "crates/liminal-resource" }
-liminal-history = { path = "crates/liminal-history" }
-liminal-resolver = { path = "crates/liminal-resolver" }
-liminal-sync = { path = "crates/liminal-sync" }
-liminal-jurisdiction = { path = "crates/liminal-jurisdiction" }
-liminal-plugin-api = { path = "crates/liminal-plugin-api" }
-liminal-wasm-host = { path = "crates/liminal-wasm-host" }
-liminal-lua = { path = "crates/liminal-lua" }
-liminal-protocol = { path = "crates/liminal-protocol" }
-liminal-daemon = { path = "crates/liminal-daemon" }
-liminal-cli = { path = "crates/liminal-cli" }
 liminal-commonmark = { path = "dialects/commonmark" }
 liminal-chess = { path = "dialects/chess" }
 liminal-plaintext = { path = "dialects/plaintext" }
@@ -82,11 +46,10 @@ liminal-tessel = { path = "dialects/tessel" }
 liminal-prose = { path = "crates/liminal-prose" }
 liminal-dialect = { path = "crates/liminal-dialect" }
 liminal-effect = { path = "crates/liminal-effect" }
-liminal-xtask = { path = "crates/liminal-xtask" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"                               # liminal-text / liminal-wasm-host may opt out later via a documented per-crate exception
-missing_docs = "warn"                                # every public item cites its spec section (v4 §7.7 / R4 §6 style)
+unsafe_code = "forbid"
+missing_docs = "warn"
 missing_debug_implementations = "warn"
 unreachable_pub = "warn"
 unused_qualifications = "warn"
@@ -97,17 +60,15 @@ all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
-doc_markdown = "allow"                       # spec-citation prose is full of proper nouns; backtick policing adds noise, not clarity
-missing_errors_doc = "allow"                 # scaffold phase; escalate per-crate at Phase 0 exit
+doc_markdown = "allow"
+missing_errors_doc = "allow"
 missing_panics_doc = "allow"
-todo = "allow"                               # the scaffold intentionally contains todo!(); CI runs -Dwarnings
 dbg_macro = "warn"
 undocumented_unsafe_blocks = "warn"
-map_unwrap_or = "allow"                      # from Rust 1.100 it also asks for `map_or_default`; liminal-format is frozen and cannot take the rewrite (2026-12-22)
 
 [profile.dev.package."*"]
-opt-level = 2 # blake3 at usable speed inside dev crash-loop tests
+opt-level = 2 # dependencies at usable speed in debug builds
 
 [profile.release]
 lto = "thin"
-debug = "line-tables-only" # ILRP crash forensics need backtraces
+debug = "line-tables-only" # readable backtraces

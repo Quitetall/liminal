@@ -1,6 +1,6 @@
 [package]
 name = "liminal-hir"
-description = "L1 Liminal Human IR: authorial intent, sugar, anchors, unexpanded macros (v4 §10). RESERVED."
+description = "Human IR: kinds, attributes and source ranges between a dialect's syntax tree and the graph."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

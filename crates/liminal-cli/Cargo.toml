@@ -1,6 +1,6 @@
 [package]
 name = "liminal-cli"
-description = "The lim CLI: check, overlays, repairs, repair undo, jurisdiction explain (spec v4 §7.9–7.10, §20; R4 §3, §9). Sound workspaces produce zero bytes of output."
+description = "lim: compile, convert, build, serve and check documents written in plain text"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,26 +17,19 @@ path = "src/main.rs"
 anyhow.workspace = true
 camino.workspace = true
 clap.workspace = true
-liminal-daemon.workspace = true
 liminal-cir.workspace = true
 liminal-chess.workspace = true
 liminal-commonmark.workspace = true
 liminal-data.workspace = true
 liminal-dialect.workspace = true
 liminal-effect.workspace = true
-liminal-format.workspace = true
-liminal-graph.workspace = true
 liminal-hir.workspace = true
 liminal-id.workspace = true
-liminal-jurisdiction.workspace = true
 liminal-org.workspace = true
 liminal-plaintext.workspace = true
 liminal-tessel.workspace = true
 liminal-prose.workspace = true
-liminal-revision.workspace = true
-liminal-source.workspace = true
 serde_json.workspace = true
-toml.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

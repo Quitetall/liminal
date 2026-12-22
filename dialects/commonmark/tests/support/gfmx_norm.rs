@@ -1,6 +1,6 @@
 //! The normal form of a Markdown graph, which `tools/gfmx-reference.py`
 //! also makes of pandoc's AST, so that the two can be compared. Section 6
-//! of `docs/build/superset-plan.md` gives the rules. In short: blocks and
+//! of `docs/design/superset-plan.md` gives the rules. In short: blocks and
 //! inlines are JSON arrays headed by a name; adjacent text merges and runs
 //! of spaces and tabs become one space; a paragraph is `para` whether
 //! pandoc says `Plain` or `Para`, and tightness is a list's or definition

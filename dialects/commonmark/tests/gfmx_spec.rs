@@ -10,7 +10,7 @@
 //! The superset's own examples (`tests/gfmx_reference.rs`) and the GFM
 //! examples are also cut and spliced: the parser must accept any text,
 //! keep its spans in order, and lower and render it, and the graph must
-//! render what the tree renders. See `docs/build/superset-plan.md`.
+//! render what the tree renders. See `docs/design/superset-plan.md`.
 
 use liminal_commonmark::{Gfm, Gfmx, Kind, Node};
 use liminal_dialect::schema::check;

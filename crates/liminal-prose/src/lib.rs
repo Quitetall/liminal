@@ -13,7 +13,7 @@
 //! The Markdown superset (`gfmx@1`) adds divs, spans, alerts, definition
 //! lists and math, and lets an author put an id, classes and key-value
 //! pairs on some kinds ([`AUTHOR_ATTRIBUTES`]). [`PROSE_HTML`] writes
-//! them as `docs/build/superset-plan.md` section 7 says: a div as `<div>`,
+//! them as `docs/design/superset-plan.md` section 7 says: a div as `<div>`,
 //! an alert with GitHub's markup, a definition list as `<dl>`, math as
 //! `<span class="math inline">\(…\)</span>`, and an author's pairs as
 //! `data-KEY` unless the key is on a short safe list.

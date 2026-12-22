@@ -1,13 +1,5 @@
-//! `lim` — the Liminal CLI (v4 §7.9–7.10, §20; R4 §3, §9).
-//!
-//! Output discipline (conformance-asserted):
-//! - A sound workspace produces exit 0 and ZERO bytes of output — no summary
-//!   line, no badge (Law 3E; v4 §7.9).
-//! - Everyday vocabulary (draft, pending sync, review needed) everywhere
-//!   except `lim jurisdiction explain`, the only surface where Jurisdiction /
-//!   Holder / Overlay / Promotion may appear (R4 §3).
+//! `lim`, the Liminal command line.
 
-mod cmd;
 mod print;
 mod streaming;
 
@@ -27,10 +19,6 @@ use print::note;
              or text in another format"
 )]
 struct Lim {
-    /// Workspace root.
-    #[arg(long, global = true, default_value = ".")]
-    workspace: Utf8PathBuf,
-
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -192,43 +180,6 @@ enum Cmd {
         #[command(subcommand)]
         cmd: EffectsCmd,
     },
-    /// Interpretive Jurisdiction checker. Sound workspace: exit 0, no output.
-    #[command(hide = true)]
-    Check,
-    /// Reconciliation debt: count, age, affected subjects, blockers.
-    #[command(hide = true)]
-    Overlays {
-        /// Include archived (searchable) overlays.
-        #[arg(long)]
-        all: bool,
-    },
-    /// Repair records and nonterminal ILRP intents.
-    #[command(hide = true)]
-    Repairs,
-    /// Rewrite every .md file under the workspace into the
-    /// `#!liminal-explicit-v1` node syntax, which is no longer Markdown.
-    /// Does nothing without --write.
-    #[command(hide = true)]
-    Fmt {
-        /// Rewrite the files.
-        #[arg(long)]
-        write: bool,
-    },
-    /// Emit one canonical Phase 1 stable debug-JSON document.
-    #[command(hide = true)]
-    Expand,
-    /// Repair operations.
-    #[command(hide = true)]
-    Repair {
-        #[command(subcommand)]
-        cmd: RepairCmd,
-    },
-    /// Advanced Jurisdiction inspection (the internal-vocabulary ceiling).
-    #[command(hide = true)]
-    Jurisdiction {
-        #[command(subcommand)]
-        cmd: JurisdictionCmd,
-    },
 }
 
 /// The Markdown dialects `lim build --markdown` chooses between.
@@ -303,27 +254,6 @@ enum EffectsCmd {
         /// when asked for; without it those requests fail.
         #[arg(long, value_name = "DIR")]
         build_programs: Option<Utf8PathBuf>,
-    },
-}
-
-#[derive(Subcommand)]
-enum RepairCmd {
-    /// One-command revert of an accepted repair. If later edits made direct
-    /// reversal unsafe, this becomes a new reviewable RepairPlan — never a
-    /// stale-byte overwrite (R4 §6).
-    Undo {
-        /// The repair id (`repair:<uuid>`).
-        repair_id: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum JurisdictionCmd {
-    /// Explain which Holder governs a subject, under which Contract, at the
-    /// current Basis (R4 §3: the ONLY place internal vocabulary surfaces).
-    Explain {
-        /// Subject address: `node:<uuid>`, `relation:<uuid>`, or a path.
-        subject: String,
     },
 }
 
@@ -484,49 +414,6 @@ fn needs_dialect(file: &Utf8Path, dialect: Option<&str>) -> Option<ExitCode> {
 #[allow(clippy::too_many_lines)]
 fn run(args: Lim) -> ExitCode {
     match args.cmd {
-        Cmd::Check => {
-            if liminal_cli::has_markdown_files(&args.workspace) {
-                match liminal_cli::check_workspace(&args.workspace) {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        note(error);
-                        ExitCode::from(1)
-                    }
-                }
-            } else {
-                cmd::check::run(&args.workspace)
-            }
-        }
-        Cmd::Jurisdiction {
-            cmd: JurisdictionCmd::Explain { subject },
-        } => cmd::jurisdiction::explain(&args.workspace, &subject),
-        Cmd::Repairs => cmd::repairs::run(&args.workspace),
-        Cmd::Fmt { write: false } => {
-            note(format_args!(
-                "lim fmt rewrites every .md file under {} into the #!liminal-explicit-v1 \
-                 node syntax, which is no longer Markdown; nothing was changed. \
-                 Pass --write to rewrite them.",
-                args.workspace
-            ));
-            ExitCode::from(2)
-        }
-        Cmd::Fmt { write: true } => match liminal_cli::format_workspace(&args.workspace) {
-            Ok(_) => ExitCode::SUCCESS,
-            Err(error) => {
-                note(error);
-                ExitCode::from(1)
-            }
-        },
-        Cmd::Expand => match liminal_cli::expand_workspace(&args.workspace) {
-            Ok(bytes) => {
-                use std::io::Write as _;
-                print::result(|out| out.write_all(&bytes))
-            }
-            Err(error) => {
-                note(error);
-                ExitCode::from(1)
-            }
-        },
         Cmd::Compile {
             file,
             to,
@@ -551,7 +438,7 @@ fn run(args: Lim) -> ExitCode {
                 return code;
             }
             if let Some(code) = streaming::compile(
-                &args.workspace,
+                Utf8Path::new("."),
                 &file,
                 target,
                 dialect.as_deref(),
@@ -561,7 +448,7 @@ fn run(args: Lim) -> ExitCode {
                 return code;
             }
             match liminal_cli::compile_streamed(
-                &args.workspace,
+                Utf8Path::new("."),
                 &file,
                 target,
                 dialect.as_deref(),
@@ -598,7 +485,7 @@ fn run(args: Lim) -> ExitCode {
             readable,
             output,
         } => convert(
-            &args.workspace,
+            Utf8Path::new("."),
             &file,
             &to,
             dialect.as_deref(),
@@ -707,10 +594,6 @@ fn run(args: Lim) -> ExitCode {
                 Ok(())
             })
         }
-        Cmd::Repair {
-            cmd: RepairCmd::Undo { repair_id },
-        } => cmd::repair_undo::run(&args.workspace, &repair_id),
-        Cmd::Overlays { all } => cmd::overlays::run(&args.workspace, all),
     }
 }
 

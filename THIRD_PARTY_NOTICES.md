@@ -75,7 +75,7 @@ data read by `tests/gfm_spec.rs` and are not compiled into the crate.
 - **Changes:** `dialects/commonmark/tools/gfmx-reference.py` extracted the
   examples' Markdown into JSON, as upstream's tests read them (`→` becomes
   a tab), and added to each pandoc 3.11's reading of it in the normal form
-  of `docs/build/superset-plan.md`. Upstream's expected HTML was not
+  of `docs/design/superset-plan.md`. Upstream's expected HTML was not
   copied. No example's Markdown was edited.
 
 It is test data read by `tests/gfmx_spec.rs` and `tests/gfmx_reference.rs`

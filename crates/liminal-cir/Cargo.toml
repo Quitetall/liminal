@@ -1,6 +1,6 @@
 [package]
 name = "liminal-cir"
-description = "L2 Resolved Graph IR: the semantic normal form at an explicit Basis (v4 §11). RESERVED."
+description = "Resolves Human IR to a graph of nodes and relations; views, provenance and the workspace merge."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -3,7 +3,7 @@
 //! (`tools/gfmx-reference.py vendor` made it), and lim's normal form of
 //! its graph (`tests/support/gfmx_norm.rs`) must equal it, or the
 //! hand-checked form a case gives where lim deliberately reads otherwise
-//! (section 3.3 of `docs/build/superset-plan.md`).
+//! (section 3.3 of `docs/design/superset-plan.md`).
 //!
 //! The data: `tests/data/gfmx-cmx-0.2.8.json`, the examples of
 //! commonmark-extensions 0.2.8 (pandoc 3.11's Markdown library) for each

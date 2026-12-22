@@ -2,7 +2,7 @@
 
 [package]
 name = "liminal-cst"
-description = "L0 lossless Concrete Syntax Tree and coarse structural scan (spec v4 §9, §22, §23)."
+description = "The lossless syntax tree of the explicit debug form that Human IR reads and writes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
