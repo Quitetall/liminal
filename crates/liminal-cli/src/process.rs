@@ -397,7 +397,7 @@ impl Scratch {
     /// [`Scratch::named`] in `chosen` alone.
     fn made_in(chosen: &std::path::Path, prefix: &str) -> Result<Self, String> {
         const PRIVATE: &str = "set TMPDIR to a private directory, such as one in $XDG_RUNTIME_DIR";
-        let base = std::fs::canonicalize(chosen).map_err(|error| {
+        let base = std::fs::canonicalize(chosen).map(plain).map_err(|error| {
             format!(
                 "cannot make scratch directories in {}: {error}; {PRIVATE}",
                 chosen.display()
@@ -693,5 +693,33 @@ mod tests {
     fn a_program_that_is_not_there_is_an_error() {
         let mut command = Command::new("/nonexistent/lim-test-program");
         assert!(run(&mut command, Instant::now() + Duration::from_secs(5), 10).is_err());
+    }
+}
+
+/// `path` without the `\\?\` that `canonicalize` puts before a drive path
+/// on Windows, which programs such as `sh` misread; the plain path names
+/// the same file.
+fn plain(path: std::path::PathBuf) -> std::path::PathBuf {
+    if let Some(rest) = path.to_str().and_then(|path| path.strip_prefix(r"\\?\"))
+        && rest.as_bytes().get(1) == Some(&b':')
+    {
+        return std::path::PathBuf::from(rest);
+    }
+    path
+}
+
+#[cfg(test)]
+mod plain_paths {
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_verbatim_drive_path_is_made_plain() {
+        let plain = |path: &str| super::plain(PathBuf::from(path));
+        assert_eq!(plain(r"\\?\C:\Users\a"), PathBuf::from(r"C:\Users\a"));
+        assert_eq!(
+            plain(r"\\?\UNC\server\share"),
+            PathBuf::from(r"\\?\UNC\server\share")
+        );
+        assert_eq!(plain("/tmp/a"), PathBuf::from("/tmp/a"));
     }
 }

@@ -530,12 +530,19 @@ fn execute(
             };
         }
     }
+    // The shells of Git for Windows read `\` in an argument as an
+    // escape, so the script is named with `/`.
+    let script = if cfg!(windows) {
+        path.as_str().replace('\\', "/")
+    } else {
+        path.to_string()
+    };
     let (program, args): (String, Vec<&str>) = match language {
         Language::Sh => (
             if cfg!(unix) { "/bin/sh" } else { "sh" }.to_owned(),
-            vec![path.as_str()],
+            vec![script.as_str()],
         ),
-        Language::Bash => ("bash".to_owned(), vec![path.as_str()]),
+        Language::Bash => ("bash".to_owned(), vec![script.as_str()]),
         Language::Python => ("python3".to_owned(), vec![path.as_str()]),
         Language::Lean => (process::lean_program(), vec!["--run", path.as_str()]),
         Language::C | Language::Rust | Language::Tessel => (program_path.to_string(), Vec::new()),
