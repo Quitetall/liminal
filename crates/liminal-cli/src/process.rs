@@ -17,7 +17,6 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_id::ContentHash;
 
 /// How long, after the program exits, its output may take to be read.
 const DRAIN: Duration = Duration::from_secs(2);
@@ -184,36 +183,20 @@ impl Scratch {
     ///
     /// Says why it could not be made.
     pub fn named(prefix: &str) -> Result<Self, String> {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let base = Utf8PathBuf::from_path_buf(std::env::temp_dir())
-            .map_err(|_| "the temporary directory's path is not UTF-8".to_owned())?;
-        let mut last = None;
-        for _ in 0..16 {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos());
-            let seed = format!(
-                "{}-{}-{nanos}-{:p}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed),
-                &base
-            );
-            let name = ContentHash::of(seed.as_bytes()).to_hex();
-            let dir = base.join(format!("{prefix}-{}", &name[..24]));
-            let mut builder = std::fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            match builder.create(&dir) {
-                Ok(()) => return Ok(Self(dir)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
-                Err(e) => return Err(format!("create {dir}: {e}")),
+        let base = std::env::temp_dir();
+        let dir = liminal_scratch::private_dir(&base, &format!("{prefix}-")).map_err(|e| {
+            format!(
+                "could not make a new directory under {}: {e}",
+                base.display()
+            )
+        })?;
+        match Utf8PathBuf::from_path_buf(dir) {
+            Ok(dir) => Ok(Self(dir)),
+            Err(dir) => {
+                let _ = std::fs::remove_dir(&dir);
+                Err("the temporary directory's path is not UTF-8".to_owned())
             }
         }
-        Err(format!(
-            "could not make a new directory under {base}: {}",
-            last.map_or_else(String::new, |e| e.to_string())
-        ))
     }
 
     /// The directory.

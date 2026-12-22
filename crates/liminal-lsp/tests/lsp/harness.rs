@@ -202,6 +202,7 @@ impl Client {
     }
 
     /// Sends a request without waiting for its answer.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn send_request(&mut self, method: &str, params: Value) {
         self.next_id += 1;
         let id = RequestId::from(self.next_id);
