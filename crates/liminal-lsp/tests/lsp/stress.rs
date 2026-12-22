@@ -252,8 +252,9 @@ fn latency_of_an_edit_in_1000_files() {
     let loaded = started.elapsed();
     let name = "sec3/page3.md";
     let text = pages[3].1.clone();
+    // The same text as on disk: nothing to publish.
     client.open_text(name, &text);
-    let _ = client.next_publish(name);
+    client.settle();
     let line = u32::try_from(text.lines().count()).expect("lines");
     let mut debounced = Vec::new();
     let mut immediate = Vec::new();
