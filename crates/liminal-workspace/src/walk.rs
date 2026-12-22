@@ -243,14 +243,19 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
                     .push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
                 continue;
             };
-            if hidden(&file_name) || (dir.is_empty() && file_name == FILE) {
-                continue;
-            }
             let name = if dir.is_empty() {
                 file_name.clone()
             } else {
                 format!("{dir}/{file_name}")
             };
+            if hidden(&file_name) || (dir.is_empty() && file_name == FILE) {
+                // Left out anyway; a pattern that names it, such as
+                // `--exclude .git`, still matched something.
+                for (glob, used) in options.exclude.iter().zip(found.used.iter_mut()) {
+                    *used |= glob.matches(&name);
+                }
+                continue;
+            }
             let mut excluded = false;
             for (glob, used) in options.exclude.iter().zip(found.used.iter_mut()) {
                 if glob.matches(&name) {

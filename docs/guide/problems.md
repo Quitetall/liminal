@@ -250,10 +250,11 @@ for example, has everything after the first value ignored.
 
 ```text
 lines.json:2:1: error[L0120]: text after the top-level value is ignored
+  help: fix the JSON at this place; a file that is not plain JSON, such as JSON with comments, can be left out with --exclude or [build] exclude
 ```
 
 To fix it, correct the JSON. To read JSON Lines, split the file into one
-file a value.
+file a value. A file that is not meant to be plain JSON can be left out.
 
 ### L0121: a problem in CSV (error)
 
@@ -262,9 +263,12 @@ header.
 
 ```text
 ragged.csv:2:1: error[L0121]: this row has 3 cells and the header has 2; the extra cell is keyed "column 3"
+  help: give each row as many cells as the header has, and close each quoted field; a file that is not plain CSV, such as one with comment lines, can be left out with --exclude or [build] exclude
 ```
 
-To fix it, give every row as many cells as the header has.
+To fix it, give every row as many cells as the header has. A file that is
+not plain CSV, such as one that starts with `#` comment lines, can be left
+out.
 
 ### L0130: Org read in another way (warning)
 
