@@ -473,7 +473,7 @@ pub fn compile_streamed(
                 rendered
                     .warnings
                     .into_iter()
-                    .map(|(range, code, why)| liminal_dialect::Diagnostic::new(code, range, why)),
+                    .map(|(range, code, why)| Diagnostic::new(code, range, why)),
             );
             found.sort_by_key(|diagnostic| diagnostic.range.start);
             (rendered.html, found)

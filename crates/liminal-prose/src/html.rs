@@ -22,12 +22,12 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
-use liminal_dialect::Code;
 use liminal_dialect::html::{
     HtmlAttributes, HtmlBackend, NOWRAP, Page, Pieces, SCREEN_READER, encode_uri, escape_href,
     escape_html, keep_together,
 };
 use liminal_dialect::view::NodeRef;
+use liminal_dialect::{Code, raw_html};
 
 use crate::footnotes;
 use crate::kinds::{
@@ -232,13 +232,35 @@ pub fn math_html(tex: &str, display: bool, out: &mut String) {
 /// The HTML of a raw HTML node: its literal, through the tag filter if it
 /// is marked `tagfilter`.
 fn raw_html(node: NodeRef<'_>, page: &mut Page<'_>, block: bool) {
+    let html = written_html(node, block);
+    let start = page.out.len();
+    page.out.push_str(&html);
+    // Each URL is noted, counted from the start of the node, so that a site
+    // can check it and point it at a page as it does a Markdown link's.
+    if let Some(source) = node.provenance() {
+        let from = usize::try_from(source.range.start).unwrap_or(usize::MAX);
+        for attribute in raw_html::attributes(&html) {
+            if attribute.is_link() {
+                let value = attribute.value;
+                page.note_href(
+                    start + value.start..start + value.end,
+                    from.saturating_add(value.start)..from.saturating_add(value.end),
+                );
+            }
+        }
+    }
+}
+
+/// The raw HTML of `node` as a page writes it: with GFM's tag filter
+/// applied if it asks for it.
+fn written_html(node: NodeRef<'_>, block: bool) -> Cow<'_, str> {
     let html = node.own_literal().unwrap_or("");
     if node.bool_attr("tagfilter") != Some(true) {
-        page.out.push_str(html);
+        Cow::Borrowed(html)
     } else if block {
-        page.out.push_str(&tagfilter_block(html));
+        tagfilter_block(html)
     } else {
-        page.out.push_str(&tagfilter_inline(html));
+        tagfilter_inline(html)
     }
 }
 
@@ -519,6 +541,27 @@ fn heading(node: NodeRef<'_>, page: &mut Page<'_>) {
         page.out.push_str("\">#</a></div>");
     }
     cr(page);
+}
+
+/// Add the ids the tags of `html` give their elements to `ids`: an
+/// element's `id`, and an `a`'s `name` if that is another.
+fn html_ids(html: &str, ids: &mut Vec<String>) {
+    let mut element = None;
+    let mut given: Vec<Cow<'_, str>> = Vec::new();
+    for attribute in raw_html::attributes(html) {
+        if !attribute.is_id() {
+            continue;
+        }
+        if element != Some(attribute.tag_start) {
+            element = Some(attribute.tag_start);
+            given.clear();
+        }
+        let id = raw_html::value(&html[attribute.value]);
+        if !id.is_empty() && !given.contains(&id) {
+            ids.push(id.clone().into_owned());
+            given.push(id);
+        }
+    }
 }
 
 /// The `org.todo` attribute Org gives a heading: its `TODO` or `DONE`
@@ -853,7 +896,8 @@ impl HtmlBackend for ProseHtml {
     }
 
     /// The ids of the footnotes, each definition's and each of its
-    /// references', and every id an author wrote.
+    /// references', every id an author wrote, and those raw HTML gives,
+    /// each element's once.
     fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
         // A footnote's references give the ids its definition lists too:
         // those count once.
@@ -882,6 +926,8 @@ impl HtmlBackend for ProseHtml {
                     let _ = write!(id, "-{occurrence}");
                 }
                 footnote_ids.insert(id);
+            } else if node.is(HTML_BLOCK) || node.is(HTML_INLINE) {
+                html_ids(&written_html(node, node.is(HTML_BLOCK)), &mut ids);
             }
             stack.extend(page.content_children(node));
         }

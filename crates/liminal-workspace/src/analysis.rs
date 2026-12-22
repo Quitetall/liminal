@@ -231,6 +231,9 @@ pub enum LinkSyntax {
     Bare,
     /// An Org link: `[[destination][description]]` or `[[destination]]`.
     Org,
+    /// A URL in raw HTML: the value of an `href`, `src` or `poster`
+    /// attribute, which is the link's range. A rename does not change it.
+    Html,
     /// Some other syntax.
     Other,
 }
@@ -828,9 +831,15 @@ fn find_links(
     let mut links = Vec::with_capacity(walked.links.len());
     let mut definitions: Vec<LinkDefinition> = Vec::new();
     let mut found: Option<Vec<(String, LinkDefinition)>> = None;
-    for (range, destination, image) in &walked.links {
+    for (range, destination, image, html) in &walked.links {
         let source = text.get(range.clone()).unwrap_or("");
-        let mut spelling = if source.starts_with("[[") {
+        let mut spelling = if *html {
+            // Its range is its value's, and that is not changed in place.
+            syntax::Spelling {
+                syntax: LinkSyntax::Html,
+                destination_range: None,
+            }
+        } else if source.starts_with("[[") {
             syntax::org(text, range.clone(), destination)
         } else {
             syntax::markdown(text, range.clone(), destination)

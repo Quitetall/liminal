@@ -336,7 +336,9 @@ To fix it, give each node an id of its own.
 
 ### L0301: a broken local link (error)
 
-A link names a file that is not in the directory being built.
+A link names a file that is not in the directory being built. A URL in raw
+HTML, such as `<img src="gone.png">`, is checked too, and reported at its
+value.
 
 ```text
 docs/a.md:3:1: error[L0301]: broken local link to gone.md
@@ -390,7 +392,7 @@ To fix it, link to the file itself, or to a heading's id with `#id`.
 
 Two elements of one page have the same `id`, so a link to it finds only the
 first. Ids made for headings are kept apart (`b`, `b-1`); this is about ids
-an author gives.
+an author gives, with `{#id}` or in raw HTML (`<div id="d">`).
 
 ```text
 docs/a.md:5:1: error[L0401]: id #d is given to more than one element of a.html
@@ -400,7 +402,7 @@ docs/a.md:7:1: error[L0401]: id #d is given to more than one element of a.html
 ```
 
 To fix it, give each element an id of its own. `lim compile` reports the
-same for one file.
+same for one file, for ids given with `{#id}`.
 
 ### L0402: two files would write one page (error)
 

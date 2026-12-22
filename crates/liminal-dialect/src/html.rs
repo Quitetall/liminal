@@ -799,6 +799,13 @@ impl<'a> Page<'a> {
         self.hrefs.push((start..self.out.len(), source_range(link)));
     }
 
+    /// Note that `written`, bytes of [`Page::out`], hold a link destination
+    /// a backend wrote itself, such as one in raw HTML, read from the bytes
+    /// `source` (see [`Rendered::hrefs`]).
+    pub fn note_href(&mut self, written: std::ops::Range<usize>, source: std::ops::Range<usize>) {
+        self.hrefs.push((written, source));
+    }
+
     /// Note that `node` could not be rendered as it was written, with the
     /// problem's code and why (see [`Rendered::warnings`]).
     pub fn warn(&mut self, node: NodeRef<'_>, code: crate::Code, why: impl Into<String>) {

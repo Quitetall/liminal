@@ -2006,3 +2006,70 @@ fn pages_of_data_and_org_are_titled_without_their_path() {
     );
     assert!(!index.contains(">reading/reading-list.csv<"), "{index}");
 }
+
+/// A URL in raw HTML, an `href`, `src` or `poster`, is checked and points
+/// at the site's page as a Markdown link's does, also in a quote; one in a
+/// comment is left alone. Ids raw HTML gives are kept from headings, and
+/// one given twice is reported.
+#[test]
+fn raw_html_links_and_ids_are_checked_as_markdown_ones_are() {
+    let root = scratch("raw-html-src");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(
+        root.join("index.md"),
+        "# Home\n\n## Setup\n\n<a id=\"setup\"></a>\n\n<div id=\"d2\">a</div>\n<div id=\"d2\">b</div>\n\n\
+         See <a href=\"sub/page.md#intro\">the page</a> and <img src=\"missing.png\" alt=\"x\">.\n\n\
+         <p><a href='nope.md'>gone</a> <a href=\"https://e.com/a.md\">out</a> \
+         <a href=\"#setup\">here</a> <a href=\"#nothing\">no</a></p>\n\n\
+         <!-- <a href=\"commented.md\"> -->\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("sub/page.md"),
+        "# Page\n\n## Intro\n\n> <a href=\"../index.md?x=1&amp;y=2#setup\">up</a>\n",
+    )
+    .unwrap();
+    let out = scratch("raw-html-out");
+    let built = build(&root, &out);
+    let index = root.join("index.md");
+    assert_eq!(
+        said(&built),
+        [
+            format!(
+                "{index}:7:10: error[L0401]: id #d2 is given to more than one element of index.html"
+            ),
+            format!(
+                "{index}:8:10: error[L0401]: id #d2 is given to more than one element of index.html"
+            ),
+            format!("{index}:10:60: error[L0301]: broken local link to missing.png"),
+            format!("{index}:12:13: error[L0301]: broken local link to nope.md"),
+            format!(
+                "{index}:12:103: error[L0302]: link fragment #nothing matches nothing in index.md"
+            ),
+        ]
+    );
+    let home = read(&out, "index.html");
+    for written in [
+        "<h2 id=\"setup-1\">Setup</h2>",
+        "<a id=\"setup\"></a>",
+        "<a href=\"sub/page.html#intro\">the page</a>",
+        "<img src=\"missing.png\" alt=\"x\">",
+        "<a href='nope.md'>gone</a>",
+        "<a href=\"https://e.com/a.md\">out</a>",
+        "<a href=\"#setup\">here</a>",
+        "<!-- <a href=\"commented.md\"> -->",
+    ] {
+        assert!(home.contains(written), "{written} in {home}");
+    }
+    let page = read(&out, "sub/page.html");
+    assert!(
+        page.contains("<a href=\"../index.html?x=1&amp;y=2#setup\">up</a>"),
+        "{page}"
+    );
+    assert!(page.contains("Linked from"), "{page}");
+    // `lim compile` writes raw HTML as it is written.
+    let compiled =
+        liminal_cli::compile_file(&index, liminal_cli::CompileTarget::Html, None).unwrap();
+    let html = String::from_utf8(compiled.output).unwrap();
+    assert!(html.contains("<a href=\"sub/page.md#intro\">"), "{html}");
+}
