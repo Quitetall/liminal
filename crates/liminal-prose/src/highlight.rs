@@ -210,7 +210,7 @@ pub(crate) fn highlight(language: &str, code: &str, out: &mut String) -> bool {
 /// lightened (dark theme) until it has a contrast of 4.5 against the panel
 /// code is shown on. The themes' own default colours and backgrounds are
 /// left out: code keeps the page's text colour and panel, and so are
-/// selectors that chain more than [`MAX_SELECTOR_SCOPES`] scopes.
+/// selectors that chain more than three scopes.
 #[must_use]
 pub fn theme_css() -> String {
     let themes = ThemeSet::load_defaults();
