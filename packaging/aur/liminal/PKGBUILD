@@ -12,8 +12,9 @@ makedepends=('cargo')
 provides=('lim')
 conflicts=('liminal-bin')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-# Filled in by `updpkgsums` once the release exists.
-sha256sums=('SKIP')
+# All zeros until `updpkgsums` fills in the release's sum, so makepkg
+# refuses to build from an unchecked download.
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
 
 prepare() {
   cd "$pkgname-$pkgver"

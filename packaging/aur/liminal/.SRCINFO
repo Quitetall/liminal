@@ -12,6 +12,6 @@ pkgbase = liminal
 	provides = lim
 	conflicts = liminal-bin
 	source = liminal-0.2.0.tar.gz::https://github.com/Quitetall/liminal/archive/v0.2.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
 
 pkgname = liminal

@@ -71,7 +71,8 @@ The repository has two packages in
 [`packaging/aur`](https://github.com/Quitetall/liminal/tree/main/packaging/aur):
 `liminal`, which builds from source, and `liminal-bin`, which installs the
 release binary. Each installs `lim`, its manual pages and its shell
-completions:
+completions. They build a published release: each PKGBUILD holds the
+release's checksum, and refuses a download that does not match it.
 
 ```sh
 git clone https://github.com/Quitetall/liminal
