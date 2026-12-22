@@ -188,6 +188,8 @@ pub struct Built {
     pub files_written: usize,
     /// The directory read, for [`Built::graph`].
     site: Option<Arc<Loaded>>,
+    /// The drafts left out of the site, which its graph leaves out too.
+    drafts: BTreeSet<String>,
 }
 
 impl Built {
@@ -209,7 +211,7 @@ impl Built {
 
     /// The merged graph of every page: each page's graph, made again, and
     /// a `liminal.links-to` relation from each link to the page it points
-    /// at. A shared node, such as a chess position, is one node with a
+    /// at. Drafts the site leaves out are left out of it too. A shared node, such as a chess position, is one node with a
     /// `contains` parent in each page that reaches it.
     ///
     /// # Errors
@@ -218,7 +220,7 @@ impl Built {
     /// came from [`SiteBuilder::rebuild`], which keeps the pages.
     pub fn graph(&self) -> Result<DerivedGraph> {
         match &self.site {
-            Some(site) => merged::merged_graph(site),
+            Some(site) => merged::merged_graph(site, &self.drafts),
             None => anyhow::bail!("the pages are kept by the site builder"),
         }
     }
@@ -675,9 +677,9 @@ impl SiteBuilder {
         }
     }
 
-    /// The text of `[site] KEY`, the file at `path` in the root, if it is
-    /// one: a regular file whose real place is inside the root. Else a
-    /// problem in `diagnostics`.
+    /// The text of `[site] KEY`, the file at `path` in the root, if the
+    /// site may show it (see [`read_partial`]). Else a problem in
+    /// `diagnostics`.
     fn partial(
         &self,
         key: &str,
@@ -685,25 +687,17 @@ impl SiteBuilder {
         diagnostics: &mut Vec<Problem>,
     ) -> Option<String> {
         let path = path?;
-        let root = &self.options.root;
-        let file = root.join(path);
-        let inside = std::fs::canonicalize(root)
-            .ok()
-            .zip(std::fs::canonicalize(&file).ok())
-            .is_some_and(|(root, file)| file.starts_with(root) && file.is_file());
-        let text = inside
-            .then(|| std::fs::read_to_string(&file).ok())
-            .flatten();
-        if text.is_none() {
-            self.settings_problem(
-                key,
-                format!(
-                    "`[site] {key}` names {path}, which is no file in the directory being built"
-                ),
-                diagnostics,
-            );
+        match read_partial(&self.options.root, path) {
+            Ok(text) => Some(text),
+            Err(why) => {
+                self.settings_problem(
+                    key,
+                    format!("`[site] {key}` names {path}, {why}"),
+                    diagnostics,
+                );
+                None
+            }
         }
-        text
     }
 
     /// The site's icon: `[site] favicon`, a URL or a file the site copies,
@@ -854,13 +848,22 @@ impl SiteBuilder {
                 "the page for a missing page",
             );
         }
-        let partials = [&options.config.site.head, &options.config.site.footer];
+        // The partials are not copied, however their paths are written.
+        let partials: Vec<String> = [&options.config.site.head, &options.config.site.footer]
+            .into_iter()
+            .flatten()
+            .map(|path| {
+                let parts = Utf8Path::new(path).components();
+                let parts = parts.filter(|part| *part != camino::Utf8Component::CurDir);
+                parts
+                    .map(|part| part.as_str())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .collect();
         let mut written_assets = Vec::with_capacity(assets.len());
         for name in &assets {
-            if partials
-                .iter()
-                .any(|partial| partial.as_deref() == Some(*name))
-            {
+            if partials.iter().any(|partial| partial == name) {
                 continue;
             }
             let copy = affected.is_none_or(|affected| affected.assets.contains(*name));
@@ -917,18 +920,14 @@ impl SiteBuilder {
             }
         }
         if options.graph {
-            let json = merged::graph_json(&self.loaded)?;
+            let json = merged::graph_json(&self.loaded, &drafts)?;
             outputs.add(GRAPH_JSON.to_owned(), Some(json.into()), MERGED_GRAPH);
         }
         let files_read =
             workspace.files().count() + assets.len() + usize::from(options.config.file.is_some());
         self.shared = shared;
-        self.layout = Layout {
-            pages,
-            drafts,
-            site,
-        };
         let built = Built {
+            drafts: drafts.clone(),
             files_read,
             pages: written_pages,
             assets: written_assets,
@@ -938,8 +937,48 @@ impl SiteBuilder {
             files_written: 0,
             site: None,
         };
+        self.layout = Layout {
+            pages,
+            drafts,
+            site,
+        };
         Ok((built, outputs))
     }
+}
+
+/// The text of the file at `path` in `root`, for `[site] head` or `footer`,
+/// whose text goes into every page as it is. The settings may come from a
+/// directory someone else wrote, so the file must be what it seems: with
+/// symbolic links resolved, a regular file inside the root, with no file
+/// or directory on the way whose name starts with `.`, such as `.env` or
+/// `.git`. The file checked is the file read. Else why not.
+fn read_partial(root: &Utf8Path, path: &str) -> Result<String, &'static str> {
+    use std::io::Read as _;
+    let root =
+        std::fs::canonicalize(root).map_err(|_| "but the directory being built cannot be read")?;
+    let file = std::fs::canonicalize(root.join(path))
+        .map_err(|_| "which is no file in the directory being built")?;
+    let inside = file
+        .strip_prefix(&root)
+        .map_err(|_| "which leads out of the directory being built")?;
+    let hidden = inside.components().any(|part| {
+        matches!(part, std::path::Component::Normal(name)
+            if name.as_encoded_bytes().first() == Some(&b'.'))
+    });
+    if hidden {
+        return Err("which leads to a file or directory whose name starts with `.`");
+    }
+    let mut opened =
+        std::fs::File::open(&file).map_err(|_| "which is no file in the directory being built")?;
+    let regular = opened.metadata().is_ok_and(|meta| meta.is_file());
+    if !regular {
+        return Err("which is not a regular file");
+    }
+    let mut text = String::new();
+    opened
+        .read_to_string(&mut text)
+        .map_err(|_| "which cannot be read as UTF-8 text")?;
+    Ok(text)
 }
 
 /// The search index of `pages`: each page's entry made again only when

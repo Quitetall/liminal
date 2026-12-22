@@ -3,9 +3,6 @@
 //! the same site gives the same bytes.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
-
-use liminal_dialect::html::escape_html;
 
 use super::frame::canonical;
 use super::render::PageInfo;
@@ -304,6 +301,24 @@ fn decode_into(text: &str, out: &mut String) {
     out.push_str(rest);
 }
 
+/// `text` escaped for XML text and quoted attributes, without the
+/// characters XML 1.0 does not allow (control characters other than tab
+/// and line endings, and U+FFFE and U+FFFF).
+fn escape_xml(text: &str, out: &mut String) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            c if c.is_control() || c == '\u{fffe}' || c == '\u{ffff}' => {}
+            c => out.push(c),
+        }
+    }
+}
+
 /// The sitemap of the pages at `paths`, under `base`.
 pub(super) fn sitemap<'a>(base: &str, paths: impl Iterator<Item = &'a str>) -> Vec<u8> {
     let mut urls: Vec<String> = paths.map(|path| canonical(base, path)).collect();
@@ -315,7 +330,7 @@ pub(super) fn sitemap<'a>(base: &str, paths: impl Iterator<Item = &'a str>) -> V
     );
     for url in urls {
         xml.push_str("<url><loc>");
-        escape_html(&url, &mut xml);
+        escape_xml(&url, &mut xml);
         xml.push_str("</loc></url>\n");
     }
     xml.push_str("</urlset>\n");
@@ -340,35 +355,38 @@ pub(super) fn feed(base: &str, title: &str, pages: &BTreeMap<String, PageInfo>) 
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
          <feed xmlns=\"http://www.w3.org/2005/Atom\">\n<title>",
     );
-    escape_html(title, &mut xml);
+    escape_xml(title, &mut xml);
     xml.push_str("</title>\n<link href=\"");
-    escape_html(base, &mut xml);
+    escape_xml(base, &mut xml);
     xml.push_str("\"/>\n<link rel=\"self\" href=\"");
-    escape_html(base, &mut xml);
-    xml.push_str(FEED);
+    escape_xml(base, &mut xml);
+    escape_xml(FEED, &mut xml);
     xml.push_str("\"/>\n<id>");
-    escape_html(base, &mut xml);
+    escape_xml(base, &mut xml);
     xml.push_str("</id>\n<updated>");
-    xml.push_str(
+    escape_xml(
         dated
             .first()
             .map_or("1970-01-01T00:00:00Z", |(date, _)| date),
+        &mut xml,
     );
     xml.push_str("</updated>\n<author><name>");
-    escape_html(title, &mut xml);
+    escape_xml(title, &mut xml);
     xml.push_str("</name></author>\n<generator>Liminal</generator>\n");
     for (date, info) in dated {
         let url = canonical(base, &info.page);
         xml.push_str("<entry>\n<title>");
-        escape_html(&info.title, &mut xml);
+        escape_xml(&info.title, &mut xml);
         xml.push_str("</title>\n<link href=\"");
-        escape_html(&url, &mut xml);
+        escape_xml(&url, &mut xml);
         xml.push_str("\"/>\n<id>");
-        escape_html(&url, &mut xml);
-        let _ = write!(xml, "</id>\n<updated>{date}</updated>\n");
+        escape_xml(&url, &mut xml);
+        xml.push_str("</id>\n<updated>");
+        escape_xml(date, &mut xml);
+        xml.push_str("</updated>\n");
         if let Some(description) = &info.description {
             xml.push_str("<summary>");
-            escape_html(description, &mut xml);
+            escape_xml(description, &mut xml);
             xml.push_str("</summary>\n");
         }
         xml.push_str("</entry>\n");
@@ -445,6 +463,36 @@ mod tests {
         assert!(c < a, "{xml}");
         assert!(!xml.contains("b.html"));
         assert!(xml.contains("<summary>About a &amp; more</summary>"));
+    }
+
+    /// Every value written into the feed is escaped, and a date the feed
+    /// is given is written only as escaped text.
+    #[test]
+    fn every_value_in_the_feed_is_escaped() {
+        let info = PageInfo {
+            name: "a.md".to_owned(),
+            page: "a <b>.html".to_owned(),
+            title: "x ]]> <y> & 'z' \u{1}".to_owned(),
+            description: Some("<script>".to_owned()),
+            date: Some("2026-01-01T10:00:00.1</updated><x>".to_owned()),
+            order: None,
+            draft: false,
+            toc: None,
+        };
+        let pages = BTreeMap::from([(info.name.clone(), info)]);
+        let xml = String::from_utf8(feed("https://e.com/\"<", "S & <T>", &pages)).unwrap();
+        assert!(!xml.contains("<x>") && !xml.contains("<y>") && !xml.contains("<script>"));
+        assert!(!xml.contains("]]>") && !xml.contains('\u{1}'));
+        assert!(
+            xml.contains("<title>x ]]&gt; &lt;y&gt; &amp; &apos;z&apos; </title>"),
+            "{xml}"
+        );
+        assert!(xml.contains("<updated>2026-01-01T10:00:00.1&lt;/updated&gt;&lt;x&gt;</updated>"));
+        assert!(xml.contains("<title>S &amp; &lt;T&gt;</title>"));
+        assert!(
+            xml.contains("<link href=\"https://e.com/&quot;&lt;\"/>"),
+            "{xml}"
+        );
     }
 
     #[test]

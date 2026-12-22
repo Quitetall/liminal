@@ -496,10 +496,13 @@ price, escape them (`\$5`) or put the text in a code span.
 ### L0409: a file the settings name that the site does not have (error)
 
 `[site] head`, `[site] footer` or `[site] favicon` in `Liminal.toml` names
-a path that is no file in the directory being built.
+a path that is no file in the directory being built. The text of `head`
+and `footer` goes into every page, so a symbolic link that leads out of
+the directory, or to a file or directory whose name starts with `.`, such
+as `.env`, is refused too, as is anything but a regular file.
 
 ```text
-Liminal.toml: error[L0409]: `[site] head` names _head.html, which is no file in the directory being built
+Liminal.toml:2:1: error[L0409]: `[site] head` names parts/head.html, which is no file in the directory being built
   help: give a path from the directory being built to a file in it
 ```
 

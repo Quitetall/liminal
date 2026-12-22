@@ -261,6 +261,15 @@ fn org_links_and_written_ids_have_the_builders_problems() {
              written: *Home",
         ]
     );
+    // A control character, encoded in the link, is shown escaped.
+    let escape = workspace(&[("a.org", "* Home\n- [[*Home%1b%5B2J%07][heading]]\n")]);
+    assert_eq!(
+        said(&escape),
+        [
+            "a.org:2:3: note[L0304]: Org heading and search links are not resolved; left as \
+          written: *Home\\u{1b}[2J\\u{7}"
+        ]
+    );
     let mut gfmx = Workspace::new(common::registry(), WorkspaceOptions::default());
     gfmx.read_as("gfm@0.29", &liminal_commonmark::Gfmx);
     gfmx.update(

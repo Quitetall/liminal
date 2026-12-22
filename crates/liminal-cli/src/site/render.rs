@@ -211,10 +211,19 @@ pub(super) fn rfc3339(value: &str) -> Option<String> {
         .unwrap_or(time.len());
     let (clock, zone) = time.split_at(zone_at);
     let pieces: Vec<&str> = clock.split(':').collect();
-    let whole_seconds = pieces.get(2).map(|s| s.split('.').next().unwrap_or(""));
+    let two = |text: &str, most: u32| {
+        text.len() == 2 && digits(text) && text.parse::<u32>().is_ok_and(|n| n <= most)
+    };
+    // Seconds are two digits, then maybe a `.` and one digit or more, and
+    // nothing else.
+    let seconds = |text: &str| match text.split_once('.') {
+        Some((whole, fraction)) => two(whole, 60) && digits(fraction),
+        None => two(text, 60),
+    };
     let ok = matches!(pieces.len(), 2 | 3)
-        && pieces[..2].iter().all(|p| p.len() == 2 && digits(p))
-        && whole_seconds.is_none_or(|s| s.len() == 2 && digits(s));
+        && two(pieces[0], 23)
+        && two(pieces[1], 59)
+        && pieces.get(2).is_none_or(|text| seconds(text));
     if !ok {
         return None;
     }
@@ -650,3 +659,45 @@ pub(super) fn toc(file: &FileAnalysis, info: &PageInfo) -> Option<String> {
 /// How many headings a page needs to show a table of contents when its
 /// front matter does not say.
 pub(super) const TOC_HEADINGS: usize = 4;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_read_strictly() {
+        for (value, date) in [
+            ("2026-12-22", Some("2026-12-22T00:00:00Z")),
+            ("2026-12-22T09:30", Some("2026-12-22T09:30:00Z")),
+            (
+                "2026-12-22 09:30:15.25+01:00",
+                Some("2026-12-22T09:30:15.25+01:00"),
+            ),
+            (
+                "2026-12-22T09:30:15-05:00",
+                Some("2026-12-22T09:30:15-05:00"),
+            ),
+            ("2026-01-01T10:00:00.1</updated><x>", None),
+            ("2026-01-01T10:00:00.</updated>", None),
+            ("2026-01-01T10:00:00.", None),
+            ("2026-01-01T10:00:00Z<x>", None),
+            ("2026-01-01T10:00:00+01:00<x>", None),
+            ("2026-01-01T24:00", None),
+            ("2026-01-01T10:60", None),
+            ("2026-13-01", None),
+            ("yesterday", None),
+            ("2026-01-01T10:00:00+é:00", None),
+        ] {
+            assert_eq!(rfc3339(value).as_deref(), date, "{value}");
+        }
+    }
+
+    #[test]
+    fn front_matter_values_are_found_on_their_line() {
+        let text = "---\ntitle: T\ndate:  yesterday \n---\ndate: no\n";
+        assert_eq!(front_matter_value(text, "date"), Some(20..29));
+        assert_eq!(&text[20..29], "yesterday");
+        assert_eq!(front_matter_value(text, "draft"), None);
+        assert_eq!(front_matter_value("date: x\n", "date"), None);
+    }
+}

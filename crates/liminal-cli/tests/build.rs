@@ -1669,3 +1669,204 @@ fn copied_files_keep_their_privacy() {
         .mode();
     assert_eq!(mode & 0o077, 0, "{mode:o}");
 }
+
+/// Settings read from `text`, as the root's `Liminal.toml`.
+fn settings(root: &Utf8Path, text: &str) -> liminal_cli::Config {
+    std::fs::write(root.join("Liminal.toml"), text).unwrap();
+    liminal_cli::Config::parse(&root.join("Liminal.toml"), text).unwrap()
+}
+
+/// Every file under `dir` whose bytes hold `word`.
+fn holding(dir: &Utf8Path, word: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut stack = vec![dir.to_owned()];
+    while let Some(next) = stack.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = Utf8PathBuf::from_path_buf(entry.unwrap().path()).unwrap();
+            if path.is_dir() {
+                stack.push(path);
+            } else if String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains(word) {
+                found.push(path.into_string());
+            }
+        }
+    }
+    found
+}
+
+/// A draft is left out of everything the site writes: its page, the
+/// graph, the search index, the sitemap, the feed, the index and the
+/// frame of every page. With drafts on, it is in them.
+#[test]
+fn a_draft_is_in_no_file_of_the_site() {
+    let root = scratch("draft-src");
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(root.join("a.md"), "# A\n\n[the draft](notes/d.md)\n").unwrap();
+    std::fs::write(
+        root.join("notes/d.md"),
+        "---\ndraft: true\ndate: 2026-01-01\n---\n# Zanzibarquux\n\nSecret zanzibarquux text.\n\n\
+         [a](../a.md)\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("notes/e.md"), "# E\n").unwrap();
+    let config = settings(
+        &root,
+        "[site]\nbase_url = \"https://e.com/\"\nfeed = true\n",
+    );
+    let out = scratch("draft-out");
+    let built = build_site(&BuildOptions {
+        graph: true,
+        config: config.clone(),
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(
+        said(&built),
+        [format!(
+            "{root}/a.md:3:1: warning[L0301]: link to a draft, which the site leaves out: \
+             notes/d.md"
+        )]
+    );
+    assert!(out.join("graph.json").is_file());
+    assert!(out.join("feed.xml").is_file());
+    assert_eq!(holding(&out, "anzibarquux"), Vec::<String>::new());
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
+    assert_eq!(view.documents().len(), 2);
+
+    let mut config = config;
+    config.build.drafts = Some(true);
+    let out = scratch("draft-out-on");
+    let built = build_site(&BuildOptions {
+        graph: true,
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(said(&built), Vec::<String>::new());
+    let found = holding(&out, "anzibarquux");
+    for name in [
+        "notes/d.html",
+        "graph.json",
+        "search-index.json",
+        "feed.xml",
+        "a.html",
+    ] {
+        assert!(
+            found.contains(&out.join(name).into_string()),
+            "{name}: {found:?}"
+        );
+    }
+}
+
+/// `[site] head` and `footer` name files inside the root that the site
+/// may show: a link out of the root, or to a hidden file such as `.env`,
+/// is refused with a problem, and nothing of the file is written.
+#[cfg(unix)]
+#[test]
+fn partials_are_only_files_the_site_may_show() {
+    use std::os::unix::fs::symlink;
+    let root = scratch("partial-src");
+    let outside = scratch("partial-outside");
+    std::fs::write(outside.join("id_rsa"), "PRIVATE-KEY-OUTSIDE").unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=SECRET-IN-ENV").unwrap();
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    symlink(outside.join("id_rsa"), root.join("parts/out.html")).unwrap();
+    symlink(root.join(".env"), root.join("parts/env.html")).unwrap();
+    std::fs::write(root.join("parts/foot.html"), "<p>Footer text</p>\n").unwrap();
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    let config = settings(
+        &root,
+        "[site]\nhead = \"parts/out.html\"\nfooter = \"parts/env.html\"\n",
+    );
+    let out = scratch("partial-out");
+    let built = build_site(&BuildOptions {
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(
+        said(&built),
+        [
+            "Liminal.toml:2:1: error[L0409]: `[site] head` names parts/out.html, which leads \
+             out of the directory being built",
+            "Liminal.toml:3:1: error[L0409]: `[site] footer` names parts/env.html, which leads \
+             to a file or directory whose name starts with `.`",
+        ]
+        .map(|line| format!("{root}/{line}"))
+    );
+    assert_eq!(holding(&out, "SECRET"), Vec::<String>::new());
+    assert_eq!(holding(&out, "PRIVATE"), Vec::<String>::new());
+
+    // A path through a hidden directory is refused as the settings are read.
+    let text = "[site]\nhead = \".git/config\"\nfooter = \"parts/foot.html\"\n";
+    let config = settings(&root, text);
+    assert_eq!(
+        config
+            .problems
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        [format!(
+            "{root}/Liminal.toml:2:1: error[L0704]: `[site] head` names a file or directory \
+             whose name starts with `.`: .git/config"
+        )]
+    );
+    let out = scratch("partial-out-2");
+    build_site(&BuildOptions {
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    let a = read(&out, "a.html");
+    assert!(
+        a.contains("<footer class=\"liminal-footer\">\n<p>Footer text</p>\n</footer>"),
+        "{a}"
+    );
+    assert!(!out.join("parts/foot.html").exists());
+}
+
+/// A date in front matter that is not a date is a warning in its file,
+/// and the feed holds no markup from it.
+#[test]
+fn a_feed_date_cannot_write_markup() {
+    let root = scratch("feed-date-src");
+    std::fs::write(
+        root.join("a.md"),
+        "---\ndate: 2026-01-01T10:00:00.1</updated><x>\ntitle: \"]]> <b>\"\n---\n# A\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("b.md"),
+        "---\ndate: 2026-01-02\ntitle: \"]]> <b>\"\n---\n# B\n",
+    )
+    .unwrap();
+    let config = settings(
+        &root,
+        "[site]\nbase_url = \"https://e.com/\"\nfeed = true\n",
+    );
+    let out = scratch("feed-date-out");
+    let built = build_site(&BuildOptions {
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(
+        said(&built),
+        [format!(
+            "{root}/a.md:2:7: warning[L0410]: front matter `date` must be a date, not \
+             \"2026-01-01T10:00:00.1</updated><x>\""
+        )]
+    );
+    let feed = read(&out, "feed.xml");
+    assert!(
+        !feed.contains("<x>") && !feed.contains("<b>") && !feed.contains("]]>"),
+        "{feed}"
+    );
+    assert!(feed.contains("<title>]]&gt; &lt;b&gt;</title>"), "{feed}");
+    assert_eq!(feed.matches("<entry>").count(), 1, "{feed}");
+}

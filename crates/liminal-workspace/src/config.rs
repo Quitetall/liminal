@@ -609,8 +609,9 @@ fn up(dir: &Utf8Path, levels: usize) -> Utf8PathBuf {
 }
 
 /// Why `path`, a file the settings name, would not be a file inside the
-/// root, if it would not: it must be a relative path below the root,
-/// without `..`.
+/// root that the site may show, if it would not: it must be a relative
+/// path below the root, without `..`, and not in or of a file or directory
+/// whose name starts with `.`, such as `.env` or `.git/config`.
 fn outside_root(path: &Utf8Path) -> Option<&'static str> {
     use camino::Utf8Component;
     let mut below = false;
@@ -620,20 +621,24 @@ fn outside_root(path: &Utf8Path) -> Option<&'static str> {
             Utf8Component::RootDir => return Some("is an absolute path"),
             Utf8Component::ParentDir => return Some("climbs out of the root with `..`"),
             Utf8Component::CurDir => {}
+            Utf8Component::Normal(name) if name.starts_with('.') => {
+                return Some("names a file or directory whose name starts with `.`");
+            }
             Utf8Component::Normal(_) => below = true,
         }
     }
     (!below).then_some("names the root itself")
 }
 
-/// Whether `text` is an `http:` or `https:` URL with a host.
+/// Whether `text` is an `http:` or `https:` URL with a host, without
+/// spaces or control characters.
 fn is_http_url(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     ["http://", "https://"].iter().any(|scheme| {
         lower
             .strip_prefix(scheme)
             .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
-    }) && !text.contains(char::is_whitespace)
+    }) && !text.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
 /// What `[build] out` says when it leads into a dot directory.
@@ -1124,9 +1129,23 @@ mod tests {
             ]
         );
         assert_eq!(config.site, SiteConfig::default());
-        let config = parse("[site]\nbase_url = \"https://e.com/n/\"\nhead = \".head.html\"\n");
+        // A hidden file or directory, such as `.env` or `.git`, is never
+        // shown in a page.
+        let config = parse("[site]\nhead = \".git/config\"\nfooter = \"a/.env\"\n");
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:2:1: error[L0704]: `[site] head` names a file or directory whose \
+                 name starts with `.`: .git/config",
+                "Liminal.toml:3:1: error[L0704]: `[site] footer` names a file or directory whose \
+                 name starts with `.`: a/.env",
+            ]
+        );
+        assert_eq!(config.site, SiteConfig::default());
+        let config =
+            parse("[site]\nbase_url = \"https://e.com/n/\"\nhead = \"./parts/head.html\"\n");
         assert_eq!(said(&config), Vec::<String>::new());
-        assert_eq!(config.site.head.as_deref(), Some(".head.html"));
+        assert_eq!(config.site.head.as_deref(), Some("./parts/head.html"));
     }
 
     #[test]

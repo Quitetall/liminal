@@ -131,7 +131,7 @@ draft: false
 | `date` | When the page was written, as `2026-12-22` or `2026-12-22T09:30:00Z`. Dated pages go in the feed. |
 | `order` | A whole number: pages with one come first in navigation, lowest first, before pages without one. |
 | `toc` | `true` shows the contents list even with fewer than four headings, `false` hides it. |
-| `draft` | `true` leaves the page out of the site, unless `[build] drafts = true`. A link to a draft is a warning. |
+| `draft` | `true` leaves the page out of the site, unless `[build] drafts = true`: out of every file it writes, the search index, the feed and `graph.json` too. A link to a draft is a warning. |
 
 A value the site cannot read, such as `draft: maybe`, is a warning
 (`L0410`) at that line, and is ignored.
@@ -221,8 +221,11 @@ favicon = "icon.svg"
 `head` names a file whose text goes at the end of every page's `<head>`,
 as it is: analytics, fonts, a web manifest. `footer` names one whose text
 goes in a `<footer>` after the text of every page. Both are paths from the
-root to files in it; the files are not copied. A path that names no file
-is an error (`L0409`).
+root to regular files in it; the files are not copied. Since their text
+goes into every page, a path through a file or directory whose name
+starts with `.`, such as `.env` or `.git/config`, is refused (`L0704`),
+and so is a symbolic link that leads out of the root or to such a file,
+or a path that names no file (`L0409`).
 
 `favicon` is a file the site copies, or a URL. Without it, a
 `favicon.ico` at the root is used if there is one.
