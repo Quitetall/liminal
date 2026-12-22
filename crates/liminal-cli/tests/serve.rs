@@ -334,7 +334,8 @@ fn a_taken_port_falls_back_to_the_next() {
 }
 
 /// A directory without the marker of a build is not served: before the
-/// first build finishes, `lim serve` answers 503.
+/// first build finishes, `lim serve` answers 503 with a page that says
+/// where the problems are.
 #[test]
 fn only_a_built_site_is_served() {
     let dir = scratch("unbuilt");
@@ -349,7 +350,12 @@ fn only_a_built_site_is_served() {
     std::thread::spawn(move || serve(&listener, &site));
     let page = get(port, "/");
     assert!(page.starts_with("HTTP/1.1 503 "), "{page}");
-    assert!(page.ends_with("the site is not built yet\n"), "{page}");
+    assert!(page.contains("Retry-After: 1\r\n"), "{page}");
+    assert!(
+        page.contains("<h1>The site is not built yet</h1>"),
+        "{page}"
+    );
+    assert!(page.contains("<code>lim serve</code> says why"), "{page}");
     assert!(get(port, "/__lim/version").ends_with("\r\n\r\n0\n"));
     std::fs::write(dir.join(".liminal-site"), "marker").unwrap();
     assert!(get(port, "/").starts_with("HTTP/1.1 200 "));

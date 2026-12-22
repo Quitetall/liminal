@@ -737,3 +737,51 @@ fn a_found_file_and_its_directory_must_be_safe() {
         stderr(&output)
     );
 }
+
+/// `--drafts` builds the pages that say `draft: true`, which are left out
+/// without it; `--no-scripts` writes pages without the script and the
+/// search index.
+#[test]
+fn drafts_and_scripts_follow_the_flags() {
+    let dir = scratch(
+        "drafts-scripts",
+        &[
+            ("index.md", "# Home\n"),
+            ("wip.md", "---\ndraft: true\n---\n# Work in progress\n"),
+        ],
+    );
+    let built = |args: &[&str], out: &str| {
+        let mut all = vec!["build", "--no-config", "--out", out];
+        all.extend_from_slice(args);
+        let output = lim_in(&dir, &all);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        tree(&dir.join(out))
+    };
+    let plain = built(&[], "plain");
+    assert!(!plain.iter().any(|file| file == "wip.html"), "{plain:?}");
+    assert!(
+        plain.iter().any(|file| file
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension == "js")),
+        "{plain:?}"
+    );
+    assert!(
+        plain.iter().any(|file| file == "search-index.json"),
+        "{plain:?}"
+    );
+    let drafts = built(&["--drafts"], "drafts");
+    assert!(drafts.iter().any(|file| file == "wip.html"), "{drafts:?}");
+    let bare = built(&["--no-scripts"], "bare");
+    assert!(
+        !bare.iter().any(|file| file
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension == "js")),
+        "{bare:?}"
+    );
+    assert!(
+        !bare.iter().any(|file| file == "search-index.json"),
+        "{bare:?}"
+    );
+    let page = read(&dir.join("bare/index.html"));
+    assert!(!page.contains("<script"), "{page}");
+}

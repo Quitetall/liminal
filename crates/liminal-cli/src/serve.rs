@@ -322,10 +322,7 @@ fn respond(lines: &[String], site: &Site, local: SocketAddr) -> (Response, bool)
     // Only a directory a build wrote is served: before the first build
     // finishes, or if the directory is not one, nothing in it is.
     if !site.root.join(MARKER).is_file() {
-        return (
-            Response::text("503 Service Unavailable", "the site is not built yet\n"),
-            head,
-        );
+        return (not_built(site, version), head);
     }
     let response = match resolve(&site.root, target) {
         Resolved::File(path) => match std::fs::read(&path) {
@@ -351,6 +348,27 @@ fn respond(lines: &[String], site: &Site, local: SocketAddr) -> (Response, bool)
         Resolved::Refused => Response::text("400 Bad Request", "refused path\n"),
     };
     (response, head)
+}
+
+/// The answer while no build has finished: a short page that says where
+/// the problems are, and, with live reload, shows the site once a build
+/// succeeds.
+fn not_built(site: &Site, version: u64) -> Response {
+    let mut body = b"<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>Not built yet</title></head>\n<body><h1>The site is not built yet</h1>\n\
+<p>The terminal running <code>lim serve</code> says why. Save a change to build it \
+again; this page shows the site once a build succeeds.</p>\n</body></html>\n"
+        .to_vec();
+    if site.live_reload {
+        body = with_reload(body, version);
+    }
+    let mut response = Response {
+        status: "503 Service Unavailable",
+        headers: vec![("Content-Type", "text/html; charset=utf-8".to_owned())],
+        body,
+    };
+    response.headers.push(("Retry-After", "1".to_owned()));
+    response
 }
 
 /// The answer for a path with nothing to serve: the site's `404.html`, with

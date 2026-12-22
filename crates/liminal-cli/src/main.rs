@@ -275,6 +275,9 @@ enum Cmd {
         /// Mark each build with an error or warning as failing
         #[arg(long)]
         strict: bool,
+        /// Open the site in the web browser once it is listening
+        #[arg(long)]
+        open: bool,
     },
     #[command(
         about = "Format Markdown files in place",
@@ -440,6 +443,13 @@ struct SiteArgs {
     /// Show the results in this receipts file (from `lim effects run`)
     #[arg(long, value_name = "FILE")]
     receipts: Option<Utf8PathBuf>,
+    /// Build pages whose front matter says `draft: true` too
+    #[arg(long)]
+    drafts: bool,
+    /// Write pages without scripts: no search box, copy buttons or live
+    /// reload [default: `enabled` under `[scripts]`, else on]
+    #[arg(long)]
+    no_scripts: bool,
 }
 
 /// The Markdown `.md` files are read as.
@@ -793,13 +803,19 @@ fn site_options(
         (None, true) => Settings::None(dir),
         (None, false) => Settings::Find(dir),
     };
-    let (root, config) = match liminal_cli::config::find(settings) {
+    let (root, mut config) = match liminal_cli::config::find(settings) {
         Ok(found) => found,
         Err(error) => {
             print::error(&error);
             return Err(ExitCode::from(1));
         }
     };
+    if args.drafts {
+        config.build.drafts = Some(true);
+    }
+    if args.no_scripts {
+        config.scripts.enabled = Some(false);
+    }
     // Said before anything is built, watched or served: a mistyped
     // directory is not one to wait for.
     match std::fs::metadata(&root) {
@@ -874,7 +890,13 @@ fn init(dir: &Utf8Path) -> ExitCode {
 /// `lim serve`: listens, then builds and serves until interrupted. The
 /// site goes to `options.out`, or, if that is empty, a new temporary
 /// directory, which then replaces it.
-fn serve(mut options: liminal_cli::BuildOptions, host: &str, port: u16, strict: bool) -> ExitCode {
+fn serve(
+    mut options: liminal_cli::BuildOptions,
+    host: &str,
+    port: u16,
+    strict: bool,
+    open: bool,
+) -> ExitCode {
     // Removed if this returns early; an interrupt leaves it in the
     // temporary directory, for the system to clear.
     let mut temp = None;
@@ -912,7 +934,7 @@ fn serve(mut options: liminal_cli::BuildOptions, host: &str, port: u16, strict: 
     let site = liminal_cli::serve::Site {
         root: out.clone().into_std_path_buf(),
         version: std::sync::Arc::default(),
-        live_reload: true,
+        live_reload: options.scripts(),
     };
     let served = site.clone();
     if let Err(error) = std::thread::Builder::new()
@@ -929,6 +951,9 @@ fn serve(mut options: liminal_cli::BuildOptions, host: &str, port: u16, strict: 
     say(format_args!(
         "serving {out} at http://{address}/ (Ctrl-C to stop)"
     ));
+    if open && let Err(error) = liminal_cli::serve::open_browser(&format!("http://{address}/")) {
+        say(format_args!("cannot open a web browser: {error}"));
+    }
     options.out = out;
     let _temp = temp;
     watch_and_build(&options, Some(&site), strict)
@@ -1124,6 +1149,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
             port,
             host,
             strict,
+            open,
         } => {
             let given = out.is_some();
             let mut options = match site_options(site, out) {
@@ -1141,7 +1167,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                 say("serving from a temporary directory instead");
                 options.out = Utf8PathBuf::new();
             }
-            serve(options, &host, port, strict)
+            serve(options, &host, port, strict, open)
         }
         Cmd::Init { dir } => init(dir.as_deref().unwrap_or(Utf8Path::new("."))),
         Cmd::Fmt {

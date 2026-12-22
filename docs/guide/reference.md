@@ -77,6 +77,8 @@ of them is there already, it writes nothing, names them and exits 1.
 | `--style CSS` | Link this stylesheet from every page: a path from `DIR` to a `.css` file in it, or a URL. May be given more than once |
 | `--no-default-style` | Leave the built-in stylesheet out |
 | `--receipts FILE` | Record the results in this receipts file (see [Effects](programs.md#effects)) |
+| `--drafts` | Build pages whose front matter says `draft: true` too, as `drafts` under `[build]` does |
+| `--no-scripts` | Write pages without scripts: no search box, *Copy* buttons or live reload, as `enabled = false` under `[scripts]` does |
 | `--strict` | Treat a warning as an error: see each command |
 
 A flag wins over the same setting in [`Liminal.toml`](config.md).
@@ -113,7 +115,7 @@ See [Sites](sites.md) for what is read and written.
 ### `lim serve`
 
 ```text
-lim serve [DIR] [OPTIONS] [-o SITE] [--port PORT] [--host HOST] [--strict]
+lim serve [DIR] [OPTIONS] [-o SITE] [--port PORT] [--host HOST] [--strict] [--open]
 ```
 
 | Option | What it does |
@@ -121,6 +123,7 @@ lim serve [DIR] [OPTIONS] [-o SITE] [--port PORT] [--host HOST] [--strict]
 | `-o SITE`, `--out SITE` | The directory to write the site to. Without it, `out` under `[build]`, else a new temporary directory |
 | `--port PORT` | The port, 8000 by default. If it is taken, the next free one of the 19 after it is used |
 | `--host HOST` | The address to listen on, `127.0.0.1` by default |
+| `--open` | Open the site in the web browser once it is listening |
 | `--strict` | Mark each build that has an error or warning as failing |
 
 Builds as `lim build --watch` does, and serves the site over HTTP until
