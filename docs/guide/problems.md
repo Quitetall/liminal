@@ -250,10 +250,11 @@ for example, has everything after the first value ignored.
 
 ```text
 lines.json:2:1: error[L0120]: text after the top-level value is ignored
+  help: fix the JSON at this place; a file that is not plain JSON, such as JSON with comments, can be left out with --exclude or [build] exclude
 ```
 
 To fix it, correct the JSON. To read JSON Lines, split the file into one
-file a value.
+file a value. A file that is not meant to be plain JSON can be left out.
 
 ### L0121: a problem in CSV (error)
 
@@ -262,9 +263,12 @@ header.
 
 ```text
 ragged.csv:2:1: error[L0121]: this row has 3 cells and the header has 2; the extra cell is keyed "column 3"
+  help: give each row as many cells as the header has, and close each quoted field; a file that is not plain CSV, such as one with comment lines, can be left out with --exclude or [build] exclude
 ```
 
-To fix it, give every row as many cells as the header has.
+To fix it, give every row as many cells as the header has. A file that is
+not plain CSV, such as one that starts with `#` comment lines, can be left
+out.
 
 ### L0130: Org read in another way (warning)
 
@@ -357,7 +361,18 @@ docs/a.md:3:14: error[L0302]: link fragment #nope matches nothing in b.md
 ```
 
 To fix it, link to an id the page has. A heading's id is made as GitHub
-makes it: lower case, with spaces as `-`.
+makes it: lower case, with spaces as `-`, and without most punctuation,
+`.` included. When the page has an id that differs only in case or in
+`.`s, the help names it:
+
+```text
+docs/a.md:3:14: error[L0302]: link fragment #Version-0.1 matches nothing in b.md
+  help: did you mean #version-01? A fragment must match an id exactly, case and all
+```
+
+When the page writes `{#id}` after a heading but is read as GFM, which
+does not read it, the help says to read Markdown as the superset
+(`markdown = "gfmx"` under `[build]`).
 
 ### L0303: a link out of the directory being built (error)
 

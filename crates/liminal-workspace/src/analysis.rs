@@ -375,6 +375,38 @@ impl FileAnalysis {
         self.anchor_for(fragment).is_some()
     }
 
+    /// An anchor a `#fragment` that matches nothing was likely meant to
+    /// name: one whose id is the same but for case and `.`s, which GitHub
+    /// drops from heading ids (`#Setup`, `#version-0.1` for `version-01`).
+    #[must_use]
+    pub fn near_fragment(&self, fragment: &str) -> Option<&Anchor> {
+        let loose = |id: &str| -> String {
+            id.chars()
+                .filter(|&c| c != '.')
+                .flat_map(char::to_lowercase)
+                .collect()
+        };
+        let decoded = percent_decode(fragment).unwrap_or_else(|| fragment.to_owned());
+        let wanted = loose(&decoded);
+        if wanted.is_empty() {
+            return None;
+        }
+        self.anchors
+            .iter()
+            .find(|anchor| loose(&anchor.id) == wanted)
+    }
+
+    /// Whether the text writes `{#fragment}` (or `{#fragment ` with more
+    /// after it) but the dialect read gives no such id: GFM, which does
+    /// not read the superset's attributes.
+    #[must_use]
+    pub fn writes_unread_id(&self, fragment: &str) -> bool {
+        self.dialect.starts_with("gfm@")
+            && [format!("{{#{fragment}}}"), format!("{{#{fragment} ")]
+                .iter()
+                .any(|written| self.text.contains(written.as_str()))
+    }
+
     /// The anchor a link's `#fragment`, as written, names: the one whose
     /// id is the fragment, or else its percent-decoding.
     #[must_use]
@@ -477,6 +509,7 @@ pub fn analyze(
     dialect: &'static dyn Dialect,
     options: &AnalyzeOptions<'_>,
 ) -> FileAnalysis {
+    let _reading = crate::reading::reading(name);
     let started = std::time::Instant::now();
     let mut analysis = analyze_untimed(registry, name, text, dialect, options);
     analysis.elapsed = started.elapsed();
