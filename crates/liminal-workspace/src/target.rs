@@ -19,8 +19,8 @@ pub enum Target {
     /// `index.html`'s source: `/`, `./` or `index.html` at the root.
     SiteIndex,
     /// No file of the workspace: `path` is the root-relative path looked
-    /// for, or the destination as written when it names no path at all
-    /// (`/` with no index, or an escape that is not UTF-8).
+    /// for. A path with an escape that is not UTF-8 is given from the root
+    /// with its escapes as written (`notes/%ff.md`).
     Missing {
         /// What was looked for.
         path: String,
@@ -154,6 +154,13 @@ pub(crate) fn local_target(root: &[String], from: &str, destination: &str) -> Lo
     let Some(path) = percent_decode(path) else {
         return Local::Unreadable;
     };
+    resolve_path(root, from, &path)
+}
+
+/// The root-relative path `path`, decoded or not, names, written in the
+/// file `from`: against `from`'s directory or, with a leading `/`, the
+/// root (see [`local_target`]).
+pub(crate) fn resolve_path(root: &[String], from: &str, path: &str) -> Local {
     let mut parts: Vec<&str> = root.iter().map(String::as_str).collect();
     let rest = if let Some(rest) = path.strip_prefix('/') {
         rest
@@ -161,7 +168,7 @@ pub(crate) fn local_target(root: &[String], from: &str, destination: &str) -> Lo
         if let Some((dir, _)) = from.rsplit_once('/') {
             parts.extend(dir.split('/'));
         }
-        path.as_str()
+        path
     };
     for part in rest.split('/') {
         match part {

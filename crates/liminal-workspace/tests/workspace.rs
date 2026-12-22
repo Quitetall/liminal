@@ -706,3 +706,31 @@ fn graphs_are_kept_or_made_again() {
     assert_eq!(kept.graph("a.md"), made.graph("a.md"));
     assert!(made.graph("b.md").is_none());
 }
+
+#[test]
+fn a_missing_path_is_given_from_the_root_even_with_an_unreadable_escape() {
+    let workspace = workspace(&[(
+        "notes/a.md",
+        "[a](b.md) [b](../docs/%ff.md) [c](/x/%FF%FE.md) [d](../../%ff.md)\n",
+    )]);
+    let missing = |path: &str| Target::Missing {
+        path: path.to_owned(),
+        directory: false,
+    };
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "b.md"),
+        missing("notes/b.md")
+    );
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "../docs/%ff.md"),
+        missing("docs/%ff.md")
+    );
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "/x/%FF%FE.md"),
+        missing("x/%FF%FE.md")
+    );
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "../../%ff.md"),
+        Target::Beyond
+    );
+}

@@ -14,7 +14,7 @@ use crate::analysis::{AnalyzeOptions, Anchor, FileAnalysis, analyze, resolve_fil
 use crate::index::Item;
 use crate::target::{
     Local, Target, Via, has_scheme, is_org_search, lexical, local_target, needs_no_match, path_end,
-    percent_decode, relative_path, strip_line_suffix,
+    percent_decode, relative_path, resolve_path, strip_line_suffix,
 };
 
 /// How a [`Workspace`] reads its files.
@@ -994,10 +994,21 @@ impl Workspace {
                     }
                 }
             }),
-            Local::Unreadable => Target::Missing {
-                path: destination[..path_end(destination)].to_owned(),
-                directory: false,
-            },
+            // The path as written, escapes and all, from the root.
+            Local::Unreadable => {
+                let written = &destination[..path_end(destination)];
+                match resolve_path(&self.root, from, written) {
+                    Local::Beyond => Target::Beyond,
+                    Local::File(path) => Target::Missing {
+                        path,
+                        directory: false,
+                    },
+                    _ => Target::Missing {
+                        path: written.to_owned(),
+                        directory: false,
+                    },
+                }
+            }
             Local::Beyond => Target::Beyond,
         }
     }
