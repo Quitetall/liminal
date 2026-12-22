@@ -324,6 +324,38 @@ pub fn others_can_write(
     Ok(None)
 }
 
+/// Whether `dir`, a directory just made in `base`, a canonical path, is
+/// this process's user's, in a place no other user can write to: `Some`
+/// directory another user can make a file in, if there is one.
+///
+/// This user is the owner of a file made new in `dir`, as its open file
+/// says, whatever has happened to the path since. Someone who can write
+/// to `base` could still swap `dir` under it, which is why such a base is
+/// refused.
+#[cfg(unix)]
+fn trusted(
+    base: &std::path::Path,
+    dir: &std::path::Path,
+) -> std::io::Result<Option<std::path::PathBuf>> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let probe = dir.join(".lim-uid");
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&probe);
+    let me = made.and_then(|file| file.metadata()).map(|meta| meta.uid());
+    let _ = std::fs::remove_file(&probe);
+    let me = me?;
+    if let Some(shared) = others_can_write(base, me)? {
+        return Ok(Some(shared));
+    }
+    if std::fs::symlink_metadata(dir)?.uid() != me {
+        return Ok(Some(dir.to_owned()));
+    }
+    Ok(None)
+}
+
 /// A scratch directory, removed when dropped.
 #[derive(Debug)]
 pub struct Scratch(Utf8PathBuf);
@@ -333,11 +365,12 @@ impl Scratch {
     /// made by this call and by no one else: its name is unpredictable, and
     /// making it fails if anything is already there, so no one can have put
     /// a directory or a link in its place. The base is made canonical
-    /// first, and the directory is made there. On Unix its owner, this
-    /// process's user, is then read from it, and it is removed and refused
-    /// if another user can write to the base or to a directory above it
-    /// (see [`others_can_write`]), or if that cannot be told. Nothing runs
-    /// in it before that. Only its owner may use it.
+    /// first, and the directory is made there. On Unix this process's user
+    /// is then learned from a file it makes in it, and the directory is
+    /// removed and refused if it is not that user's, or if another user can
+    /// write to the base or to a directory above it (see
+    /// [`others_can_write`]), or if that cannot be told. Nothing runs in it
+    /// before that. Only its owner may use it.
     ///
     /// # Errors
     ///
@@ -359,10 +392,7 @@ impl Scratch {
         })?;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::MetadataExt;
-            let checked = std::fs::symlink_metadata(&dir)
-                .and_then(|made| others_can_write(&base, made.uid()));
-            let refused = match checked {
+            let refused = match trusted(&base, &dir) {
                 Ok(None) => None,
                 Ok(Some(shared)) => Some(format!(
                     "{} can be written by other users, so a lean-toolchain or \
