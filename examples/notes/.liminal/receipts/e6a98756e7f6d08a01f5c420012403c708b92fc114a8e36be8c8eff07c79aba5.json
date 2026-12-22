@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "receipts": [
+    {
+      "request": "e6a98756e7f6d08a01f5c420012403c708b92fc114a8e36be8c8eff07c79aba5",
+      "status": "ok",
+      "output": {
+        "block": "per-year",
+        "exit": 0,
+        "file": "snippets/scripts.md",
+        "language": "python",
+        "stderr": "",
+        "stdout": "2025 2\n2026 2\n"
+      },
+      "runner": "lim 0.1.0 (python3)"
+    }
+  ]
+}

@@ -34,12 +34,12 @@ Still to do: a second copy to the old laptop, as the
 The [reading list](../reading/reading-list.csv) has a `finished` column
 with a date in it. This counts the books by year.
 
-```python title=finished_per_year.py
+```python run {#per-year}
 """Count the books finished each year, from the reading list."""
 import csv
 from collections import Counter
 
-with open("reading/reading-list.csv", newline="", encoding="utf-8") as f:
+with open("../reading/reading-list.csv", newline="", encoding="utf-8") as f:
     rows = csv.DictReader(f)
     years = Counter(row["finished"][:4] for row in rows if row["finished"])
 
@@ -47,9 +47,6 @@ for year, count in sorted(years.items()):
     print(year, count)
 ```
 
-Run from the notebook's folder, it prints:
-
-```text
-2025 2
-2026 2
-```
+It is marked `run`, so `lim run snippets/scripts.md` runs it in this
+folder and keeps what it printed, which the site shows under it. Run it
+again after adding a book.
