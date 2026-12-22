@@ -11,6 +11,7 @@
   --important: #8250df;
   --warning: #9a6700;
   --caution: #d1242f;
+  --chess-muted: var(--muted);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -25,6 +26,9 @@
     --important: #ab7df8;
     --warning: #d29922;
     --caution: #f85149;
+    --chess-light: #a8957a;
+    --chess-dark: #7d6249;
+    --chess-piece: #000;
   }
 }
 * { box-sizing: border-box; }

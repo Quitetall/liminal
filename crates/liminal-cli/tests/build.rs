@@ -181,7 +181,7 @@ fn pages_link_to_pages_and_back() {
         "<nav class=\"liminal-backlinks\">\n<h2>Linked from</h2>\n<ul>\n\
          <li><a href=\"../index.html\">A small chess site</a></li>\n</ul>\n</nav>"
     ));
-    assert!(opening.contains("<table class=\"chess-board\">"));
+    assert!(opening.contains("<table class=\"chess-board\" role=\"img\""));
 
     let mate = read(&out, "positions/mate.html");
     assert!(mate.contains("<a href=\"../index.html\">A small chess site</a>"));
