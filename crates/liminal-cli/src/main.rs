@@ -13,6 +13,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use clap::{CommandFactory as _, Parser, Subcommand};
 use liminal_dialect::{Problem, Severity};
 
+use liminal_cli::report::slashed;
 use output::Output;
 use print::{counted, fail, note, say, seconds};
 
@@ -781,7 +782,7 @@ fn watch_and_build(
                         .filter(|file| fresh || changed.contains(&file.name)),
                 );
                 let to = if site.is_none() {
-                    format!(" → {}/", options.out)
+                    format!(" → {}/", slashed(options.out.as_str()))
                 } else {
                     String::new()
                 };
@@ -902,7 +903,7 @@ fn init(dir: &Utf8Path) -> ExitCode {
     match liminal_cli::init(dir) {
         Ok(written) => {
             for file in written {
-                note(format_args!("wrote {file}"));
+                note(format_args!("wrote {}", slashed(file.as_str())));
             }
             if dir == "." {
                 note("next: run `lim serve`, then open the address it prints");
@@ -1133,7 +1134,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                     note(format_args!(
                         "built {} → {}/",
                         made(&built, started),
-                        options.out
+                        slashed(options.out.as_str())
                     ));
                     strictly(ExitCode::SUCCESS, strict, &built.diagnostics)
                 }
@@ -1293,7 +1294,7 @@ fn man(out: &Utf8Path) -> ExitCode {
         Ok(()) => {
             note(format_args!(
                 "wrote {} and a page for each command",
-                out.join("lim.1")
+                slashed(out.join("lim.1").as_str())
             ));
             ExitCode::SUCCESS
         }
@@ -1343,10 +1344,11 @@ fn compile(
             && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
         {
             note(format_args!(
-                "compiled {file} to {} in {} → {}",
+                "compiled {} to {} in {} → {}",
+                slashed(file.as_str()),
                 to.name(),
                 seconds(started.elapsed()),
-                output.given
+                slashed(output.given.as_str())
             ));
         }
         code
@@ -1441,9 +1443,10 @@ fn convert(
             && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
         {
             note(format_args!(
-                "converted {file} to {to} in {} → {}",
+                "converted {} to {to} in {} → {}",
+                slashed(file.as_str()),
                 seconds(started.elapsed()),
-                target.given
+                slashed(target.given.as_str())
             ));
         }
         code
