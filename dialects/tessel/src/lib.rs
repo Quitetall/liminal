@@ -475,6 +475,26 @@ mod tests {
         }
     }
 
+    /// A node holds a NUL as U+FFFD, so a file with one does not read back
+    /// byte for byte: every NUL is a diagnostic, in a comment too, so that
+    /// `lim convert` refuses to write it back as if nothing were lost. One
+    /// in a comment was silently replaced (found by the `parse_tessel`
+    /// fuzz target).
+    #[test]
+    fn a_nul_is_a_diagnostic_wherever_it_is() {
+        for (source, at) in [("-- a\0b\n", 4), ("fn f() = 1\0\n", 10), ("\0", 0)] {
+            let found: Vec<(Range<usize>, String)> = Document::new(source)
+                .diagnostics
+                .into_iter()
+                .map(|d| (d.range, d.message))
+                .collect();
+            assert!(
+                found.iter().any(|(range, _)| *range == (at..at + 1)),
+                "{source:?}: {found:?}"
+            );
+        }
+    }
+
     #[test]
     fn one_mistake_does_not_hide_the_next_function() {
         let document = Document::new("fn broken( = 1\nfn fine() = 2\n");
