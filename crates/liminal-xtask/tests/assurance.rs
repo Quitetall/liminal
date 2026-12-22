@@ -509,7 +509,7 @@ fn signed_batch_apply_uses_fresh_worktree_and_leaves_source_checkout_untouched()
         .output()
         .unwrap();
     assert!(candidate_diff.status.success());
-    assert!(candidate_diff.stdout.is_empty());
+    assert_eq!(candidate_diff.stdout, [] as [u8; 0]);
     drop(cleanup);
     fixture.finish();
 }
@@ -1182,7 +1182,7 @@ fn coordinate_proposal_refuses_changed_ambiguous_and_nonexpression_targets() {
             !output.status.success() && stderr.contains(expected),
             "expected {expected}: {stderr}"
         );
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         assert_eq!(fixture_git(&root, &["status", "--porcelain"]), "");
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1237,7 +1237,7 @@ fn coordinate_proposal_refuses_blank_change_inside_raw_string_outside_target() {
         !output.status.success() && stderr.contains("source token stream changed"),
         "raw-string data change must refuse: {stderr}"
     );
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     std::fs::remove_dir_all(root).unwrap();
 }
 

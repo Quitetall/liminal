@@ -80,51 +80,63 @@ macro_rules! define_id {
 
 define_id!(
     /// Runtime identity of a Node (v4 §4).
-    NodeId, "node"
+    NodeId,
+    "node"
 );
 define_id!(
     /// Runtime identity of a Relation (v4 §5).
-    RelationId, "relation"
+    RelationId,
+    "relation"
 );
 define_id!(
     /// Logical continuity of a mutable entity across accepted revisions (v4 §19, Law 13).
-    EntityId, "entity"
+    EntityId,
+    "entity"
 );
 define_id!(
     /// A semantic transaction (v4 §7.5, §86).
-    TransactionId, "txn"
+    TransactionId,
+    "txn"
 );
 define_id!(
     /// A repair plan (v4 §7.7).
-    RepairId, "repair"
+    RepairId,
+    "repair"
 );
 define_id!(
     /// One proposed mutation inside a repair DAG (v4 §7.7).
-    RepairStepId, "step"
+    RepairStepId,
+    "step"
 );
 define_id!(
     /// A durable unaccepted draft (v4 §7.10).
-    OverlayId, "overlay"
+    OverlayId,
+    "overlay"
 );
 define_id!(
     /// One coalesced Reconciliation Queue entry (R4 §9).
-    ReconciliationItemId, "reconcile"
+    ReconciliationItemId,
+    "reconcile"
 );
 define_id!(
     /// An editor/device client holding working buffers (v4 §7.5).
-    ClientId, "client"
+    ClientId,
+    "client"
 );
 define_id!(
     /// One editor buffer within a client (v4 §7.5).
-    BufferId, "buffer"
+    BufferId,
+    "buffer"
 );
 define_id!(
     /// A human, plugin, AI, or remote actor recorded in transactions (v4 §86).
-    ActorId, "actor"
+    ActorId,
+    "actor"
 );
 define_id!(
     /// An external source/service identity (v4 §7.5 `ExternalRevision` / `Observation`).
-    SourceId, "source"
+    SourceId,
+    "source"
 );
 
 impl SourceId {
@@ -139,15 +151,18 @@ impl SourceId {
 }
 define_id!(
     /// An immutable outward-facing publication revision (v4 §7.5 `Published`).
-    PublicationId, "publication"
+    PublicationId,
+    "publication"
 );
 define_id!(
     /// A declared federated merge domain (v4 §7.5 `Federated`; R4 §11.7).
-    FederationId, "federation"
+    FederationId,
+    "federation"
 );
 define_id!(
     /// Idempotency key for at-least-once external repair steps (v4 §7.7–7.8).
-    IdempotencyKey, "idem"
+    IdempotencyKey,
+    "idem"
 );
 
 /// Node/Relation kind (v4 §4). Interning registry is a deferred optimization (v4 §48).

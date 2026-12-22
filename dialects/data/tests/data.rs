@@ -90,7 +90,7 @@ fn csv_to_json_to_csv_is_the_canonical_csv() {
 #[test]
 fn the_csv_example_is_canonical() {
     assert_eq!(lossless(&Csv, PEOPLE_CSV, &Csv), PEOPLE_CSV);
-    assert!(diagnostics(&Csv, PEOPLE_CSV).is_empty());
+    assert_eq!(diagnostics(&Csv, PEOPLE_CSV), [] as [String; 0]);
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn json_is_written_canonically() {
         "{\n  \"name\": \"x\",\n  \"list\": [\n    1,\n    -2.5e3,\n    true,\n    false,\n    null,\n    {}\n  ],\n  \"empty\": [],\n  \"s\": \"q\\\"\\\\\\u0001é\"\n}\n"
     );
     assert_eq!(lossless(&Json, PEOPLE_JSON, &Json), PEOPLE_JSON);
-    assert!(diagnostics(&Json, PEOPLE_JSON).is_empty());
+    assert_eq!(diagnostics(&Json, PEOPLE_JSON), [] as [String; 0]);
 }
 
 fn kind_losses(losses: &[Loss]) -> Vec<&str> {
@@ -201,7 +201,7 @@ fn ragged_csv_rows_are_reported_and_keyed() {
         ]
     );
     let (json, losses) = emit(&Csv, text, &Json);
-    assert!(losses.is_empty());
+    assert_eq!(losses, [] as [Loss; 0]);
     assert_eq!(
         json,
         "[\n  {\n    \"a\": \"1\",\n    \"b\": \"2\",\n    \"column 3\": \"3\"\n  },\n  {\n    \"a\": \"4\"\n  }\n]\n"

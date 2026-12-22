@@ -285,7 +285,7 @@ fn the_largest_graph_does_not_grow_with_the_file() {
         std::fs::write(&path, text).unwrap();
         let _ = take_largest_graph();
         let compiled = compile_file(&path, target, None).unwrap();
-        assert!(!compiled.output.is_empty());
+        assert_ne!(compiled.output, [] as [u8; 0]);
         take_largest_graph()
     };
     let game = "[Event \"x\"]\n\n1. e4 {[%clk 0:01:00]} e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n";

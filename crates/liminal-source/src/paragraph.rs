@@ -243,7 +243,7 @@ mod tests {
 
     #[test]
     fn empty_input_produces_no_blocks() {
-        assert!(parse("").is_empty());
+        assert_eq!(parse(""), Vec::<Block>::new());
     }
 
     #[test]

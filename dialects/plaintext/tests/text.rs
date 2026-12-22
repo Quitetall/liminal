@@ -135,7 +135,7 @@ fn the_graph_follows_the_prose_schema() {
 #[test]
 fn parsing_reports_nothing_and_outlines_the_lines() {
     let parsed = Text.parse("a \r\nb\n\nc");
-    assert!(parsed.diagnostics().is_empty());
+    assert_eq!(parsed.diagnostics(), [] as [liminal_dialect::Diagnostic; 0]);
     assert_eq!(
         parsed.outline(),
         "document 0..8\n  \
@@ -198,7 +198,7 @@ fn commonmark_as_text_loses_headings_lists_and_links() {
     // text and writing it again changes nothing.
     let (again, losses) = emit(&registry, &Text, &text, &Text);
     assert_eq!(again, text);
-    assert!(losses.is_empty());
+    assert_eq!(losses, [] as [String; 0]);
 }
 
 #[test]

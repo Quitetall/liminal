@@ -59,7 +59,7 @@ fn fmt_rewrites_nothing_without_write() {
 
     let output = lim_in(&dir, &["fmt"]);
     assert_ne!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     for words in ["#!liminal-explicit-v1", "--write"] {
         assert!(stderr(&output).contains(words), "{}", stderr(&output));
     }

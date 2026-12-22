@@ -37,10 +37,10 @@ fn order_proof_empty_inputs_have_empty_views() {
     let plan = empty_plan();
     let proof = OrderProofInput::try_new(&plan, &[], &[]).unwrap();
     let view = proof.view();
-    assert!(view.steps.is_empty());
-    assert!(view.dependencies.is_empty());
-    assert!(view.schedule.is_empty());
-    assert!(view.applied.is_empty());
+    assert_eq!(view.steps, []);
+    assert_eq!(view.dependencies, []);
+    assert_eq!(view.schedule, []);
+    assert_eq!(view.applied, []);
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn order_proof_marks_graph_steps_and_sorts_map_keys_without_reordering_inputs() 
             ),
         ]
     );
-    assert!(view.dependencies.is_empty());
+    assert_eq!(view.dependencies, []);
     assert_eq!(
         view.schedule,
         &[0x7000_8000_0000_0000_0021, 0x7000_8000_0000_0000_0020]

@@ -919,7 +919,7 @@ mod tests {
             .filter(|(_, e)| matches!(e, TraceEvent::HolderAvailable { .. }))
             .map(|(i, _)| i)
             .collect();
-        assert!(!holder_available_indices.is_empty());
+        assert_ne!(holder_available_indices, [] as [usize; 0]);
         for idx in holder_available_indices {
             let counted = per_event[idx];
             let attempted = replay

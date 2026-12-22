@@ -321,7 +321,7 @@ mod tests {
         let base = "one {#a}\n\ntwo {#b}";
         let current = "ONE {#a}\n\ntwo {#b}";
         let merged = "ONE {#a}\n\nTWO {#b}";
-        assert!(overlap_slots(base, current, merged).is_empty());
+        assert_eq!(overlap_slots(base, current, merged), Vec::<String>::new());
     }
 
     #[test]

@@ -98,9 +98,9 @@ fn a_document_names_its_program_and_its_blocks_are_the_parts() {
 fn a_document_without_a_program_asks_for_none() {
     let scratch = Scratch::new("none");
     let plain = scratch.write("plain.md", "# Notes\n\n```c\nint x;\n```\n");
-    assert!(programs(&plain).is_empty());
+    assert_eq!(programs(&plain), [] as [Request; 0]);
     let titled = scratch.write("titled.md", "---\ntitle: T\n---\n\n```c\nint x;\n```\n");
-    assert!(programs(&titled).is_empty());
+    assert_eq!(programs(&titled), [] as [Request; 0]);
     let bad = scratch.write("bad.md", "---\nprogram: ../escape\n---\n");
     let error = requests_for(&bad, None).unwrap_err();
     assert!(

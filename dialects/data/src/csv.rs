@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn records_split_on_every_line_break() {
         let source = "a,b\r\n1,2\n3,4\r5,\"x\r\ny\"\n\n";
-        assert!(parse(source).1.is_empty());
+        assert_eq!(parse(source).1, [] as [Diagnostic; 0]);
         assert_eq!(
             rows(source),
             [
@@ -360,8 +360,8 @@ mod tests {
     #[test]
     fn an_empty_text_is_an_empty_array() {
         let (nodes, diagnostics) = parse("");
-        assert!(diagnostics.is_empty());
+        assert_eq!(diagnostics, [] as [Diagnostic; 0]);
         assert_eq!(nodes.len(), 1);
-        assert!(nodes[0].children.is_empty());
+        assert_eq!(nodes[0].children, [] as [Node; 0]);
     }
 }

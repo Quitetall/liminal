@@ -157,7 +157,7 @@ fn lim_fmt_survives_malformed_input_without_data_loss() {
     fs::write(root.join("broken.md"), source).expect("source");
     format_workspace(&root).expect("malformed source must remain format-safe");
     let formatted = bytes(&root, "broken.md");
-    assert!(!formatted.is_empty());
+    assert_ne!(formatted, [] as [u8; 0]);
     let reparsed =
         MarkdownFormatter::default().parse(std::str::from_utf8(&formatted).expect("UTF-8"));
     assert!(reparsed.is_ok(), "formatted malformed source must reparse");

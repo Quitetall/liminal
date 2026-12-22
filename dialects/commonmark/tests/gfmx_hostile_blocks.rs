@@ -98,7 +98,10 @@ fn divs_nested_past_the_limit_are_text() {
         assert_eq!(messages(&text), [NESTING_MESSAGE], "{opener:?}");
         assert!(out.contains("::: a") || out.contains("::::"), "{opener:?}");
     }
-    assert!(messages(&deep("::: a\n", "x\n", ":::\n", 128)).is_empty());
+    assert_eq!(
+        messages(&deep("::: a\n", "x\n", ":::\n", 128)),
+        [] as [String; 0]
+    );
     assert_eq!(
         messages(&deep("::: a\n", "x\n", ":::\n", 129)),
         [NESTING_MESSAGE]

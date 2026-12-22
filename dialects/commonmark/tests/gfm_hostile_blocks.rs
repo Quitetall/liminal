@@ -107,7 +107,7 @@ fn footnote_definitions_nested_100000_deep_are_bounded() {
         );
     }
     // At the limit and below it, nothing is said.
-    assert!(messages(&deep("[^a]: ", "b", "", 128)).is_empty());
+    assert_eq!(messages(&deep("[^a]: ", "b", "", 128)), [] as [String; 0]);
     assert_eq!(messages(&deep("[^a]: ", "b", "", 129)), [NESTING_MESSAGE]);
 }
 

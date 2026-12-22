@@ -999,7 +999,7 @@ mod tests {
         let (name, value, children) = compact_projection("\u{2029} # title", &mut attributes);
         assert_eq!(name, "heading");
         assert_eq!(value, "title");
-        assert!(children.is_empty());
+        assert_eq!(children, Vec::<(String, String)>::new());
         assert_eq!(attributes.get("level"), Some(&HirValue::Integer(1)));
     }
 

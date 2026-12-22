@@ -46,7 +46,10 @@ fn working_capture_is_volatile_and_bound_to_its_owner() {
     );
     assert_eq!(first.store().head().unwrap(), head);
     assert_eq!(second.store().get_aux(ns::SYS_BLOB, &key).unwrap(), None);
-    assert!(first.store().scan_aux(ns::ILRP_INTENT).unwrap().is_empty());
+    assert_eq!(
+        first.store().scan_aux(ns::ILRP_INTENT).unwrap(),
+        [] as [(String, serde_json::Value); 0]
+    );
     drop(first);
     let reopened = StoreOwner::open(&first_dir).unwrap();
     assert_eq!(reopened.store().get_aux(ns::SYS_BLOB, &key).unwrap(), None);
@@ -136,8 +139,11 @@ fn epoch_capability_commits_only_its_owners_epoch() {
         second.store().get_aux(ns::SYS_EPOCH, "epoch").unwrap(),
         None
     );
-    assert!(first.store().scan_aux(ns::ILRP_INTENT).unwrap().is_empty());
-    assert!(first.store().nodes().unwrap().is_empty());
+    assert_eq!(
+        first.store().scan_aux(ns::ILRP_INTENT).unwrap(),
+        [] as [(String, serde_json::Value); 0]
+    );
+    assert_eq!(first.store().nodes().unwrap(), [] as [Node; 0]);
     drop(first);
     let reopened = StoreOwner::open(&first_dir).unwrap();
     assert_eq!(
@@ -192,14 +198,14 @@ fn reconciliation_writer_refuses_other_namespaces_and_taints_transaction() {
         .is_err()
     );
     assert_eq!(owner.store().head().unwrap(), before);
-    assert!(
-        owner
-            .store()
-            .scan_aux(ns::JUR_RECONCILE)
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        owner.store().scan_aux(ns::JUR_RECONCILE).unwrap(),
+        [] as [(String, serde_json::Value); 0]
     );
-    assert!(owner.store().scan_aux(ns::ILRP_INTENT).unwrap().is_empty());
+    assert_eq!(
+        owner.store().scan_aux(ns::ILRP_INTENT).unwrap(),
+        [] as [(String, serde_json::Value); 0]
+    );
 }
 
 #[test]
@@ -451,7 +457,7 @@ fn preview_ops_has_no_effects_and_head_guard_refuses_drift() {
         .unwrap();
     assert!(preview.node(previewed).is_some());
     assert_eq!(preview.head(), head);
-    assert!(owner.nodes().unwrap().is_empty());
+    assert_eq!(owner.nodes().unwrap(), [] as [Node; 0]);
     assert_eq!(owner.head().unwrap(), head);
 
     let mut guarded = owner

@@ -147,7 +147,7 @@ fn an_unknown_target_is_a_clear_error() {
     assert_eq!(format!("{error:#}"), message);
     let output = lim(&["convert", "examples/commonmark/hello.md", "--to", "nope"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(stderr(&output), message + "\n");
 }
 
@@ -188,7 +188,7 @@ fn a_target_without_an_emitter_is_a_clear_error() {
         target.id(),
     ]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn a_file_no_dialect_claims_is_read_by_the_fallback_dialect() {
     )
     .expect("converts");
     assert_eq!(named.from, "commonmark@0.31.2");
-    assert!(named.diagnostics.is_empty());
+    assert_eq!(named.diagnostics, [] as [String; 0]);
     assert_eq!(named.output, b"Some words.\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -383,7 +383,7 @@ fn pgn_to_commonmark_is_refused_unless_loss_is_accepted() {
     let file = "examples/chess/opera.pgn";
     let refused = lim(&["convert", file, "--to", "commonmark"]);
     assert_eq!(refused.status.code(), Some(3), "{}", stderr(&refused));
-    assert!(refused.stdout.is_empty());
+    assert_eq!(refused.stdout, [] as [u8; 0]);
     let report = stderr(&refused);
     assert!(
         report.contains(&format!(
@@ -398,7 +398,7 @@ fn pgn_to_commonmark_is_refused_unless_loss_is_accepted() {
 
     let accepted = lim(&["convert", file, "--to", "commonmark", "--accept-loss"]);
     assert_eq!(accepted.status.code(), Some(0), "{}", stderr(&accepted));
-    assert!(!accepted.stdout.is_empty());
+    assert_ne!(accepted.stdout, [] as [u8; 0]);
     assert!(stderr(&accepted).contains(&format!("{file}:1:1: chess.tag")));
     assert!(!stderr(&accepted).contains("pass --accept-loss"));
 }
@@ -453,7 +453,7 @@ fn output_goes_to_standard_output_or_to_the_named_file() {
         out_arg,
     ]);
     assert_eq!(to_file.status.code(), Some(0), "{}", stderr(&to_file));
-    assert!(to_file.stdout.is_empty());
+    assert_eq!(to_file.stdout, [] as [u8; 0]);
     assert_eq!(std::fs::read(&out).unwrap(), to_stdout.stdout);
     let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
     assert_eq!(entries.len(), 1, "only the output file is left");
@@ -469,7 +469,7 @@ fn output_goes_to_standard_output_or_to_the_named_file() {
         refused_out.to_str().unwrap(),
     ]);
     assert_eq!(refused.status.code(), Some(3));
-    assert!(refused.stdout.is_empty());
+    assert_eq!(refused.stdout, [] as [u8; 0]);
     assert!(!refused_out.exists());
     std::fs::write(&refused_out, b"kept").unwrap();
     let again = lim(&[

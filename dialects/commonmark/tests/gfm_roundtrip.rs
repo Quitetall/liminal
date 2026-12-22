@@ -667,8 +667,14 @@ fn footnotes_go_before_an_html_block_with_no_end() {
 #[test]
 fn footnotes_before_an_html_block_with_no_end_read_back() {
     let registry = registry();
-    assert!(problems(&registry, "x[^n]\n\n[^n]: note\n\n<style>\n").is_empty());
-    assert!(problems(&registry, "x[^n]\n\n<script>\n[^n]: note\n").is_empty());
+    assert_eq!(
+        problems(&registry, "x[^n]\n\n[^n]: note\n\n<style>\n"),
+        [] as [String; 0]
+    );
+    assert_eq!(
+        problems(&registry, "x[^n]\n\n<script>\n[^n]: note\n"),
+        [] as [String; 0]
+    );
 }
 
 #[test]
@@ -745,7 +751,7 @@ fn raw_html_the_tag_filter_would_change_is_reported() {
         "{found:?}"
     );
     // Read as GFM, the same HTML is filtered already, and nothing is lost.
-    assert!(problems(&registry, source).is_empty());
+    assert_eq!(problems(&registry, source), [] as [String; 0]);
 }
 
 #[test]
@@ -763,7 +769,7 @@ fn an_email_address_in_text_is_reported() {
         notes(&losses)
     );
     // Read as GFM, the address is a link already, written as one.
-    assert!(problems(&registry, source).is_empty());
+    assert_eq!(problems(&registry, source), [] as [String; 0]);
 }
 
 /// Pieces that GFM-like test text is made of: GFM's syntax, CommonMark's,
