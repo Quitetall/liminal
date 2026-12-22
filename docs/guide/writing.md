@@ -1,0 +1,233 @@
+# Writing
+
+You write pages as plain files. This page covers Markdown, which most
+pages use, and what `lim` adds to it on a built site: highlighted code,
+captions, math and chess boards. For the other formats, see
+[Dialects](dialects.md).
+
+## Choose a Markdown flavour
+
+```toml
+# Liminal.toml
+[build]
+markdown = "gfmx"
+```
+
+`lim` reads `.md` and `.markdown` files in one of three flavours:
+
+| Value | Dialect | Choose it when |
+|---|---|---|
+| `"gfm"` (the default) | `gfm@0.29` | Your files are also read on GitHub. Tables, task lists, strikethrough, autolinks, footnotes and front matter |
+| `"gfmx"` | `gfmx@1` | You want attributes, divs, spans, definition lists, math and alerts. A file without the new syntax reads exactly as GFM |
+| `"commonmark"` | `commonmark@0.31.2` | You want strict CommonMark and nothing else |
+
+Set it with `markdown` under `[build]` in [`Liminal.toml`](config.md), or
+with `--markdown` on `lim build`, `lim check` and `lim serve`. The flag
+wins. One flavour applies to every Markdown file of the site. To read a
+single file with `lim compile`, use `--dialect gfmx`.
+
+## The Markdown superset
+
+`gfmx` is GFM with the syntax below, written as pandoc writes it. Each
+example shows the Markdown, then the HTML it becomes.
+
+### Attributes
+
+```markdown
+## Choice {#choice .decision status=accepted}
+```
+
+```html
+<h2 id="choice" class="decision" data-status="accepted">Choice</h2>
+```
+
+Put `{#id .class key=value}` after a heading, a code block's info string,
+inline code, a link, an image or a span. On a line of its own before a
+block, it applies to that block. A block that takes no attributes, such
+as a paragraph, gets a `<div>` around it.
+
+A `key=value` pair becomes `data-key`, except `lang`, `dir`, `title`,
+`width`, `height`, `role`, `aria-*` and `data-*`, which keep their names.
+So no key can become `onclick`, `style`, `href` or `src`.
+
+### Divs
+
+```markdown
+::: {.note}
+A fenced div.
+:::
+```
+
+```html
+<div class="note">
+<p>A fenced div.</p>
+</div>
+```
+
+### Spans
+
+```markdown
+Press [Ctrl]{.kbd}, [this]{.mark}, [this]{.underline} and [this]{#s .c}.
+```
+
+```html
+<p>Press <kbd>Ctrl</kbd>, <mark>this</mark>, <u>this</u> and <span id="s" class="c">this</span>.</p>
+```
+
+A first class of `kbd`, `mark` or `dfn` names the element. Exactly
+`{.underline}` gives `<u>`.
+
+### Definition lists
+
+```markdown
+Term
+: Its definition.
+```
+
+```html
+<dl>
+<dt>Term</dt>
+<dd>
+Its definition.
+</dd>
+</dl>
+```
+
+### Alerts
+
+```markdown
+> [!WARNING]
+> Mind the gap.
+```
+
+```html
+<div class="markdown-alert markdown-alert-warning">
+<p class="markdown-alert-title">Warning</p>
+<p>Mind the gap.</p>
+</div>
+```
+
+The five types are `NOTE`, `TIP`, `IMPORTANT`, `WARNING` and `CAUTION`,
+as on GitHub. In plain `gfm` an alert stays a block quote.
+
+### TeX math
+
+```markdown
+Inline $x^2$, and on a line of its own:
+
+$$\sum_{i=1}^n i$$
+```
+
+See [Math](#math) below for how it renders.
+
+Superscript, subscript, smart punctuation, emoji and pandoc's own heading
+ids are not part of the superset. A stray `{#x}` that attaches to nothing
+stays text.
+
+## Code blocks
+
+````markdown
+```rust title=main.rs
+fn main() {
+    println!("hello");
+}
+```
+````
+
+On a built page this becomes:
+
+```rust title=main.rs
+fn main() {
+    println!("hello");
+}
+```
+
+- The first word of the info string names the language. On a built page,
+  code in a language that syntect's default syntaxes know is highlighted,
+  with one colour scheme for light mode and one for dark.
+- `title=` gives the block a caption: `title=main.rs`, or
+  `title="my file.rs"` for a name with spaces.
+- `lim compile` writes neither the highlighting nor the caption. It writes
+  `<pre><code class="language-rust">`, as GitHub's HTML does.
+- Code longer than 256 KiB, or with a line longer than 4 KiB, is not
+  highlighted.
+
+## Math
+
+On a built page, math is written as MathML, which browsers show without a
+script:
+
+- in any Markdown flavour, a fenced block whose language is `math` is
+  display math;
+- in `gfmx`, `$…$` is inline math and `$$…$$` is display math.
+
+````markdown
+```math
+e^{i\pi} + 1 = 0
+```
+````
+
+```math
+e^{i\pi} + 1 = 0
+```
+
+TeX that does not parse, or that defines a macro, is shown as its source
+in a `<code class="math-error">`, with the reason as its tooltip.
+`lim check` does not report it, so look at the page.
+
+`lim compile` does not make MathML. It writes `gfmx` math as
+`<span class="math inline">\(x^2\)</span>`, which MathJax and KaTeX's
+auto-render read.
+
+## Chess
+
+A fenced block whose language is `pgn` holds a game, and one whose
+language is `fen` or `epd` holds positions, one a line:
+
+````markdown
+```fen
+r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4
+```
+````
+
+```fen
+r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4
+```
+
+Every move of a game is checked against the rules. An illegal move is an
+error, such as ``error[L0110]: `Ke3` is not legal in this position``, and
+the rest of the game is still read. A board is a table with an
+`aria-label` that lists the pieces, for screen readers.
+
+A position reached in two places, in one file or in two, is one node of
+the graph. Each page lists the other pages that reach the same position.
+
+A `tessel` block is read as [Tessel](dialects.md#the-dialects) and checked
+the same way. See [Embedding one dialect in another](dialects.md#embedding-one-dialect-in-another).
+
+## Front matter
+
+```markdown
+---
+title: Setting up
+---
+
+# Setup
+```
+
+YAML front matter goes between two `---` lines at the very top of the
+file. It renders as nothing.
+
+- `title` is the page's title: in the browser tab, the sidebar and the
+  index. Without it, the title is the text of the first heading, else the
+  file's path.
+- `program` names a program for [`lim make`](programs.md).
+- `description` is planned.
+
+Front matter is read in `gfm` and `gfmx`. Strict CommonMark has none: it
+reads the lines as a rule and a heading.
+
+## Next
+
+- [Linking](linking.md): links, heading ids and footnotes.
+- [Sites](sites.md): how pages are built and styled.
