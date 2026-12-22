@@ -31,10 +31,14 @@ Paths in the file are relative to the root. The file itself is not part of
 the site: it is not copied or made a page.
 
 On Unix, a `Liminal.toml` that is read without `--config` must belong to
-you, and its group and everyone else must not be able to write to it;
-otherwise it is not read and the command stops (`L0707`). Check what it
-says, then make it safe with `chmod go-w Liminal.toml`, or name it with
-`--config` to read it anyway. `lim init` writes it that way.
+you, as must the file it links to if it is a link, and its group and
+everyone else must not be able to write to it. Its directory must belong
+to you or root, and its group and everyone else must not be able to write
+to that either. Otherwise, or if `lim` cannot tell which user it runs as,
+the file is not read and the command stops (`L0707`). Check what it says,
+then make it safe with `chmod go-w Liminal.toml .`, or name it with
+`--config PATH` to read it without these checks. `lim init` writes the
+file, and a directory it makes, that way.
 
 ## The command line wins
 
@@ -77,7 +81,7 @@ What is read, and how.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `out` | string | The directory the site is written to, relative to the root. It must be inside the root: an absolute path, a drive, `..` or the root itself is a problem (`L0706`) and the key is left out. It is checked again, with symbolic links resolved, before anything is cleared or written. `lim build` needs this or `--out`. `lim serve` writes to a temporary directory without either, or if this fails the check. Only `--out` may name a directory outside the root. |
+| `out` | string | The directory the site is written to, relative to the root. It must be inside the root and not in a directory whose name starts with `.`: an absolute path, a drive, `..`, the root itself or a path through `.git` is a problem (`L0706`) and the key is left out. It is checked again, with symbolic links resolved, before anything is cleared or written. `lim build` needs this or `--out`. `lim serve` writes to a temporary directory without either, or if this fails the check. Only `--out` may name a directory outside the root. |
 | `markdown` | `"gfm"`, `"commonmark"` or `"gfmx"` | How `.md` and `.markdown` files are read: GitHub Flavored Markdown (the default), strict CommonMark, or the Markdown superset. `--markdown` wins. |
 | `exclude` | list of strings | Files and directories to leave out, as patterns (see *Building a directory* in the README). A pattern here that matches nothing is not a problem, since the file may be copied to trees that do not have what it names; one given with `--exclude` is a warning. |
 | `pages` | list of strings | Patterns of files to make pages of even though no dialect reads them, such as `"*.log"`; they are read as plain text. Without this, such files are copied as they are. |

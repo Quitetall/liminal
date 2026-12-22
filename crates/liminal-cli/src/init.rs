@@ -123,6 +123,18 @@ pub fn init(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>> {
     if !there.is_empty() {
         return Err(Problems(there).into());
     }
+    // A directory made here is writable by its owner alone, as the
+    // directory of a Liminal.toml must be for `lim` to read it when it
+    // looks; one that was there is left as it is.
+    if !dir.exists() {
+        fs::create_dir_all(dir).with_context(|| format!("create {dir}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o755))
+                .with_context(|| format!("create {dir}"))?;
+        }
+    }
     let mut written = Vec::with_capacity(files.len());
     for (name, text) in files {
         let path = under(dir, name);

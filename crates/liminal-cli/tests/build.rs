@@ -1534,3 +1534,22 @@ fn a_large_file_is_copied_not_rendered() {
     );
     assert!(!out.join("big.html").exists());
 }
+
+/// A copied file is never executable, whatever its source's mode.
+#[cfg(unix)]
+#[test]
+fn copied_files_are_not_executable() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = scratch("not-executable");
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    std::fs::write(root.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
+    std::fs::set_permissions(root.join("run.sh"), std::fs::Permissions::from_mode(0o4755)).unwrap();
+    let out = scratch("not-executable-out");
+    build(&root, &out);
+    assert_eq!(read(&out, "run.sh"), "#!/bin/sh\necho hi\n");
+    let mode = std::fs::metadata(out.join("run.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o7111, 0, "{mode:o}");
+}

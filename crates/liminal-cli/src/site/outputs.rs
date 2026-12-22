@@ -28,7 +28,8 @@ pub(super) const MERGED_GRAPH: &str = "the merged graph";
 pub(super) enum Content {
     /// These bytes.
     Bytes(Vec<u8>),
-    /// A copy of this file, which is not read until it is written.
+    /// A copy of this file's bytes, which are not read until it is written,
+    /// in a file with the default permissions.
     Copy(Utf8PathBuf),
 }
 
@@ -111,12 +112,23 @@ impl Outputs {
                     fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
                 }
                 Content::Copy(from) => {
-                    fs::copy(from, &target).with_context(|| format!("copy {from} to {target}"))?;
+                    copy_plain(from, &target)
+                        .with_context(|| format!("copy {from} to {target}"))?;
                 }
             }
         }
         Ok(())
     }
+}
+
+/// Copy the bytes of `from` to a new file `to`, made with the default
+/// permissions, not those of `from`: a copied asset is never executable,
+/// whatever its source was. (`fs::copy` keeps the source's mode.)
+fn copy_plain(from: &Utf8Path, to: &Utf8Path) -> std::io::Result<()> {
+    let mut source = fs::File::open(from)?;
+    let mut target = fs::File::create(to)?;
+    std::io::copy(&mut source, &mut target)?;
+    Ok(())
 }
 
 /// Empty `out`, or create it, after checking that it is safe to clear: it

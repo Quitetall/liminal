@@ -206,7 +206,9 @@ more; a flag given on the command line wins over them. `--config FILE`
 names the file and `--no-config` reads none. On Unix a `Liminal.toml` that
 others may write to is not read. [docs/guide/config.md](docs/guide/config.md)
 lists the settings and these rules. `lim build` needs `--out SITE` or `out`
-under `[build]`, which must be inside the root.
+under `[build]`, which must be inside the root and not in a dot directory
+such as `.git`. Copied files are written with default permissions, never
+executable.
 
 `lim check` reads, resolves and renders the site as `lim build` does, so it
 finds the same problems, but writes nothing. It exits 4 if it found an
