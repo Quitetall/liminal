@@ -173,7 +173,7 @@ impl Watcher {
     }
 
     /// Waits until a file is added, removed or changed, then until the tree
-    /// holds still for one poll (or [`SETTLE_POLLS`] polls have passed), so
+    /// holds still for one poll (or ten polls have passed), so
     /// that an editor's save of several files builds once. Returns `true`
     /// for a change, or `false` when `timeout` passed without one.
     pub fn wait(&mut self, timeout: Option<Duration>) -> bool {
