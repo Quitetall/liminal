@@ -708,3 +708,37 @@ fn a_missing_directory_is_not_waited_for() {
     assert!(!dir.join("out").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A document cannot write control characters to the terminal through a
+/// problem: not through a link's destination or fragment, nor through its
+/// file's name.
+#[cfg(unix)]
+#[test]
+fn documents_cannot_write_to_the_terminal() {
+    let dir = small_site("cli-control");
+    std::fs::write(
+        dir.join("c.md"),
+        "# C\n\n[x](%1b[2J.md) [y](<%1b]0;hi%07.md>) [z](index.md#%1b[31m%e2%80%ae)\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("e\u{1b}[2J\u{7}.md"), "# E\n\n[gone](gone.md)\n").unwrap();
+    for args in [
+        &["check"][..],
+        &["build"],
+        &["check", "--color", "always"],
+        &["compile", "gone\u{1b}[2J.md"],
+    ] {
+        let output = lim_in(&dir, args);
+        let said = stderr(&output);
+        let raw = if args.contains(&"always") {
+            // Only the colours' own escapes.
+            said.matches('\u{1b}').count() - 2 * said.matches("\u{1b}[0m").count()
+        } else {
+            said.matches('\u{1b}').count()
+        };
+        assert_eq!(raw, 0, "{args:?}: {said:?}");
+        assert!(!said.contains(['\u{7}', '\u{202e}']), "{args:?}: {said:?}");
+        assert!(said.contains("\\u{1b}"), "{args:?}: {said:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
