@@ -1156,10 +1156,10 @@ fn from_root(path: &str) -> Option<String> {
         }
     }
     let mut site = parts.join("/");
-    if path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..") || path == "." {
-        if !site.is_empty() && !site.ends_with('/') {
-            site.push('/');
-        }
+    let directory =
+        path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..") || path == ".";
+    if directory && !site.is_empty() && !site.ends_with('/') {
+        site.push('/');
     }
     Some(site)
 }
