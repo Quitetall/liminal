@@ -7,38 +7,38 @@
     "full_package_b_closure": false
   },
   "rust": {
-    "channel": "1.97.1",
-    "rustc_commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
-    "llvm_version": "22.1.6",
+    "channel": "1.100.1",
+    "rustc_commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+    "llvm_version": "23.1.5",
     "components": ["rustc-dev", "llvm-tools"]
   },
   "verus": {
-    "version": "0.2026.08.30.b432e82",
-    "source_commit": "b432e82fed7e05090fd53b5e5fc39020f725aabe",
+    "version": "0.2026.12.20.7c69201",
+    "source_commit": "7c69201dc9760da87be2306d74fc2f281a4fbf50",
     "platform": "linux_x86_64",
-    "archive": "verus-0.2026.08.30.b432e82-x86-linux.zip",
-    "release_url": "https://github.com/verus-lang/verus/releases/tag/release%2F0.2026.08.30.b432e82",
-    "archive_url": "https://github.com/verus-lang/verus/releases/download/release/0.2026.08.30.b432e82/verus-0.2026.08.30.b432e82-x86-linux.zip",
-    "source_url": "https://github.com/verus-lang/verus/commit/b432e82fed7e05090fd53b5e5fc39020f725aabe",
-    "archive_sha256": "067f5f72a457fe66b77c0c10b180f2a919a9c7481a8baa024ffc716aa931a41b",
-    "verus_sha256": "0b7a8b2c97a4c281820a1a856c1dd53ed417f2071871ae79205d1db73a3e677b",
-    "cargo_verus_sha256": "3ae8d9777c9168773b0feae36f2041206ad1a52af7edf448e93327ae37c3998c",
-    "rust_verify_sha256": "2da3596d6498daf7be457fb686ed48f91750118c7d95753c210b9e9172b90ca9",
+    "archive": "verus-0.2026.12.20.7c69201-x86-linux.zip",
+    "release_url": "https://github.com/verus-lang/verus/releases/tag/release%2F0.2026.12.20.7c69201",
+    "archive_url": "https://github.com/verus-lang/verus/releases/download/release/0.2026.12.20.7c69201/verus-0.2026.12.20.7c69201-x86-linux.zip",
+    "source_url": "https://github.com/verus-lang/verus/commit/7c69201dc9760da87be2306d74fc2f281a4fbf50",
+    "archive_sha256": "eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365",
+    "verus_sha256": "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8",
+    "cargo_verus_sha256": "0c1b4a23ad31bd3b19dafb9b65bc0a140d9e0b09dc2377c1fdcbcfcb6c39d3a4",
+    "rust_verify_sha256": "e2c9adb90db2b5c5421601a7ce015fa1a7dffbbbc40c7aed49871772de52e18e",
     "z3": {
       "version": "4.16.0",
       "sha256": "e583c4186a45e72411fa2cb2048401eed03f0f8e5f24694676a8f6271a50b765"
     }
   },
   "cargo_dependencies": {
-    "vstd": "=0.0.0-2026-08-30-0159",
-    "vstd_url": "https://crates.io/crates/vstd/0.0.0-2026-08-30-0159",
-    "cargo_lock_sha256": "7f09b9fb17f79814b20b05cd9d0d123df86553eca09158694a87c3c24471fc0d",
+    "vstd": "=0.0.0-2026-12-20-0236",
+    "vstd_url": "https://crates.io/crates/vstd/0.0.0-2026-12-20-0236",
+    "cargo_lock_sha256": "c8d32e1a68537cf20b2c0aa80dc624a2b2addf54c8baa8c26f4ac003238db92b",
     "source": "crates.io"
   },
   "bootstrap_sources": {
-    "admission/Cargo.toml": "42619ab7f217209f47b1ed1bf3c0e56852f10d1d2870ed13faf314df2f70d290",
-    "admission/Cargo.lock": "7f09b9fb17f79814b20b05cd9d0d123df86553eca09158694a87c3c24471fc0d",
-    "admission/rust-toolchain.toml": "121a4844fb86fb4c2ba4ac9fc33c3dd178db024753c9de1fdda6518d2de02903",
+    "admission/Cargo.toml": "09f42ce26b8253411849145863956138e7f81f0606e85ef701f5b6999f3bc1c0",
+    "admission/Cargo.lock": "c8d32e1a68537cf20b2c0aa80dc624a2b2addf54c8baa8c26f4ac003238db92b",
+    "admission/rust-toolchain.toml": "6f139e749180dd5b507c2632e5cb4043088d6578e978ef391f3c796e51c30ea5",
     "admission/src/main.rs": "70a1917f1f5012120a7e17ca6baf6f3e3d73426ded229ba18ca5e9eb398edaca",
     "false/admit_revision_false.rs": "ce8734b9e41aaa23eb78fe91299a594263f9a7ff299ff15536b0c1e7dc148fdf",
     "model/positive/ToolControl.cfg": "477c1f24656eb0f400776d140418ebf0d58f2a842f41018d5bfe437c5d56428b",

@@ -15,12 +15,12 @@ from toolchain import ToolchainFailure, construct_rust_toolchain
 TARGET = "x86_64-unknown-linux-gnu"
 ABC_SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 COMPONENTS = {
-    "rustc": (f"rustc-1.97.1-{TARGET}", "rustc"),
-    "cargo": (f"cargo-1.97.1-{TARGET}", "cargo"),
-    "rust-std": (f"rust-std-1.97.1-{TARGET}", f"rust-std-{TARGET}"),
-    "rustc-dev": (f"rustc-dev-1.97.1-{TARGET}", "rustc-dev"),
-    "llvm-tools-preview": (f"llvm-tools-1.97.1-{TARGET}", "llvm-tools-preview"),
-    "rust-src": ("rust-src-1.97.1", "rust-src"),
+    "rustc": (f"rustc-1.100.1-{TARGET}", "rustc"),
+    "cargo": (f"cargo-1.100.1-{TARGET}", "cargo"),
+    "rust-std": (f"rust-std-1.100.1-{TARGET}", f"rust-std-{TARGET}"),
+    "rustc-dev": (f"rustc-dev-1.100.1-{TARGET}", "rustc-dev"),
+    "llvm-tools-preview": (f"llvm-tools-1.100.1-{TARGET}", "llvm-tools-preview"),
+    "rust-src": ("rust-src-1.100.1", "rust-src"),
 }
 
 
@@ -70,7 +70,7 @@ class ToolchainConstructorTests(unittest.TestCase):
         self.archives[package] = path
         self.hashes[package] = hashlib.sha256(path.read_bytes()).hexdigest()
 
-    def write_channel(self, *, version="1.97.1 (fixture)"):
+    def write_channel(self, *, version="1.100.1 (fixture)"):
         lines = ['manifest-version = "2"', '[pkg.rust]', f'version = "{version}"']
         for package in COMPONENTS:
             target = "*" if package == "rust-src" else TARGET
@@ -118,7 +118,7 @@ class ToolchainConstructorTests(unittest.TestCase):
         self.refused_without_output()
 
     def test_version_drift_refused(self):
-        self.write_channel(version="1.97.2 (fixture)")
+        self.write_channel(version="1.100.2 (fixture)")
         self.refused_without_output()
 
     def test_existing_destination_untouched(self):

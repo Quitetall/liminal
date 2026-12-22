@@ -11,7 +11,7 @@ members = ["crates/*", "dialects/*", "conformance", "benches", "conformance/spik
 [workspace.package]
 version = "0.1.0"                                       # owner chose 0.1.0 for the first release on 2026-12-22 (ADR-0002: publishing is a deliberate bump)
 edition = "2024"
-rust-version = "1.97"                                   # tracks rust-toolchain.toml; NOT an MSRV promise pre-publish (ADR-0002)
+rust-version = "1.100"                                  # tracks rust-toolchain.toml; NOT an MSRV promise pre-publish (ADR-0002)
 license = "Apache-2.0"                                  # ADR-0001
 repository = "https://github.com/briankhanglam/liminal"
 authors = ["Brian Lam <briankhanglam@gmail.com>"]
@@ -103,6 +103,7 @@ missing_panics_doc = "allow"
 todo = "allow"                               # the scaffold intentionally contains todo!(); CI runs -Dwarnings
 dbg_macro = "warn"
 undocumented_unsafe_blocks = "warn"
+map_unwrap_or = "allow"                      # from Rust 1.100 it also asks for `map_or_default`; liminal-format is frozen and cannot take the rewrite (2026-12-22)
 
 [profile.dev.package."*"]
 opt-level = 2 # blake3 at usable speed inside dev crash-loop tests

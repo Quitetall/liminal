@@ -962,8 +962,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
                 .output
                 .get("languages")
                 .and_then(serde_json::Value::as_array)
-                .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
-                .unwrap_or_default();
+                .map_or_default(|list| list.iter().filter_map(serde_json::Value::as_str).collect());
             let bytes = receipt
                 .output
                 .get("bytes")

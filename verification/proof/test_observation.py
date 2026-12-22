@@ -14,10 +14,10 @@ FULL_REPORT = (
     b'"verification-results":{"encountered-error":false,'
     b'"encountered-vir-error":false,"success":true,"verified":4,'
     b'"errors":0,"is-verifying-entire-crate":true},'
-    b'"verus":{"profile":"release","version":"0.2026.08.30.b432e82",'
+    b'"verus":{"profile":"release","version":"0.2026.12.20.7c69201",'
     b'"platform":{"os":"linux","arch":"x86_64"},'
-    b'"toolchain":"1.97.1-x86_64-unknown-linux-gnu",'
-    b'"commit":"b432e82fed7e05090fd53b5e5fc39020f725aabe"}}'
+    b'"toolchain":"1.100.1-x86_64-unknown-linux-gnu",'
+    b'"commit":"7c69201dc9760da87be2306d74fc2f281a4fbf50"}}'
 )
 
 
@@ -30,10 +30,10 @@ class VerusObservationTests(unittest.TestCase):
             b'"verification-results":{"encountered-error":false,'
             b'"encountered-vir-error":false,"success":true,"verified":4,'
             b'"errors":0,"is-verifying-entire-crate":true},'
-            b'"verus":{"profile":"release","version":"0.2026.08.30.b432e82",'
+            b'"verus":{"profile":"release","version":"0.2026.12.20.7c69201",'
             b'"platform":{"os":"linux","arch":"x86_64"},'
-            b'"toolchain":"1.97.1-x86_64-unknown-linux-gnu",'
-            b'"commit":"b432e82fed7e05090fd53b5e5fc39020f725aabe"}}\n'
+            b'"toolchain":"1.100.1-x86_64-unknown-linux-gnu",'
+            b'"commit":"7c69201dc9760da87be2306d74fc2f281a4fbf50"}}\n'
         )
 
         result = observation.parse_verus_output(raw)
@@ -65,18 +65,18 @@ class VerusObservationTests(unittest.TestCase):
             b'"verification-results":{"encountered-error":false,'
             b'"encountered-vir-error":false,"success":true,"verified":4,'
             b'"errors":0,"is-verifying-entire-crate":true},'
-            b'"verus":{"profile":"release","version":"0.2026.08.30.b432e82",'
+            b'"verus":{"profile":"release","version":"0.2026.12.20.7c69201",'
             b'"platform":{"os":"linux","arch":"x86_64"},'
-            b'"toolchain":"1.97.1-x86_64-unknown-linux-gnu",'
-            b'"commit":"b432e82fed7e05090fd53b5e5fc39020f725aabe"}}\n'
+            b'"toolchain":"1.100.1-x86_64-unknown-linux-gnu",'
+            b'"commit":"7c69201dc9760da87be2306d74fc2f281a4fbf50"}}\n'
             b'{"func-details":{},"verification-results":{'
             b'"encountered-error":false,"encountered-vir-error":false,'
             b'"success":true,"verified":0,"errors":0,'
             b'"is-verifying-entire-crate":true},'
-            b'"verus":{"profile":"release","version":"0.2026.08.30.b432e82",'
+            b'"verus":{"profile":"release","version":"0.2026.12.20.7c69201",'
             b'"platform":{"os":"linux","arch":"x86_64"},'
-            b'"toolchain":"1.97.1-x86_64-unknown-linux-gnu",'
-            b'"commit":"b432e82fed7e05090fd53b5e5fc39020f725aabe"}}\n'
+            b'"toolchain":"1.100.1-x86_64-unknown-linux-gnu",'
+            b'"commit":"7c69201dc9760da87be2306d74fc2f281a4fbf50"}}\n'
         )
 
         result = observation.parse_verus_output(raw)
@@ -293,16 +293,16 @@ class VerusObservationTests(unittest.TestCase):
 
     def test_verus_metadata_has_closed_typed_shape_without_pin_admission(self):
         original = (
-            b'{"profile":"release","version":"0.2026.08.30.b432e82",'
+            b'{"profile":"release","version":"0.2026.12.20.7c69201",'
             b'"platform":{"os":"linux","arch":"x86_64"},'
-            b'"toolchain":"1.97.1-x86_64-unknown-linux-gnu",'
-            b'"commit":"b432e82fed7e05090fd53b5e5fc39020f725aabe"}'
+            b'"toolchain":"1.100.1-x86_64-unknown-linux-gnu",'
+            b'"commit":"7c69201dc9760da87be2306d74fc2f281a4fbf50"}'
         )
         changed = (
             b'{"profile":"development-profile","version":"self-reported-version",'
             b'"platform":{"os":"linux","arch":"x86_64"},'
-            b'"toolchain":"1.97.1-x86_64-unknown-linux-gnu",'
-            b'"commit":"b432e82fed7e05090fd53b5e5fc39020f725aabe"}'
+            b'"toolchain":"1.100.1-x86_64-unknown-linux-gnu",'
+            b'"commit":"7c69201dc9760da87be2306d74fc2f281a4fbf50"}'
         )
         positive = observation.parse_verus_output(
             FULL_REPORT.replace(original, changed, 1)
@@ -314,14 +314,14 @@ class VerusObservationTests(unittest.TestCase):
                 "profile": "development-profile",
                 "version": "self-reported-version",
                 "platform": {"os": "linux", "arch": "x86_64"},
-                "toolchain": "1.97.1-x86_64-unknown-linux-gnu",
-                "commit": "b432e82fed7e05090fd53b5e5fc39020f725aabe",
+                "toolchain": "1.100.1-x86_64-unknown-linux-gnu",
+                "commit": "7c69201dc9760da87be2306d74fc2f281a4fbf50",
             },
         )
 
         cases = {
             "missing-metadata-key": original.replace(
-                b',"commit":"b432e82fed7e05090fd53b5e5fc39020f725aabe"', b"", 1
+                b',"commit":"7c69201dc9760da87be2306d74fc2f281a4fbf50"', b"", 1
             ),
             "extra-metadata-key": original[:-1] + b',"unexpected":"value"}',
             "wrong-scalar-type": original.replace(b'"profile":"release"', b'"profile":7', 1),

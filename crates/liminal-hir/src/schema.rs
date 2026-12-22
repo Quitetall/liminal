@@ -592,26 +592,21 @@ fn parse_explicit_kind(
             let parts = relation.split_whitespace().collect::<Vec<_>>();
             let source = parts
                 .first()
-                .map(|p| p.trim_start_matches('@').to_owned())
-                .unwrap_or_default();
+                .map_or_default(|p| p.trim_start_matches('@').to_owned());
             // `-[kind]->`. The old `trim_matches(['-', '[', ']'])` left the
             // trailing `]->` in place, because `>` is not in that set — so the
             // kind of `-[links]->` parsed as `links]->` and emit wrote
             // `-[links]->]->`. Nothing caught it because nothing validated the
             // kind; the `is_ident` check below surfaced it immediately (M17.5
             // F-22).
-            let kind = parts
-                .get(1)
-                .map(|p| {
-                    p.trim_start_matches("-[")
-                        .trim_end_matches("]->")
-                        .to_owned()
-                })
-                .unwrap_or_default();
+            let kind = parts.get(1).map_or_default(|p| {
+                p.trim_start_matches("-[")
+                    .trim_end_matches("]->")
+                    .to_owned()
+            });
             let target = parts
                 .last()
-                .map(|p| p.trim_start_matches('@').to_owned())
-                .unwrap_or_default();
+                .map_or_default(|p| p.trim_start_matches('@').to_owned());
             if parts.len() >= 3 && is_ident(&source) && is_ident(&kind) && is_ident(&target) {
                 (
                     HirItemKind::RelationConstruction {

@@ -31,8 +31,7 @@ use crate::{Alignment, Kind, Node};
 /// What the author wrote about `node`, as its element's attributes.
 fn attributes(node: &Node) -> HtmlAttributes<'_> {
     node.author_attributes()
-        .map(HtmlAttributes::from_author)
-        .unwrap_or_default()
+        .map_or_default(HtmlAttributes::from_author)
 }
 
 /// The opening tag of `element` with `attributes`.

@@ -229,7 +229,7 @@ impl Engine {
             if let Some([depth, ..]) = after("depth") {
                 reached = depth.parse().unwrap_or(reached);
             }
-            line_of_play = after("pv").map(<[&str]>::to_vec).unwrap_or_default();
+            line_of_play = after("pv").map_or_default(<[&str]>::to_vec);
         }
         let best = lines
             .last()

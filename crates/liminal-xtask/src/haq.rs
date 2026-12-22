@@ -686,8 +686,7 @@ fn markdown_tables<'a>(text: &'a str, header: &str) -> Vec<(usize, Vec<Vec<&'a s
         let mut lines = text[offset..].lines();
         let width = lines
             .next()
-            .map(|line| line.trim().trim_matches('|').split('|').count())
-            .unwrap_or_default();
+            .map_or_default(|line| line.trim().trim_matches('|').split('|').count());
         let mut rows = Vec::new();
         for line in lines {
             if !line.starts_with('|') {
@@ -3737,8 +3736,7 @@ fn verify_resolution_command_ran(
     let claimed = evidence_text
         .lines()
         .find_map(|line| line.trim_start().strip_prefix("verification_command:"))
-        .map(str::trim)
-        .unwrap_or_default();
+        .map_or_default(str::trim);
     let argv = RESOLUTION_COMMANDS
         .iter()
         .find(|(name, _)| *name == claimed)
@@ -4339,8 +4337,7 @@ fn verify_review_resolution(
     let target_file = attempt
         .target
         .rsplit_once(':')
-        .map(|(file, _)| file)
-        .unwrap_or_default();
+        .map_or_default(|(file, _)| file);
     anyhow::ensure!(
         coordinate_file == target_file,
         "{who}: resolution coordinate file {coordinate_file:?} does not match attacked target file {target_file:?}"
@@ -10621,11 +10618,7 @@ fn verify_mutant_source_coordinates(root: &Utf8Path, packet: &Packet) -> Result<
             file,
             line
         );
-        let anchor = source
-            .lines()
-            .nth(line - 1)
-            .map(str::trim_start)
-            .unwrap_or_default();
+        let anchor = source.lines().nth(line - 1).map_or_default(str::trim_start);
         anyhow::ensure!(
             anchor.starts_with(expected_anchor),
             "{} mutant source coordinate {}:{} does not name family anchor {:?}",
@@ -15209,8 +15202,7 @@ fn independent_oracle_interchange(
     let keys = |value: &serde_json::Value| -> Vec<String> {
         let mut keys: Vec<String> = value
             .as_object()
-            .map(|map| map.keys().cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|map| map.keys().cloned().collect());
         keys.sort_unstable();
         keys
     };

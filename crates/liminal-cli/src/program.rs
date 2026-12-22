@@ -795,8 +795,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
                 l.split_once("native-static-libs: ")
                     .map(|(_, libs)| libs.to_owned())
             })
-            .map(|libs| libs.split_ascii_whitespace().map(str::to_owned).collect())
-            .unwrap_or_default();
+            .map_or_default(|libs| libs.split_ascii_whitespace().map(str::to_owned).collect());
         libraries.push("librust_part.a".to_owned());
     }
     scratch.write("document.c", &document_c(text.as_bytes()))?;

@@ -585,8 +585,7 @@ impl GraphStore {
             .state
             .aux
             .get(ns)
-            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-            .unwrap_or_default())
+            .map_or_default(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()))
     }
 
     /// Write a snapshot with atomic replacement and rotate to a fresh segment

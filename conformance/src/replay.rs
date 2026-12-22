@@ -260,8 +260,7 @@ impl World for FrozenWorld {
         self.blobs
             .get(&key)
             .and_then(|v| v.as_str())
-            .map(str::to_owned)
-            .unwrap_or_default()
+            .map_or_default(str::to_owned)
     }
 
     fn file_paths(&self) -> Vec<PathId> {

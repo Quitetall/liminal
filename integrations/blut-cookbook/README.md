@@ -36,8 +36,9 @@ is the ordinary BLUT command line with this cookbook registered.
 
 ## Building
 
-This crate is not part of Liminal's Cargo workspace. It pins Rust 1.99.1
-(BLUT 0.2.0-alpha.2 needs it) in its own `rust-toolchain.toml`.
+This crate is not part of Liminal's Cargo workspace. Its own
+`rust-toolchain.toml` follows stable Rust, as the workspace does; BLUT
+0.2.0-alpha.2 needs 1.99 or later.
 
 ```sh
 cd integrations/blut-cookbook

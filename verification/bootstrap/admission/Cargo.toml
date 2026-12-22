@@ -10,4 +10,4 @@ publish = false
 verify = true
 
 [dependencies]
-vstd = "=0.0.0-2026-08-30-0159"
+vstd = "=0.0.0-2026-12-20-0236"

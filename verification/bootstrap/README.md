@@ -21,7 +21,7 @@ rehashes all inputs. Its only outcome is `bootstrap-only`.
 
 ## Cargo and Verus
 
-The accepted bootstrap shape requires both Verus commands to exit `0` and report `2045
+The accepted bootstrap shape requires both Verus commands to exit `0` and report `2408
 verified, 0 errors` for `vstd` plus `1 verified, 0 errors` for the application.
 Ordinary Cargo build and both binaries must exit `0`, followed by a cold repeat
 in new target directories.
@@ -40,6 +40,16 @@ states. Explicit stuttering is modeled, so no liveness claim is made.
 The former manual command sequence is diagnostic-only: individual invocations
 cannot establish an accepted bootstrap result because they do not enforce all
 pins, repetitions, semantic controls, and end-of-run rehashes together.
+
+## Toolchain update (2026-12-22)
+
+The owner asked to move everything to the latest Rust toolchain. The pins moved
+from Rust 1.97.1, Verus `0.2026.08.30.b432e82` and `vstd`
+`=0.0.0-2026-08-30-0159` to Rust 1.100.1, Verus `0.2026.12.20.7c69201` and
+`vstd` `=0.0.0-2026-12-20-0236`. The newer `vstd` reports 2408 verified items
+where the old one reported 2045, so the runner now requires 2408. Z3 is
+unchanged (4.16.0, same SHA-256). The earlier sections describe the bootstrap
+shape; `verification/tool-pins.json` holds the current values.
 
 ## Bootstrap incident
 
