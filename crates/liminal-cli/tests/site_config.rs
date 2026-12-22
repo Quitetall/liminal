@@ -590,7 +590,9 @@ fn out_from_the_settings_stays_inside_the_root() {
         assert_eq!(tree(&dir), ["Liminal.toml", "a.md"], "{out}");
         let check = lim_in(&dir, &["check"]);
         assert_eq!(check.status.code(), Some(4), "{out}: {}", stderr(&check));
-        // `--out` may name a directory anywhere.
+        // `--out` may name a directory anywhere; a fresh one, whatever an
+        // earlier run left there.
+        let _ = std::fs::remove_dir_all(dir.join("../given"));
         let given = lim_in(&dir, &["build", "--out", "../given"]);
         assert_eq!(given.status.code(), Some(0), "{}", stderr(&given));
         assert!(dir.join("../given/a.html").is_file());

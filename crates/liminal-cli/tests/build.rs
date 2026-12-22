@@ -1081,7 +1081,7 @@ fn links_are_added_without_moving_the_other_relations() {
     )
     .unwrap();
     let before = liminal_cir::workspace::relations_moved();
-    let built = build(&root, &root.with_extension("out"));
+    let built = build(&root, &scratch("many-links-out"));
     let moved = liminal_cir::workspace::relations_moved() - before;
     let graph = built.graph().unwrap();
     let view = GraphView::new(&graph).unwrap();
@@ -1766,8 +1766,10 @@ fn a_draft_is_in_no_file_of_the_site() {
         "feed.xml",
         "a.html",
     ] {
+        // Compared with `/` separators, as Windows spells them either way.
+        let want = out.join(name).as_str().replace('\\', "/");
         assert!(
-            found.contains(&out.join(name).into_string()),
+            found.iter().any(|file| file.replace('\\', "/") == want),
             "{name}: {found:?}"
         );
     }
