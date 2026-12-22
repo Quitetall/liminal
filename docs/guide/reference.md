@@ -15,6 +15,7 @@ lim <COMMAND> [OPTIONS]
 | [`lim compile`](#lim-compile) | Compile one file to HTML, or show its tree, IR or graph |
 | [`lim convert`](#lim-convert) | Rewrite one file in another dialect |
 | [`lim make`](#lim-make) | Build the program a document asks for |
+| [`lim run`](#lim-run) | Run a page's code blocks marked `run`, and keep their output |
 | [`lim dialects`](#lim-dialects) | List the dialects |
 | [`lim effects`](#lim-effects) | Write or run the work a document calls for |
 | [`lim lsp`](#lim-lsp) | Run the language server, for editors |
@@ -22,8 +23,7 @@ lim <COMMAND> [OPTIONS]
 
 `lim --help` lists the commands and the exit statuses, and `lim help
 COMMAND` or `lim COMMAND --help` explains one, with examples. `-h` gives a
-shorter summary. `lim --version` prints the version. `lim run` is
-planned.
+shorter summary. `lim --version` prints the version.
 
 A command that writes a file or a directory takes `-o PATH` (`--out
 PATH`).
@@ -254,6 +254,25 @@ lim make FILE [-o DIR] [--dialect DIALECT]
 Builds the program the document names into `DIR`, the current directory
 by default. See [Programs](programs.md#programs-in-documents).
 
+### `lim run`
+
+```text
+lim run FILE [--block NAME]... [--root DIR] [--env NAME]...
+```
+
+Runs the code blocks of `FILE` marked `run`, prints what each printed,
+and keeps it in `.liminal/receipts/` at the root, where pages show it.
+
+| Option | What it does |
+|---|---|
+| `--block NAME` | Run only the block with this id, or at this place among the blocks marked `run`. May be repeated |
+| `--root DIR` | Keep the output under `DIR`, not the nearest directory with a `Liminal.toml` |
+| `--env NAME` | Pass this environment variable on to the blocks too. May be repeated |
+
+Exits 1 if a block exited with a status other than 0, was stopped, or
+could not start, and 2 for a name `--block` does not find or that two
+blocks share. See [Running code](run.md).
+
 ### `lim dialects`
 
 Lists each dialect's id, the extensions it claims and what it is. A name
@@ -332,8 +351,8 @@ object instead, for editors and CI:
 | Status | Meaning |
 |---|---|
 | 0 | Done. Problems on standard error do not change this, except in `lim check` and under `--strict` |
-| 1 | Failed: a file could not be read or written, no dialect has that name, `lim init` would overwrite a file, `--readable` was asked of a dialect that has no readable form, or `lim fmt --check` found a file to format. The message says why. And `lim query` found nothing |
-| 2 | The command line is wrong: an unknown option, a missing argument, a value that is not allowed (such as a dialect after `lim compile --to`), `-` without `--dialect`, or a query of `lim query` that does not parse |
+| 1 | Failed: a file could not be read or written, no dialect has that name, `lim init` would overwrite a file, `--readable` was asked of a dialect that has no readable form, or `lim fmt --check` found a file to format. The message says why. And `lim query` found nothing, or a block `lim run` ran failed |
+| 2 | The command line is wrong: an unknown option, a missing argument, a value that is not allowed (such as a dialect after `lim compile --to`), `-` without `--dialect`, a query of `lim query` that does not parse, or a block name `lim run --block` does not find |
 | 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, `lim compile --to canonical`, or `lim fmt` for a file it left as it is. Nothing is written, except by a streamed PGN or FEN command whose output had passed 16 MiB, which then says the output is incomplete, and by `lim fmt`, which formats the other files |
 | 4 | Done, with problems: an error found by `lim check`, or an error or warning under `--strict`, including those of `--exclude` and `--style`. The output is still written |
 | 101 | `lim` itself failed. This is a bug: it prints a short message that points to the [issue tracker](https://github.com/Quitetall/liminal/issues). `-v`, or `RUST_BACKTRACE=1`, shows the full message |

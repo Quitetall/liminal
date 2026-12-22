@@ -16,6 +16,7 @@ order = [
   "writing.md",
   "linking.md",
   "query.md",
+  "run.md",
   "sites.md",
   "editors.md",
   "dialects.md",

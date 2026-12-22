@@ -115,7 +115,8 @@ work as a BLUT plan. `integrations/blut-cookbook` in the repository holds
 the `blut-liminal` runner. A second run comes from BLUT's cache and gives
 the same receipts.
 
-## Planned
+## Running code blocks
 
-`lim run`, to run code blocks and keep their output on the page, is
-planned.
+`lim run` runs code blocks marked `run` and keeps their output as
+receipts of kind `code.run`, which pages show under each block. See
+[Running code](run.md).
