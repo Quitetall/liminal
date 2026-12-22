@@ -61,17 +61,58 @@ pub(crate) fn node_range(node: NodeRef<'_>) -> Range<usize> {
 /// The part a node's kind plays; kinds no schema declares are content.
 fn role(registry: &Registry, node: NodeRef<'_>) -> Role {
     registry
-        .schema_for_kind(node.kind())
-        .and_then(|schema| schema.kind(node.kind()))
+        .kind_decl(node.kind())
         .map_or(Role::Content, |decl| decl.role)
 }
 
 /// The attribute holding the URI a node points at, if its kind has one.
 fn href_attribute(registry: &Registry, node: NodeRef<'_>) -> Option<&'static str> {
-    registry
-        .schema_for_kind(node.kind())?
-        .kind(node.kind())?
-        .href
+    registry.kind_decl(node.kind())?.href
+}
+
+/// What the walk needs to know of a node's kind.
+#[derive(Debug, Clone, Copy)]
+struct KindFacts {
+    /// Whether its role is content.
+    content: bool,
+    /// The attribute holding the URI it points at, if it has one.
+    href: Option<&'static str>,
+    /// Whether the HTML carries an id its author gives it: one of
+    /// [`AUTHOR_KINDS`] other than a heading, whose ids are found apart.
+    author: bool,
+}
+
+/// The [`KindFacts`] of each kind of a view, found once per kind by
+/// [`NodeRef::kind_index`]: a large page has many nodes and few kinds.
+struct Kinds<'r> {
+    registry: &'r Registry,
+    known: Vec<Option<KindFacts>>,
+}
+
+impl<'r> Kinds<'r> {
+    fn new(registry: &'r Registry) -> Self {
+        Self {
+            registry,
+            known: Vec::new(),
+        }
+    }
+
+    fn of(&mut self, node: NodeRef<'_>) -> KindFacts {
+        let at = node.kind_index();
+        if let Some(Some(facts)) = self.known.get(at) {
+            return *facts;
+        }
+        let facts = KindFacts {
+            content: role(self.registry, node) == Role::Content,
+            href: href_attribute(self.registry, node),
+            author: !node.is(HEADING) && AUTHOR_KINDS.contains(&node.kind()),
+        };
+        if self.known.len() <= at {
+            self.known.resize(at + 1, None);
+        }
+        self.known[at] = Some(facts);
+        facts
+    }
 }
 
 /// Whether the page renders a node's children as content: not those of a
@@ -117,20 +158,21 @@ fn content_range(node: NodeRef<'_>) -> Option<Range<usize>> {
 pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Walked {
     let mut page = Page::new(registry, Links::Verbatim).with_heading_ids();
     let mut found = Walked::default();
+    let mut kinds = Kinds::new(registry);
     let mut headings: Vec<NodeRef<'_>> = Vec::new();
     let mut first_paragraph = None;
     // (node, rendered as content, inside a footnote)
     let mut stack: Vec<(NodeRef<'_>, bool, bool)> = document
         .children()
         .rev()
-        .map(|node| (node, role(registry, node) == Role::Content, false))
+        .map(|node| (node, kinds.of(node).content, false))
         .collect();
     while let Some((node, content, in_footnote)) = stack.pop() {
         if node.is_shared() {
             continue;
         }
         let range = node_range(node);
-        if let Some(attribute) = href_attribute(registry, node)
+        if let Some(attribute) = kinds.of(node).href
             && let Some(destination) = node.str_attr(attribute)
         {
             found
@@ -171,8 +213,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                 }
                 _ => {}
             }
-            if !node.is(HEADING)
-                && AUTHOR_KINDS.contains(&node.kind())
+            if kinds.of(node).author
                 && let Some(id) = node.str_attr(author::ID).filter(|id| !id.is_empty())
             {
                 found.anchors.push(Anchor {
@@ -186,13 +227,14 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
         }
         let children_content = content && renders_children(registry, node);
         for child in node.children().rev() {
-            let content = children_content && role(registry, child) == Role::Content;
+            let content = children_content && kinds.of(child).content;
             stack.push((child, content, in_footnote));
         }
     }
 
     // The ids kept from headings, as `render_into` keeps them.
     let nodes = page.content_children(document);
+
     let schema = document
         .str_attr(reserved::DIALECT)
         .and_then(|id| registry.by_id(id))
@@ -265,6 +307,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
         .anchors
         .sort_by_key(|anchor| (anchor.range.start, anchor.range.end));
     found.duplicate_ids = duplicate_places(document, &duplicates);
+
     found.title = liminal_prose::front_matter_title(document).or_else(|| first_heading(document));
     found.summary = first_paragraph.map(|text| cut(text, SUMMARY_CHARS));
     found

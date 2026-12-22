@@ -124,6 +124,9 @@ pub struct GraphView<'g> {
     /// Node index by id, when the graph's nodes are not sorted by id; when
     /// they are, a node is found by binary search.
     index: Option<HashMap<NodeId, u32>>,
+    /// The index of each node's entry in the graph's provenance, or
+    /// [`NO_PROVENANCE`], found once rather than by a search for each.
+    provenance: Vec<u32>,
     children: Lists<Edge>,
     parents: Lists<Edge>,
     out: Lists<u32>,
@@ -148,6 +151,14 @@ impl std::fmt::Debug for GraphView<'_> {
             .finish_non_exhaustive()
     }
 }
+
+/// What [`GraphView::provenance`] holds for a node with none.
+const NO_PROVENANCE: u32 = u32::MAX;
+
+/// Relations at or above this many have their ends found through a hash
+/// index made for the purpose, not by a binary search for each end, which
+/// misses the cache on a large graph.
+const HASHED_ENDS: usize = 1024;
 
 fn index_u32(index: usize) -> u32 {
     u32::try_from(index).unwrap_or(u32::MAX)
@@ -196,22 +207,22 @@ impl Interner {
     }
 }
 
-fn decode_node(
-    id: NodeId,
-    payload: &PayloadRef,
-    kinds: &mut Interner,
-) -> Result<NodeData, ViewError> {
+/// A node's payload, decoded.
+fn decode_payload(id: NodeId, payload: &PayloadRef) -> Result<DerivedPayloadV1, ViewError> {
     let PayloadRef::Text(text) = payload else {
         return Err(ViewError::Payload(id, "payload is not text".to_owned()));
     };
-    let payload: DerivedPayloadV1 =
-        serde_json::from_str(text).map_err(|error| ViewError::Payload(id, error.to_string()))?;
+    serde_json::from_str(text).map_err(|error| ViewError::Payload(id, error.to_string()))
+}
+
+/// What the view keeps of a node with the decoded `payload`.
+fn node_data(payload: DerivedPayloadV1, kinds: &mut Interner) -> NodeData {
     let kind = kinds.intern(node_kind(&payload.kind));
     let literal = match payload.kind {
         HirItemKind::Literal { value } => Some(value.into_boxed_str()),
         _ => None,
     };
-    Ok(NodeData {
+    NodeData {
         kind,
         attributes: payload
             .attributes
@@ -219,7 +230,38 @@ fn decode_node(
             .map(|(name, value)| (name.into_boxed_str(), value))
             .collect(),
         literal,
-    })
+    }
+}
+
+/// The index of each node's entry in the provenance of `graph`, or
+/// [`NO_PROVENANCE`]: when the nodes are `sorted` by id, by one walk
+/// alongside the entries, which are sorted the same way; else by a search
+/// for each.
+fn node_provenance(graph: &DerivedGraph, sorted: bool) -> Vec<u32> {
+    if !sorted {
+        return graph
+            .nodes
+            .iter()
+            .map(|node| {
+                graph
+                    .provenance
+                    .index_of(&ProvenanceSubject::Node(node.id))
+                    .unwrap_or(NO_PROVENANCE)
+            })
+            .collect();
+    }
+    let mut entries = graph.provenance.node_entries().peekable();
+    graph
+        .nodes
+        .iter()
+        .map(|node| {
+            while entries.next_if(|(id, _)| *id < node.id).is_some() {}
+            match entries.peek() {
+                Some(&(id, at)) if id == node.id => at,
+                _ => NO_PROVENANCE,
+            }
+        })
+        .collect()
 }
 
 impl<'g> GraphView<'g> {
@@ -233,13 +275,28 @@ impl<'g> GraphView<'g> {
         let mut index = (!sorted).then(|| HashMap::with_capacity(count));
         let mut node_kinds = Interner::default();
         let mut data = Vec::with_capacity(count);
-        for (position, node) in graph.nodes.iter().enumerate() {
+        // Decoded apart, on several threads for a large graph; the first
+        // that fails, in order, is the error.
+        let decoded = crate::map_items(&graph.nodes, |node| decode_payload(node.id, &node.payload));
+        for (position, (node, payload)) in graph.nodes.iter().zip(decoded).enumerate() {
             if let Some(index) = &mut index {
                 index.entry(node.id).or_insert(index_u32(position));
             }
-            data.push(decode_node(node.id, &node.payload, &mut node_kinds)?);
+            data.push(node_data(payload?, &mut node_kinds));
         }
-        let find = |id: NodeId| locate(graph, index.as_ref(), id);
+        // The ends of many relations are found through a hash index, made
+        // here if the view keeps none.
+        let ends = match &index {
+            None if graph.relations.len() >= HASHED_ENDS => {
+                let mut ends = HashMap::with_capacity(count);
+                for (position, node) in graph.nodes.iter().enumerate() {
+                    ends.entry(node.id).or_insert(index_u32(position));
+                }
+                Some(ends)
+            }
+            _ => None,
+        };
+        let find = |id: NodeId| locate(graph, ends.as_ref().or(index.as_ref()), id);
 
         let contains = kind_id(reserved::CONTAINS);
         let reference = kind_id("reference");
@@ -251,10 +308,11 @@ impl<'g> GraphView<'g> {
         let mut relation_ends = Vec::with_capacity(graph.relations.len());
         // The contains index of each `contains` relation, by relation index.
         let mut positions = Vec::with_capacity(graph.relations.len());
-        for relation in &graph.relations {
-            let source = find(relation.source);
-            let target = find(relation.target.node());
-            let (Some(source), Some(target)) = (source, target) else {
+        let found = crate::map_items(&graph.relations, |relation| {
+            (find(relation.source), find(relation.target.node()))
+        });
+        for (relation, found) in graph.relations.iter().zip(found) {
+            let (Some(source), Some(target)) = found else {
                 return Err(ViewError::Dangling(relation.id));
             };
             let mut position = 0;
@@ -287,6 +345,7 @@ impl<'g> GraphView<'g> {
             relation_ends.push((source, target));
             positions.push(position);
         }
+        drop(ends);
         let Interner {
             names: kind_names,
             codes: kind_codes,
@@ -410,10 +469,13 @@ impl<'g> GraphView<'g> {
             (path_of(a), graph.nodes[a as usize].id).cmp(&(path_of(b), graph.nodes[b as usize].id))
         });
 
+        let provenance = node_provenance(graph, sorted);
+
         Ok(Self {
             graph,
             data,
             index,
+            provenance,
             children,
             parents,
             out,
@@ -516,6 +578,14 @@ impl<'v> NodeRef<'v> {
     /// The node's kind name, such as `paragraph` or `literal`.
     pub fn kind(self) -> &'v str {
         &self.view.node_kinds[self.data().kind as usize]
+    }
+
+    /// The index of the node's kind among the kinds of the view's nodes:
+    /// nodes of one kind have the same index, and the indices count up
+    /// from 0. A caller that works out something about each kind can keep
+    /// it by this index rather than look the kind's name up again.
+    pub fn kind_index(self) -> usize {
+        self.data().kind as usize
     }
 
     /// Whether the node is of kind `kind`.
@@ -665,10 +735,10 @@ impl<'v> NodeRef<'v> {
 
     /// Where the node came from.
     pub fn provenance(self) -> Option<SourceProvenance> {
-        self.view
-            .graph
-            .provenance
-            .get(&ProvenanceSubject::Node(self.id()))
+        match self.view.provenance[self.index as usize] {
+            NO_PROVENANCE => None,
+            at => self.view.graph.provenance.at(at),
+        }
     }
 
     /// The text of every literal below the node, in order.
