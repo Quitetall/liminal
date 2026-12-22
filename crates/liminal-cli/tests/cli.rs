@@ -94,7 +94,7 @@ fn help_describes_the_document_compiler() {
     assert_eq!(
         commands,
         [
-            "compile", "convert", "build", "serve", "make", "dialects", "effects", "help"
+            "compile", "convert", "build", "serve", "lsp", "make", "dialects", "effects", "help"
         ]
     );
     let compile = stdout(&lim_in(&dir, &["compile", "--help"]));
