@@ -1,0 +1,28 @@
+# Maintainer: Brian Lam
+# Installs the lim binary from the GitHub release. See packaging/README.md.
+pkgname=liminal-bin
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='A compiler for your own writing: check, query and build plain-text notes into a site (release binary)'
+arch=('x86_64')
+url='https://github.com/Quitetall/liminal'
+license=('Apache-2.0')
+depends=('gcc-libs' 'glibc')
+provides=('lim' 'liminal')
+conflicts=('liminal')
+source_x86_64=("$url/releases/download/v$pkgver/lim-$pkgver-x86_64-unknown-linux-gnu.tar.gz")
+# Filled in by `updpkgsums` once the release exists; the release's
+# SHA256SUMS lists the same sum.
+sha256sums_x86_64=('SKIP')
+
+package() {
+  cd "lim-$pkgver-$CARCH-unknown-linux-gnu"
+  install -Dm755 lim "$pkgdir/usr/bin/lim"
+  install -Dm644 man/*.1 -t "$pkgdir/usr/share/man/man1/"
+  install -Dm644 completions/lim.bash "$pkgdir/usr/share/bash-completion/completions/lim"
+  install -Dm644 completions/_lim "$pkgdir/usr/share/zsh/site-functions/_lim"
+  install -Dm644 completions/lim.fish "$pkgdir/usr/share/fish/vendor_completions.d/lim.fish"
+  install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+  install -Dm644 LICENSE THIRD_PARTY_NOTICES.md -t "$pkgdir/usr/share/licenses/$pkgname/"
+  cp -r LICENSES "$pkgdir/usr/share/licenses/$pkgname/"
+}

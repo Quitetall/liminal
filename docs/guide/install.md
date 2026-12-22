@@ -56,6 +56,29 @@ tar -xzf lim-VERSION-x86_64-unknown-linux-gnu.tar.gz
 
 Then move `lim` to a directory on your PATH, such as `~/.local/bin`.
 
+### With cargo-binstall
+
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads
+the release archive for your platform instead of building:
+
+```sh
+cargo binstall --git https://github.com/Quitetall/liminal liminal-cli
+```
+
+### Arch Linux
+
+The repository has two packages in
+[`packaging/aur`](https://github.com/Quitetall/liminal/tree/main/packaging/aur):
+`liminal`, which builds from source, and `liminal-bin`, which installs the
+release binary. Each installs `lim`, its manual pages and its shell
+completions:
+
+```sh
+git clone https://github.com/Quitetall/liminal
+cd liminal/packaging/aur/liminal
+makepkg --syncdeps --install
+```
+
 ## Shell completions
 
 `lim completions SHELL` prints a completion script for `bash`, `zsh`,
