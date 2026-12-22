@@ -374,7 +374,9 @@ dialect but PGN and FEN. `--to tree` reads a PGN or FEN file whole too. So does
 one very long list or block, or a JSON document whose values are nearly all
 under one key, since only top-level blocks, the children of a top-level JSON
 value or CSV table, and the rows of a top-level GFM table and the definitions
-of GFM footnotes are taken apart.
+of GFM footnotes are taken apart. `lim build` of 1,000 generated GFM files,
+3.7 MB in all, peaks at about 223 MiB (60 times the input), and of one 3.7 MB
+GFM file at about 309 MiB (85 times).
 
 Raw HTML in Markdown is passed through to the output. GFM's tag filter, which
 writes the `<` of `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`,

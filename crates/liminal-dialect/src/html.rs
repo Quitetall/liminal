@@ -285,7 +285,6 @@ impl<'a> HtmlAttributes<'a> {
         };
         let pairs = node
             .attributes()
-            .iter()
             .filter_map(|(name, value)| {
                 let key = name.strip_prefix(crate::author::PREFIX)?;
                 match value {
