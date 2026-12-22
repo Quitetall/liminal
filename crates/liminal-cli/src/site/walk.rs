@@ -6,13 +6,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Component;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_dialect::Dialect;
 use liminal_dialect::line_index::LineIndex;
+use liminal_dialect::{Code, Dialect, Problem};
 
 use super::outputs::MARKER;
 use crate::glob::Glob;
+use crate::report::Problems;
 
 /// One UTF-8 source of the site.
 pub(super) struct Source {
@@ -36,9 +37,18 @@ impl Source {
         self.lines.get_or_init(|| LineIndex::new(&self.text))
     }
 
-    /// `path:line:column` of byte `at` of the source, read from `root`.
-    pub(super) fn place(&self, root: &Utf8Path, at: usize) -> String {
-        crate::compile::place(&root.join(&self.name), self.lines(), at)
+    /// A problem of kind `code` at byte range `range` of the source, read
+    /// from `root`.
+    pub(super) fn problem(
+        &self,
+        root: &Utf8Path,
+        range: std::ops::Range<usize>,
+        code: Code,
+        message: String,
+    ) -> Problem {
+        Problem::new(code, message)
+            .in_file(root.join(&self.name))
+            .at(range, self.lines())
     }
 }
 
@@ -120,7 +130,12 @@ pub(super) fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<
             .as_ref()
             .is_some_and(|(root, out)| root.starts_with(out))
     {
-        bail!("the output directory {out} holds the directory being built, {root}");
+        let problem = Problem::new(
+            Code::OutputHoldsRoot,
+            format!("the output directory holds {root}, the directory being built"),
+        )
+        .in_file(out);
+        return Err(Problems::from(problem).into());
     }
     if out_parts.starts_with(&root_parts) {
         return Ok(Some(out_parts[root_parts.len()..].join("/")));
@@ -146,7 +161,7 @@ pub(super) fn walk(
     skip: Option<&str>,
     exclude: &[Glob],
     used: &mut [bool],
-    diagnostics: &mut Vec<String>,
+    diagnostics: &mut Vec<Problem>,
 ) -> Result<Vec<Walked>> {
     let mut files = Vec::new();
     let mut stack = vec![String::new()];
@@ -160,10 +175,12 @@ pub(super) fn walk(
         for entry in entries {
             let entry = entry.with_context(|| format!("read {path}"))?;
             let Ok(file_name) = entry.file_name().into_string() else {
-                diagnostics.push(format!(
-                    "{path}: skipped a file whose name is not UTF-8: {}",
-                    entry.file_name().to_string_lossy()
-                ));
+                let name = entry.file_name();
+                let says = format!(
+                    "skipped a file whose name is not UTF-8: {}",
+                    name.to_string_lossy()
+                );
+                diagnostics.push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
                 continue;
             };
             if file_name.starts_with('.') {

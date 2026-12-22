@@ -9,13 +9,13 @@ use camino::Utf8Path;
 use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::{DerivedGraph, ResolveDiagnosticCode};
 use liminal_dialect::html::{encode_path, escape_html, page_path};
-use liminal_dialect::{Registry, pipeline};
+use liminal_dialect::{Problem, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, NodeId};
 
 use super::links::relative_url;
 use super::walk::Source;
-use crate::compile::{CONFLICTING, describe};
+use crate::compile::receipt_problems;
 
 /// The text of a heading: its literals in order, a soft or hard line break
 /// as a space and raw inline HTML left out (the text between tags is
@@ -230,7 +230,7 @@ pub(super) fn resolve_page(
     source: &Source,
     receipts: Option<&[liminal_effect::Receipt]>,
     asked: &mut BTreeSet<String>,
-    diagnostics: &mut Vec<String>,
+    diagnostics: &mut Vec<Problem>,
 ) -> Result<DerivedGraph> {
     let display = root.join(&source.name);
     let parsed = source.dialect.parse(&source.text);
@@ -257,19 +257,12 @@ pub(super) fn resolve_page(
         .with_context(|| format!("lower {display}"))?;
     drop(parsed);
     for diagnostic in &found {
-        diagnostics.push(describe(&display, source.lines(), diagnostic));
+        diagnostics.push(Problem::of_diagnostic(&display, source.lines(), diagnostic));
     }
     drop(found);
+    // Receipts no page asks for are counted for the whole site.
     if let Some(outcome) = effects {
-        for (count, what) in [
-            (outcome.missing, "requests with no receipt yet"),
-            (outcome.failed, "receipts that report a failure"),
-            (outcome.conflicting, CONFLICTING),
-        ] {
-            if count > 0 {
-                diagnostics.push(format!("{display}: {what}: {count}"));
-            }
-        }
+        diagnostics.extend(receipt_problems(&display, &outcome, false));
     }
     let basis = pipeline::workspace_basis([(
         source.name.as_str(),
@@ -303,7 +296,7 @@ pub(super) fn resolve_page(
                 diagnostic.code != ResolveDiagnosticCode::DuplicateExplicitId
                     || shared(diagnostic.subject)
             })
-            .map(|diagnostic| format!("{display}: {}", diagnostic.message)),
+            .map(|diagnostic| Problem::of_resolving(&display, source.lines(), diagnostic)),
     );
     Ok(resolved.graph)
 }

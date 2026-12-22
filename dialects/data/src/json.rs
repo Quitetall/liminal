@@ -22,7 +22,7 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
         s: source,
         b: source.as_bytes(),
         pos: 0,
-        diagnostics: Diagnostics::default(),
+        diagnostics: Diagnostics::new(liminal_dialect::Code::Json),
         deep: false,
     };
     if source.starts_with('\u{feff}') {
@@ -262,7 +262,11 @@ impl Parser<'_> {
         }
         if !self.deep {
             self.deep = true;
-            self.report(start..start + 1, NESTING_MESSAGE);
+            self.diagnostics.push_as(
+                liminal_dialect::Code::TooDeep,
+                start..start + 1,
+                NESTING_MESSAGE,
+            );
         }
         Node::leaf(
             Kind::String(self.s[start..self.pos].to_owned()),

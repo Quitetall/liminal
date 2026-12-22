@@ -10,7 +10,7 @@ use camino::Utf8Path;
 use liminal_cli::{CompileTarget, StreamDone, StreamFailed, StreamOptions};
 
 use crate::Output;
-use crate::print::{note, unwritten};
+use crate::print::{fail, note, unwritten};
 
 /// `lim compile`, if it streams; `None` if the file is read whole instead.
 pub(crate) fn compile(
@@ -33,7 +33,7 @@ pub(crate) fn compile(
         dialect,
         options,
         &mut out,
-        &mut |line| note(line),
+        &mut |message| crate::print::message(message),
     )?;
     Some(out.exit(file, done, strict))
 }
@@ -51,7 +51,7 @@ pub(crate) fn convert(
 ) -> Option<ExitCode> {
     let registry = liminal_cli::dialects();
     let options = StreamOptions::default();
-    let mut notes = |line: &str| note(line);
+    let mut notes = |message: &liminal_cli::report::Message| crate::print::message(message);
     let Some(output) = output else {
         let mut out = Counted::stdout();
         let done = liminal_cli::convert_stream(
@@ -87,7 +87,7 @@ pub(crate) fn convert(
         }
     };
     Some(exit(done, strict, |error| {
-        note(format_args!("{}: {error}", output.given));
+        fail(format_args!("{}: {error}", output.given));
     }))
 }
 
@@ -105,7 +105,7 @@ fn exit(
         Ok(done) if strict && done.diagnostics > 0 => ExitCode::from(crate::PROBLEMS),
         Ok(_) => ExitCode::SUCCESS,
         Err(StreamFailed::Input(error)) => {
-            note(format_args!("{error:#}"));
+            fail(format_args!("{error:#}"));
             ExitCode::from(1)
         }
         Err(StreamFailed::Output(error)) => {

@@ -627,9 +627,12 @@ impl liminal_dialect::Parsed for Document {
         // some openers were nested too deeply to be read as such. The
         // opener is an ASCII character, so the range is one byte.
         self.deep
-            .map(|at| liminal_dialect::Diagnostic {
-                range: at..at + 1,
-                message: liminal_dialect::limits::NESTING_MESSAGE.to_owned(),
+            .map(|at| {
+                liminal_dialect::Diagnostic::new(
+                    liminal_dialect::Code::TooDeep,
+                    at..at + 1,
+                    liminal_dialect::limits::NESTING_MESSAGE,
+                )
             })
             .into_iter()
             .collect()

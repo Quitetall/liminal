@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use liminal_dialect::html::{encode_path, escape_html};
+use liminal_dialect::{Code, Problem};
 
 use super::BuildOptions;
 use super::links::{has_scheme, relative_url};
@@ -199,7 +200,7 @@ impl<'p> Frame<'p> {
 pub(super) fn site_styles(
     options: &BuildOptions,
     assets: &BTreeSet<&str>,
-    diagnostics: &mut Vec<String>,
+    diagnostics: &mut Vec<Problem>,
 ) -> Vec<String> {
     let mut styles = Vec::new();
     for style in &options.styles {
@@ -211,10 +212,8 @@ pub(super) fn site_styles(
         if assets.contains(path.as_str()) {
             styles.push(path);
         } else {
-            diagnostics.push(format!(
-                "{}: --style {style} names no file the site copies; give a path from {} to a .css file in it, or a URL",
-                options.root, options.root
-            ));
+            let says = format!("--style {style} names no file the site copies");
+            diagnostics.push(Problem::new(Code::StyleNotFound, says).in_file(&options.root));
         }
     }
     styles

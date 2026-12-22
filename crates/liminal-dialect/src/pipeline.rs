@@ -453,12 +453,15 @@ fn duplicate_ids(ids: &[(usize, String)]) -> Vec<Diagnostic> {
     let mut found: Vec<Diagnostic> = ids
         .iter()
         .filter(|(_, id)| count[id.as_str()] > 1)
-        .map(|(at, id)| Diagnostic {
-            range: *at..*at,
-            message: format!(
-                "id #{} is given to more than one element",
-                crate::html::shown_id(id)
-            ),
+        .map(|(at, id)| {
+            Diagnostic::new(
+                crate::Code::DuplicateId,
+                *at..*at,
+                format!(
+                    "id #{} is given to more than one element",
+                    crate::html::shown_id(id)
+                ),
+            )
         })
         .collect();
     found.sort_by_key(|diagnostic| diagnostic.range.start);

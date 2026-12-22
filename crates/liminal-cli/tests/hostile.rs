@@ -90,8 +90,7 @@ fn outcomes(path: &Utf8Path) -> String {
             Ok(compiled) => {
                 out.push_str(&String::from_utf8_lossy(&compiled.output));
                 for diagnostic in &compiled.diagnostics {
-                    out.push_str(diagnostic);
-                    out.push('\n');
+                    let _ = writeln!(out, "{diagnostic}");
                 }
             }
             Err(error) => {
@@ -107,12 +106,10 @@ fn outcomes(path: &Utf8Path) -> String {
         match convert_file(path, dialect.id(), None, true) {
             Ok(converted) => {
                 out.push_str(&String::from_utf8_lossy(&converted.output));
-                for line in converted
-                    .diagnostics
-                    .iter()
-                    .chain(&converted.losses)
-                    .chain(&converted.summary)
-                {
+                for problem in converted.diagnostics.iter().chain(&converted.losses) {
+                    let _ = writeln!(out, "{problem}");
+                }
+                for line in &converted.summary {
                     out.push_str(line);
                     out.push('\n');
                 }

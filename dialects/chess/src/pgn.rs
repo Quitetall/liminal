@@ -8,8 +8,8 @@
 
 use std::ops::Range;
 
-use liminal_dialect::Diagnostic;
 use liminal_dialect::limits::{MAX_NESTING, NESTING_MESSAGE};
+use liminal_dialect::{Code, Diagnostic};
 
 use crate::rules::Position;
 use crate::{Kind, MoveData, Node};
@@ -107,6 +107,7 @@ fn cap(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
         diagnostics.sort_by_key(|d| d.range.start);
         diagnostics.truncate(MAX_DIAGNOSTICS + 1);
         if let Some(first_left_out) = diagnostics.last_mut() {
+            first_left_out.code = Code::MoreProblems;
             MORE.clone_into(&mut first_left_out.message);
         }
     }
@@ -148,7 +149,8 @@ impl Parser<'_> {
     }
 
     fn report(&mut self, range: Range<usize>, message: String) {
-        self.diagnostics.push(Diagnostic { range, message });
+        self.diagnostics
+            .push(Diagnostic::new(Code::Pgn, range, message));
     }
 
     fn leaf(kind: Kind, span: Range<usize>) -> Node {
@@ -543,7 +545,11 @@ impl Parser<'_> {
         }
         if !self.reported_nesting {
             self.reported_nesting = true;
-            self.report(start..start + 1, NESTING_MESSAGE.to_owned());
+            self.diagnostics.push(Diagnostic::new(
+                Code::TooDeep,
+                start..start + 1,
+                NESTING_MESSAGE,
+            ));
         }
         Self::leaf(
             Kind::Unknown(self.source[start..self.at].to_owned()),

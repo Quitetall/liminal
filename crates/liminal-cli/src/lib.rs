@@ -6,6 +6,7 @@ mod convert;
 mod effects;
 mod glob;
 mod program;
+pub mod report;
 pub mod serve;
 mod site;
 mod source;

@@ -5,8 +5,8 @@ use std::fs;
 
 use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
-use liminal_dialect::line_index::{Encoding, LineIndex};
-use liminal_dialect::{Diagnostic, Dialect, Registry, pipeline};
+use liminal_dialect::line_index::LineIndex;
+use liminal_dialect::{Code, Diagnostic, Dialect, Problem, Registry, pipeline};
 use liminal_id::{ContentHash, JurisdictionKey, PathId};
 
 /// What `lim compile` writes.
@@ -37,12 +37,15 @@ pub struct Compiled {
     pub dialect: &'static str,
     /// The requested output.
     pub output: Vec<u8>,
-    /// Problems the dialect found, as `path:line:column: message`.
-    pub diagnostics: Vec<String>,
+    /// Problems found in the file: by its dialect, by the dialects of its
+    /// embedded regions and in resolving it, and that it was read by the
+    /// fallback dialect or that its receipts could not all be used.
+    pub diagnostics: Vec<Problem>,
     /// For [`CompileTarget::ReadableCanonical`], what was written to read
-    /// naturally, as [`crate::Converted::changes`] has it, then counted as
-    /// in [`crate::Converted::summary`]. Empty otherwise.
-    pub changes: Vec<String>,
+    /// naturally, as [`crate::Converted::changes`] has it. Empty otherwise.
+    pub changes: Vec<Problem>,
+    /// The changes counted, as in [`crate::Converted::summary`].
+    pub summary: Vec<String>,
 }
 
 /// What `lim compile` writes, before it is written. A graph is serialized
@@ -92,6 +95,7 @@ impl From<Compiled> for Streamed {
             output: Output::Bytes(compiled.output),
             diagnostics: compiled.diagnostics,
             changes: compiled.changes,
+            summary: compiled.summary,
         }
     }
 }
@@ -103,10 +107,12 @@ pub struct Streamed {
     pub dialect: &'static str,
     /// The requested output.
     pub output: Output,
-    /// Problems the dialect found, as `path:line:column: message`.
-    pub diagnostics: Vec<String>,
+    /// Problems found in the file, as [`Compiled::diagnostics`].
+    pub diagnostics: Vec<Problem>,
     /// What was written to read naturally, as [`Compiled::changes`].
-    pub changes: Vec<String>,
+    pub changes: Vec<Problem>,
+    /// The changes counted, as [`Compiled::summary`].
+    pub summary: Vec<String>,
 }
 
 /// Why `lim compile --to canonical` wrote nothing: reading the file
@@ -115,13 +121,15 @@ pub struct Streamed {
 /// for it, as for a conversion refused for loss.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoCanonicalForm {
-    /// What the refusal says, one line each.
-    pub lines: Vec<String>,
+    /// What the refusal says: the refusal ([`Code::NoCanonicalForm`]),
+    /// then the problems or losses that are its reason.
+    pub problems: Vec<Problem>,
 }
 
+/// Each problem as the human format writes it, one after another.
 impl std::fmt::Display for NoCanonicalForm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.lines.join("\n"))
+        crate::report::Problems(self.problems.clone()).fmt(f)
     }
 }
 
@@ -145,41 +153,66 @@ pub fn dialects() -> Registry {
     registry
 }
 
-/// `path:line:column` of byte offset `at` of the source `lines` indexes,
-/// as `lim` prints a place: from 1, the column in characters.
-pub(crate) fn place(path: &Utf8Path, lines: &LineIndex, at: usize) -> String {
-    let (line, column) = lines.line_col(at, Encoding::Utf32).one_based();
-    format!("{path}:{line}:{column}")
-}
-
-pub(crate) fn describe(path: &Utf8Path, lines: &LineIndex, diagnostic: &Diagnostic) -> String {
-    format!(
-        "{}: {}",
-        place(path, lines, diagnostic.range.start),
-        diagnostic.message
-    )
-}
-
-/// What is said of receipts that answer a request differently from the
-/// receipt before them.
-pub(crate) const CONFLICTING: &str =
-    "receipts not used, because an earlier one answers the same request differently";
-
-/// Count the receipts that could not be used as diagnostics.
-fn report(path: &Utf8Path, outcome: liminal_effect::Attached, diagnostics: &mut Vec<String>) {
-    for (count, what) in [
-        (outcome.missing, "requests with no receipt yet"),
-        (outcome.failed, "receipts that report a failure"),
+/// The receipts of `outcome` that could not be used, counted, as problems
+/// of the file at `path`: requests with no receipt, receipts that report a
+/// failure, receipts no request asks for (with `stale`) and receipts that
+/// answer a request differently from the one before them.
+pub(crate) fn receipt_problems(
+    path: &Utf8Path,
+    outcome: &liminal_effect::Attached,
+    stale: bool,
+) -> Vec<Problem> {
+    [
         (
-            outcome.stale,
+            Code::NoReceipt,
+            outcome.missing,
+            "requests with no receipt yet",
+        ),
+        (
+            Code::FailedReceipt,
+            outcome.failed,
+            "receipts that report a failure",
+        ),
+        (
+            Code::UnusedReceipt,
+            if stale { outcome.stale } else { 0 },
             "receipts for work this file no longer asks for",
         ),
-        (outcome.conflicting, CONFLICTING),
-    ] {
-        if count > 0 {
-            diagnostics.push(format!("{path}: {what}: {count}"));
-        }
-    }
+        (
+            Code::ConflictingReceipts,
+            outcome.conflicting,
+            "receipts not used, because an earlier one answers the same request differently",
+        ),
+    ]
+    .into_iter()
+    .filter(|&(_, count, _)| count > 0)
+    .map(|(code, count, what)| Problem::new(code, format!("{what}: {count}")).in_file(path))
+    .collect()
+}
+
+/// The refusal of a canonical form of the file at `path` because it was
+/// not read exactly as written.
+pub(crate) fn misread_refusal(path: &Utf8Path) -> Problem {
+    Problem::new(
+        Code::NoCanonicalForm,
+        "no canonical form: it was not read exactly as written, so its canonical form \
+         would not be faithful",
+    )
+    .in_file(path)
+    .with_help("fix the problems listed below, then compile it again")
+}
+
+/// The refusal of a canonical form of the file at `path` because its
+/// dialect `id` cannot carry everything in it.
+pub(crate) fn lossy_refusal(path: &Utf8Path, id: &str) -> Problem {
+    Problem::new(
+        Code::NoCanonicalForm,
+        format!("no canonical form: {id} cannot carry everything in it"),
+    )
+    .in_file(path)
+    .with_help(format!(
+        "`lim convert --to {id} --accept-loss` writes it without what is listed below"
+    ))
 }
 
 /// The dialect called `name`: its id, with or without the version, or else
@@ -231,19 +264,20 @@ pub(crate) fn choose_dialect(
     }
 }
 
-/// The diagnostic for a file read by the fallback dialect, if it was.
+/// The problem of a file read by the fallback dialect, if it was.
 pub(crate) fn fallback_diagnostic(
     registry: &Registry,
     path: &Utf8Path,
     dialect: Option<&str>,
     chosen: &dyn Dialect,
-) -> Option<String> {
+) -> Option<Problem> {
     let fell_back = dialect.is_none() && registry.for_file_name(path.as_str()).is_none();
     fell_back.then(|| {
-        format!(
-            "{path}: no dialect claims this file; read as {}",
-            chosen.id()
+        Problem::new(
+            Code::NoDialect,
+            format!("no dialect claims this file; read as {}", chosen.id()),
         )
+        .in_file(path)
     })
 }
 
@@ -298,35 +332,26 @@ fn canonical(
     let converted =
         crate::convert::convert_with(registry, workspace, path, chosen.id(), dialect, options)?;
     if !converted.misread.is_empty() {
-        let mut lines = vec![format!(
-            "{path}: no canonical form: it was not read exactly as written, \
-             so its canonical form would not be faithful:"
-        )];
-        lines.extend(converted.misread);
-        return Err(NoCanonicalForm { lines }.into());
+        let mut problems = vec![misread_refusal(path)];
+        problems.extend(converted.misread);
+        return Err(NoCanonicalForm { problems }.into());
     }
     if converted.refused {
-        let mut lines = vec![format!(
-            "{path}: no canonical form: {} cannot carry everything in it:",
-            chosen.id()
-        )];
-        lines.extend(converted.losses);
-        return Err(NoCanonicalForm { lines }.into());
+        let mut problems = vec![lossy_refusal(path, chosen.id())];
+        problems.extend(converted.losses);
+        return Err(NoCanonicalForm { problems }.into());
     }
-    let mut changes = converted.changes;
-    if !changes.is_empty() {
-        changes.extend(
-            converted
-                .summary
-                .into_iter()
-                .filter(|line| line.contains(" changed: ")),
-        );
-    }
+    let summary = converted
+        .summary
+        .into_iter()
+        .filter(|line| line.contains(" changed: "))
+        .collect();
     Ok(Compiled {
         dialect: chosen.id(),
         output: converted.output,
         diagnostics: converted.diagnostics,
-        changes,
+        changes: converted.changes,
+        summary,
     })
 }
 
@@ -398,6 +423,7 @@ pub fn compile_in(
         output: streamed.output.into_bytes()?,
         diagnostics: streamed.diagnostics,
         changes: streamed.changes,
+        summary: streamed.summary,
     })
 }
 
@@ -422,11 +448,12 @@ pub fn compile_streamed(
     let chosen = choose_dialect(&registry, path, dialect)?;
     let receipts = receipts.map(read_receipts).transpose()?;
     let dialect_id = chosen.id();
-    let done = |output: Output, diagnostics: Vec<String>| Streamed {
+    let done = |output: Output, diagnostics: Vec<Problem>| Streamed {
         dialect: dialect_id,
         output,
         diagnostics,
         changes: Vec::new(),
+        summary: Vec::new(),
     };
     if matches!(
         target,
@@ -439,7 +466,7 @@ pub fn compile_streamed(
     let source = source.as_str();
     let bytes = source.as_bytes();
     let parsed = chosen.parse(source);
-    let mut diagnostics: Vec<String> = fallback_diagnostic(&registry, path, dialect, chosen)
+    let mut diagnostics: Vec<Problem> = fallback_diagnostic(&registry, path, dialect, chosen)
         .into_iter()
         .collect();
     let answered = receipts.map(|receipts| (requests(&registry, &*parsed), receipts));
@@ -461,7 +488,7 @@ pub fn compile_streamed(
         diagnostics.extend(
             liminal_dialect::in_source_order(parsed.diagnostics(), found)
                 .iter()
-                .map(|diagnostic| describe(path, lines(), diagnostic)),
+                .map(|diagnostic| Problem::of_diagnostic(path, lines(), diagnostic)),
         );
         return Ok(done(Output::Bytes(output.into_bytes()), diagnostics));
     }
@@ -484,20 +511,20 @@ pub fn compile_streamed(
     drop(parsed);
     diagnostics.extend(
         read.iter()
-            .map(|diagnostic| describe(path, lines(), diagnostic)),
+            .map(|diagnostic| Problem::of_diagnostic(path, lines(), diagnostic)),
     );
     if target == CompileTarget::Html {
         // The receipt counts come from `Results::new`.
         if let Some((requests, receipts)) = &answered {
             let (_, outcome) = liminal_effect::Results::new(requests, receipts);
-            report(path, outcome, &mut diagnostics);
+            diagnostics.extend(receipt_problems(path, &outcome, true));
         }
         let rendered = pipeline::html_of(&registry, chosen, &name, source, hir)
             .with_context(|| format!("render {path}"))?;
         return Ok(done(Output::Bytes(rendered.html.into_bytes()), diagnostics));
     }
     if let Some(outcome) = effects {
-        report(path, outcome, &mut diagnostics);
+        diagnostics.extend(receipt_problems(path, &outcome, true));
     }
     if target == CompileTarget::Hir {
         let mut json = serde_json::to_vec_pretty(&hir)?;
@@ -513,7 +540,7 @@ pub fn compile_streamed(
         resolved
             .diagnostics
             .iter()
-            .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
+            .map(|diagnostic| Problem::of_resolving(path, lines(), diagnostic)),
     );
     let graph = liminal_cir::into_debug_v1(resolved.graph, holder, source_basis);
     liminal_cir::check_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
@@ -575,6 +602,15 @@ mod tests {
         fn parse(&self, _source: &str) -> Box<dyn Parsed> {
             Box::new(Nothing)
         }
+    }
+
+    /// `path:line:column` of byte offset `at` of the source `lines` indexes.
+    fn place(path: &Utf8Path, lines: &LineIndex, at: usize) -> String {
+        let problem = Problem::new(Code::Parse, "x")
+            .in_file(path)
+            .at(at..at, lines);
+        let shown = problem.to_string();
+        shown[..shown.len() - ": error[L0102]: x".len()].to_owned()
     }
 
     #[test]

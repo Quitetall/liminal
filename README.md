@@ -84,10 +84,17 @@ text gets a byte order mark before it, so it reads back the same. A file in
 UTF-16, or with a byte that is not UTF-8, is refused with a message that
 says which, or where (`path:line:column`).
 
-Problems in a UTF-8 file are printed as `path:line:column: message`. Lines
-and columns count from 1; a line ends at `\n`, `\r\n` or a lone `\r`, as in
-CommonMark, and a column is a character. Such a file is never rejected: an illegal chess move is reported and the rest of the
-game is still read. A file whose extension no dialect claims is read as plain
+Problems in a UTF-8 file are printed on standard error as
+`path:line:column: severity[code]: message`, such as
+`a.md:3:1: error[L0301]: broken local link to gone.md`, with what to do
+about it on an indented `help:` line after it. Lines and columns count from
+1; a line ends at `\n`, `\r\n` or a lone `\r`, as in CommonMark, and a
+column is a character. Each code, such as `L0301`, is explained in
+[docs/guide/problems.md](docs/guide/problems.md). `--message-format json`,
+on `compile`, `convert`, `build` and `serve`, writes each line of standard
+error as one JSON object instead, for editors and CI. Such a file is never
+rejected: an illegal chess move is reported and the rest of the game is
+still read. A file whose extension no dialect claims is read as plain
 text: `lim compile` and `lim convert` say so in a diagnostic, and `lim build`
 reads it quietly, since a folder of documents holds many such files.
 
@@ -125,8 +132,9 @@ lim convert FILE --to DIALECT [--dialect FROM] [--accept-loss] [--readable] [--s
 `lim convert` reads the file into the graph and writes the graph with the
 target dialect's emitter. Anything in the graph the target cannot carry is a
 *loss*, listed on standard error as
-`path:line:col: <kind>[.<attribute>] is not carried by <dialect>`, or
-`path:line:col: <kind>: <note>` when the emitter explains, followed by a count
+`path:line:col: warning[L0501]: <kind>[.<attribute>] is not carried by <dialect>`,
+or `path:line:col: warning[L0501]: <kind>: <note>` when the emitter explains,
+followed by a count
 of each kind of loss. If anything is lost, the conversion is refused with exit
 status 3 and nothing is written, unless `--accept-loss` is given. So is the
 conversion of a file that was not read exactly as written, because something
@@ -164,7 +172,7 @@ canonical`, writes text that reads naturally instead, where the dialect has
 such a form; today only Org does (see [Org escapes](#org-escapes)). For any
 other target it is an error that names the dialect. What is written to read
 naturally is listed on standard error like a loss, as `path:line:col:
-<kind>: <note>`, and counted as `path: <count> changed: <kind>: <note>`, so
+note[L0502]: <kind>: <note>`, and counted as `path: <count> changed: <kind>: <note>`, so
 you know that text no longer reads back exactly; but these changes do not
 refuse the conversion. A loss still does.
 
@@ -258,7 +266,8 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
 - `lim build` refuses to write into a directory that is not empty unless an
   earlier build left its `.liminal-site` marker there.
 
-Problems go to standard error, one line each, and do not stop the build. When
+Problems go to standard error, one line each with its help on an indented
+line after it, and do not stop the build. When
 there were any, one more line counts them: `3 problems in 2 of 193 files`,
 where 193 is every file read, pages and assets. A problem that is in no one
 file, such as receipts for work no page asks for, is counted apart:
@@ -328,7 +337,7 @@ its page depends on the names of `DIR` and its parents.
 
 `--strict` is an option of `lim compile`, `lim convert` and `lim build`, for
 scripts and CI. It makes the command exit 4 when it printed any problem
-(`path:line:column: message`): an illegal chess move, a ragged CSV row or
+(`path:line:column: severity[code]: message`): an illegal chess move, a ragged CSV row or
 anything else that was not read exactly as written, a problem in an embedded
 block, a file that no dialect claims (in `lim compile` and `lim convert`,
 which were given that file; `lim build` reads such a file as plain text

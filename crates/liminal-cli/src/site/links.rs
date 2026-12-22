@@ -1,8 +1,8 @@
 //! Links between pages: where a destination points, and every link of the
 //! merged graph that names a page, a fragment or nothing.
 
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use liminal_cir::SourceProvenance;
 use liminal_cir::view::{GraphView, NodeRef};
@@ -168,7 +168,7 @@ pub(super) enum LinkOutcome {
     },
     Broken {
         page: usize,
-        at: usize,
+        range: Range<usize>,
         destination: String,
         /// Whether the path leaves the directory being built.
         beyond: bool,
@@ -177,13 +177,13 @@ pub(super) enum LinkOutcome {
     /// [`is_org_search`]).
     Search {
         page: usize,
-        at: usize,
+        range: Range<usize>,
         destination: String,
     },
     Fragment {
         /// The page the link is on.
         page: usize,
-        at: usize,
+        range: Range<usize>,
         /// The page the fragment is looked for in.
         target: usize,
         /// The fragment as written, without its `#`.
@@ -224,13 +224,11 @@ pub(super) fn find_links(
         else {
             continue;
         };
-        let at = node
-            .provenance()
-            .map_or(0, |p| usize::try_from(p.range.start).unwrap_or(usize::MAX));
+        let range = super::node_range(node);
         if is_org_search(&sources[page], destination) {
             found.push(LinkOutcome::Search {
                 page,
-                at,
+                range: range.clone(),
                 destination: destination.to_owned(),
             });
             continue;
@@ -246,7 +244,7 @@ pub(super) fn find_links(
                 {
                     found.push(LinkOutcome::Fragment {
                         page,
-                        at,
+                        range: range.clone(),
                         target: page,
                         fragment: fragment.to_owned(),
                     });
@@ -257,7 +255,7 @@ pub(super) fn find_links(
                 if let Some(fragment) = fragment {
                     found.push(LinkOutcome::Fragment {
                         page,
-                        at,
+                        range: range.clone(),
                         target: by_name[name.as_str()],
                         fragment: fragment.to_owned(),
                     });
@@ -275,7 +273,7 @@ pub(super) fn find_links(
             local @ (Local::File(_) | Local::Outside | Local::Beyond) => {
                 found.push(LinkOutcome::Broken {
                     page,
-                    at,
+                    range: range.clone(),
                     destination: destination.to_owned(),
                     beyond: local == Local::Beyond,
                 });

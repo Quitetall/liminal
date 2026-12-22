@@ -139,9 +139,8 @@ fn a_file_no_dialect_claims_is_read_as_text() {
     let compiled = compile_file(&file, CompileTarget::Html, None).unwrap();
     assert_eq!(compiled.dialect, "text@1");
     assert_eq!(
-        compiled.diagnostics,
-        [format!(
-            "{file}: no dialect claims this file; read as text@1"
-        )]
+        compiled.diagnostics[0].to_string(),
+        format!("{file}: warning[L0001]: no dialect claims this file; read as text@1")
     );
+    assert_eq!(compiled.diagnostics.len(), 1);
 }

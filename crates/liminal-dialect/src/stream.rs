@@ -60,8 +60,14 @@ impl Place {
 /// A diagnostic at its place in the whole input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Located {
+    /// Which kind of problem it is.
+    pub code: crate::Code,
+    /// Its byte range in the whole input.
+    pub range: std::ops::Range<u64>,
     /// Where the problem starts.
     pub place: Place,
+    /// Where it ends.
+    pub end: Place,
     /// What is wrong, in one sentence.
     pub message: String,
 }

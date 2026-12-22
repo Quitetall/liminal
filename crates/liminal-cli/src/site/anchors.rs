@@ -1,6 +1,7 @@
 //! The ids a link's `#fragment` can name, and where an id given twice is.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use liminal_cir::view::NodeRef;
 
@@ -9,7 +10,7 @@ use liminal_cir::view::NodeRef;
 pub(super) fn duplicate_places<'v>(
     document: NodeRef<'v>,
     duplicates: &BTreeSet<String>,
-) -> Vec<(usize, &'v str)> {
+) -> Vec<(Range<usize>, &'v str)> {
     let mut found = Vec::new();
     if duplicates.is_empty() {
         return found;
@@ -22,14 +23,11 @@ pub(super) fn duplicate_places<'v>(
         if let Some(id) = node.str_attr(liminal_dialect::author::ID)
             && duplicates.contains(id)
         {
-            let at = node
-                .provenance()
-                .map_or(0, |p| usize::try_from(p.range.start).unwrap_or(usize::MAX));
-            found.push((at, id));
+            found.push((super::node_range(node), id));
         }
         stack.extend(node.children());
     }
-    found.sort_unstable();
+    found.sort_unstable_by_key(|(range, id)| (range.start, range.end, *id));
     found
 }
 

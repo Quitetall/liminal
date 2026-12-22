@@ -4,8 +4,11 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use camino::Utf8Path;
+use liminal_dialect::{Code, Problem};
+
+use crate::report::Problems;
 
 /// The file that marks a directory as one `lim build` wrote, and so one it
 /// may clear.
@@ -42,12 +45,13 @@ impl Outputs {
         self.files.insert(path, (bytes, from.to_owned()));
     }
 
-    /// Fail, naming every collision, if two sources write one file.
+    /// Fail, with a problem for every collision, if two sources write one
+    /// file.
     pub(super) fn check(&self) -> Result<()> {
         if self.collisions.is_empty() {
             return Ok(());
         }
-        let mut lines = Vec::new();
+        let mut problems = Vec::new();
         for (path, sources) in &self.collisions {
             let mut sources = sources.clone();
             sources.sort();
@@ -55,33 +59,20 @@ impl Outputs {
                 continue;
             };
             let both = if rest.len() == 1 { "both" } else { "all" };
-            lines.push(format!(
+            let says = format!(
                 "{} and {last} would {both} be written to {path}",
                 rest.join(", ")
-            ));
-        }
-        if self
-            .collisions
-            .values()
-            .any(|sources| sources.iter().any(|from| from == MERGED_GRAPH))
-        {
-            lines.push(format!(
-                "hint: --graph writes the merged graph to {GRAPH_JSON}; leave out --graph, \
-                 or rename or move the input file {GRAPH_JSON}"
-            ));
-        }
-        if self
-            .collisions
-            .values()
-            .any(|sources| sources.iter().all(|from| from != MERGED_GRAPH))
-        {
-            lines.push(
-                "hint: rename one of the files that collide, move it to another directory, \
-                 or leave it out with --exclude, so that each writes a page of its own"
-                    .to_owned(),
             );
+            let mut problem = Problem::new(Code::ConflictingOutputs, says);
+            if sources.iter().any(|from| from == MERGED_GRAPH) {
+                problem = problem.with_help(format!(
+                    "--graph writes the merged graph to {GRAPH_JSON}; leave out --graph, or \
+                     rename or move the input file {GRAPH_JSON}"
+                ));
+            }
+            problems.push(problem);
         }
-        bail!("{}", lines.join("\n"))
+        Err(Problems(problems).into())
     }
 }
 
@@ -94,9 +85,19 @@ pub(super) fn prepare_out(out: &Utf8Path) -> Result<()> {
         }
         Err(error) => return Err(error).with_context(|| format!("read {out}")),
         Ok(meta) if meta.file_type().is_symlink() => {
-            bail!("{out} is a symbolic link; give the real directory")
+            return Err(unsafe_output(
+                out,
+                "the output directory is a symbolic link",
+                "give --out the real directory",
+            ));
         }
-        Ok(meta) if !meta.is_dir() => bail!("{out} exists and is not a directory"),
+        Ok(meta) if !meta.is_dir() => {
+            return Err(unsafe_output(
+                out,
+                "the output path exists and is not a directory",
+                "give --out a directory, or a path that does not exist yet",
+            ));
+        }
         Ok(_) => {}
     }
     let mut entries: Vec<_> = fs::read_dir(out)
@@ -107,9 +108,14 @@ pub(super) fn prepare_out(out: &Utf8Path) -> Result<()> {
         return Ok(());
     }
     if !out.join(MARKER).is_file() {
-        bail!(
-            "refusing to write into {out}: it is not empty and has no {MARKER} file from an earlier lim build"
-        );
+        return Err(unsafe_output(
+            out,
+            &format!(
+                "refusing to write into the output directory: it is not empty and has no \
+                 {MARKER} file from an earlier lim build"
+            ),
+            "give --out a new or empty directory; lim build clears only a directory it wrote",
+        ));
     }
     entries.sort_by_key(fs::DirEntry::file_name);
     for entry in entries {
@@ -122,6 +128,14 @@ pub(super) fn prepare_out(out: &Utf8Path) -> Result<()> {
         .with_context(|| format!("remove {}", path.display()))?;
     }
     Ok(())
+}
+
+/// Why `lim build` will not write into the output directory `out`.
+fn unsafe_output(out: &Utf8Path, says: &str, help: &str) -> anyhow::Error {
+    let problem = Problem::new(Code::UnsafeOutput, says)
+        .in_file(out)
+        .with_help(help);
+    Problems::from(problem).into()
 }
 
 /// Effect results to record, read from the receipts file.

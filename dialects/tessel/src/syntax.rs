@@ -8,8 +8,8 @@
 
 use std::ops::Range;
 
-use liminal_dialect::Diagnostic;
 use liminal_dialect::limits::MAX_NESTING;
+use liminal_dialect::{Code, Diagnostic};
 
 /// A token's kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +123,7 @@ pub(crate) fn lex(source: &str, at: usize) -> (Vec<Token>, Vec<Diagnostic>) {
                     }
                     _ => {
                         diagnostics.push(Diagnostic {
+                            code: Code::TesselSyntax,
                             range: start..i,
                             message: format!(
                                 "`{text}` is not a number Tessel has: whole numbers from \
@@ -148,6 +149,7 @@ pub(crate) fn lex(source: &str, at: usize) -> (Vec<Token>, Vec<Diagnostic>) {
                     let ch = source[i..].chars().next().unwrap_or('\u{FFFD}');
                     i += ch.len_utf8();
                     diagnostics.push(Diagnostic {
+                        code: Code::TesselSyntax,
                         range: start..i,
                         message: format!("`{ch}` has no meaning in Tessel"),
                     });
@@ -343,6 +345,7 @@ impl<'t> Parser<'t> {
     fn fail<T>(&mut self, message: impl Into<String>) -> Result<T, Stop> {
         let range = self.here();
         self.diagnostics.push(Diagnostic {
+            code: Code::TesselSyntax,
             range,
             message: message.into(),
         });

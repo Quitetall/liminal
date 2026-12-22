@@ -57,8 +57,8 @@ use liminal_dialect::emit::Emitter;
 use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, Role, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
-    Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed, Part, Registry,
-    SourceBasis, SyntaxNode, lower_tree, lower_tree_part, parts_of, pipeline,
+    Code, Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed, Part,
+    Registry, SourceBasis, SyntaxNode, lower_tree, lower_tree_part, parts_of, pipeline,
 };
 
 pub use emit::{CSV_EMITTER, CsvEmitter, JSON_EMITTER, JsonEmitter};
@@ -141,18 +141,33 @@ const MAX_DIAGNOSTICS: usize = 100;
 
 /// Diagnostics: the first [`MAX_DIAGNOSTICS`] in source order, whatever
 /// order they are found in, and where the first one past them is.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Diagnostics {
+    /// The code of the dialect's problems.
+    code: Code,
     /// The earliest problems found so far, one more than are reported:
-    /// (start, end, order found, message), the latest on top.
-    kept: BinaryHeap<(usize, usize, usize, String)>,
+    /// (start, end, order found, message, code), the latest on top.
+    kept: BinaryHeap<(usize, usize, usize, String, Code)>,
     /// How many problems were found.
     found: usize,
 }
 
 impl Diagnostics {
+    /// Problems of kind `code`, the dialect's own, unless said otherwise.
+    fn new(code: Code) -> Self {
+        Self {
+            code,
+            kept: BinaryHeap::new(),
+            found: 0,
+        }
+    }
+
     fn push(&mut self, range: Range<usize>, message: impl Into<String>) {
-        let entry = (range.start, range.end, self.found, message.into());
+        self.push_as(self.code, range, message);
+    }
+
+    fn push_as(&mut self, code: Code, range: Range<usize>, message: impl Into<String>) {
+        let entry = (range.start, range.end, self.found, message.into(), code);
         self.found += 1;
         if self.kept.len() <= MAX_DIAGNOSTICS {
             self.kept.push(entry);
@@ -170,14 +185,12 @@ impl Diagnostics {
             .kept
             .into_sorted_vec()
             .into_iter()
-            .map(|(start, end, _, message)| Diagnostic {
-                range: start..end,
-                message,
-            })
+            .map(|(start, end, _, message, code)| Diagnostic::new(code, start..end, message))
             .collect();
         if list.len() > MAX_DIAGNOSTICS {
             list.truncate(MAX_DIAGNOSTICS + 1);
             if let Some(first_left_out) = list.last_mut() {
+                first_left_out.code = Code::MoreProblems;
                 "more problems follow; they are not reported"
                     .clone_into(&mut first_left_out.message);
             }

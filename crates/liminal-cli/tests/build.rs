@@ -56,6 +56,11 @@ fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
     .unwrap()
 }
 
+/// The problems found, as `lim` prints them.
+fn said(built: &Built) -> Vec<String> {
+    built.diagnostics.iter().map(ToString::to_string).collect()
+}
+
 fn read(out: &Utf8Path, file: &str) -> String {
     std::fs::read_to_string(out.join(file)).unwrap_or_else(|error| panic!("{file}: {error}"))
 }
@@ -110,7 +115,7 @@ fn the_mate_position_is_one_node_in_three_documents() {
 fn each_local_link_is_a_links_to_relation() {
     let out = scratch("links");
     let built = build(&site_root(), &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     let view = GraphView::new(&built.graph).unwrap();
     let mut links: Vec<(String, String)> = view
         .relations()
@@ -290,11 +295,14 @@ fn a_broken_local_link_is_a_diagnostic() {
     let out = scratch("broken-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            format!("{}:3:16: broken local link to gone.md#x", root.join("a.md")),
             format!(
-                "{}:3:35: local link leaves the directory being built: ../../up.md",
+                "{}:3:16: error[L0301]: broken local link to gone.md#x",
+                root.join("a.md")
+            ),
+            format!(
+                "{}:3:35: error[L0303]: local link leaves the directory being built: ../../up.md",
                 root.join("a.md")
             ),
         ]
@@ -324,9 +332,9 @@ fn a_link_back_in_through_the_root_name_finds_its_page() {
     let out = scratch("reenter-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:3:32: local link leaves the directory being built: ../../README.md",
+            "{}:3:32: error[L0303]: local link leaves the directory being built: ../../README.md",
             root.join("gen/a.md")
         )]
     );
@@ -347,7 +355,7 @@ fn svg_css_and_js_files_are_assets() {
     std::fs::write(root.join("x.js"), "1;\n").unwrap();
     let out = scratch("web-assets-out");
     let built = build(&root, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     assert_eq!(built.pages.len(), 1);
     assert_eq!(built.assets.len(), 3);
     assert_eq!(read(&out, "d.svg"), svg);
@@ -367,9 +375,9 @@ fn a_byte_order_mark_is_not_part_of_a_page() {
     let out = scratch("bom-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:3:1: broken local link to gone.md",
+            "{}:3:1: error[L0301]: broken local link to gone.md",
             root.join("index.md")
         )]
     );
@@ -389,10 +397,16 @@ fn a_lone_carriage_return_ends_a_line() {
     let out = scratch("cr-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            format!("{}:3:3: broken local link to gone.md", root.join("cr.md")),
-            format!("{}:3:3: broken local link to gone.md", root.join("crlf.md")),
+            format!(
+                "{}:3:3: error[L0301]: broken local link to gone.md",
+                root.join("cr.md")
+            ),
+            format!(
+                "{}:3:3: error[L0301]: broken local link to gone.md",
+                root.join("crlf.md")
+            ),
         ]
     );
 }
@@ -564,7 +578,7 @@ fn generated_hrefs_are_percent_encoded() {
     std::fs::write(root.join("a.md"), format!("{links}\n")).unwrap();
     let out = scratch("encode-out");
     let built = build(&root, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     assert!(out.join("c#1.html").is_file());
     assert!(out.join("with space/s p.html").is_file());
     let index = read(&out, "index.html");
@@ -636,10 +650,10 @@ fn a_symlinked_root_does_not_read_its_own_site() {
     std::fs::write(src.join("a.md"), "a\n").unwrap();
     std::os::unix::fs::symlink(&src, dir.join("link")).unwrap();
     let out = src.join("site");
-    assert_eq!(build(&src, &out).diagnostics, Vec::<String>::new());
+    assert_eq!(said(&build(&src, &out)), Vec::<String>::new());
     for _ in 0..2 {
         let built = build(&dir.join("link"), &out);
-        assert_eq!(built.diagnostics, Vec::<String>::new());
+        assert_eq!(said(&built), Vec::<String>::new());
         assert_eq!(built.pages.len(), 1);
     }
     assert!(!out.join("site").exists());
@@ -647,7 +661,7 @@ fn a_symlinked_root_does_not_read_its_own_site() {
     let other = src.join("old");
     build(&src, &other);
     let built = build(&src, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     assert_eq!(built.pages.len(), 1);
 }
 
@@ -669,10 +683,10 @@ fn an_unmatched_fragment_is_a_diagnostic() {
     let built = build(&root, &out);
     let a = root.join("a.md");
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            format!("{a}:5:64: link fragment #nowhere matches nothing in a.html"),
-            format!("{a}:5:78: link fragment #Part matches nothing in b.html"),
+            format!("{a}:5:64: error[L0302]: link fragment #nowhere matches nothing in a.html"),
+            format!("{a}:5:78: error[L0302]: link fragment #Part matches nothing in b.html"),
         ]
     );
     assert!(read(&out, "a.html").contains("<h2 id=\"top-section\">Top section</h2>"));
@@ -695,7 +709,7 @@ fn headings_get_github_ids_in_every_dialect() {
     .unwrap();
     let out = scratch("ids-out");
     let built = build(&root, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     let a = read(&out, "a.html");
     for heading in [
         "<h1 id=\"hello-world\">Hello, World!</h1>",
@@ -741,7 +755,7 @@ fn front_matter_titles_gfm_pages() {
     std::fs::write(root.join("plain.markdown"), "# Plain\n").unwrap();
     let out = scratch("gfm-titles-out");
     let built = build_with(&root, &out, Markdown::Gfm);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     for (page, title) in [
         ("fm.html", "T"),
         ("quoted.html", "Quoted: yes"),
@@ -845,9 +859,9 @@ fn gfm_footnotes_and_tables_in_a_site() {
     let out = scratch("gfm-footnotes-out");
     let built = build_with(&root, &out, Markdown::Gfm);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:3:51: link fragment #fn-x matches nothing in a.html",
+            "{}:3:51: error[L0302]: link fragment #fn-x matches nothing in a.html",
             root.join("a.md")
         )]
     );
@@ -941,9 +955,9 @@ fn a_non_utf8_page_is_noted() {
     let out = scratch("latin1-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}: not UTF-8; copied as an asset, not rendered",
+            "{}: warning[L0002]: not UTF-8; copied as an asset, not rendered",
             root.join("latin1.md")
         )]
     );
@@ -962,7 +976,7 @@ fn messages_for_a_linked_out_and_a_missing_root() {
     std::os::unix::fs::symlink(dir.join("real"), dir.join("out")).unwrap();
     let error = build_err(&dir.join("s"), &dir.join("out"));
     assert!(
-        error.contains("is a symbolic link; give the real directory"),
+        error.contains("out: error[L0406]: the output directory is a symbolic link\n  help: give --out the real directory"),
         "{error}"
     );
     let error = build_err(&dir.join("missing"), &dir.join("o"));
@@ -984,9 +998,9 @@ fn diagnostics_of_an_embedded_region_are_listed() {
     let out = scratch("embedded-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:4:13: `Ke3` is not legal in this position; \
+            "{}:4:13: error[L0110]: `Ke3` is not legal in this position; \
              the moves after it in this line are not checked",
             root.join("g.md")
         )]
@@ -1081,12 +1095,14 @@ fn explicit_ids_in_a_gfmx_site() {
     let built = build_with(&root, &out, Markdown::Gfmx);
     let (a, c) = (root.join("a.md"), root.join("c.md"));
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            format!("{a}:9:1: id #twice is given to more than one element of a.html"),
-            format!("{a}:9:17: id #twice is given to more than one element of a.html"),
-            format!("{a}:9:33: id #fn-1 is given to more than one element of a.html"),
-            format!("{c}:1:36: link fragment #nope matches nothing in a.html"),
+            format!("{a}:9:1: error[L0401]: id #twice is given to more than one element of a.html"),
+            format!(
+                "{a}:9:17: error[L0401]: id #twice is given to more than one element of a.html"
+            ),
+            format!("{a}:9:33: error[L0401]: id #fn-1 is given to more than one element of a.html"),
+            format!("{c}:1:36: error[L0302]: link fragment #nope matches nothing in a.html"),
         ]
     );
     let page = read(&out, "a.html");
@@ -1114,13 +1130,13 @@ fn a_duplicate_id_is_printed_on_one_line() {
     let built = build_with(&root, &out, Markdown::Gfmx);
     let a = root.join("a.md");
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
             format!(
-                "{a}:1:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
+                "{a}:1:1: error[L0401]: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
             ),
             format!(
-                "{a}:4:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
+                "{a}:4:1: error[L0401]: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
             ),
         ]
     );
@@ -1223,9 +1239,9 @@ fn exclude_leaves_out_what_it_matches() {
     })
     .unwrap();
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{root}: --exclude nothing/* matched no file or directory"
+            "{root}: warning[L0404]: --exclude nothing/* matched no file or directory"
         )]
     );
     let mut pages: Vec<String> = built.pages.iter().map(ToString::to_string).collect();
@@ -1320,9 +1336,9 @@ fn style_options_link_stylesheets() {
     })
     .unwrap();
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{root}: --style missing.css names no file the site copies; give a path from {root} to a .css file in it, or a URL"
+            "{root}: error[L0403]: --style missing.css names no file the site copies"
         )]
     );
     assert_eq!(built.problems_in_no_file, 1);

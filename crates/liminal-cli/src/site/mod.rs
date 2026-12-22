@@ -59,14 +59,15 @@ mod walk;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Range;
 
 use anyhow::{Context, Result, bail};
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::DerivedGraph;
-use liminal_cir::view::GraphView;
+use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::workspace::{self, DebugSourceV2, MergeConflict};
 use liminal_dialect::html::{Links, Page, page_path, render_into};
-use liminal_dialect::{Dialect, pipeline};
+use liminal_dialect::{Code, Dialect, Problem, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId};
 
@@ -127,8 +128,8 @@ pub struct Built {
     pub pages: Vec<Utf8PathBuf>,
     /// The files copied as they are, relative to the site root.
     pub assets: Vec<Utf8PathBuf>,
-    /// Problems found, one line each.
-    pub diagnostics: Vec<String>,
+    /// Problems found.
+    pub diagnostics: Vec<Problem>,
     /// The files the diagnostics are in, by name relative to the directory
     /// read.
     pub files_with_problems: BTreeSet<String>,
@@ -155,6 +156,29 @@ impl Built {
             self.pages.len() + self.assets.len(),
         )
     }
+}
+
+/// The byte range of the source a node was read from, or `0..0`.
+fn node_range(node: NodeRef<'_>) -> Range<usize> {
+    node.provenance().map_or(0..0, |p| {
+        usize::try_from(p.range.start).unwrap_or(usize::MAX)
+            ..usize::try_from(p.range.end).unwrap_or(usize::MAX)
+    })
+}
+
+/// What a conflict in merging the pages' graphs says, in the directory
+/// `root` whose pages are `sources`.
+fn conflict_problem(root: &Utf8Path, sources: &[Source], conflict: &MergeConflict) -> Problem {
+    let MergeConflict::SharedPayloadDiffers { node, kept_source } = conflict;
+    let kept = sources
+        .iter()
+        .find(|source| SourceId::from_name(&source.name) == *kept_source)
+        .map_or_else(|| kept_source.to_string(), |source| source.name.clone());
+    Problem::new(
+        Code::SharedNodeDiffers,
+        format!("shared node {node} differs between pages; the one from {kept} is kept"),
+    )
+    .in_file(root)
 }
 
 /// See [`Built::summary`]: `problems`, `in_no_file` of them in no one file,
@@ -214,10 +238,13 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let walked = walk(root, skip.as_deref(), &exclude, &mut used, &mut diagnostics)?;
     for (glob, used) in exclude.iter().zip(&used) {
         if !used {
-            diagnostics.push(format!(
-                "{root}: --exclude {} matched no file or directory",
-                glob.written()
-            ));
+            diagnostics.push(
+                Problem::new(
+                    Code::ExcludeUnused,
+                    format!("--exclude {} matched no file or directory", glob.written()),
+                )
+                .in_file(root),
+            );
         }
     }
     let mut in_no_file = diagnostics.len();
@@ -260,10 +287,10 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             }
             Err(error) => {
                 if registry.for_file_name(&file.name).is_some() {
-                    diagnostics.push(format!(
-                        "{}: not UTF-8; copied as an asset, not rendered",
-                        file.path
-                    ));
+                    diagnostics.push(
+                        Problem::new(Code::NotUtf8, "not UTF-8; copied as an asset, not rendered")
+                            .in_file(&file.path),
+                    );
                     in_file.insert(file.name.clone());
                 }
                 asset_files.push((file.name, error.into_bytes()));
@@ -304,24 +331,21 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             .filter(|receipt| !asked.contains(&receipt.request))
             .count();
         if unasked > 0 {
-            diagnostics.push(format!(
-                "{root}: receipts for work no page asks for: {unasked}"
-            ));
+            diagnostics.push(
+                Problem::new(
+                    Code::UnusedReceipt,
+                    format!("receipts for work no page asks for: {unasked}"),
+                )
+                .in_file(root),
+            );
             in_no_file += 1;
         }
     }
 
     let merged = pages_merged.finish(basis);
     let mut graph = merged.graph;
-    for conflict in merged.conflicts {
-        let MergeConflict::SharedPayloadDiffers { node, kept_source } = conflict;
-        let kept = sources
-            .iter()
-            .find(|source| SourceId::from_name(&source.name) == kept_source)
-            .map_or_else(|| kept_source.to_string(), |source| source.name.clone());
-        diagnostics.push(format!(
-            "{root}: shared node {node} differs between pages; the one from {kept} is kept"
-        ));
+    for conflict in &merged.conflicts {
+        diagnostics.push(conflict_problem(root, &sources, conflict));
         in_no_file += 1;
     }
 
@@ -354,43 +378,46 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             } => links_to.push((link, target, provenance)),
             LinkOutcome::Broken {
                 page,
-                at,
+                range,
                 destination,
                 beyond,
-            } => broken.push((
-                page,
-                at,
-                destination,
-                if beyond {
-                    "local link leaves the directory being built: "
+            } => {
+                let (code, says) = if beyond {
+                    (
+                        Code::LinkOutsideRoot,
+                        "local link leaves the directory being built: ",
+                    )
                 } else {
-                    "broken local link to "
-                },
-            )),
+                    (Code::BrokenLink, "broken local link to ")
+                };
+                broken.push((page, range.start, range.end, code, says, destination));
+            }
             LinkOutcome::Search {
                 page,
-                at,
+                range,
                 destination,
             } => broken.push((
                 page,
-                at,
-                destination,
+                range.start,
+                range.end,
+                Code::OrgSearchLink,
                 "Org heading and search links are not resolved; left as written: ",
+                destination,
             )),
             LinkOutcome::Fragment {
                 page,
-                at,
+                range,
                 target,
                 fragment,
-            } => fragments.push((page, at, target, fragment)),
+            } => fragments.push((page, range.start, range.end, target, fragment)),
         }
     }
     workspace::add_relations(&mut graph, reserved::LINKS_TO, links_to);
     broken.sort();
-    for (page, at, destination, problem) in broken {
-        let place = sources[page].place(root, at);
-        diagnostics.push(format!("{place}: {problem}{destination}"));
-        in_file.insert(sources[page].name.clone());
+    for (page, start, end, code, says, destination) in broken {
+        let source = &sources[page];
+        diagnostics.push(source.problem(root, start..end, code, format!("{says}{destination}")));
+        in_file.insert(source.name.clone());
     }
 
     let view = GraphView::new(&graph).context("view the merged graph")?;
@@ -436,13 +463,14 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         .with_heading_ids();
         render_into(document, &mut page);
         let rendered = page.finish();
-        for (at, id) in duplicate_places(document, &rendered.duplicate_ids) {
-            diagnostics.push(format!(
-                "{}: id #{} is given to more than one element of {}",
-                source.place(root, at),
-                liminal_dialect::html::shown_id(id),
+        for (range, id) in duplicate_places(document, &rendered.duplicate_ids) {
+            let shown = liminal_dialect::html::shown_id(id);
+            let says = format!(
+                "id #{shown} is given to more than one element of {}",
                 source.page
-            ));
+            );
+            diagnostics.push(source.problem(root, range, Code::DuplicateId, says));
+            in_file.insert(source.name.clone());
         }
         let body = rendered.html;
         let mut html = String::new();
@@ -492,17 +520,18 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 
     fragments.sort();
     fragments.dedup();
-    for (page, at, target, fragment) in fragments {
+    for (page, start, end, target, fragment) in fragments {
         let decoded = percent_decode(&fragment).unwrap_or_else(|| fragment.clone());
         if ids[target].contains(&decoded) || ids[target].contains(&fragment) {
             continue;
         }
-        diagnostics.push(format!(
-            "{}: link fragment #{fragment} matches nothing in {}",
-            sources[page].place(root, at),
+        let source = &sources[page];
+        let says = format!(
+            "link fragment #{fragment} matches nothing in {}",
             sources[target].page
-        ));
-        in_file.insert(sources[page].name.clone());
+        );
+        diagnostics.push(source.problem(root, start..end, Code::MissingFragment, says));
+        in_file.insert(source.name.clone());
     }
 
     let out = &options.out;
@@ -551,6 +580,31 @@ mod tests {
         assert_eq!(
             summary(2, 2, 0, 0).as_deref(),
             Some("2 problems, not in any one file")
+        );
+    }
+
+    #[test]
+    fn a_shared_node_that_differs_names_the_page_kept() {
+        let source = Source {
+            name: "a.md".to_owned(),
+            text: String::new(),
+            dialect: &liminal_commonmark::Gfm,
+            page: "a.html".to_owned(),
+            document: true,
+            lines: std::cell::OnceCell::new(),
+        };
+        let node = liminal_cir::shared_node_id("chess.position:k");
+        let conflict = MergeConflict::SharedPayloadDiffers {
+            node,
+            kept_source: SourceId::from_name("a.md"),
+        };
+        let problem = conflict_problem(Utf8Path::new("docs"), &[source], &conflict);
+        assert_eq!(
+            problem.to_string(),
+            format!(
+                "docs: warning[L0405]: shared node {node} differs between pages; the one from \
+                 a.md is kept"
+            )
         );
     }
 }

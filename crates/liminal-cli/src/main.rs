@@ -7,8 +7,9 @@ use std::process::ExitCode;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::{Parser, Subcommand};
+use liminal_dialect::Problem;
 
-use print::note;
+use print::{fail, note};
 
 #[derive(Parser)]
 #[command(
@@ -50,6 +51,11 @@ enum Cmd {
         /// than text that reads back exactly (Org only).
         #[arg(long)]
         readable: bool,
+        /// How to write problems and the other lines of standard error:
+        /// `human`, or `json` for one JSON object a line (see
+        /// docs/guide/problems.md).
+        #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
+        message_format: Format,
     },
     /// Rewrite one file in another dialect, through the graph. Anything the
     /// other dialect cannot carry is listed, and the conversion is refused
@@ -83,6 +89,11 @@ enum Cmd {
         /// `./-` names a file called `-`.
         #[arg(short = 'o', long = "output")]
         output: Option<Utf8PathBuf>,
+        /// How to write problems and the other lines of standard error:
+        /// `human`, or `json` for one JSON object a line (see
+        /// docs/guide/problems.md).
+        #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
+        message_format: Format,
     },
     /// Build every file of a directory into one graph and write it as a
     /// site of linked HTML pages.
@@ -123,6 +134,11 @@ enum Cmd {
         /// file under it is added, removed or changed, until interrupted.
         #[arg(long, conflicts_with = "strict")]
         watch: bool,
+        /// How to write problems and the other lines of standard error:
+        /// `human`, or `json` for one JSON object a line (see
+        /// docs/guide/problems.md).
+        #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
+        message_format: Format,
     },
     /// Build a directory as `lim build --watch` does, and serve the site
     /// over HTTP on this machine while it is rebuilt. Served pages reload
@@ -157,6 +173,11 @@ enum Cmd {
         /// Leave the default stylesheet out of the pages.
         #[arg(long)]
         no_default_style: bool,
+        /// How to write problems and the other lines of standard error:
+        /// `human`, or `json` for one JSON object a line (see
+        /// docs/guide/problems.md).
+        #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
+        message_format: Format,
     },
     /// Build the program a document asks for from its code blocks: C, Rust,
     /// Lean 4 and Tessel, linked into one executable. A Markdown document
@@ -201,6 +222,25 @@ impl From<Markdown> for liminal_cli::Markdown {
             Markdown::Commonmark => Self::CommonMark,
             Markdown::Gfm => Self::Gfm,
             Markdown::Gfmx => Self::Gfmx,
+        }
+    }
+}
+
+/// How `lim` writes problems and the other lines of standard error.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Format {
+    /// Text for people: `path:line:column: error[L0301]: message`, then
+    /// `  help: …` when there is help.
+    Human,
+    /// One JSON object a line, for editors and CI.
+    Json,
+}
+
+impl From<Format> for liminal_cli::report::MessageFormat {
+    fn from(format: Format) -> Self {
+        match format {
+            Format::Human => Self::Human,
+            Format::Json => Self::Json,
         }
     }
 }
@@ -271,7 +311,7 @@ const PROBLEMS: u8 = 4;
 
 /// `status`, or [`PROBLEMS`] if it is success and `strict` makes the
 /// `problems` reported fail it.
-fn strictly(status: ExitCode, strict: bool, problems: &[String]) -> ExitCode {
+fn strictly(status: ExitCode, strict: bool, problems: &[Problem]) -> ExitCode {
     if strict && !problems.is_empty() && status == ExitCode::SUCCESS {
         ExitCode::from(PROBLEMS)
     } else {
@@ -292,9 +332,7 @@ fn watch_and_build(
     loop {
         match liminal_cli::build_site(options) {
             Ok(built) => {
-                for diagnostic in &built.diagnostics {
-                    note(diagnostic);
-                }
+                built.diagnostics.iter().for_each(print::problem);
                 if let Some(summary) = built.summary() {
                     note(summary);
                 }
@@ -307,7 +345,7 @@ fn watch_and_build(
                 ));
             }
             Err(error) => {
-                note(format_args!("{error:#}"));
+                print::error(&error);
                 note(format_args!("watching {} for changes", options.root));
             }
         }
@@ -327,7 +365,9 @@ fn serve(
     out: Option<Utf8PathBuf>,
     host: &str,
     port: u16,
+    format: liminal_cli::report::MessageFormat,
 ) -> ExitCode {
+    print::set_format(format);
     // Removed if this returns early; an interrupt leaves it in the
     // temporary directory, for the system to clear.
     let mut temp = None;
@@ -337,12 +377,12 @@ fn serve(
         let made = match liminal_cli::serve::TempSite::new() {
             Ok(made) => made,
             Err(error) => {
-                note(format_args!("cannot create a temporary directory: {error}"));
+                fail(format_args!("cannot create a temporary directory: {error}"));
                 return ExitCode::from(1);
             }
         };
         let Ok(path) = Utf8PathBuf::from_path_buf(made.path().to_owned()) else {
-            note("the temporary directory's name is not UTF-8; give --out");
+            fail("the temporary directory's name is not UTF-8; give --out");
             return ExitCode::from(1);
         };
         temp = Some(made);
@@ -351,14 +391,14 @@ fn serve(
     let listener = match liminal_cli::serve::bind(host, port, true) {
         Ok(listener) => listener,
         Err(error) => {
-            note(format_args!("cannot listen on {host}:{port}: {error}"));
+            fail(format_args!("cannot listen on {host}:{port}: {error}"));
             return ExitCode::from(1);
         }
     };
     let address = match listener.local_addr() {
         Ok(address) => address,
         Err(error) => {
-            note(format_args!("cannot listen on {host}:{port}: {error}"));
+            fail(format_args!("cannot listen on {host}:{port}: {error}"));
             return ExitCode::from(1);
         }
     };
@@ -372,11 +412,11 @@ fn serve(
         .name("lim-listen".to_owned())
         .spawn(move || {
             if let Err(error) = liminal_cli::serve::serve(&listener, &served) {
-                note(format_args!("stopped serving: {error}"));
+                fail(format_args!("stopped serving: {error}"));
             }
         })
     {
-        note(format_args!("cannot start the server: {error}"));
+        fail(format_args!("cannot start the server: {error}"));
         return ExitCode::from(1);
     }
     note(format_args!(
@@ -396,7 +436,7 @@ fn main() -> ExitCode {
     {
         Ok(handle) => handle.join().unwrap_or(ExitCode::from(101)),
         Err(error) => {
-            note(format_args!("cannot start: {error}"));
+            fail(format_args!("cannot start: {error}"));
             ExitCode::from(1)
         }
     }
@@ -406,7 +446,7 @@ fn main() -> ExitCode {
 /// named: it has no extension to choose one by.
 fn needs_dialect(file: &Utf8Path, dialect: Option<&str>) -> Option<ExitCode> {
     (file.as_str() == "-" && dialect.is_none()).then(|| {
-        note("reading standard input (`-`) needs --dialect: name the dialect (see `lim dialects`)");
+        fail("reading standard input (`-`) needs --dialect: name the dialect (see `lim dialects`)");
         ExitCode::from(2)
     })
 }
@@ -421,11 +461,13 @@ fn run(args: Lim) -> ExitCode {
             receipts,
             strict,
             readable,
+            message_format,
         } => {
+            print::set_format(message_format.into());
             let target = match to {
                 Target::Canonical if readable => liminal_cli::CompileTarget::ReadableCanonical,
                 _ if readable => {
-                    note("lim compile: --readable needs --to canonical");
+                    fail("lim compile: --readable needs --to canonical");
                     return ExitCode::from(2);
                 }
                 Target::Html => liminal_cli::CompileTarget::Html,
@@ -455,14 +497,17 @@ fn run(args: Lim) -> ExitCode {
                 receipts.as_deref(),
             ) {
                 Ok(compiled) => {
-                    for line in compiled.diagnostics.iter().chain(&compiled.changes) {
-                        note(line);
-                    }
+                    compiled
+                        .diagnostics
+                        .iter()
+                        .chain(&compiled.changes)
+                        .for_each(print::problem);
+                    compiled.summary.iter().for_each(note);
                     let written = print::result(|out| compiled.output.write_to(out));
                     strictly(written, strict, &compiled.diagnostics)
                 }
                 Err(error) => {
-                    note(format_args!("{error:#}"));
+                    print::error(&error);
                     // A canonical form refused for loss exits as a refused
                     // conversion does.
                     if error
@@ -484,18 +529,22 @@ fn run(args: Lim) -> ExitCode {
             strict,
             readable,
             output,
-        } => convert(
-            Utf8Path::new("."),
-            &file,
-            &to,
-            dialect.as_deref(),
-            liminal_cli::ConvertOptions {
-                accept_loss,
-                readable,
-            },
-            output.as_deref(),
-            strict,
-        ),
+            message_format,
+        } => {
+            print::set_format(message_format.into());
+            convert(
+                Utf8Path::new("."),
+                &file,
+                &to,
+                dialect.as_deref(),
+                liminal_cli::ConvertOptions {
+                    accept_loss,
+                    readable,
+                },
+                output.as_deref(),
+                strict,
+            )
+        }
         Cmd::Build {
             dir,
             out,
@@ -507,7 +556,9 @@ fn run(args: Lim) -> ExitCode {
             styles,
             no_default_style,
             watch,
+            message_format,
         } => {
+            print::set_format(message_format.into());
             let options = liminal_cli::BuildOptions {
                 root: dir,
                 out,
@@ -523,16 +574,14 @@ fn run(args: Lim) -> ExitCode {
             }
             match liminal_cli::build_site(&options) {
                 Ok(built) => {
-                    for diagnostic in &built.diagnostics {
-                        note(diagnostic);
-                    }
+                    built.diagnostics.iter().for_each(print::problem);
                     if let Some(summary) = built.summary() {
                         note(summary);
                     }
                     strictly(ExitCode::SUCCESS, strict, &built.diagnostics)
                 }
                 Err(error) => {
-                    note(format_args!("{error:#}"));
+                    print::error(&error);
                     ExitCode::from(1)
                 }
             }
@@ -547,6 +596,7 @@ fn run(args: Lim) -> ExitCode {
             exclude,
             styles,
             no_default_style,
+            message_format,
         } => serve(
             liminal_cli::BuildOptions {
                 root: dir,
@@ -561,6 +611,7 @@ fn run(args: Lim) -> ExitCode {
             out,
             &host,
             port,
+            message_format.into(),
         ),
         Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
         Cmd::Effects { cmd } => match effects(cmd) {
@@ -569,7 +620,7 @@ fn run(args: Lim) -> ExitCode {
                 print::result(|out| writeln!(out, "{json}"))
             }
             Err(error) => {
-                note(format_args!("{error:#}"));
+                fail(format_args!("{error:#}"));
                 ExitCode::from(1)
             }
         },
@@ -622,7 +673,7 @@ fn convert(
     let target = match output.map(|path| Output::check(file, path)).transpose() {
         Ok(target) => target,
         Err(message) => {
-            note(message);
+            fail(message);
             return ExitCode::from(1);
         }
     };
@@ -646,31 +697,19 @@ fn convert(
         match liminal_cli::convert_with(&registry, workspace, file, to, dialect, options) {
             Ok(converted) => converted,
             Err(error) => {
-                note(format_args!("{error:#}"));
+                print::error(&error);
                 return ExitCode::from(1);
             }
         };
-    for line in converted
+    converted
         .diagnostics
         .iter()
         .chain(&converted.losses)
         .chain(&converted.changes)
-        .chain(&converted.summary)
-    {
-        note(line);
-    }
-    if converted.refused {
-        let mut why = Vec::new();
-        if !converted.misread.is_empty() {
-            why.push("it was not read exactly as written".to_owned());
-        }
-        if !converted.losses.is_empty() {
-            why.push(format!("{} cannot carry everything in it", converted.to));
-        }
-        note(format_args!(
-            "{file}: not converted: {}; pass --accept-loss to convert anyway",
-            why.join(", and ")
-        ));
+        .for_each(print::problem);
+    converted.summary.iter().for_each(note);
+    if let Some(refusal) = converted.refusal(file) {
+        print::problem(&refusal);
         return ExitCode::from(REFUSED);
     }
     let written = match target {
@@ -678,7 +717,7 @@ fn convert(
         Some(target) => match target.write(&converted.output) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                note(error);
+                fail(error);
                 ExitCode::from(1)
             }
         },
@@ -806,7 +845,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
     let requests = match liminal_cli::requests_for(file, dialect) {
         Ok(requests) => requests,
         Err(error) => {
-            note(format_args!("{error:#}"));
+            fail(format_args!("{error:#}"));
             return ExitCode::from(1);
         }
     };
@@ -816,7 +855,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
         .filter(|r| r.kind == liminal_cli::PROGRAM_BUILD)
         .collect();
     if programs.is_empty() {
-        note(format_args!(
+        fail(format_args!(
             "{file} asks for no program: give a Markdown document `program: NAME` in its \
              front matter and C, Rust, Lean or Tessel code blocks, or give a Tessel file a \
              `main`"
@@ -826,7 +865,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
     let receipts = match liminal_cli::run_directly(&programs, "", Some(out)) {
         Ok(receipts) => receipts,
         Err(error) => {
-            note(format_args!("{error:#}"));
+            fail(format_args!("{error:#}"));
             return ExitCode::from(1);
         }
     };
@@ -858,7 +897,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
             ));
         } else {
             failed = true;
-            note(format_args!(
+            fail(format_args!(
                 "{file}: {} ({})",
                 field("reason"),
                 field("step")

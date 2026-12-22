@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-use liminal_dialect::Diagnostic;
+use liminal_dialect::{Code, Diagnostic};
 
 use crate::rules::Position;
 use crate::{Kind, Node, position_key};
@@ -35,12 +35,10 @@ pub(crate) struct Capped {
 impl Capped {
     pub(crate) fn push(&mut self, range: Range<usize>, message: String) {
         if self.pushed < MAX_DIAGNOSTICS {
-            self.list.push(Diagnostic { range, message });
+            self.list.push(Diagnostic::new(Code::Fen, range, message));
         } else if self.pushed == MAX_DIAGNOSTICS {
-            self.list.push(Diagnostic {
-                range,
-                message: MORE.to_owned(),
-            });
+            self.list
+                .push(Diagnostic::new(Code::MoreProblems, range, MORE));
         }
         self.pushed += 1;
     }

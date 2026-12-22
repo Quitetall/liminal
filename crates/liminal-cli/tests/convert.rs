@@ -12,7 +12,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cli::{Converted, convert_file, convert_in, dialects};
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
-use liminal_dialect::{Dialect, Parsed, Registry};
+use liminal_dialect::{Dialect, Parsed, Problem, Registry};
 
 /// Writes each heading and paragraph as one line of its text. It does not
 /// carry a heading's level.
@@ -130,6 +130,14 @@ fn after_path<'s>(path: &Utf8Path, line: &'s str) -> &'s str {
         .unwrap_or_else(|| panic!("{line:?} does not start with {path}"))
 }
 
+/// Problems as `lim` prints them, without the `path:` prefix.
+fn shown(path: &Utf8Path, problems: &[Problem]) -> Vec<String> {
+    problems
+        .iter()
+        .map(|problem| after_path(path, &problem.to_string()).to_owned())
+        .collect()
+}
+
 #[test]
 fn an_unknown_target_is_a_clear_error() {
     let error = convert_file(&example("commonmark/hello.md"), "nope", None, false)
@@ -199,25 +207,22 @@ fn losses_are_listed_with_line_and_column_and_refuse_the_conversion() {
     assert_eq!(refused.to, "words@1");
     assert!(refused.refused);
     assert!(refused.diagnostics.is_empty(), "{:?}", refused.diagnostics);
-    let lines: Vec<&str> = refused
-        .losses
-        .iter()
-        .map(|line| after_path(&path, line))
-        .collect();
+    let lines = shown(&path, &refused.losses);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     for expected in [
-        ":1:1: heading.level is not carried by words@1",
-        ":21:1: heading.level is not carried by words@1",
-        ":3:9: emph is not carried by words@1",
-        ":3:35: strong is not carried by words@1",
-        ":3:56: link is not carried by words@1",
-        ":5:1: block-quote is not carried by words@1",
-        ":8:1: list is not carried by words@1",
-        ":13:1: code-block is not carried by words@1",
-        ":24:25: hard-break is not carried by words@1",
-        ":25:15: image is not carried by words@1",
-        ":25:21: emph is not carried by words@1",
-        ":5:16: code is not carried by words@1",
-        ":10:4: list is not carried by words@1",
+        ":1:1: warning[L0501]: heading.level is not carried by words@1",
+        ":21:1: warning[L0501]: heading.level is not carried by words@1",
+        ":3:9: warning[L0501]: emph is not carried by words@1",
+        ":3:35: warning[L0501]: strong is not carried by words@1",
+        ":3:56: warning[L0501]: link is not carried by words@1",
+        ":5:1: warning[L0501]: block-quote is not carried by words@1",
+        ":8:1: warning[L0501]: list is not carried by words@1",
+        ":13:1: warning[L0501]: code-block is not carried by words@1",
+        ":24:25: warning[L0501]: hard-break is not carried by words@1",
+        ":25:15: warning[L0501]: image is not carried by words@1",
+        ":25:21: warning[L0501]: emph is not carried by words@1",
+        ":5:16: warning[L0501]: code is not carried by words@1",
+        ":10:4: warning[L0501]: list is not carried by words@1",
     ] {
         assert!(lines.contains(&expected), "{expected} not in {lines:#?}");
     }
@@ -276,18 +281,15 @@ fn chess_kinds_are_listed_with_line_and_column() {
     let converted = words(&path, false);
     assert_eq!(converted.from, "chess.pgn@1");
     assert!(converted.refused);
-    let lines: Vec<&str> = converted
-        .losses
-        .iter()
-        .map(|line| after_path(&path, line))
-        .collect();
+    let lines = shown(&path, &converted.losses);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     assert!(
-        lines.contains(&":1:1: chess.tag is not carried by words@1"),
+        lines.contains(&":1:1: warning[L0501]: chess.tag is not carried by words@1"),
         "{lines:#?}"
     );
-    assert!(lines.contains(&":9:4: chess.move is not carried by words@1"));
+    assert!(lines.contains(&":9:4: warning[L0501]: chess.move is not carried by words@1"));
     assert!(
-        lines.contains(&":9:30: chess.comment is not carried by words@1"),
+        lines.contains(&":9:30: warning[L0501]: chess.comment is not carried by words@1"),
         "{lines:#?}"
     );
     let moves = converted
@@ -308,10 +310,8 @@ fn a_file_no_dialect_claims_is_read_by_the_fallback_dialect() {
     let converted = words(&path, false);
     assert_eq!(converted.from, "text@1");
     assert_eq!(
-        converted.diagnostics,
-        [format!(
-            "{path}: no dialect claims this file; read as text@1"
-        )]
+        shown(&path, &converted.diagnostics),
+        [": warning[L0001]: no dialect claims this file; read as text@1"]
     );
     let named = convert_in(
         &with_words(),
@@ -323,7 +323,7 @@ fn a_file_no_dialect_claims_is_read_by_the_fallback_dialect() {
     )
     .expect("converts");
     assert_eq!(named.from, "commonmark@0.31.2");
-    assert_eq!(named.diagnostics, [] as [String; 0]);
+    assert!(named.diagnostics.is_empty(), "{:?}", named.diagnostics);
     assert_eq!(named.output, b"Some words.\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -341,16 +341,15 @@ fn the_output_is_the_same_across_runs_and_spellings() {
             Utf8PathBuf::from(format!("../../examples/./{name}")),
         ];
         let strip = |path: &Utf8Path, converted: &Converted| {
-            let lines = |lines: &[String]| -> Vec<String> {
-                lines
-                    .iter()
-                    .map(|line| after_path(path, line).to_owned())
-                    .collect()
-            };
+            let summary: Vec<String> = converted
+                .summary
+                .iter()
+                .map(|line| after_path(path, line).to_owned())
+                .collect();
             (
                 converted.output.clone(),
-                lines(&converted.losses),
-                lines(&converted.summary),
+                shown(path, &converted.losses),
+                summary,
             )
         };
         let first = strip(&spellings[0], &words(&spellings[0], true));
@@ -368,7 +367,11 @@ fn commonmark_converts_to_commonmark_without_loss() {
     }
     for name in ["commonmark/hello.md", "mixed/chess-note.md"] {
         let converted = convert_file(&example(name), "commonmark", None, false).expect("converts");
-        assert_eq!(converted.losses, Vec::<String>::new(), "{name}");
+        assert!(
+            converted.losses.is_empty(),
+            "{name}: {:?}",
+            converted.losses
+        );
         assert!(!converted.refused, "{name}");
         assert!(!converted.output.is_empty(), "{name}");
     }
@@ -387,19 +390,19 @@ fn pgn_to_commonmark_is_refused_unless_loss_is_accepted() {
     let report = stderr(&refused);
     assert!(
         report.contains(&format!(
-            "{file}:1:1: chess.tag is not carried by commonmark@0.31.2\n"
+            "{file}:1:1: warning[L0501]: chess.tag is not carried by commonmark@0.31.2\n"
         )),
         "{report}"
     );
     assert!(report.contains(&format!(
-        "{file}:9:4: chess.move is not carried by commonmark@0.31.2\n"
+        "{file}:9:4: warning[L0501]: chess.move is not carried by commonmark@0.31.2\n"
     )));
     assert!(report.contains("pass --accept-loss"));
 
     let accepted = lim(&["convert", file, "--to", "commonmark", "--accept-loss"]);
     assert_eq!(accepted.status.code(), Some(0), "{}", stderr(&accepted));
     assert_ne!(accepted.stdout, [] as [u8; 0]);
-    assert!(stderr(&accepted).contains(&format!("{file}:1:1: chess.tag")));
+    assert!(stderr(&accepted).contains(&format!("{file}:1:1: warning[L0501]: chess.tag")));
     assert!(!stderr(&accepted).contains("pass --accept-loss"));
 }
 
@@ -745,7 +748,7 @@ fn a_file_not_read_as_written_is_refused_unless_loss_is_accepted() {
         (
             "lines.json",
             "{\"a\":1}\n{\"a\":2}\n{\"a\":3}\n",
-            "lines.json:2:1: text after the top-level value is ignored",
+            "lines.json:2:1: error[L0120]: text after the top-level value is ignored",
         ),
         ("deep.json", deep.as_str(), "nesting deeper than 128 levels"),
         ("ragged.csv", "a,b\n1,2,3\n", "this row has 3 cells"),

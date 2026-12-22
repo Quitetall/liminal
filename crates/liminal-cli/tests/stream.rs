@@ -9,10 +9,25 @@ use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 use camino::{Utf8Path, Utf8PathBuf};
+use liminal_cli::report::{Message, MessageFormat, human};
 use liminal_cli::{
     CompileTarget, HOLD, NoCanonicalForm, StreamFailed, StreamOptions, compile_in, compile_stream,
     convert_in, convert_stream, dialects, take_largest_held,
 };
+use liminal_dialect::Problem;
+
+/// The lines of standard error `problems` are printed as, help included.
+fn lines_of<'p>(problems: impl IntoIterator<Item = &'p Problem>) -> Vec<String> {
+    problems
+        .into_iter()
+        .flat_map(|problem| {
+            human(problem)
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
 
 /// What `lim` writes for one command: standard output, the lines of
 /// standard error and the exit status.
@@ -39,7 +54,7 @@ fn whole_compile(path: &Utf8Path, target: CompileTarget, dialect: Option<&str>) 
     match compile_in(Utf8Path::new("."), path, target, dialect, None) {
         Ok(compiled) => Run {
             out: compiled.output,
-            lines: compiled.diagnostics,
+            lines: lines_of(&compiled.diagnostics),
             status: 0,
         },
         Err(error) => Run {
@@ -66,25 +81,10 @@ fn whole_convert(path: &Utf8Path, to: &str, from: Option<&str>, accept_loss: boo
             };
         }
     };
-    let mut lines: Vec<String> = converted
-        .diagnostics
-        .iter()
-        .chain(&converted.losses)
-        .chain(&converted.summary)
-        .cloned()
-        .collect();
-    if converted.refused {
-        let mut why = Vec::new();
-        if !converted.misread.is_empty() {
-            why.push("it was not read exactly as written".to_owned());
-        }
-        if !converted.losses.is_empty() {
-            why.push(format!("{} cannot carry everything in it", converted.to));
-        }
-        lines.push(format!(
-            "{path}: not converted: {}; pass --accept-loss to convert anyway",
-            why.join(", and ")
-        ));
+    let mut lines = lines_of(converted.diagnostics.iter().chain(&converted.losses));
+    lines.extend(converted.summary.iter().cloned());
+    if let Some(refusal) = converted.refusal(path) {
+        lines.extend(lines_of([&refusal]));
         return Run {
             out: Vec::new(),
             lines,
@@ -101,12 +101,16 @@ fn whole_convert(path: &Utf8Path, to: &str, from: Option<&str>, accept_loss: boo
 fn streamed(
     stream: impl FnOnce(
         &mut Vec<u8>,
-        &mut dyn FnMut(&str),
+        &mut dyn FnMut(&Message),
     ) -> Option<Result<liminal_cli::StreamDone, StreamFailed>>,
 ) -> Run {
     let mut out = Vec::new();
     let mut lines = Vec::new();
-    let done = stream(&mut out, &mut |line| lines.push(line.to_owned())).expect("it streams");
+    let done = stream(&mut out, &mut |message| {
+        let shown = message.render(MessageFormat::Human);
+        lines.extend(shown.lines().map(str::to_owned));
+    })
+    .expect("it streams");
     match done {
         Ok(done) => Run {
             out,
@@ -407,8 +411,10 @@ fn past_the_hold_output_is_written_as_it_is_made() {
     assert_eq!(
         streamed.lines,
         [
-            format!("{path}: no canonical form: chess.pgn@1 cannot carry everything in it:"),
-            format!("{path}:201:1: chess.escape is not carried by chess.pgn@1"),
+            format!("{path}: error[L0504]: no canonical form: chess.pgn@1 cannot carry everything in it"),
+            "  help: `lim convert --to chess.pgn@1 --accept-loss` writes it without what is listed below"
+                .to_owned(),
+            format!("{path}:201:1: warning[L0501]: chess.escape is not carried by chess.pgn@1"),
         ]
     );
     std::fs::remove_dir_all(&dir).unwrap();

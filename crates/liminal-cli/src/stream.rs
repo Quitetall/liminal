@@ -23,14 +23,19 @@ use std::io::{Read, Write};
 use anyhow::anyhow;
 use camino::Utf8Path;
 use liminal_cir::view::GraphView;
-use liminal_dialect::emit::{Conversion, Emitter, Loss, LossWhat};
+use liminal_dialect::emit::{Conversion, Emitter};
 use liminal_dialect::html::{Links, Page};
+use liminal_dialect::line_index::LineCol;
 use liminal_dialect::pipeline::{self, PipelineError};
-use liminal_dialect::stream::{Places, Stream, StreamError};
-use liminal_dialect::{Dialect, Part, Registry};
+use liminal_dialect::problem::Span;
+use liminal_dialect::stream::{Located, Place, Places, Stream, StreamError};
+use liminal_dialect::{Code, Dialect, Part, Problem, Registry};
 
-use crate::compile::{CompileTarget, choose_dialect, dialect_named, dialects};
-use crate::convert::label;
+use crate::compile::{
+    CompileTarget, choose_dialect, dialect_named, dialects, lossy_refusal, misread_refusal,
+};
+use crate::convert::{label, loss_message, not_converted};
+use crate::report::{Message, human};
 
 /// How many bytes of output and of messages are held back before any is
 /// written (see the module documentation).
@@ -92,7 +97,7 @@ pub fn take_largest_held() -> usize {
 
 /// `lim compile` a piece at a time: HTML, without receipts, or the
 /// canonical form, of a file whose dialect reads so. Writes the output to
-/// `out` and each line for standard error to `notes`. `path` `-` is
+/// `out` and each problem or other line for standard error to `notes`. `path` `-` is
 /// standard input. `None`, with nothing read, when the command is not
 /// streamed, or the file cannot be opened: then [`crate::compile_streamed`]
 /// does it, or says what is wrong.
@@ -103,7 +108,7 @@ pub fn compile_stream(
     dialect: Option<&str>,
     options: StreamOptions,
     out: &mut dyn Write,
-    notes: &mut dyn FnMut(&str),
+    notes: &mut dyn FnMut(&Message),
 ) -> Option<Result<StreamDone, StreamFailed>> {
     let job = match target {
         CompileTarget::Html => Job::Html,
@@ -142,7 +147,7 @@ pub fn convert_stream(
     accept_loss: bool,
     options: StreamOptions,
     out: &mut dyn Write,
-    notes: &mut dyn FnMut(&str),
+    notes: &mut dyn FnMut(&Message),
 ) -> Option<Result<StreamDone, StreamFailed>> {
     let target = dialect_named(registry, to).ok()?;
     if !target.emitter().is_some_and(Emitter::by_parts) {
@@ -199,7 +204,7 @@ impl Source<'_> {
         job: Job,
         hold: usize,
         out: &mut dyn Write,
-        notes: &mut dyn FnMut(&str),
+        notes: &mut dyn FnMut(&Message),
     ) -> Result<StreamDone, StreamFailed> {
         let path = self.path;
         let name = crate::source::name(self.workspace, path);
@@ -232,20 +237,17 @@ impl Source<'_> {
                 .graph(&Part::whole())
                 .map_err(|error| StreamFailed::Input(failed(job, path, error)))?;
             let places = piece.places();
-            let mut diagnostics: Vec<String> = piece
+            let at = |range: std::ops::Range<usize>| span(&places, piece.offset, range);
+            let mut diagnostics: Vec<Problem> = piece
                 .diagnostics
                 .iter()
-                .map(|found| {
-                    format!(
-                        "{path}:{}:{}: {}",
-                        found.place.line, found.place.column, found.message
-                    )
-                })
+                .map(|found| located(path, found))
                 .collect();
             // A dialect that streams embeds no other, so there are none.
             diagnostics.extend(embedded.iter().map(|found| {
-                let place = places.of(found.range.start);
-                format!("{path}:{}:{}: {}", place.line, place.column, found.message)
+                Problem::new(found.code, found.message.clone())
+                    .in_file(path)
+                    .placed(at(found.range.clone()))
             }));
             let view = GraphView::new(&resolved.graph).map_err(|error| {
                 StreamFailed::Input(anyhow::Error::from(error).context(format!("view {path}")))
@@ -274,13 +276,17 @@ impl Source<'_> {
                     let resolving = resolved
                         .diagnostics
                         .iter()
-                        .map(|found| format!("{path}: {}", found.message))
+                        .map(|found| {
+                            let problem = Problem::new(found.code.into(), found.message.clone());
+                            within(problem.in_file(path), found.range, &at)
+                        })
                         .collect();
                     let lines = losses
                         .iter()
                         .map(|loss| {
                             sink.count(label(loss));
-                            describe_loss(path, &places, target.id(), loss)
+                            let problem = Problem::new(Code::Lost, loss_message(target.id(), loss));
+                            within(problem.in_file(path), loss.range, &at)
                         })
                         .collect();
                     (text, resolving, lines)
@@ -322,29 +328,61 @@ fn failed(job: Job, path: &Utf8Path, error: PipelineError) -> anyhow::Error {
     anyhow::Error::from(error).context(format!("{step} {path}"))
 }
 
-/// A loss as `lim convert` lists it.
-fn describe_loss(path: &Utf8Path, places: &Places, to: &str, loss: &Loss) -> String {
-    let at = match loss.range {
-        Some(range) => {
-            let place = places.of(usize::try_from(range.start).unwrap_or(usize::MAX));
-            format!("{path}:{}:{}", place.line, place.column)
-        }
-        None => path.to_string(),
-    };
-    match loss.what {
-        LossWhat::Note(_) => format!("{at}: {}", label(loss)),
-        _ => format!("{at}: {} is not carried by {to}", label(loss)),
+fn to_usize(offset: u64) -> usize {
+    usize::try_from(offset).unwrap_or(usize::MAX)
+}
+
+/// The line and column, from 0, of a place, from 1.
+fn line_col(place: Place) -> LineCol {
+    LineCol {
+        line: to_usize(place.line.saturating_sub(1)),
+        column: to_usize(place.column.saturating_sub(1)),
     }
 }
 
-/// Output and lines held back, while they are.
+/// Where `range`, a byte range of a piece found at byte `offset` of the
+/// input, is in the whole input.
+fn span(places: &Places, offset: u64, range: std::ops::Range<usize>) -> Span {
+    let offset = to_usize(offset);
+    Span {
+        start: line_col(places.of(range.start)),
+        end: line_col(places.of(range.end)),
+        range: offset + range.start..offset + range.end,
+    }
+}
+
+/// `problem`, placed at `range` of a piece if it has one, which `at` finds
+/// in the whole input.
+fn within(
+    problem: Problem,
+    range: Option<liminal_hir::SourceRange>,
+    at: &dyn Fn(std::ops::Range<usize>) -> Span,
+) -> Problem {
+    match range {
+        Some(range) => problem.placed(at(to_usize(range.start)..to_usize(range.end))),
+        None => problem,
+    }
+}
+
+/// A problem a dialect found while streaming, in the file at `path`.
+fn located(path: &Utf8Path, found: &Located) -> Problem {
+    Problem::new(found.code, found.message.clone())
+        .in_file(path)
+        .placed(Span {
+            range: to_usize(found.range.start)..to_usize(found.range.end),
+            start: line_col(found.place),
+            end: line_col(found.end),
+        })
+}
+
+/// Output and problems held back, while they are.
 #[derive(Debug, Default)]
 struct Held {
     text: Vec<u8>,
-    diagnostics: Vec<String>,
-    resolving: Vec<String>,
-    losses: Vec<String>,
-    /// The bytes of the lines.
+    diagnostics: Vec<Problem>,
+    resolving: Vec<Problem>,
+    losses: Vec<Problem>,
+    /// The bytes of the problems, as people read them.
     lines: usize,
 }
 
@@ -370,7 +408,7 @@ struct Sink<'a> {
     to: &'static str,
     hold: usize,
     out: &'a mut dyn Write,
-    notes: &'a mut dyn FnMut(&str),
+    notes: &'a mut dyn FnMut(&Message),
     /// Whether output and lines are written as they come.
     live: bool,
     held: Held,
@@ -394,7 +432,7 @@ impl<'a> Sink<'a> {
         to: &'static str,
         hold: usize,
         out: &'a mut dyn Write,
-        notes: &'a mut dyn FnMut(&str),
+        notes: &'a mut dyn FnMut(&Message),
     ) -> Self {
         Self {
             job,
@@ -428,13 +466,13 @@ impl<'a> Sink<'a> {
         }
     }
 
-    fn note(&mut self, line: &str) {
-        (self.notes)(line);
+    fn problem(&mut self, problem: Problem) {
+        (self.notes)(&Message::Problem(problem));
     }
 
-    fn notes(&mut self, lines: &[String]) {
-        for line in lines {
-            (self.notes)(line);
+    fn notes(&mut self, problems: &[Problem]) {
+        for problem in problems {
+            (self.notes)(&Message::Problem(problem.clone()));
         }
     }
 
@@ -446,10 +484,10 @@ impl<'a> Sink<'a> {
     /// problems in resolving it, losses and text.
     fn piece(
         &mut self,
-        diagnostics: Vec<String>,
+        diagnostics: Vec<Problem>,
         found: usize,
-        resolving: Vec<String>,
-        losses: Vec<String>,
+        resolving: Vec<Problem>,
+        losses: Vec<Problem>,
         text: String,
     ) -> Result<(), StreamFailed> {
         self.diagnostics += diagnostics.len() + resolving.len();
@@ -473,8 +511,8 @@ impl<'a> Sink<'a> {
         let held = &mut self.held;
         held.lines += [&diagnostics, &resolving, &losses]
             .iter()
-            .flat_map(|lines| lines.iter())
-            .map(|line| line.len() + 1)
+            .flat_map(|problems| problems.iter())
+            .map(|problem| human(problem).len() + 1)
             .sum::<usize>();
         held.diagnostics.extend(diagnostics);
         held.resolving.extend(resolving);
@@ -497,8 +535,8 @@ impl<'a> Sink<'a> {
         Ok(())
     }
 
-    /// Lines as they are found, once output is written as it comes.
-    fn say(&mut self, diagnostics: &[String], resolving: &[String], losses: &[String]) {
+    /// Problems as they are found, once output is written as it comes.
+    fn say(&mut self, diagnostics: &[Problem], resolving: &[Problem], losses: &[Problem]) {
         if self.job != Job::Canonical {
             self.notes(diagnostics);
             self.notes(resolving);
@@ -508,8 +546,7 @@ impl<'a> Sink<'a> {
         if !(diagnostics.is_empty() && resolving.is_empty()) {
             if !self.said.misread {
                 self.said.misread = true;
-                let line = self.misread_line();
-                self.note(&line);
+                self.problem(misread_refusal(self.path));
             }
             self.notes(diagnostics);
             self.notes(resolving);
@@ -517,39 +554,19 @@ impl<'a> Sink<'a> {
         if !losses.is_empty() {
             if !self.said.lossy {
                 self.said.lossy = true;
-                let line = self.lossy_line();
-                self.note(&line);
+                self.problem(lossy_refusal(self.path, self.to));
             }
             self.notes(losses);
         }
     }
 
-    /// The first line of a canonical form refused because the file was
-    /// not read exactly as written, as `compile` says it.
-    fn misread_line(&self) -> String {
-        format!(
-            "{}: no canonical form: it was not read exactly as written, \
-             so its canonical form would not be faithful:",
-            self.path
-        )
-    }
-
-    /// The first line of a canonical form refused because something would
-    /// be lost, as `compile` says it.
-    fn lossy_line(&self) -> String {
-        format!(
-            "{}: no canonical form: {} cannot carry everything in it:",
-            self.path, self.to
-        )
-    }
-
     /// Write what is held, and the lines that end the command.
     fn end(mut self) -> Result<StreamDone, StreamFailed> {
         let refused = self.refused();
-        let summary: Vec<String> = self
+        let summary: Vec<Message> = self
             .counts
             .iter()
-            .map(|(label, count)| format!("{}: {count} lost: {label}", self.path))
+            .map(|(label, count)| Message::Note(format!("{}: {count} lost: {label}", self.path)))
             .collect();
         let held = std::mem::take(&mut self.held);
         match self.job {
@@ -559,13 +576,11 @@ impl<'a> Sink<'a> {
             }
             Job::Canonical if !self.live => {
                 if self.found.misread {
-                    let line = self.misread_line();
-                    self.note(&line);
+                    self.problem(misread_refusal(self.path));
                     self.notes(&held.diagnostics);
                     self.notes(&held.resolving);
                 } else if self.found.lossy {
-                    let line = self.lossy_line();
-                    self.note(&line);
+                    self.problem(lossy_refusal(self.path, self.to));
                     self.notes(&held.losses);
                 } else {
                     self.notes(&held.diagnostics);
@@ -576,21 +591,12 @@ impl<'a> Sink<'a> {
                 self.notes(&held.diagnostics);
                 self.notes(&held.resolving);
                 self.notes(&held.losses);
-                self.notes(&summary);
+                for line in &summary {
+                    (self.notes)(line);
+                }
                 if refused {
-                    let mut why = Vec::new();
-                    if self.found.misread {
-                        why.push("it was not read exactly as written".to_owned());
-                    }
-                    if self.found.lossy {
-                        why.push(format!("{} cannot carry everything in it", self.to));
-                    }
-                    let line = format!(
-                        "{}: not converted: {}; pass --accept-loss to convert anyway",
-                        self.path,
-                        why.join(", and ")
-                    );
-                    self.note(&line);
+                    let lossy = self.found.lossy.then_some(self.to);
+                    self.problem(not_converted(self.path, self.found.misread, lossy));
                 } else {
                     self.write(&held.text)?;
                 }
