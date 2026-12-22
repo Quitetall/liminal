@@ -300,7 +300,10 @@ fn the_examples_stream_as_they_read_whole() {
         }
         // Files that are not chess, read as chess: many problems, and more
         // than the cap on diagnostics.
-        for path in ["README.md", "examples/mixed/chess-note.md"] {
+        for path in [
+            "docs/design/compiler-plan.md",
+            "examples/mixed/chess-note.md",
+        ] {
             for dialect in ["pgn", "fen"] {
                 same_streamed(&root.join(path), Some(dialect), &[0, 500, 32 << 10]);
             }

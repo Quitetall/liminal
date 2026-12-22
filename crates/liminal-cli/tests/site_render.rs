@@ -61,8 +61,9 @@ fn a_built_page_is_rendered_for_the_web() {
     assert_eq!(
         said,
         [format!(
-            "{root}/notes.md:17:80: warning[L0408]: TeX not rendered as math: parsing error: \
-             expected a token"
+            "{}:17:80: warning[L0408]: TeX not rendered as math: parsing error: expected a \
+             token",
+            root.join("notes.md")
         )]
     );
     let page = std::fs::read_to_string(out.join("notes.html")).unwrap();

@@ -83,7 +83,13 @@ fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
             if path.is_dir() {
                 stack.push(path);
             } else {
-                let name = path.strip_prefix(dir).unwrap().to_str().unwrap().to_owned();
+                // `/`-separated on every system.
+                let name = path
+                    .strip_prefix(dir)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .replace('\\', "/");
                 files.insert(name, std::fs::read(&path).unwrap());
             }
         }
@@ -1075,7 +1081,7 @@ fn links_are_added_without_moving_the_other_relations() {
     )
     .unwrap();
     let before = liminal_cir::workspace::relations_moved();
-    let built = build(&root, &root.with_extension("out"));
+    let built = build(&root, &scratch("many-links-out"));
     let moved = liminal_cir::workspace::relations_moved() - before;
     let graph = built.graph().unwrap();
     let view = GraphView::new(&graph).unwrap();
@@ -1730,8 +1736,8 @@ fn a_draft_is_in_no_file_of_the_site() {
     assert_eq!(
         said(&built),
         [format!(
-            "{root}/a.md:3:1: warning[L0301]: link to a draft, which the site leaves out: \
-             notes/d.md"
+            "{}:3:1: warning[L0301]: link to a draft, which the site leaves out: notes/d.md",
+            root.join("a.md")
         )]
     );
     assert!(out.join("graph.json").is_file());
@@ -1760,8 +1766,10 @@ fn a_draft_is_in_no_file_of_the_site() {
         "feed.xml",
         "a.html",
     ] {
+        // Compared with `/` separators, as Windows spells them either way.
+        let want = out.join(name).as_str().replace('\\', "/");
         assert!(
-            found.contains(&out.join(name).into_string()),
+            found.iter().any(|file| file.replace('\\', "/") == want),
             "{name}: {found:?}"
         );
     }
@@ -1865,8 +1873,9 @@ fn a_feed_date_cannot_write_markup() {
     assert_eq!(
         said(&built),
         [format!(
-            "{root}/a.md:2:7: warning[L0410]: front matter `date` must be a date, not \
-             \"2026-01-01T10:00:00.1</updated><x>\""
+            "{}:2:7: warning[L0410]: front matter `date` must be a date, not \
+             \"2026-01-01T10:00:00.1</updated><x>\"",
+            root.join("a.md")
         )]
     );
     let feed = read(&out, "feed.xml");
