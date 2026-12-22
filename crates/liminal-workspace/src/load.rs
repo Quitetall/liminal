@@ -72,6 +72,11 @@ pub fn dialects() -> Registry {
 /// a dialect claims is not all held in memory as text.
 pub const MAX_PAGE_BYTES: u64 = 8 << 20;
 
+/// How many entries of every kind (directories, hidden and excluded names
+/// included) the walk looks at for each file [`LoadOptions::max_files`]
+/// allows.
+pub const ENTRIES_PER_FILE: usize = 10;
+
 /// How to load a directory, beyond its settings.
 #[derive(Debug, Clone, Default)]
 pub struct LoadOptions {
@@ -97,7 +102,9 @@ pub struct LoadOptions {
     /// directory is left out, as an excluded one is.
     pub shallow: bool,
     /// The most files to read; a root with more is read only in part (see
-    /// [`Loaded::truncated`]).
+    /// [`Loaded::truncated`]). The walk then also looks at no more than
+    /// [`ENTRIES_PER_FILE`] times as many entries of every kind, so that
+    /// a tree of many directories or hidden files is bounded too.
     pub max_files: Option<usize>,
     /// Pass over what cannot be read instead of failing: a directory
     /// other than the root, and a page that is gone or became a symbolic
@@ -194,6 +201,9 @@ fn walk_root(
             exclude: &exclude,
             shallow: options.shallow,
             max_files: options.max_files,
+            max_entries: options
+                .max_files
+                .map(|most| most.saturating_mul(ENTRIES_PER_FILE)),
             keep_going: options.keep_going,
         },
     )?;
@@ -229,43 +239,62 @@ fn classify(registry: &Registry, config: &Config, file: &Walked) -> Kind {
         return Kind::Asset(None);
     }
     if file.len > MAX_PAGE_BYTES {
-        let says = format!(
-            "{} MiB is more than the {} MiB a page may be; copied as an asset, not rendered",
-            file.len.div_ceil(1 << 20),
-            MAX_PAGE_BYTES >> 20
-        );
-        return Kind::Asset(Some(Problem::new(Code::TooLarge, says).in_file(&file.path)));
+        return Kind::Asset(Some(too_large(&file.path, file.len)));
     }
     Kind::Page
 }
 
-/// Open the file at `path` to read, refusing a symbolic link: the walk
-/// follows none, and reading must not follow one put in a file's place
-/// after the walk found it.
-fn open_file(path: &Utf8Path) -> Result<fs::File> {
-    let before = fs::symlink_metadata(path).with_context(|| format!("read {path}"))?;
-    if !before.is_file() {
+/// Open the file `file` found by the walk, refusing any other: on Unix,
+/// one whose device and inode are not those the walk saw, as when the file
+/// or a directory on its way was replaced by a symbolic link after the
+/// walk; elsewhere, a symbolic link in the file's place.
+fn open_file(file: &Walked) -> Result<fs::File> {
+    let path = &file.path;
+    if file.id.is_none() && !fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
         bail!("{path} is not a file");
     }
     let handle = fs::File::open(path).with_context(|| format!("read {path}"))?;
     #[cfg(unix)]
-    {
+    if let Some(id) = file.id {
         use std::os::unix::fs::MetadataExt as _;
-        let after = handle.metadata().with_context(|| format!("read {path}"))?;
-        if (after.dev(), after.ino()) != (before.dev(), before.ino()) {
+        let meta = handle.metadata().with_context(|| format!("read {path}"))?;
+        if (meta.dev(), meta.ino()) != id {
             bail!("{path} changed while it was read");
         }
     }
     Ok(handle)
 }
 
+/// At most `cap` bytes of `reader`, or `None` if it holds more.
+fn read_capped(
+    reader: impl std::io::Read,
+    cap: u64,
+    expected: u64,
+) -> std::io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::with_capacity(usize::try_from(expected.min(cap)).unwrap_or(0));
+    reader.take(cap.saturating_add(1)).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= cap).then_some(bytes))
+}
+
+/// The problem of a file larger than a page may be, `len` bytes or more.
+fn too_large(path: &Utf8Path, len: u64) -> Problem {
+    let says = format!(
+        "{} MiB is more than the {} MiB a page may be; copied as an asset, not rendered",
+        len.div_ceil(1 << 20),
+        MAX_PAGE_BYTES >> 20
+    );
+    Problem::new(Code::TooLarge, says).in_file(path)
+}
+
 /// The text of `file`, or the problem that makes it an asset: it is not
-/// UTF-8.
+/// UTF-8, or it grew past [`MAX_PAGE_BYTES`] since the walk.
 fn read_page(file: &Walked) -> Result<Result<Arc<str>, Problem>> {
-    let mut bytes = Vec::with_capacity(usize::try_from(file.len).unwrap_or(0));
-    open_file(&file.path)?
-        .read_to_end(&mut bytes)
-        .with_context(|| format!("read {}", file.path))?;
+    let handle = open_file(file)?;
+    let Some(bytes) = read_capped(handle, MAX_PAGE_BYTES, file.len)
+        .with_context(|| format!("read {}", file.path))?
+    else {
+        return Ok(Err(too_large(&file.path, MAX_PAGE_BYTES + 1)));
+    };
     Ok(match String::from_utf8(bytes) {
         Ok(text) => Ok(Arc::from(text)),
         Err(_) => Err(
@@ -536,8 +565,8 @@ impl Loaded {
                         self.file_problems.insert(file.name.clone(), problem);
                         assets.push(file.name.clone());
                     }
-                    // Gone since the walk, or no longer a file: as if the
-                    // walk had not found it.
+                    // Gone since the walk, or another file in its place:
+                    // as if the walk had not found it.
                     Err(_) if self.options.keep_going => {
                         seen.remove(&file.name);
                     }
@@ -560,5 +589,48 @@ impl Loaded {
         Ok(self
             .workspace
             .change_analysed(analysed, assets, removed, Some(left_out)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_stops_past_the_cap() {
+        let long = vec![b'a'; 100];
+        assert_eq!(
+            read_capped(&long[..], 100, 10).expect("read"),
+            Some(long.clone())
+        );
+        assert_eq!(read_capped(&long[..], 99, 1 << 40).expect("read"), None);
+        // What was expected allocates no more than the cap.
+        let read = read_capped(&long[..50], 64, u64::MAX)
+            .expect("read")
+            .expect("fits");
+        assert_eq!(read.len(), 50);
+        assert!(read.capacity() <= 64);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_replaced_after_the_walk_is_refused() {
+        let dir = liminal_scratch::ScratchDir::new("load-swap").expect("scratch");
+        let outside = liminal_scratch::ScratchDir::new("load-swap-outside").expect("scratch");
+        let root = dir.path();
+        fs::create_dir(root.join("sub")).expect("dir");
+        fs::write(root.join("sub/a.md"), "# A\n").expect("write");
+        fs::write(outside.path().join("a.md"), "# Secret\n").expect("write");
+        let found = walk(root, &WalkOptions::default()).expect("walk");
+        let file = &found.files[0];
+        assert!(matches!(read_page(file), Ok(Ok(_))));
+        // The directory on the way becomes a link out of the root.
+        fs::rename(root.join("sub"), root.join("old")).expect("rename");
+        std::os::unix::fs::symlink(outside.path(), root.join("sub")).expect("link");
+        let error = read_page(file).expect_err("refused");
+        assert!(
+            format!("{error:#}").contains("changed while it was read"),
+            "{error:#}"
+        );
     }
 }

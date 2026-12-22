@@ -26,6 +26,25 @@ pub struct Walked {
     pub path: Utf8PathBuf,
     /// Its length in bytes, when it was found.
     pub len: u64,
+    /// Which file it was when it was found, on Unix: its device and inode,
+    /// so that a reader can refuse another file put in its place (or in
+    /// the place of a directory on its way) after the walk.
+    pub id: Option<(u64, u64)>,
+}
+
+/// The device and inode of a file, where the system says.
+#[cfg_attr(unix, allow(clippy::unnecessary_wraps))] // none elsewhere
+fn file_id(meta: &fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
 }
 
 /// Dot-files a site serves, which are read although other names that start
@@ -145,6 +164,10 @@ pub struct WalkOptions<'a> {
     pub shallow: bool,
     /// The most files to find; the walk stops there.
     pub max_files: Option<usize>,
+    /// The most entries to look at, of every kind: files, directories and
+    /// names left out, so that a tree of many directories or hidden files
+    /// is not walked without end either. The walk stops there.
+    pub max_entries: Option<usize>,
     /// Leave out a directory that cannot be read, saying why in
     /// [`Found::unreadable`], instead of failing.
     pub keep_going: bool,
@@ -163,7 +186,8 @@ pub struct Found {
     pub left_out: Vec<String>,
     /// Problems of the walk: names that are not UTF-8.
     pub problems: Vec<Problem>,
-    /// Whether the walk stopped at [`WalkOptions::max_files`].
+    /// Whether the walk stopped at [`WalkOptions::max_files`] or
+    /// [`WalkOptions::max_entries`].
     pub truncated: bool,
     /// The directories that could not be read, with why, when
     /// [`WalkOptions::keep_going`].
@@ -184,13 +208,17 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
         ..Found::default()
     };
     let mut stack = vec![String::new()];
+    // What is left to look at. Each name kept (on the stack, left out, a
+    // problem or a directory passed over) is an entry looked at, so this
+    // bounds them all.
+    let mut budget = options.max_entries;
     'walk: while let Some(dir) = stack.pop() {
         let path = if dir.is_empty() {
             root.to_owned()
         } else {
             under(root, &dir)
         };
-        let entries = match entries(&path) {
+        let (entries, spent) = match entries(&path, &mut budget) {
             Ok(entries) => entries,
             // A directory other than the root may be passed over.
             Err(error) if options.keep_going && !dir.is_empty() => {
@@ -246,11 +274,14 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
                     found.truncated = true;
                     break 'walk;
                 }
+                // Of the file itself: a directory entry's metadata does not
+                // follow a symbolic link.
                 match entry.metadata() {
                     Ok(meta) => found.files.push(Walked {
                         path: under(root, &name),
                         name,
                         len: meta.len(),
+                        id: file_id(&meta),
                     }),
                     // Gone since the directory was read.
                     Err(_) if options.keep_going => {}
@@ -260,28 +291,71 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
                 }
             }
         }
+        if spent {
+            found.truncated = true;
+            break;
+        }
     }
     found.files.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(found)
 }
 
 /// The entries of the directory `path`, each with what it is, a symbolic
-/// link not followed.
-fn entries(path: &Utf8Path) -> Result<Vec<(fs::DirEntry, fs::FileType)>> {
+/// link not followed: as many as `budget` allows, which each spends, and
+/// whether it ran out.
+fn entries(
+    path: &Utf8Path,
+    budget: &mut Option<usize>,
+) -> Result<(Vec<(fs::DirEntry, fs::FileType)>, bool)> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(path).with_context(|| format!("read {path}"))? {
+        match budget {
+            Some(0) => return Ok((entries, true)),
+            Some(left) => *left -= 1,
+            None => {}
+        }
         let entry = entry.with_context(|| format!("read {path}"))?;
         let kind = entry
             .file_type()
             .with_context(|| format!("read {}", entry.path().display()))?;
         entries.push((entry, kind));
     }
-    Ok(entries)
+    Ok((entries, false))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_entry_counts_against_the_walk_budget() {
+        let dir = liminal_scratch::ScratchDir::new("walk-budget").expect("scratch");
+        let root = dir.path();
+        for index in 0..40 {
+            fs::create_dir_all(root.join(format!("d{index}/e"))).expect("dirs");
+            fs::write(root.join(format!(".hidden{index}")), "").expect("write");
+        }
+        let exclude = [Glob::new("e")];
+        let options = WalkOptions {
+            exclude: &exclude,
+            max_entries: Some(25),
+            ..WalkOptions::default()
+        };
+        let found = walk(root, &options).expect("walk");
+        assert!(found.truncated);
+        assert_eq!(found.files, Vec::<Walked>::new());
+        assert!(found.left_out.len() <= 25, "{}", found.left_out.len());
+        let unbounded = walk(
+            root,
+            &WalkOptions {
+                exclude: &exclude,
+                ..WalkOptions::default()
+            },
+        )
+        .expect("walk");
+        assert!(!unbounded.truncated);
+        assert_eq!(unbounded.left_out.len(), 40);
+    }
 
     #[test]
     fn served_dot_names_and_site_files() {

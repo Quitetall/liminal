@@ -209,7 +209,7 @@ fn an_analysis_made_on_another_thread_is_put_in_as_an_update_would() {
     let by_update = make().update("b.md", "# X\n");
     let by_insert = workspace.insert(analysis.clone());
     assert_eq!(by_insert, by_update);
-    assert!(workspace.problems("a.md").is_empty());
+    assert_eq!(workspace.problems("a.md").len(), 0);
     // The same analysis again changes nothing.
     assert_eq!(
         workspace.insert(analysis),

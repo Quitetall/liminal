@@ -96,7 +96,10 @@ pub use analysis::{
 };
 pub use index::{Item, PositionIndex};
 pub use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
-pub use load::{LoadOptions, Loaded, MAX_PAGE_BYTES, Markdown, Reading, dialects, load, load_with};
+pub use load::{
+    ENTRIES_PER_FILE, LoadOptions, Loaded, MAX_PAGE_BYTES, Markdown, Reading, dialects, load,
+    load_with,
+};
 pub use rename::{Edits, Rename, RenameError, TextEdit};
 pub use target::{Target, Via, percent_decode};
 pub use workspace::{
