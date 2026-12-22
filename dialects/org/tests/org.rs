@@ -178,12 +178,12 @@ fn diagnostics_say_what_is_read_as_text() {
             .collect()
     };
     assert_eq!(messages("* a\n- b\n"), Vec::<String>::new());
-    assert_eq!(
-        messages("#+TITLE: x"),
-        [
-            "#+ lines other than #+BEGIN_SRC, #+BEGIN_EXAMPLE and #+BEGIN_QUOTE blocks are read as text"
-        ]
-    );
+    assert_eq!(messages("#+TITLE: x\n#+title:"), Vec::<String>::new());
+    let as_text = "#+ lines other than #+TITLE outside lists and quotes, and #+BEGIN_SRC, \
+                   #+BEGIN_EXAMPLE and #+BEGIN_QUOTE blocks, are read as text";
+    assert_eq!(messages("#+AUTHOR: x"), [as_text]);
+    assert_eq!(messages("- a\n  #+TITLE: x"), [as_text]);
+    assert_eq!(messages("#+TITLEX: x"), [as_text]);
     assert_eq!(
         messages("#+BEGIN_SRC\nx"),
         ["#+BEGIN_SRC has no #+END_SRC; the line is read as text"]
@@ -200,6 +200,49 @@ fn diagnostics_say_what_is_read_as_text() {
     assert_eq!(
         messages(&deep),
         ["nesting deeper than 128 levels is read as text"]
+    );
+}
+
+/// A `#+TITLE:` line outside lists and quotes is a keyword that shows
+/// nothing and is written back as it reads; one inside a list is text.
+#[test]
+fn a_title_line_is_a_keyword() {
+    let registry = registry();
+    assert_eq!(
+        Org.parse("#+title:   The  garden \t\ntext\n#+TITLE:\n")
+            .outline(),
+        "org.keyword 0..22 TITLE=\"The  garden\"\nparagraph 25..29\n  text 25..29 \"text\"\n\
+         org.keyword 30..38 TITLE=\"\"\n"
+    );
+    assert_eq!(
+        html(&registry, "#+TITLE: T\ntext\n#+TITLE: U\n* H"),
+        "<p>text</p>\n<h1>H</h1>\n"
+    );
+    // A title ends a paragraph, as a block does.
+    assert_eq!(html(&registry, "a\n#+TITLE: T\nb"), "<p>a</p>\n<p>b</p>\n");
+    assert_eq!(
+        html(&registry, "- a\n  #+TITLE: T"),
+        "<ul>\n<li>a\n#+TITLE: T</li>\n</ul>\n"
+    );
+    let source = "#+TITLE: The garden\n\n* Plan\n";
+    let (once, losses) = emit(&registry, "#+Title:  The garden\n* Plan");
+    assert_eq!((once.as_str(), losses), (source, Vec::<String>::new()));
+    assert_eq!(Org.parse(source).canonical().as_deref(), Some(source));
+    let resolved = pipeline::graph(&registry, &Org, "t.org", source).expect("graph");
+    let view = GraphView::new(&resolved.graph).expect("view");
+    assert_eq!(check(&view, &[&PROSE, &ORG, &CHESS]), Vec::<String>::new());
+    // Markdown has no title line: the keyword is lost.
+    let (markdown, losses) = {
+        let document = view.documents().next().expect("one document");
+        convert(&registry, document, &CommonMark).expect("CommonMark emits")
+    };
+    assert_eq!(markdown, "# Plan\n");
+    assert_eq!(
+        losses
+            .iter()
+            .map(|loss| loss.kind.as_str())
+            .collect::<Vec<_>>(),
+        ["org.keyword"]
     );
 }
 

@@ -25,6 +25,10 @@
 //!   before a line-leading `*` or `#+` is dropped (Org's comma escaping). A
 //!   source block whose language names another dialect, such as `pgn`, is
 //!   lowered by that dialect too.
+//! - **The title**: a `#+TITLE:` line outside lists and quotes, its key in
+//!   any case, becomes a [`KEYWORD`] node with `key` `TITLE` and the rest of
+//!   the line, trimmed, as its `value`. It shows nothing on the page; a
+//!   built site titles the page with it, as Org's export does.
 //! - **Thematic breaks**: a line of five or more `-`.
 //! - **Markup**: `*bold*`, `/italic/`, `_underline_`, `+strike+`,
 //!   `=verbatim=` and `~code~`, under Org's rules for the characters that
@@ -64,7 +68,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use liminal_dialect::emit::Emitter;
-use liminal_dialect::schema::{AttrDecl, AttrType, ExtensionDecl, Schema};
+use liminal_dialect::schema::{AttrDecl, AttrType, ExtensionDecl, KindDecl, Role, Schema};
 use liminal_dialect::view::GraphView;
 use liminal_dialect::{
     Diagnostic, Dialect, EmbedLower, EmbedRequests, Embedded, Form, HirDocument, HirError,
@@ -98,12 +102,33 @@ pub const TODO: &str = "org.todo";
 /// The `org.tags` attribute of a heading: its tags, in order.
 pub const TAGS: &str = "org.tags";
 
-/// The `org@0.1` schema: the attributes Org adds to `prose@1` headings.
-/// Every kind Org writes is a `prose@1` kind, so its HTML backend is the
-/// prose one.
+/// The kind of a `#+KEY: value` line Org reads: attributes `key`, in upper
+/// case, and `value`. The subset reads `#+TITLE:`.
+pub const KEYWORD: &str = "org.keyword";
+
+/// The `org@0.1` schema: the attributes Org adds to `prose@1` headings, and
+/// its keyword lines. Every other kind Org writes is a `prose@1` kind, and
+/// its HTML backend is the prose one, which shows a keyword as nothing.
 pub static ORG: Schema = Schema {
     id: "org@0.1",
-    kinds: &[],
+    kinds: &[KindDecl {
+        name: KEYWORD,
+        attributes: &[
+            AttrDecl {
+                name: "key",
+                ty: AttrType::String,
+                required: true,
+            },
+            AttrDecl {
+                name: "value",
+                ty: AttrType::String,
+                required: true,
+            },
+        ],
+        literal: false,
+        role: Role::Content,
+        href: None,
+    }],
     relations: &[],
     extensions: &[ExtensionDecl {
         kind: kinds::HEADING,
@@ -188,6 +213,8 @@ pub(crate) enum Kind {
     Quote,
     /// A line of five or more `-`.
     Rule,
+    /// A `#+KEY: value` line.
+    Keyword { key: String, value: String },
     /// A `#+BEGIN_SRC` or `#+BEGIN_EXAMPLE` block.
     Code {
         info: String,
@@ -225,6 +252,7 @@ impl Kind {
             Self::Item => kinds::ITEM,
             Self::Quote => kinds::BLOCK_QUOTE,
             Self::Rule => kinds::THEMATIC_BREAK,
+            Self::Keyword { .. } => KEYWORD,
             Self::Code { .. } => kinds::CODE_BLOCK,
             Self::Text(_) => "text",
             Self::SoftBreak => kinds::SOFT_BREAK,
@@ -315,6 +343,7 @@ impl SyntaxNode for Node {
             Kind::Link { destination } => {
                 vec![("destination", string(destination)), ("title", string(""))]
             }
+            Kind::Keyword { key, value } => vec![("key", string(key)), ("value", string(value))],
             _ => Vec::new(),
         };
         Form::Node {
@@ -374,6 +403,7 @@ fn outline(roots: &[Node]) -> String {
             Kind::Code { info, literal, .. } => write!(out, " info={info:?} {literal:?}"),
             Kind::Text(text) | Kind::Verbatim(text) => write!(out, " {text:?}"),
             Kind::Link { destination } => write!(out, " destination={destination:?}"),
+            Kind::Keyword { key, value } => write!(out, " {key}={value:?}"),
             _ => Ok(()),
         };
         out.push('\n');
