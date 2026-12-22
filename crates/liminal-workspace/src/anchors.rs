@@ -48,6 +48,7 @@ pub(crate) struct Walked {
     pub(crate) duplicate_ids: Vec<(Range<usize>, String)>,
     pub(crate) title: Option<String>,
     pub(crate) summary: Option<String>,
+    pub(crate) front: crate::analysis::FrontMatter,
 }
 
 /// The byte range of the source a node was read from, or `0..0`.
@@ -266,6 +267,14 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
         .sort_by_key(|anchor| (anchor.range.start, anchor.range.end));
     found.duplicate_ids = duplicate_places(document, &duplicates);
     found.title = liminal_prose::front_matter_title(document).or_else(|| first_heading(document));
+    let front = |key: &str| liminal_prose::front_matter_string(document, key);
+    found.front = crate::analysis::FrontMatter {
+        description: front("description"),
+        date: front("date"),
+        order: front("order"),
+        draft: front("draft"),
+        toc: front("toc"),
+    };
     found.summary = first_paragraph.map(|text| cut(text, SUMMARY_CHARS));
     found
 }

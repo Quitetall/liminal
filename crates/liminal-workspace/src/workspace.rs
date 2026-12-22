@@ -1043,7 +1043,8 @@ impl Workspace {
                         Code::OrgSearchLink,
                         format!(
                             "Org heading and search links are not resolved; left as written: \
-                             {destination}"
+                             {}",
+                            percent_decode(destination).unwrap_or_else(|| destination.clone())
                         ),
                     ));
                     None
@@ -1061,10 +1062,7 @@ impl Workspace {
             {
                 fragments.push(at(
                     Code::MissingFragment,
-                    format!(
-                        "link fragment #{fragment} matches nothing in {}",
-                        self.page_name(target)
-                    ),
+                    format!("link fragment #{fragment} matches nothing in {target}"),
                 ));
             }
         }

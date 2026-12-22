@@ -126,8 +126,9 @@ const ATTRIBUTES: &[&str] = &[
 
 /// Append `tex` as a MathML `<math>` element, `display="block"` for
 /// display math, with the TeX as its annotation; or, if it cannot be
-/// rendered, the escaped TeX in `<code class="math-error">`.
-pub(crate) fn mathml(tex: &str, display: bool, out: &mut String) {
+/// rendered, the escaped TeX in `<code class="math-error">`, and then why
+/// it was not rendered is returned.
+pub(crate) fn mathml(tex: &str, display: bool, out: &mut String) -> Option<String> {
     let tokens = tex
         .bytes()
         .filter(|b| matches!(b, b'\\' | b'{' | b'^' | b'_'))
@@ -142,11 +143,18 @@ pub(crate) fn mathml(tex: &str, display: bool, out: &mut String) {
         None
     };
     if let Some(why) = refused {
-        return error(tex, why, out);
+        error(tex, why, out);
+        return Some(why.to_owned());
     }
     match quietly(|| render(tex, display)) {
-        Ok(mathml) => out.push_str(&mathml),
-        Err(why) => error(tex, &why, out),
+        Ok(mathml) => {
+            out.push_str(&mathml);
+            None
+        }
+        Err(why) => {
+            error(tex, &why, out);
+            Some(why)
+        }
     }
 }
 
@@ -306,15 +314,16 @@ fn only_mathml(html: &str) -> bool {
 
 /// Append math as a site page writes it: in `<span class="math inline">`
 /// or `<span class="math display">`, as `lim compile` writes the TeX, with
-/// MathML inside.
-pub(crate) fn math_span(tex: &str, display: bool, out: &mut String) {
+/// MathML inside. Returns why the TeX was not rendered, if it was not.
+pub(crate) fn math_span(tex: &str, display: bool, out: &mut String) -> Option<String> {
     out.push_str(if display {
         "<span class=\"math display\">"
     } else {
         "<span class=\"math inline\">"
     });
-    mathml(tex, display, out);
+    let why = mathml(tex, display, out);
     out.push_str("</span>");
+    why
 }
 
 /// The fallback for TeX that cannot be rendered: its source, escaped.

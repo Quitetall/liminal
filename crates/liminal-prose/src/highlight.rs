@@ -11,6 +11,10 @@
 //! gets no span, so the HTML stays small and every rule matches as it
 //! would on syntect's own classes.
 //!
+//! syntect's default syntaxes have no TOML: a small TOML syntax of our own
+//! ([`TOML_SYNTAX`]) is read the first time TOML is highlighted, into a set
+//! of its own, which takes about a millisecond.
+//!
 //! Code in a language no syntax claims, or too long to highlight quickly
 //! ([`MAX_CODE`], [`MAX_LINE`]), is left as it is.
 
@@ -20,11 +24,29 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use liminal_dialect::html::escape_html;
 use syntect::highlighting::{Color, FontStyle, Theme, ThemeSet};
-use syntect::parsing::{BasicScopeStackOp, ParseState, Scope, ScopeStack, SyntaxSet};
+use syntect::parsing::{
+    BasicScopeStackOp, ParseState, Scope, ScopeStack, SyntaxDefinition, SyntaxSet, SyntaxSetBuilder,
+};
 use syntect::util::LinesWithEndings;
 
 /// What every class starts with.
 const PREFIX: &str = "hl-";
+
+/// The TOML syntax, for languages syntect's defaults do not have.
+const TOML_SYNTAX: &str = include_str!("toml.sublime-syntax");
+
+/// The syntaxes of our own, read the first time one is asked for.
+fn extra_syntaxes() -> Option<&'static SyntaxSet> {
+    static EXTRA: OnceLock<Option<SyntaxSet>> = OnceLock::new();
+    EXTRA
+        .get_or_init(|| {
+            let toml = SyntaxDefinition::load_from_str(TOML_SYNTAX, true, None).ok()?;
+            let mut builder = SyntaxSetBuilder::new();
+            builder.add(toml);
+            Some(builder.build())
+        })
+        .as_ref()
+}
 
 /// The theme for a light scheme, and the colour code is shown on in it:
 /// `--panel` in the site's stylesheet.
@@ -211,7 +233,13 @@ impl Memo {
 /// claims the language or a line cannot be read.
 fn highlight_new(language: &str, code: &str) -> Option<String> {
     let highlighter = highlighter();
-    let syntax = highlighter.syntaxes.find_syntax_by_token(language)?;
+    let (syntaxes, syntax) =
+        if let Some(syntax) = highlighter.syntaxes.find_syntax_by_token(language) {
+            (&highlighter.syntaxes, syntax)
+        } else {
+            let extra = extra_syntaxes()?;
+            (extra, extra.find_syntax_by_token(language)?)
+        };
     let mut state = ParseState::new(syntax);
     let mut stack = ScopeStack::new();
     let mut classes: HashMap<Scope, Option<String>> = HashMap::new();
@@ -219,7 +247,7 @@ fn highlight_new(language: &str, code: &str) -> Option<String> {
     let mut open: Vec<bool> = Vec::new();
     let mut html = String::with_capacity(code.len() * 2);
     for line in LinesWithEndings::from(code) {
-        let ops = state.parse_line(line, &highlighter.syntaxes).ok()?;
+        let ops = state.parse_line(line, syntaxes).ok()?;
         let mut at = 0;
         for (index, op) in ops {
             let text = line.get(at..index)?;
@@ -441,6 +469,42 @@ mod tests {
         let mut escaped = String::new();
         escape_html(code, &mut escaped);
         assert_eq!(text, escaped);
+    }
+
+    #[test]
+    fn toml_is_highlighted() {
+        let toml = "# settings\n[site]\ntitle = \"My notes\" # name\nfeed = true\n\
+                    [[a.b]]\nn = [1, 2.5e3, 1979-05-27, 'x', {k = \"v\"}]\n\
+                    s = \"\"\"\nmore\n\"\"\"\n";
+        let html = lit("toml", toml).unwrap();
+        assert!(html.starts_with("<span class=\"hl-comment\">"), "{html}");
+        assert!(
+            html.contains("<span class=\"hl-string hl-quoted hl-double\">"),
+            "{html}"
+        );
+        for (class, text) in [
+            ("hl-entity hl-name hl-class", "site"),
+            ("hl-entity hl-name hl-tag", "title"),
+            ("hl-constant hl-language", "true"),
+            ("hl-constant hl-numeric", "2.5e3"),
+            ("hl-constant hl-other", "1979-05-27"),
+            ("hl-entity hl-name hl-tag", "k"),
+        ] {
+            let span = format!("<span class=\"{class}\">{text}</span>");
+            assert!(html.contains(&span), "{span} in {html}");
+        }
+        assert_eq!(lit("TOML", "a = 1\n"), lit("toml", "a = 1\n"));
+        let mut text = String::new();
+        let mut inside = false;
+        for c in html.chars() {
+            match c {
+                '<' => inside = true,
+                '>' => inside = false,
+                _ if !inside => text.push(c),
+                _ => {}
+            }
+        }
+        assert_eq!(text.replace("&quot;", "\""), toml);
     }
 
     #[test]

@@ -1,0 +1,123 @@
+%YAML 1.2
+---
+# TOML, for highlighting code blocks: syntect's default syntaxes have none.
+# Written for Liminal; it marks what a reader looks for (tables, keys,
+# strings, numbers, dates, booleans and comments) and nothing more.
+name: TOML
+file_extensions: [toml]
+scope: source.toml
+contexts:
+  main:
+    - include: comments
+    - match: '^\s*(\[\[?)'
+      captures:
+        1: punctuation.definition.table.begin.toml
+      push: table
+    - include: keys
+    - match: '='
+      scope: keyword.operator.assignment.toml
+      push: value
+
+  comments:
+    - match: '#'
+      scope: punctuation.definition.comment.toml
+      push:
+        - meta_scope: comment.line.number-sign.toml
+        - match: '$\n?'
+          pop: true
+
+  table:
+    - match: '\]\]?'
+      scope: punctuation.definition.table.end.toml
+      pop: true
+    - match: '"(?:[^"\\]|\\.)*"|''[^'']*''|[A-Za-z0-9_-]+'
+      scope: entity.name.class.toml
+    - match: '\.'
+      scope: punctuation.separator.key.toml
+    - match: '$\n?'
+      pop: true
+
+  keys:
+    - match: '"(?:[^"\\\n]|\\.)*"|''[^''\n]*''|[A-Za-z0-9_-]+'
+      scope: entity.name.tag.toml
+    - match: '\.'
+      scope: punctuation.separator.key.toml
+
+  value:
+    - match: '"""'
+      scope: punctuation.definition.string.begin.toml
+      set:
+        - meta_scope: string.quoted.triple.toml
+        - match: '\\.'
+          scope: constant.character.escape.toml
+        - match: '"""'
+          scope: punctuation.definition.string.end.toml
+          pop: true
+    - match: "'''"
+      scope: punctuation.definition.string.begin.toml
+      set:
+        - meta_scope: string.quoted.triple.toml
+        - match: "'''"
+          scope: punctuation.definition.string.end.toml
+          pop: true
+    - match: '"'
+      scope: punctuation.definition.string.begin.toml
+      set:
+        - meta_scope: string.quoted.double.toml
+        - match: '\\.'
+          scope: constant.character.escape.toml
+        - match: '"'
+          scope: punctuation.definition.string.end.toml
+          pop: true
+        - match: '$\n?'
+          pop: true
+    - match: "'"
+      scope: punctuation.definition.string.begin.toml
+      set:
+        - meta_scope: string.quoted.single.toml
+        - match: "'"
+          scope: punctuation.definition.string.end.toml
+          pop: true
+        - match: '$\n?'
+          pop: true
+    - match: '\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}:\d{2}(?:\.\d+)?'
+      scope: constant.other.datetime.toml
+      pop: true
+    - match: '\b(?:true|false)\b'
+      scope: constant.language.boolean.toml
+      pop: true
+    - match: '[+-]?(?:0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|inf|nan|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)'
+      scope: constant.numeric.toml
+      pop: true
+    - match: '\['
+      scope: punctuation.definition.array.begin.toml
+      set: array
+    - match: '\{'
+      scope: punctuation.definition.table.inline.begin.toml
+      set: inline-table
+    - include: comments
+    - match: '(?=[,\]\}])'
+      pop: true
+    - match: '[^\s,\]\}#]+'
+      pop: true
+
+  array:
+    - match: '\]'
+      scope: punctuation.definition.array.end.toml
+      pop: true
+    - include: comments
+    - match: ','
+      scope: punctuation.separator.array.toml
+    - match: '(?=[^\s,\]#])'
+      push: value
+
+  inline-table:
+    - match: '\}'
+      scope: punctuation.definition.table.inline.end.toml
+      pop: true
+    - match: ','
+      scope: punctuation.separator.table.inline.toml
+    - include: keys
+    - match: '='
+      scope: keyword.operator.assignment.toml
+      push: value
