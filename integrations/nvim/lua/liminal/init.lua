@@ -57,7 +57,7 @@ local function item(problem, root)
     file = root .. '/' .. file
   end
   return {
-    filename = file,
+    filename = file or root,
     lnum = problem.line or 1,
     col = problem.column or 1,
     type = (problem.severity == 'warning' and 'W') or (problem.severity == 'note' and 'N') or 'E',
@@ -83,7 +83,7 @@ function M.check()
       local items = {}
       for line in (out.stderr or ''):gmatch('[^\n]+') do
         local ok, problem = pcall(vim.json.decode, line)
-        if ok and type(problem) == 'table' and problem.message then
+        if ok and type(problem) == 'table' and problem.type == 'problem' then
           table.insert(items, item(problem, dir))
         end
       end
