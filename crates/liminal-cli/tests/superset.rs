@@ -233,7 +233,12 @@ fn an_embedded_block_with_attributes_is_wrapped_in_a_div() {
         "{wrapped}"
     );
     assert!(wrapped.ends_with("</section>\n</div>\n"), "{wrapped}");
-    assert_eq!(wrapped.matches("<table class=\"chess-board\">").count(), 1);
+    assert_eq!(
+        wrapped
+            .matches("<table class=\"chess-board\" role=\"img\"")
+            .count(),
+        1
+    );
     assert!(!wrapped.contains("language-pgn"), "{wrapped}");
     assert!(!wrapped.contains("<pre"), "{wrapped}");
     let bare = render("```pgn\n1. e4 e5 *\n```\n");

@@ -61,7 +61,11 @@ fn every_example_reaches_the_graph() {
 fn a_pgn_block_in_markdown_is_rendered_by_the_chess_dialect() {
     let html = text("mixed/chess-note.md", CompileTarget::Html);
     assert!(html.contains("<h1>A chess note</h1>"));
-    assert_eq!(html.matches("<table class=\"chess-board\">").count(), 2);
+    assert_eq!(
+        html.matches("<table class=\"chess-board\" role=\"img\"")
+            .count(),
+        2
+    );
     assert!(html.contains("data-uci=\"h5f7\""));
     assert!(html.contains(">Qxf7#</span>"));
     assert!(!html.contains("language-pgn"));
@@ -260,7 +264,7 @@ fn evaluations_show_under_their_boards() {
     // Each sits under its own board, after the first position's, which has
     // no receipt.
     let second_board = html
-        .match_indices("<table class=\"chess-board\">")
+        .match_indices("<table class=\"chess-board\" role=\"img\"")
         .nth(1)
         .unwrap()
         .0;

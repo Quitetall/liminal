@@ -6,7 +6,11 @@
 //! is rendered by the guest dialect's own backend.
 //!
 //! A page made [`Page::with_heading_ids`] gives its headings ids, as GitHub
-//! does: each heading's [`slug`], made unique on the page.
+//! does: each heading's [`slug`], made unique on the page. A page made
+//! [`Page::with_site`] is a page of a built site, and its backends write
+//! what the [`SiteOptions`] turn on: highlighted code, MathML, heading
+//! anchors and the like. Without them a page writes what `lim compile`
+//! writes.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,6 +93,42 @@ pub enum Links<'a> {
     },
 }
 
+/// What a page of a built site writes beyond what `lim compile` writes.
+/// Every option is off by default, and a page with them all off writes the
+/// bytes `lim compile` writes; `lim build` turns them all on
+/// ([`SiteOptions::ALL`]). Backends read them from [`Page::site`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+#[allow(clippy::struct_excessive_bools)] // independent switches, each read on its own
+pub struct SiteOptions {
+    /// A code block in a language the highlighter knows is highlighted,
+    /// with classes that the site's stylesheet colours.
+    pub highlight: bool,
+    /// A code block whose info string names a file (`rust title=main.rs`)
+    /// is shown in a figure with the name as its caption.
+    pub code_captions: bool,
+    /// TeX math is written as MathML.
+    pub math: bool,
+    /// A heading with an id is followed by a link to itself.
+    pub heading_anchors: bool,
+    /// A table is wrapped in a `<div>` that scrolls sideways.
+    pub table_scroll: bool,
+    /// An image loads lazily and decodes asynchronously.
+    pub lazy_images: bool,
+}
+
+impl SiteOptions {
+    /// Every option on.
+    pub const ALL: Self = Self {
+        highlight: true,
+        code_captions: true,
+        math: true,
+        heading_anchors: true,
+        table_scroll: true,
+        lazy_images: true,
+    };
+}
+
 /// The result of rendering a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendered {
@@ -115,6 +155,7 @@ pub struct Page<'a> {
     /// times a heading has asked for it as its slug and found it taken.
     heading_ids: Option<BTreeMap<String, u32>>,
     duplicate_ids: BTreeSet<String>,
+    site: SiteOptions,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -124,6 +165,7 @@ impl std::fmt::Debug for Page<'_> {
             .field("links", &self.links)
             .field("depth", &self.depth)
             .field("heading_ids", &self.heading_ids.is_some())
+            .field("site", &self.site)
             .finish_non_exhaustive()
     }
 }
@@ -488,6 +530,7 @@ impl<'a> Page<'a> {
             unrendered: BTreeSet::new(),
             heading_ids: None,
             duplicate_ids: BTreeSet::new(),
+            site: SiteOptions::default(),
         }
     }
 
@@ -496,6 +539,20 @@ impl<'a> Page<'a> {
     pub fn with_heading_ids(mut self) -> Self {
         self.heading_ids = Some(BTreeMap::new());
         self
+    }
+
+    /// This page, rendered for a built site with `site`'s options.
+    #[must_use]
+    pub fn with_site(mut self, site: SiteOptions) -> Self {
+        self.site = site;
+        self
+    }
+
+    /// The site options this page renders with; all off unless the page
+    /// was made [`Page::with_site`].
+    #[must_use]
+    pub fn site(&self) -> SiteOptions {
+        self.site
     }
 
     /// Whether this page gives its headings ids.
@@ -818,6 +875,22 @@ mod tests {
             Some("-2"),
         ];
         assert_eq!(ids, expected.map(|id| id.map(str::to_owned)));
+    }
+
+    #[test]
+    fn site_options_are_off_unless_a_page_is_given_them() {
+        let registry = Registry::new();
+        let page = Page::new(&registry, Links::Verbatim);
+        assert_eq!(page.site(), SiteOptions::default());
+        let off = SiteOptions::default();
+        assert!(!(off.highlight || off.code_captions || off.math));
+        assert!(!(off.heading_anchors || off.table_scroll || off.lazy_images));
+        let all = SiteOptions::ALL;
+        assert!(all.highlight && all.code_captions && all.math);
+        assert!(all.heading_anchors && all.table_scroll && all.lazy_images);
+        let page = page.with_heading_ids().with_site(all);
+        assert_eq!(page.site(), all);
+        assert!(page.heading_ids());
     }
 
     #[test]
