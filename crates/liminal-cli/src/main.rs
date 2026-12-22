@@ -4,6 +4,7 @@ mod fmt;
 mod output;
 mod print;
 mod query;
+mod run;
 mod streaming;
 
 use std::process::ExitCode;
@@ -37,7 +38,8 @@ https://quitetall.github.io/liminal/
 Exit status:
   0    Done. Problems do not change it, but in `lim check` and under --strict
   1    Failed: a file could not be read or written, a name is unknown,
-       `lim fmt --check` found a file to format, or `lim query` found nothing
+       `lim fmt --check` found a file to format, `lim query` found nothing,
+       or a block `lim run` ran failed
   2    The command line is wrong, or the query of `lim query` does not parse
   3    Refused, because something would be lost: `lim convert` without
        --accept-loss, `lim compile --to canonical`, or `lim fmt`
@@ -128,7 +130,24 @@ Examples:
   lim query 'attr.due<2027-01-01 sort:attr.due' --format json
   lim query 'links-to:index.md' --format paths";
 
-const BUILD_ABOUT: &str = "\
+const RUN_ABOUT: &str = "\
+Run the code blocks a page marks `run`, and keep their output.
+
+A block is marked by `run` after its language, as in ```python run. Each
+block runs in the page's directory, with a clean environment, an empty
+standard input and a time limit (`[run]` in Liminal.toml). Its output is
+kept under .liminal/receipts at the site's root, where `lim build`, `lim
+serve`, `lim compile` and editors show it under the block. Nothing else in
+lim runs a block.
+
+Runs sh, bash, python, c, rust, lean and tessel blocks.";
+
+const RUN_EXAMPLES: &str = "\
+Examples:
+  lim run notes/stats.md
+  lim run notes/stats.md --block tally";
+
+const BUILD_ABOUT: &str = "\"
 Build a directory into a site of linked HTML pages.
 
 Each file a dialect reads becomes a page, with backlinks and an index;
@@ -406,6 +425,23 @@ enum Cmd {
         /// Read the file as this dialect
         #[arg(long)]
         dialect: Option<String>,
+    },
+    #[command(
+        about = "Run the code blocks a page marks `run`, and keep their output",
+        long_about = RUN_ABOUT,
+        after_help = RUN_EXAMPLES,
+    )]
+    Run {
+        /// The page
+        file: Utf8PathBuf,
+        /// Run only the block with this name: its id, or its place among
+        /// the page's blocks marked run, from 1 (may be repeated)
+        #[arg(long = "block", value_name = "NAME")]
+        blocks: Vec<String>,
+        /// The site's root, where output is kept [default: the directory of
+        /// the nearest Liminal.toml]
+        #[arg(long, value_name = "DIR")]
+        root: Option<Utf8PathBuf>,
     },
     #[command(
         about = "List the dialects lim reads, and their file extensions",
@@ -1233,6 +1269,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
         ),
         Cmd::Lsp => liminal_lsp::run_stdio(liminal_cli::dialects),
         Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
+        Cmd::Run { file, blocks, root } => run::run(&run::Args { file, blocks, root }),
         Cmd::Effects { cmd } => match effects(cmd) {
             Ok(json) => {
                 use std::io::Write as _;

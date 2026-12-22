@@ -564,11 +564,21 @@ impl RunReceipts {
     }
 }
 
-/// Whether `text` may hold a block marked `run`: whether it says `run` at
-/// all. Pages that do not are not walked for them.
+/// Whether `text` may hold a block marked `run`: whether a line that may
+/// open a fenced code block or an Org source block says `run`. Pages that
+/// do not are not walked for them, and `lim compile` writes their HTML a
+/// part at a time.
 #[must_use]
 pub fn may_hold_runs(text: &str) -> bool {
-    text.contains("run")
+    text.lines().any(|line| {
+        let opens = line.contains("```")
+            || line.contains("~~~")
+            || line.to_ascii_lowercase().contains("#+begin_src");
+        opens
+            && line
+                .split(|c: char| c.is_whitespace() || c == '{' || c == '}')
+                .any(|word| word == "run" || word == ".run")
+    })
 }
 
 /// The code blocks marked `run` in `document`, the page `file`, in source
@@ -942,6 +952,21 @@ mod tests {
             marked("sh run", Some("y"), &[]),
             Some(("sh".to_owned(), Some("y".to_owned())))
         );
+    }
+
+    #[test]
+    fn pages_that_may_hold_blocks_to_run() {
+        for text in [
+            "```python run\nx\n```\n",
+            "  - ~~~ sh {.run}\n",
+            "#+BEGIN_SRC sh run\n",
+            "``` {.python .run #x}\n",
+        ] {
+            assert!(may_hold_runs(text), "{text}");
+        }
+        for text in ["We run.\n", "```python\nrun\n```\n", "```running\n"] {
+            assert!(!may_hold_runs(text), "{text}");
+        }
     }
 
     #[test]

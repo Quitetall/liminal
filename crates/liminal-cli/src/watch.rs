@@ -36,7 +36,9 @@ impl Fingerprint {
     /// skips: dot-files and dot-directories, directories named `target`,
     /// the output directory and any other directory with a
     /// `.liminal-site` marker, symbolic links, and what an `--exclude`
-    /// pattern matches. A directory that cannot be read counts as empty.
+    /// pattern matches; but for the directories where `lim run` keeps
+    /// output, whose own times are taken. A directory that cannot be read
+    /// counts as empty.
     #[must_use]
     pub fn of(options: &BuildOptions) -> Self {
         let root = options.root.as_std_path();
@@ -83,6 +85,23 @@ impl Fingerprint {
                 {
                     files.insert(name, (meta.len(), meta.modified().ok()));
                 }
+            }
+        }
+        // The output `lim run` keeps: its directories change when it
+        // writes, since it writes each file anew and renames it in place,
+        // so they alone are looked at, however many receipts they hold.
+        for dir in [
+            liminal_workspace::run::RECEIPTS.to_owned(),
+            format!(
+                "{}/{}",
+                liminal_workspace::run::RECEIPTS,
+                liminal_workspace::run::LAST_RUNS
+            ),
+        ] {
+            if let Ok(meta) = fs::symlink_metadata(root.join(&dir))
+                && meta.is_dir()
+            {
+                files.insert(dir, (0, meta.modified().ok()));
             }
         }
         Self { files }

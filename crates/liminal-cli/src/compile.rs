@@ -421,6 +421,7 @@ pub fn compile_in(
 /// # Errors
 ///
 /// As [`compile_in`].
+#[allow(clippy::too_many_lines)]
 pub fn compile_streamed(
     workspace: &Utf8Path,
     path: &Utf8Path,
@@ -455,10 +456,16 @@ pub fn compile_streamed(
         .collect();
     let answered = receipts.map(|receipts| (requests(&registry, &*parsed), receipts));
     let name = crate::source::name(workspace, path);
+    // The output of blocks marked `run`, read, never made.
+    let runs = (target == CompileTarget::Html && liminal_workspace::run::may_hold_runs(source))
+        .then(|| crate::runs::receipts_for(path))
+        .flatten();
     // Indexed only if there is a diagnostic to place.
     let lines = std::cell::OnceCell::new();
     let lines = || lines.get_or_init(|| LineIndex::new(source));
-    if target == CompileTarget::Tree || (target == CompileTarget::Html && answered.is_none()) {
+    if target == CompileTarget::Tree
+        || (target == CompileTarget::Html && answered.is_none() && runs.is_none())
+    {
         let (output, found) = if target == CompileTarget::Tree {
             let found = embedded_problems(&registry, chosen, &name, source, &*parsed);
             (parsed.outline(), found)
@@ -503,8 +510,20 @@ pub fn compile_streamed(
             let (_, outcome) = liminal_effect::Results::new(requests, receipts);
             diagnostics.extend(receipt_problems(path, &outcome, true));
         }
-        let rendered = pipeline::html_of(&registry, chosen, &name, source, hir)
-            .with_context(|| format!("render {path}"))?;
+        let rendered = match &runs {
+            Some((receipts, key)) => crate::runs::html_with_runs(
+                &registry,
+                chosen,
+                &name,
+                source,
+                hir,
+                (receipts, key),
+                (path, lines()),
+                &mut diagnostics,
+            ),
+            None => pipeline::html_of(&registry, chosen, &name, source, hir).map_err(Into::into),
+        }
+        .with_context(|| format!("render {path}"))?;
         return Ok(done(Output::Bytes(rendered.html.into_bytes()), diagnostics));
     }
     if let Some(outcome) = effects {

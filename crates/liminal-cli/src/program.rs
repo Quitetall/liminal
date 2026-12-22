@@ -38,8 +38,7 @@
 //! would run only their programs.
 
 use std::fmt::Write as _;
-use std::io::Read as _;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -311,121 +310,47 @@ fn read_parts(input: &Value) -> Result<(String, String, String, Vec<Part>), Fail
     Ok((name.to_owned(), doc_name.to_owned(), text.to_owned(), parts))
 }
 
-/// A scratch directory, removed when dropped.
-struct Scratch(Utf8PathBuf);
+/// The scratch directory of one build, removed when dropped.
+struct Scratch(crate::process::Scratch);
 
 impl Scratch {
-    /// A new directory under the system's temporary directory, made by
-    /// this call and by no one else: its name is unpredictable, and making
-    /// it fails if anything is already there, so no one can have put a
-    /// directory or a link in its place. On Unix only its owner may use it.
     fn new() -> Result<Self, Failed> {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let base = Utf8PathBuf::from_path_buf(std::env::temp_dir())
-            .map_err(|_| Failed::new("setup", "the temporary directory's path is not UTF-8"))?;
-        let mut last = None;
-        for _ in 0..16 {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos());
-            let seed = format!(
-                "{}-{}-{nanos}-{:p}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed),
-                &base
-            );
-            let name = ContentHash::of(seed.as_bytes()).to_hex();
-            let dir = base.join(format!("lim-make-{}", &name[..24]));
-            let mut builder = std::fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            match builder.create(&dir) {
-                Ok(()) => return Ok(Self(dir)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
-                Err(e) => return Err(Failed::new("setup", format!("create {dir}: {e}"))),
-            }
-        }
-        Err(Failed::new(
-            "setup",
-            format!(
-                "could not make a new directory under {base}: {}",
-                last.map_or_else(String::new, |e| e.to_string())
-            ),
-        ))
+        crate::process::Scratch::named("lim-make")
+            .map(Self)
+            .map_err(|reason| Failed::new("setup", reason))
     }
 
     fn write(&self, file: &str, text: &str) -> Result<Utf8PathBuf, Failed> {
-        let path = self.0.join(file);
+        let path = self.0.path().join(file);
         std::fs::write(&path, text)
             .map_err(|e| Failed::new("setup", format!("write {path}: {e}")))?;
         Ok(path)
     }
 }
 
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+/// The most bytes of each of a tool's standard output and standard error
+/// read: more than [`LOG_LIMIT`], which is all that is kept of a failure,
+/// so a tool that prints its answer (`lean --print-prefix`) is read whole,
+/// and bounded, so one that prints without end cannot fill memory.
+const READ_LIMIT: usize = 1 << 20;
 
 /// Run one tool, in `dir`, and give its standard error, or why it failed.
 fn run(step: &str, program: &str, args: &[&str], dir: &Utf8Path) -> Result<String, Failed> {
     let mut command = Command::new(program);
-    command
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(unix)]
-    let group = crate::effects::Group::start().ok();
-    #[cfg(unix)]
-    if let Some(group) = &group {
-        group.admit(&mut command);
+    command.args(args).current_dir(dir);
+    let ran = crate::process::run(&mut command, Instant::now() + STEP_TIMEOUT, READ_LIMIT)
+        .map_err(|e| {
+            Failed::new(
+                step,
+                format!("could not start `{program}`: {e}; is it installed and on PATH?"),
+            )
+        })?;
+    let mut log = String::from_utf8_lossy(&ran.stdout).into_owned();
+    if ran.stdout_cut {
+        log.push_str("\n[cut]\n");
     }
-    let mut child = command.spawn().map_err(|e| {
-        Failed::new(
-            step,
-            format!("could not start `{program}`: {e}; is it installed and on PATH?"),
-        )
-    })?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let out_reader = std::thread::spawn(move || {
-        let mut text = Vec::new();
-        if let Some(pipe) = stdout.as_mut() {
-            let _ = pipe.read_to_end(&mut text);
-        }
-        text
-    });
-    let err_reader = std::thread::spawn(move || {
-        let mut text = Vec::new();
-        if let Some(pipe) = stderr.as_mut() {
-            let _ = pipe.read_to_end(&mut text);
-        }
-        text
-    });
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() > STEP_TIMEOUT => break None,
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(Failed::new(step, format!("wait for `{program}`: {e}"))),
-        }
-    };
-    if status.is_none() {
-        #[cfg(unix)]
-        drop(group);
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let mut log = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned();
-    log.push_str(&String::from_utf8_lossy(
-        &err_reader.join().unwrap_or_default(),
-    ));
-    match status {
+    log.push_str(&String::from_utf8_lossy(&ran.stderr));
+    match ran.status {
         None => Err(Failed {
             step: step.to_owned(),
             reason: format!(
@@ -461,46 +386,9 @@ fn clip(mut log: String) -> String {
 
 /// The first line a tool prints for `--version`.
 fn version(program: &str) -> String {
-    Command::new(program)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.lines().next().map(str::to_owned))
+    crate::process::probe(program)
+        .filter(|line| !line.is_empty())
         .unwrap_or_else(|| program.to_owned())
-}
-
-/// The program to run for a tool: the environment variable `var`, or else
-/// `default`.
-fn tool(var: &str, default: &str) -> String {
-    std::env::var(var)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| default.to_owned())
-}
-
-/// `lean`: `$LEAN`, or `lean` on PATH, or elan's.
-fn lean_program() -> String {
-    if let Ok(lean) = std::env::var("LEAN")
-        && !lean.trim().is_empty()
-    {
-        return lean;
-    }
-    let on_path = Command::new("lean")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    if !on_path && let Some(home) = std::env::var_os("HOME") {
-        let elan = std::path::Path::new(&home).join(".elan/bin/lean");
-        if elan.is_file() {
-            return elan.to_string_lossy().into_owned();
-        }
-    }
-    "lean".to_owned()
 }
 
 /// C that holds `bytes` as `liminal_document`.
@@ -635,7 +523,7 @@ fn relocated<T>(
 fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     let (name, doc_name, text, parts) = read_parts(&request.input)?;
     let scratch = Scratch::new()?;
-    let dir = scratch.0.clone();
+    let dir = scratch.0.path().to_owned();
     let of = |language: Language| -> Vec<&Part> {
         parts.iter().filter(|p| p.language == language).collect()
     };
@@ -645,8 +533,8 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
         of(Language::Lean),
         of(Language::Tessel),
     );
-    let cc = tool("CC", "cc");
-    let rustc = tool("RUSTC", "rustc");
+    let cc = crate::process::tool("CC", "cc");
+    let rustc = crate::process::tool("RUSTC", "rustc");
     let mut tools = serde_json::Map::new();
     let mut objects: Vec<String> = Vec::new();
     let mut libraries: Vec<String> = Vec::new();
@@ -661,7 +549,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     let mut lean_link = None;
     if !lean_parts.is_empty() {
         languages.push("lean");
-        let lean = lean_program();
+        let lean = crate::process::lean_program();
         tools.insert("lean".to_owned(), json!(version(&lean)));
         let prefix = run("lean", &lean, &["--print-prefix"], &dir).map_err(|mut f| {
             f.reason = format!("Lean is needed for the Lean blocks: {}", f.reason);
