@@ -527,7 +527,7 @@ impl Loaded {
         let mut changed_runs = Changed::default();
         if !self.runs_read || changed.iter().any(|name| touches_runs(name)) {
             self.runs_read = true;
-            let runs = RunReceipts::read(&self.root);
+            let runs = RunReceipts::open(&self.root);
             changed_runs = self
                 .workspace
                 .set_runs(runs.is_present().then(|| Arc::new(runs)));

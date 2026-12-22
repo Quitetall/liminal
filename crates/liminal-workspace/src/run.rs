@@ -13,16 +13,21 @@
 //! code, so its id is the hash of exactly what decides the output. `lim run`
 //! writes the [`Receipt`] to `.liminal/receipts/ID.json` under the
 //! workspace root ([`RECEIPTS`]): a receipts file holding that one receipt.
-//! Its output names the file and the block it was run for, so a block
-//! whose code changed since is found [`RunState::Stale`], and shows its old
-//! output marked so.
+//! It also writes which request the block was last run for, to
+//! `.liminal/receipts/blocks/HASH.json`, named by the hash of the page's
+//! name and the block's ([`LastRun`]), so a block whose code changed since
+//! is found [`RunState::Stale`], and shows its old output marked so.
+//!
+//! Receipts are read by those two names alone, as pages ask for them, and
+//! held to what a run keeps: they are files anyone who can write to the
+//! workspace can make.
 //!
 //! A block is named by its id (`{#tally}`), or else by its place among the
 //! page's blocks marked `run`: `1`, `2` and so on.
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::view::NodeRef;
@@ -34,6 +39,7 @@ use liminal_prose::kinds::CODE_BLOCK;
 use serde_json::{Value, json};
 
 use crate::anchors::node_range;
+use crate::config::MAX_RUN_OUTPUT;
 
 /// The kind of request that runs a code block.
 pub const KIND: &str = "code.run";
@@ -268,16 +274,26 @@ pub fn request(file: &str, block: &str, language: Language, code: &str) -> Reque
     )
 }
 
-/// The receipts of runs in a workspace's [`RECEIPTS`] directory, by request
-/// and by the block each was made for.
-#[derive(Debug, Clone, Default)]
+/// The receipts of runs in a workspace's [`RECEIPTS`] directory, read as
+/// blocks ask for them: the receipt of a request by its id, and the request
+/// a block was last run for by its place. The directory is never listed,
+/// so the work of reading it is bounded by the blocks of the pages read,
+/// whatever else is in it.
+///
+/// What is read is kept, so a page analysed again reads nothing again; a
+/// workspace whose receipts change makes a new one (see
+/// [`crate::Workspace::set_runs`]).
+#[derive(Debug, Default)]
 pub struct RunReceipts {
+    /// The receipts directory, if receipts are read from one.
+    dir: Option<Utf8PathBuf>,
     /// Whether the directory is there: then a block with no receipt is a
     /// problem, as a request with none is when receipts are given.
     present: bool,
-    by_request: HashMap<String, Arc<Receipt>>,
-    /// By file and block name, in the order of their request ids.
-    by_block: HashMap<(String, String), Vec<Arc<Receipt>>>,
+    /// Receipts read or given, by request id; `None` for one with none.
+    receipts: Mutex<HashMap<String, Option<Arc<Receipt>>>>,
+    /// The request each block was last run for, by file and block.
+    last: Mutex<HashMap<(String, String), Option<String>>>,
 }
 
 /// The file and block a run's receipt says it was made for.
@@ -286,25 +302,34 @@ fn made_for(receipt: &Receipt) -> Option<(String, String)> {
     Some((field("file")?, field("block")?))
 }
 
-/// Whether `name` is a receipt file's name: a request id (64 lower-case hex
-/// digits) and `.json`.
-fn receipt_file_name(name: &str) -> Option<&str> {
-    let id = name.strip_suffix(".json")?;
-    (id.len() == 64
+/// Whether `id` could be a request id: 64 lower-case hex digits.
+fn is_id(id: &str) -> bool {
+    id.len() == 64
         && id
             .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
-    .then_some(id)
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// The directory of the files that say which request each block was last
+/// run for, under [`RECEIPTS`].
+pub const LAST_RUNS: &str = "blocks";
+
 /// Whether `name`, a file's name relative to a workspace root and
-/// `/`-separated, is that of a receipt file of [`RECEIPTS`].
+/// `/`-separated, is that of a file `lim run` writes under [`RECEIPTS`]: a
+/// receipt, or what a block was last run for.
 #[must_use]
 pub fn is_receipt(name: &str) -> bool {
-    name.strip_prefix(RECEIPTS)
+    let Some(rest) = name
+        .strip_prefix(RECEIPTS)
         .and_then(|rest| rest.strip_prefix('/'))
-        .and_then(receipt_file_name)
-        .is_some()
+    else {
+        return false;
+    };
+    let rest = rest
+        .strip_prefix(LAST_RUNS)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .unwrap_or(rest);
+    rest.strip_suffix(".json").is_some_and(is_id)
 }
 
 /// The receipt file of the request `id` under the workspace root `root`.
@@ -313,18 +338,55 @@ pub fn receipt_path(root: &Utf8Path, id: &str) -> Utf8PathBuf {
     crate::config::under(root, RECEIPTS).join(format!("{id}.json"))
 }
 
+/// The file that says which request the block `block` of the page `file`
+/// was last run for, under the workspace root `root`: named by the hash of
+/// the two.
+#[must_use]
+pub fn last_run_path(root: &Utf8Path, file: &str, block: &str) -> Utf8PathBuf {
+    crate::config::under(root, RECEIPTS)
+        .join(LAST_RUNS)
+        .join(format!("{}.json", place_hash(file, block)))
+}
+
+/// The hash a block's place is known by.
+fn place_hash(file: &str, block: &str) -> String {
+    let mut place = String::with_capacity(file.len() + block.len() + 1);
+    place.push_str(file);
+    place.push('#');
+    place.push_str(block);
+    liminal_id::ContentHash::of(place.as_bytes()).to_hex()
+}
+
+/// What a file of [`LAST_RUNS`] holds: the block and the request it was
+/// last run for.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LastRun {
+    /// The page, from the workspace root.
+    pub file: String,
+    /// The block's name.
+    pub block: String,
+    /// The request it was last run for.
+    pub request: String,
+}
+
+/// The largest file of [`LAST_RUNS`] read, in bytes.
+const MAX_LAST_RUN_BYTES: u64 = 64 << 10;
+
+/// The most bytes of a receipt's `reason` kept: it is said in one line.
+const MAX_REASON_BYTES: usize = 1 << 10;
+
 /// Whether `path` is a directory itself, not a symbolic link to one.
 fn real_dir(path: &Utf8Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
-/// The receipt in the file `path`, made for the request `id`: a receipts
-/// file of [`CONTRACT_VERSION`] whose first receipt answers `id`. `None` if
-/// it is not a regular file, is larger than [`MAX_RECEIPT_BYTES`], or does
-/// not say that.
-fn read_receipt(path: &Utf8Path, id: &str) -> Option<Receipt> {
+/// The bytes of the regular file `path`, if it is one of at most `cap`
+/// bytes: not a symbolic link, and on Unix the file looked at is the one
+/// opened.
+fn read_regular(path: &Utf8Path, cap: u64) -> Option<Vec<u8>> {
     let before = std::fs::symlink_metadata(path).ok()?;
-    if !before.is_file() || before.len() > MAX_RECEIPT_BYTES {
+    if !before.is_file() || before.len() > cap {
         return None;
     }
     let file = std::fs::File::open(path).ok()?;
@@ -336,75 +398,112 @@ fn read_receipt(path: &Utf8Path, id: &str) -> Option<Receipt> {
             return None;
         }
     }
-    let bytes = crate::load::read_capped(file, MAX_RECEIPT_BYTES, before.len()).ok()??;
+    crate::load::read_capped(file, cap, before.len()).ok()?
+}
+
+/// `text` cut to at most `cap` bytes, at a character boundary, with a note
+/// that it was.
+fn clamp(text: &mut String, cap: usize) {
+    if text.len() <= cap {
+        return;
+    }
+    let mut at = cap;
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    text.truncate(at);
+    text.push_str("\n[cut]");
+}
+
+/// Hold `receipt`'s output to what a run may keep: each of standard output
+/// and standard error to [`MAX_RUN_OUTPUT`] bytes, and why it failed to
+/// [`MAX_REASON_BYTES`]. A receipt is a file anyone who can write to the
+/// workspace can make.
+fn clamp_output(receipt: &mut Receipt) {
+    let Value::Object(output) = &mut receipt.output else {
+        return;
+    };
+    let max_output = usize::try_from(MAX_RUN_OUTPUT).unwrap_or(usize::MAX);
+    for (key, cap) in [
+        ("stdout", max_output),
+        ("stderr", max_output),
+        ("reason", MAX_REASON_BYTES),
+    ] {
+        if let Some(Value::String(text)) = output.get_mut(key) {
+            clamp(text, cap);
+        }
+    }
+}
+
+/// The receipt in the file `path`, made for the request `id`: a receipts
+/// file of [`CONTRACT_VERSION`] whose first receipt answers `id`, its
+/// output held to what a run may keep. `None` if it is not a regular file,
+/// is larger than [`MAX_RECEIPT_BYTES`], or does not say that.
+fn read_receipt(path: &Utf8Path, id: &str) -> Option<Receipt> {
+    let bytes = read_regular(path, MAX_RECEIPT_BYTES)?;
     let receipts: Receipts = serde_json::from_slice(&bytes).ok()?;
     if receipts.version != CONTRACT_VERSION {
         return None;
     }
-    receipts
+    let mut receipt = receipts
         .receipts
         .into_iter()
         .next()
-        .filter(|receipt| receipt.request == id)
+        .filter(|receipt| receipt.request == id)?;
+    clamp_output(&mut receipt);
+    Some(receipt)
+}
+
+/// Lock `mutex`, even one a panic left locked: what it holds is a cache.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl RunReceipts {
-    /// The receipts under the workspace root `root`. A directory that is
-    /// not there, or is reached through a symbolic link, holds none; so
-    /// does a file that is not a receipt file of its name (see
-    /// [`receipt_path`]), and one that cannot be read.
+    /// The receipts under the workspace root `root`, read as asked for. A
+    /// directory that is not there, or is reached through a symbolic link,
+    /// holds none; so does a file that is a symbolic link, is not of its
+    /// name's request or block, or cannot be read.
     #[must_use]
-    pub fn read(root: &Utf8Path) -> Self {
+    pub fn open(root: &Utf8Path) -> Self {
         let dir = crate::config::under(root, RECEIPTS);
         let parent = crate::config::under(root, ".liminal");
         if !real_dir(&parent) || !real_dir(&dir) {
             return Self::default();
         }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return Self::default();
-        };
-        let mut names: Vec<String> = entries
-            .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| receipt_file_name(name).is_some())
-            .collect();
-        names.sort();
-        let receipts = names.iter().filter_map(|name| {
-            let id = receipt_file_name(name)?;
-            read_receipt(&dir.join(name), id)
-        });
-        let mut found = Self::from_receipts(receipts);
-        found.present = true;
-        found
-    }
-
-    /// The receipts `receipts`, as if read from a directory that is there.
-    /// Of two for one request, the first is kept.
-    #[must_use]
-    pub fn from_receipts(receipts: impl IntoIterator<Item = Receipt>) -> Self {
-        let mut found = Self {
+        Self {
+            dir: Some(dir),
             present: true,
             ..Self::default()
-        };
-        for receipt in receipts {
-            if found.by_request.contains_key(&receipt.request) {
+        }
+    }
+
+    /// The receipts `receipts`, as if read from a directory that is there:
+    /// each is the last run of the block its output names. Of two for one
+    /// request, or for one block, the first is kept.
+    #[must_use]
+    pub fn from_receipts(receipts: impl IntoIterator<Item = Receipt>) -> Self {
+        let mut by_request = HashMap::new();
+        let mut last = HashMap::new();
+        for mut receipt in receipts {
+            if by_request.contains_key(&receipt.request) {
                 continue;
             }
-            let receipt = Arc::new(receipt);
+            clamp_output(&mut receipt);
             if let Some(block) = made_for(&receipt) {
-                found
-                    .by_block
-                    .entry(block)
-                    .or_default()
-                    .push(Arc::clone(&receipt));
+                last.entry(block)
+                    .or_insert_with(|| Some(receipt.request.clone()));
             }
-            found.by_request.insert(receipt.request.clone(), receipt);
+            by_request.insert(receipt.request.clone(), Some(Arc::new(receipt)));
         }
-        for receipts in found.by_block.values_mut() {
-            receipts.sort_by(|a, b| a.request.cmp(&b.request));
+        Self {
+            dir: None,
+            present: true,
+            receipts: Mutex::new(by_request),
+            last: Mutex::new(last),
         }
-        found
     }
 
     /// Whether the receipts directory is there.
@@ -413,41 +512,53 @@ impl RunReceipts {
         self.present
     }
 
-    /// How many receipts there are.
+    /// The receipt for the request `id`, read the first time it is asked
+    /// for.
     #[must_use]
-    pub fn len(&self) -> usize {
-        self.by_request.len()
+    pub fn get(&self, id: &str) -> Option<Arc<Receipt>> {
+        if let Some(known) = lock(&self.receipts).get(id) {
+            return known.clone();
+        }
+        let read = self
+            .dir
+            .as_ref()
+            .filter(|_| is_id(id))
+            .and_then(|dir| read_receipt(&dir.join(format!("{id}.json")), id))
+            .map(Arc::new);
+        lock(&self.receipts).insert(id.to_owned(), read.clone());
+        read
     }
 
-    /// Whether there are none.
+    /// The request the block `block` of the page `file` was last run for,
+    /// read the first time it is asked for.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.by_request.is_empty()
-    }
-
-    /// The receipt for the request `id`.
-    #[must_use]
-    pub fn get(&self, id: &str) -> Option<&Arc<Receipt>> {
-        self.by_request.get(id)
-    }
-
-    /// The receipts made for the block `block` of the page `file`, in the
-    /// order of their request ids.
-    #[must_use]
-    pub fn of_block(&self, file: &str, block: &str) -> &[Arc<Receipt>] {
-        self.by_block
-            .get(&(file.to_owned(), block.to_owned()))
-            .map_or(&[], Vec::as_slice)
+    pub fn last_run(&self, file: &str, block: &str) -> Option<String> {
+        let key = (file.to_owned(), block.to_owned());
+        if let Some(known) = lock(&self.last).get(&key) {
+            return known.clone();
+        }
+        let read = self.dir.as_ref().and_then(|dir| {
+            let path = dir
+                .join(LAST_RUNS)
+                .join(format!("{}.json", place_hash(file, block)));
+            let bytes = read_regular(&path, MAX_LAST_RUN_BYTES)?;
+            let last: LastRun = serde_json::from_slice(&bytes).ok()?;
+            (last.file == file && last.block == block && is_id(&last.request))
+                .then_some(last.request)
+        });
+        lock(&self.last).insert(key, read.clone());
+        read
     }
 
     /// What is known of the output of `request`, made for the block
-    /// `block` of `file`: its receipt, or else one for the block as it was.
+    /// `block` of `file`: its receipt, or else the one of the request the
+    /// block was last run for.
     fn state(&self, request: &Request, file: &str, block: &str) -> RunState {
         if let Some(receipt) = self.get(&request.id) {
-            return RunState::Ran(Arc::clone(receipt));
+            return RunState::Ran(receipt);
         }
-        match self.of_block(file, block).first() {
-            Some(receipt) => RunState::Stale(Arc::clone(receipt)),
+        match self.last_run(file, block).and_then(|last| self.get(&last)) {
+            Some(receipt) => RunState::Stale(receipt),
             None => RunState::NotRun,
         }
     }
@@ -503,6 +614,24 @@ pub fn blocks(document: NodeRef<'_>, file: &str, receipts: &RunReceipts) -> Vec<
             request,
             state,
         });
+    }
+    // A block's last output that is another block's output as it is now
+    // is that block's, not this one's: as when a block was put before
+    // blocks named by their place.
+    let current: std::collections::HashSet<&str> = found
+        .iter()
+        .filter_map(|block| Some(block.request.as_ref()?.id.as_str()))
+        .collect();
+    let taken: Vec<bool> = found
+        .iter()
+        .map(|block| {
+            matches!(&block.state, RunState::Stale(receipt) if current.contains(receipt.request.as_str()))
+        })
+        .collect();
+    for (block, taken) in found.iter_mut().zip(taken) {
+        if taken {
+            block.state = RunState::NotRun;
+        }
     }
     found
 }
@@ -640,7 +769,11 @@ pub fn output_html(block: &RunBlock) -> Option<String> {
         } else if let Some(signal) = number("signal") {
             notes.push(format!("Ended by signal {signal}."));
         } else if let Some(exit) = number("exit").filter(|exit| *exit != 0) {
-            notes.push(format!("Exit status {exit}."));
+            notes.push(if text_field(receipt, "stage") == "compile" {
+                format!("Did not compile: exit status {exit}.")
+            } else {
+                format!("Exit status {exit}.")
+            });
         }
     }
     if body.is_empty() && notes.is_empty() {
@@ -661,21 +794,45 @@ pub fn output_html(block: &RunBlock) -> Option<String> {
     Some(out)
 }
 
+/// The most bytes of output HTML a page shows, all its blocks together.
+/// What `lim run` keeps of a block is far less, but a receipt is a file
+/// anyone who can write to the workspace can make.
+pub const MAX_PAGE_OUTPUT: usize = 4 << 20;
+
+/// What a page shows in place of output past [`MAX_PAGE_OUTPUT`].
+const PAST_BUDGET: &str = "<div class=\"liminal-run\">\n<p class=\"liminal-run-status\">\
+    Output not shown: this page already shows as much output as a page may.</p>\n</div>";
+
 /// Write the output of each of `blocks` into `rendered`, after the block,
 /// which the page was asked to mark (see
 /// `liminal_dialect::html::Page::with_marks`). The places in the HTML
 /// that `rendered` notes after each output move with what follows them.
 pub fn insert_outputs(rendered: &mut Rendered, blocks: &[RunBlock]) {
-    let mut inserts: Vec<(usize, String)> = rendered
+    let mut marked: Vec<(usize, &Range<usize>)> = rendered
         .marked
         .iter()
-        .filter_map(|(html, source)| {
-            let block = blocks.iter().find(|block| block.range == *source)?;
-            let mut text = String::from("\n");
-            text.push_str(&output_html(block)?);
-            Some((html.end, text))
-        })
+        .map(|(html, source)| (html.end, source))
         .collect();
+    marked.sort_by_key(|(at, _)| *at);
+    let mut budget = MAX_PAGE_OUTPUT;
+    let mut inserts: Vec<(usize, String)> = Vec::new();
+    for (at, source) in marked {
+        let Some(block) = blocks.iter().find(|block| block.range == *source) else {
+            continue;
+        };
+        let Some(output) = output_html(block) else {
+            continue;
+        };
+        let mut text = String::from("\n");
+        if output.len() <= budget {
+            budget -= output.len();
+            text.push_str(&output);
+        } else {
+            budget = 0;
+            text.push_str(PAST_BUDGET);
+        }
+        inserts.push((at, text));
+    }
     if inserts.is_empty() {
         return;
     }
@@ -796,6 +953,7 @@ mod tests {
             ".liminal/receipts/{}.json",
             id.to_uppercase()
         )));
+        assert!(is_receipt(&format!(".liminal/receipts/blocks/{id}.json")));
         assert!(!is_receipt(&format!(".liminal/receipts/x/{id}.json")));
         assert!(!is_receipt(".liminal/receipts/abc.json"));
         assert!(!is_receipt(&format!("notes/{id}.json")));
@@ -803,6 +961,26 @@ mod tests {
             receipt_path(Utf8Path::new("."), &id),
             Utf8PathBuf::from(format!(".liminal/receipts/{id}.json"))
         );
+        let last = last_run_path(Utf8Path::new("."), "a.md", "1");
+        assert!(is_receipt(last.as_str().trim_start_matches("./")), "{last}");
+        assert_ne!(last, last_run_path(Utf8Path::new("."), "a.md", "2"));
+    }
+
+    #[test]
+    fn a_hand_made_receipt_is_held_to_what_a_run_keeps() {
+        let request = request("a.md", "1", Language::Sh, "x");
+        let big = "é".repeat(usize::try_from(MAX_RUN_OUTPUT).unwrap());
+        let receipts = RunReceipts::from_receipts([receipt(
+            &request,
+            Status::Failed,
+            json!({ "stdout": big, "stderr": "short", "reason": big }),
+        )]);
+        let held = receipts.get(&request.id).unwrap();
+        let stdout = held.output["stdout"].as_str().unwrap();
+        assert!(stdout.len() <= usize::try_from(MAX_RUN_OUTPUT).unwrap() + 8);
+        assert!(stdout.ends_with("\n[cut]"));
+        assert_eq!(held.output["stderr"], "short");
+        assert!(held.output["reason"].as_str().unwrap().len() <= MAX_REASON_BYTES + 8);
     }
 
     fn receipt(request: &Request, status: Status, output: Value) -> Receipt {
@@ -921,5 +1099,43 @@ mod tests {
         ));
         assert_eq!(&rendered.html[rendered.marked[0].0.clone()], "<pre>x</pre>");
         assert_eq!(&rendered.html[rendered.hrefs[0].0.clone()], "b");
+    }
+
+    #[test]
+    fn a_page_shows_only_so_much_output() {
+        // Each output is 1 MiB of `<`, 4 MiB once escaped: the first fits
+        // the page's budget, the rest are left out with a note.
+        let blocks: Vec<RunBlock> = (0..3)
+            .map(|at| {
+                let request = request("a.md", &at.to_string(), Language::Sh, &at.to_string());
+                let output = json!({ "stdout": "<".repeat((1 << 20) - 64), "exit": 0 });
+                RunBlock {
+                    range: at * 10..at * 10 + 5,
+                    name: at.to_string(),
+                    id: None,
+                    language: "sh".to_owned(),
+                    request: Some(request.clone()),
+                    state: RunState::Ran(Arc::new(receipt(&request, Status::Ok, output))),
+                }
+            })
+            .collect();
+        let mut rendered = Rendered {
+            html: "<pre>0</pre><pre>1</pre><pre>2</pre>".to_owned(),
+            unrendered: std::collections::BTreeSet::new(),
+            duplicate_ids: std::collections::BTreeSet::new(),
+            hrefs: Vec::new(),
+            warnings: Vec::new(),
+            marked: vec![(0..12, 0..5), (12..24, 10..15), (24..36, 20..25)],
+        };
+        insert_outputs(&mut rendered, &blocks);
+        assert!(rendered.html.len() <= MAX_PAGE_OUTPUT + 1024);
+        assert_eq!(rendered.html.matches("Output not shown").count(), 2);
+        assert_eq!(
+            rendered
+                .html
+                .matches("<pre class=\"liminal-run-stdout\">")
+                .count(),
+            1
+        );
     }
 }
