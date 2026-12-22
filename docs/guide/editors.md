@@ -68,7 +68,9 @@ Liminal:
 2. Open the command palette and run `zed: install dev extension`.
 3. Pick the `integrations/zed` directory.
 
-The extension runs `lim lsp` on Markdown files. It looks for `lim` in
+The extension runs `lim lsp` on Markdown files. Zed starts no language
+server in a folder it has not been told to trust: if it opens your notes
+in Restricted Mode, choose *Trust and Continue*. It looks for `lim` in
 this order:
 
 1. the path in the `lsp.liminal.binary.path` setting;
