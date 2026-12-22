@@ -88,7 +88,8 @@ fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 fn the_mate_position_is_one_node_in_three_documents() {
     let out = scratch("mate");
     let built = build(&site_root(), &out);
-    let view = GraphView::new(&built.graph).unwrap();
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
     let spelling = format!("chess.position:{MATE}");
     let same: Vec<_> = view
         .nodes()
@@ -117,7 +118,8 @@ fn each_local_link_is_a_links_to_relation() {
     let out = scratch("links");
     let built = build(&site_root(), &out);
     assert_eq!(said(&built), Vec::<String>::new());
-    let view = GraphView::new(&built.graph).unwrap();
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
     let mut links: Vec<(String, String)> = view
         .relations()
         .filter(|relation| relation.kind() == reserved::LINKS_TO)
@@ -256,9 +258,10 @@ fn graph_json_is_a_valid_v2_graph() {
     assert_eq!(validate_debug_graph_v2(&graph), Ok(()));
     assert_eq!(graph.schema_version, 2);
     assert_eq!(graph.sources.len(), 5);
-    assert_eq!(graph.nodes, built.graph.nodes);
-    assert_eq!(graph.relations, built.graph.relations);
-    assert_eq!(graph.basis, built.graph.basis);
+    let merged = built.graph().unwrap();
+    assert_eq!(graph.nodes, merged.nodes);
+    assert_eq!(graph.relations, merged.relations);
+    assert_eq!(graph.basis, merged.basis);
 }
 
 /// Without `--graph` the site has no `graph.json`, and nothing else in it
@@ -1037,7 +1040,8 @@ fn links_are_added_without_moving_the_other_relations() {
     let before = liminal_cir::workspace::relations_moved();
     let built = build(&root, &root.with_extension("out"));
     let moved = liminal_cir::workspace::relations_moved() - before;
-    let view = GraphView::new(&built.graph).unwrap();
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
     let links = view
         .relations()
         .filter(|relation| relation.kind() == reserved::LINKS_TO)

@@ -7,7 +7,9 @@ use liminal_dialect::html::{encode_path, escape_html};
 use liminal_dialect::{Code, Problem};
 
 use super::BuildOptions;
-use super::links::{has_scheme, relative_url};
+use liminal_dialect::html::relative_url;
+
+use super::links::has_scheme;
 use super::render::PageInfo;
 
 /// The stylesheet every page carries in a `<style>` element, unless

@@ -2,10 +2,9 @@
 //! serving, programs and effects.
 
 mod compile;
-pub mod config;
+pub use liminal_workspace::config;
 mod convert;
 mod effects;
-mod glob;
 mod init;
 mod program;
 pub mod report;
@@ -24,7 +23,7 @@ pub use convert::{ConvertOptions, Converted, convert_file, convert_in, convert_w
 pub use effects::{requests_for, run_directly};
 pub use init::init;
 pub use program::PROGRAM_BUILD;
-pub use site::{BuildOptions, Built, Markdown, build_site, check_site};
+pub use site::{BuildOptions, Built, Markdown, SiteBuilder, build_site, check_site};
 pub use stream::{
     HOLD, StreamDone, StreamFailed, StreamOptions, compile_stream, convert_stream,
     take_largest_held,

@@ -24,8 +24,8 @@ use liminal_dialect::{Code, Problem};
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
-use crate::Markdown;
-use crate::report::Problems;
+use crate::Problems;
+use crate::load::Markdown;
 
 /// The name of the settings file.
 pub const FILE: &str = "Liminal.toml";

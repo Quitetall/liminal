@@ -134,26 +134,7 @@ pub fn failure(line: &str, format: MessageFormat) -> String {
     }
 }
 
-/// Problems that stopped a command, such as two sources that would write
-/// the same file of a site. `lim` prints each and exits 1.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Problems(pub Vec<Problem>);
-
-impl From<Problem> for Problems {
-    fn from(problem: Problem) -> Self {
-        Self(vec![problem])
-    }
-}
-
-/// Each problem as the human format writes it, one after another.
-impl fmt::Display for Problems {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let lines: Vec<String> = self.0.iter().map(human).collect();
-        f.write_str(&lines.join("\n"))
-    }
-}
-
-impl std::error::Error for Problems {}
+pub use liminal_workspace::Problems;
 
 #[cfg(test)]
 mod tests {

@@ -653,10 +653,8 @@ impl HtmlBackend for ProseHtml {
             UNDERLINE => inline(node, page, "<u>", "</u>"),
             LINK => {
                 let destination = node.str_attr("destination").unwrap_or("");
-                let href = page.href(node, destination);
-                let mut written = String::from("<a href=\"");
-                escape_href(&href, &mut written);
-                page.out.push_str(&written);
+                page.out.push_str("<a href=\"");
+                page.push_href(node, destination);
                 title(node, page);
                 page.out.push('"');
                 HtmlAttributes::of(node).write_except(own_title(node), &mut page.out);
@@ -666,12 +664,10 @@ impl HtmlBackend for ProseHtml {
             }
             IMAGE => {
                 let destination = node.str_attr("destination").unwrap_or("");
-                let href = page.href(node, destination);
-                let mut written = String::from("<img src=\"");
-                escape_href(&href, &mut written);
-                written.push_str("\" alt=\"");
-                escape_html(&alt_text(node), &mut written);
-                page.out.push_str(&written);
+                page.out.push_str("<img src=\"");
+                page.push_href(node, destination);
+                page.out.push_str("\" alt=\"");
+                escape_html(&alt_text(node), &mut page.out);
                 title(node, page);
                 page.out.push('"');
                 HtmlAttributes::of(node).write_except(own_title(node), &mut page.out);

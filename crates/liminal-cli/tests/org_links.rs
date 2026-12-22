@@ -75,7 +75,8 @@ fn org_file_links_are_local_links() {
         page.contains("<a href=\"file:sub/page.org::*Page\">search</a>"),
         "{page}"
     );
-    let view = GraphView::new(&built.graph).unwrap();
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
     let links = view
         .relations()
         .filter(|relation| relation.kind() == reserved::LINKS_TO)

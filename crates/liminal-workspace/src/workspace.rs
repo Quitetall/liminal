@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use camino::Utf8PathBuf;
 use liminal_cir::DerivedGraph;
-use liminal_dialect::html::{page_path, shown_id};
+use liminal_dialect::html::{SiteOptions, page_path, shown_id};
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, Severity};
 use liminal_id::ContentHash;
 
@@ -32,6 +32,9 @@ pub struct WorkspaceOptions {
     pub keep_graphs: bool,
     /// Receipts from an effect runner, for every page's requests.
     pub receipts: Option<Arc<[Receipt]>>,
+    /// Render each page's body as `lim build` does, with these site
+    /// options (see [`crate::AnalyzeOptions::body`]).
+    pub bodies: Option<SiteOptions>,
 }
 
 /// What an update changed, so the site builder can render again only the
@@ -166,7 +169,8 @@ pub struct Workspace {
     overrides: BTreeMap<&'static str, &'static dyn Dialect>,
     pub(crate) files: BTreeMap<String, Entry>,
     pub(crate) assets: BTreeSet<String>,
-    excluded: BTreeSet<String>,
+    /// Files and directories left out, by name.
+    pub(crate) excluded: BTreeSet<String>,
     /// The page each source writes.
     pages: BTreeMap<String, String>,
     /// The source of each page.
@@ -274,6 +278,7 @@ impl Workspace {
         AnalyzeOptions {
             keep_graph: self.options.keep_graphs,
             receipts: self.options.receipts.as_deref(),
+            body: self.options.bodies,
         }
     }
 
@@ -289,6 +294,89 @@ impl Workspace {
     /// [`Workspace::update`] for each, with the files analysed in parallel
     /// and the tables across files made once.
     pub fn load(&mut self, files: Vec<(String, Arc<str>)>) -> Changed {
+        self.change(files, Vec::new(), Vec::new())
+    }
+
+    /// Change many files at once: add or change the pages `pages`, by name
+    /// and text (analysed in parallel); make the files `assets` assets (an
+    /// asset named again counts as changed, for a caller that copies
+    /// them); and remove the files `removed`. The tables across files are
+    /// made once.
+    pub fn change(
+        &mut self,
+        pages: Vec<(String, Arc<str>)>,
+        assets: Vec<String>,
+        removed: Vec<String>,
+    ) -> Changed {
+        self.change_all(pages, assets, removed, None)
+    }
+
+    /// As [`Workspace::change`], and with `left_out`, the names of every
+    /// file and directory left out.
+    pub(crate) fn change_all(
+        &mut self,
+        pages: Vec<(String, Arc<str>)>,
+        assets: Vec<String>,
+        removed: Vec<String>,
+        left_out: Option<BTreeSet<String>>,
+    ) -> Changed {
+        let mut changed = Changed::default();
+        let mut names = false;
+        if let Some(left_out) = left_out
+            && left_out != self.excluded
+        {
+            self.excluded = left_out;
+            names = true;
+        }
+        for name in removed {
+            if self.assets.remove(&name) {
+                names = true;
+            } else if let Some(old) = self.files.remove(&name) {
+                for target in target_files(&name, &old.targets) {
+                    changed.backlinks_changed.insert(target.to_owned());
+                }
+                changed.titles_changed.insert(name.clone());
+                names = true;
+            } else {
+                continue;
+            }
+            changed.files.insert(name.clone());
+            changed.removed.insert(name);
+        }
+        for name in assets {
+            if self.assets.contains(&name) {
+                changed.files.insert(name);
+                continue;
+            }
+            if let Some(old) = self.files.remove(&name) {
+                for target in target_files(&name, &old.targets) {
+                    changed.backlinks_changed.insert(target.to_owned());
+                }
+                changed.titles_changed.insert(name.clone());
+            }
+            self.assets.insert(name.clone());
+            changed.files.insert(name);
+            names = true;
+        }
+        let analysed = self.analyse(pages);
+        if analysed.is_empty() && !names {
+            return changed;
+        }
+        self.insert_into(analysed, names, &mut changed);
+        let removed = &changed.removed;
+        let kept: BTreeSet<String> = changed
+            .files
+            .iter()
+            .filter(|file| removed.contains(*file) || self.contains(file))
+            .cloned()
+            .collect();
+        changed.files = kept;
+        changed
+    }
+
+    /// Analyse `files`, in parallel, but for those whose text and dialect
+    /// are those they were analysed with.
+    fn analyse(&self, files: Vec<(String, Arc<str>)>) -> Vec<FileAnalysis> {
         let mut work: Vec<Work> = files
             .into_iter()
             .filter_map(|(name, text)| {
@@ -297,7 +385,7 @@ impl Workspace {
             })
             .collect();
         if work.is_empty() {
-            return Changed::default();
+            return Vec::new();
         }
         let threads = std::thread::available_parallelism()
             .map_or(1, std::num::NonZero::get)
@@ -305,11 +393,17 @@ impl Workspace {
             .max(1);
         let registry = &*self.registry;
         let options = self.analyze_options();
+        if threads == 1 {
+            return work
+                .into_iter()
+                .map(|(name, text, dialect)| analyze(registry, &name, text, dialect, &options))
+                .collect();
+        }
         let mut parts: Vec<Vec<Work>> = (0..threads).map(|_| Vec::new()).collect();
         for (at, file) in work.drain(..).enumerate() {
             parts[at % threads].push(file);
         }
-        let analysed: Vec<FileAnalysis> = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             let running: Vec<_> = parts
                 .into_iter()
                 .map(|part| {
@@ -327,8 +421,7 @@ impl Workspace {
                 .into_iter()
                 .flat_map(|thread| thread.join().unwrap_or_default())
                 .collect()
-        });
-        self.insert(analysed)
+        })
     }
 
     /// Add or change the page `name`, read with [`Workspace::dialect_for`].
@@ -359,7 +452,13 @@ impl Workspace {
     /// Put analyses in, and make the tables across files again.
     fn insert(&mut self, analyses: Vec<FileAnalysis>) -> Changed {
         let mut changed = Changed::default();
-        let mut names = false;
+        self.insert_into(analyses, false, &mut changed);
+        changed
+    }
+
+    /// Put analyses in, after the names of the workspace changed if
+    /// `names`, and resolve the links that may point elsewhere now.
+    fn insert_into(&mut self, analyses: Vec<FileAnalysis>, mut names: bool, changed: &mut Changed) {
         let mut before = Vec::with_capacity(analyses.len());
         for analysis in analyses {
             let name = analysis.name.clone();
@@ -403,16 +502,15 @@ impl Workspace {
                     olds.insert(name, old.targets);
                 }
             }
-            self.relink_all(olds, &mut changed);
+            self.relink_all(olds, changed);
             changed.names_changed = true;
         } else {
             for (name, old) in before {
                 let old = old.map_or_else(Vec::new, |old| old.targets);
-                self.relink(&name, &old, &mut changed);
+                self.relink(&name, &old, changed);
             }
         }
-        self.after(&mut changed);
-        changed
+        self.after(changed);
     }
 
     /// The linkers of files whose anchors changed may have problems that
@@ -605,27 +703,7 @@ impl Workspace {
 
     /// Remove the page or asset `name`.
     pub fn remove(&mut self, name: &str) -> Changed {
-        let mut changed = Changed::default();
-        if self.assets.remove(name) {
-            changed.files.insert(name.to_owned());
-        } else if let Some(old) = self.files.remove(name) {
-            changed.files.insert(name.to_owned());
-            for target in target_files(name, &old.targets) {
-                changed.backlinks_changed.insert(target.to_owned());
-            }
-            changed.titles_changed.insert(name.to_owned());
-        } else {
-            return changed;
-        }
-        changed.removed.insert(name.to_owned());
-        changed.names_changed = true;
-        self.relink_all(HashMap::new(), &mut changed);
-        self.incoming.remove(name);
-        changed
-            .files
-            .retain(|file| file == name || self.contains(file));
-        self.after(&mut changed);
-        changed
+        self.change_all(Vec::new(), Vec::new(), vec![name.to_owned()], None)
     }
 
     /// Add the asset `name`: a file that is not a page, such as an image.
@@ -634,19 +712,7 @@ impl Workspace {
         if self.assets.contains(name) {
             return Changed::default();
         }
-        let mut changed = Changed::default();
-        if let Some(old) = self.files.remove(name) {
-            for target in target_files(name, &old.targets) {
-                changed.backlinks_changed.insert(target.to_owned());
-            }
-            changed.titles_changed.insert(name.to_owned());
-        }
-        self.assets.insert(name.to_owned());
-        changed.files.insert(name.to_owned());
-        changed.names_changed = true;
-        self.relink_all(HashMap::new(), &mut changed);
-        self.after(&mut changed);
-        changed
+        self.change_all(Vec::new(), vec![name.to_owned()], Vec::new(), None)
     }
 
     /// Leave the file or directory `path` out: a link to it, or into it,
@@ -669,7 +735,7 @@ impl Workspace {
     fn is_excluded(&self, path: &str) -> bool {
         if path
             .split('/')
-            .any(|part| part.starts_with('.') && part != "." && part != "..")
+            .any(|part| part != "." && part != ".." && crate::walk::hidden(part))
         {
             return true;
         }
@@ -856,7 +922,7 @@ impl Workspace {
     /// How problems name the file `name`.
     fn display(&self, name: &str) -> Utf8PathBuf {
         match &self.options.root {
-            Some(root) => root.join(name),
+            Some(root) => crate::config::under(root, name),
             None => Utf8PathBuf::from(name),
         }
     }
@@ -894,17 +960,7 @@ impl Workspace {
             })
             .collect();
         let page = self.page_name(name);
-        for (range, id) in &file.duplicate_ids {
-            let says = format!(
-                "id #{} is given to more than one element of {page}",
-                shown_id(id)
-            );
-            found.push(
-                Problem::new(Code::DuplicateId, says)
-                    .in_file(&display)
-                    .at(range.clone(), lines),
-            );
-        }
+        let mut fragments = Vec::new();
         for (link, target) in file.links.iter().zip(&entry.targets) {
             let at = |code: Code, says: String| {
                 Problem::new(code, says)
@@ -971,7 +1027,7 @@ impl Workspace {
                 && let Some(page) = self.files.get(target)
                 && !page.analysis.has_fragment(fragment)
             {
-                found.push(at(
+                fragments.push(at(
                     Code::MissingFragment,
                     format!(
                         "link fragment #{fragment} matches nothing in {}",
@@ -980,17 +1036,26 @@ impl Workspace {
                 ));
             }
         }
-        found.sort_by_key(|problem| {
-            problem
-                .span
-                .as_ref()
-                .map(|span| (span.range.start, span.range.end))
-        });
+        for (range, id) in &file.duplicate_ids {
+            let says = format!(
+                "id #{} is given to more than one element of {page}",
+                shown_id(id)
+            );
+            found.push(
+                Problem::new(Code::DuplicateId, says)
+                    .in_file(&display)
+                    .at(range.clone(), lines),
+            );
+        }
+        found.append(&mut fragments);
+        // As `lim build` lists them: by where each starts, and at one
+        // place, the file's own, then links', ids', and fragments'.
+        found.sort_by_key(|problem| problem.span.as_ref().map(|span| span.range.start));
         found
     }
 
     /// The problems of every file, by file name, then problems in no one
-    /// file (receipts no page asks for).
+    /// file (see [`Workspace::site_problems`]).
     #[must_use]
     pub fn all_problems(&self) -> Vec<Problem> {
         let mut found: Vec<Problem> = self
@@ -998,6 +1063,14 @@ impl Workspace {
             .keys()
             .flat_map(|name| self.problems(name))
             .collect();
+        found.extend(self.site_problems());
+        found
+    }
+
+    /// The problems in no one file: receipts no page asks for.
+    #[must_use]
+    pub fn site_problems(&self) -> Vec<Problem> {
+        let mut found = Vec::new();
         if let Some(receipts) = &self.options.receipts {
             let asked: BTreeSet<&str> = self
                 .files

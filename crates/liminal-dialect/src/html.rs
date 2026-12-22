@@ -140,6 +140,11 @@ pub struct Rendered {
     /// (see [`HtmlBackend::ids`]) that are given to more than one element,
     /// such as an author's `{#x}` written twice.
     pub duplicate_ids: BTreeSet<String>,
+    /// Each link destination written with [`Page::push_href`]: the bytes of
+    /// [`Rendered::html`] it was written to, and the bytes of the source the
+    /// link was read from (`0..0` if it has no provenance). A site builder
+    /// that resolves links itself writes its own destinations there.
+    pub hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 
 /// HTML being written for one document.
@@ -156,6 +161,7 @@ pub struct Page<'a> {
     heading_ids: Option<BTreeMap<String, u32>>,
     duplicate_ids: BTreeSet<String>,
     site: SiteOptions,
+    hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -495,7 +501,8 @@ pub fn page_path(source: &str) -> String {
 
 /// The URL of `target` relative to the page at `from`, both site-relative
 /// `/`-separated paths.
-fn relative_url(from: &str, target: &str) -> String {
+#[must_use]
+pub fn relative_url(from: &str, target: &str) -> String {
     let from_dirs: Vec<&str> = from.split('/').collect();
     let from_dirs = &from_dirs[..from_dirs.len().saturating_sub(1)];
     let target_parts: Vec<&str> = target.split('/').collect();
@@ -531,6 +538,7 @@ impl<'a> Page<'a> {
             heading_ids: None,
             duplicate_ids: BTreeSet::new(),
             site: SiteOptions::default(),
+            hrefs: Vec::new(),
         }
     }
 
@@ -695,6 +703,20 @@ impl<'a> Page<'a> {
         Cow::Owned(url)
     }
 
+    /// Write the destination of link `link` (see [`Page::href`]), escaped
+    /// for an attribute value, and note where it was written (see
+    /// [`Rendered::hrefs`]).
+    pub fn push_href(&mut self, link: NodeRef<'_>, destination: &str) {
+        let href = self.href(link, destination);
+        let start = self.out.len();
+        escape_href(&href, &mut self.out);
+        let source = link.provenance().map_or(0..0, |p| {
+            usize::try_from(p.range.start).unwrap_or(usize::MAX)
+                ..usize::try_from(p.range.end).unwrap_or(usize::MAX)
+        });
+        self.hrefs.push((start..self.out.len(), source));
+    }
+
     /// True the first time it is called with `key` on this page: for
     /// writing something, such as a style sheet, only once.
     pub fn once(&mut self, key: &'static str) -> bool {
@@ -718,6 +740,7 @@ impl<'a> Page<'a> {
             html: self.out,
             unrendered: self.unrendered,
             duplicate_ids: self.duplicate_ids,
+            hrefs: self.hrefs,
         }
     }
 }

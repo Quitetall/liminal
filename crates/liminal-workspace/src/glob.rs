@@ -10,7 +10,7 @@
 
 /// One `--exclude` pattern.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Glob {
+pub struct Glob {
     /// The pattern as written, for messages.
     written: String,
     /// The pattern's segments.
@@ -21,7 +21,8 @@ pub(crate) struct Glob {
 
 impl Glob {
     /// The pattern `written`.
-    pub(crate) fn new(written: &str) -> Self {
+    #[must_use]
+    pub fn new(written: &str) -> Self {
         let trimmed = written.strip_prefix("./").unwrap_or(written);
         let trimmed = trimmed.trim_end_matches('/');
         let segments: Vec<String> = trimmed
@@ -37,13 +38,15 @@ impl Glob {
     }
 
     /// The pattern as written.
-    pub(crate) fn written(&self) -> &str {
+    #[must_use]
+    pub fn written(&self) -> &str {
         &self.written
     }
 
     /// Whether the file or directory at `path`, relative to the directory
     /// read and `/`-separated, is excluded.
-    pub(crate) fn matches(&self, path: &str) -> bool {
+    #[must_use]
+    pub fn matches(&self, path: &str) -> bool {
         if self.segments.is_empty() {
             return false;
         }

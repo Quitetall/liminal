@@ -37,22 +37,66 @@
 //!   and a rename leaves it as it is and lists it as skipped;
 //! - Org heading and search links (`[[*Heading]]`, `[[file:a.org::x]]`),
 //!   which the site does not resolve either (see [`Target::OrgSearch`]).
+//!
+//! [`load`] reads a directory as `lim build` does, with its settings
+//! ([`config`]): which files are pages, which are copied as they are, and
+//! which are left out (see [`walk`]).
 
 mod analysis;
 mod anchors;
+pub mod config;
+pub mod glob;
 mod index;
+mod load;
 mod rename;
 mod syntax;
 mod target;
 mod text;
+pub mod walk;
 mod workspace;
 
+use std::fmt;
+
+use liminal_dialect::Problem;
+
+/// Problems that stopped a command, such as settings that cannot be read
+/// or two sources that would write the same file of a site. `lim` prints
+/// each and exits 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problems(pub Vec<Problem>);
+
+impl From<Problem> for Problems {
+    fn from(problem: Problem) -> Self {
+        Self(vec![problem])
+    }
+}
+
+/// Each problem as people read it, one after another: its first line (see
+/// [`Problem`]'s `Display`), then, if it has help, `  help: …`.
+impl fmt::Display for Problems {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (at, problem) in self.0.iter().enumerate() {
+            if at > 0 {
+                f.write_str("\n")?;
+            }
+            write!(f, "{problem}")?;
+            if let Some(help) = &problem.help {
+                write!(f, "\n  help: {help}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Problems {}
+
 pub use analysis::{
-    AnalyzeOptions, Anchor, AnchorKind, FileAnalysis, FootnoteDefinition, FootnoteReference,
-    Heading, Link, LinkDefinition, LinkKind, LinkSyntax, SUMMARY_CHARS, analyze,
+    AnalyzeOptions, Anchor, AnchorKind, Body, FileAnalysis, FootnoteDefinition, FootnoteReference,
+    Heading, Link, LinkDefinition, LinkKind, LinkSyntax, SUMMARY_CHARS, SharedNode, analyze,
 };
 pub use index::{Item, PositionIndex};
 pub use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
+pub use load::{LoadOptions, Loaded, MAX_PAGE_BYTES, Markdown, dialects, load};
 pub use rename::{Edits, Rename, RenameError, TextEdit};
 pub use target::{Target, Via, percent_decode};
 pub use workspace::{

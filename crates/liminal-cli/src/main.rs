@@ -352,16 +352,27 @@ fn strictly(status: ExitCode, strict: bool, problems: &[Problem]) -> ExitCode {
 
 /// Builds once, then again after each change under the root, printing
 /// each build's problems, or its error, as `lim build` does, and a line
-/// that says it was built. With `site`, raises the site's build counter
-/// after each build. Runs until the process is interrupted: it never
-/// returns.
+/// that says it was built. A change reads again only the files that
+/// changed, renders again only the pages they affect and writes only the
+/// files whose bytes changed; after an error the next build starts anew.
+/// With `site`, raises the site's build counter after each build. Runs
+/// until the process is interrupted: it never returns.
 fn watch_and_build(
     options: &liminal_cli::BuildOptions,
     site: Option<&liminal_cli::serve::Site>,
 ) -> ExitCode {
     let mut watcher = liminal_cli::watch::Watcher::new(options);
+    let mut builder: Option<liminal_cli::SiteBuilder> = None;
+    let mut changed = std::collections::BTreeSet::new();
     loop {
-        match liminal_cli::build_site(options) {
+        let result = match builder.as_mut() {
+            Some(builder) => builder.rebuild(&changed),
+            None => liminal_cli::SiteBuilder::new(options).map(|(made, built)| {
+                builder = Some(made);
+                built
+            }),
+        };
+        match result {
             Ok(built) => {
                 built.diagnostics.iter().for_each(print::problem);
                 if let Some(summary) = built.summary() {
@@ -376,6 +387,7 @@ fn watch_and_build(
                 ));
             }
             Err(error) => {
+                builder = None;
                 print::error(&error);
                 note(format_args!("watching {} for changes", options.root));
             }
@@ -384,7 +396,7 @@ fn watch_and_build(
             site.version
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
-        watcher.wait(None);
+        changed = watcher.wait_for_changes(None).unwrap_or_default();
     }
 }
 

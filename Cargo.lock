@@ -535,6 +535,7 @@ dependencies = [
  "liminal-plaintext",
  "liminal-prose",
  "liminal-tessel",
+ "liminal-workspace",
  "proptest",
  "serde_json",
  "toml",
@@ -706,6 +707,7 @@ dependencies = [
 name = "liminal-workspace"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "camino",
  "liminal-chess",
  "liminal-cir",
@@ -713,12 +715,15 @@ dependencies = [
  "liminal-data",
  "liminal-dialect",
  "liminal-effect",
+ "liminal-graph",
  "liminal-hir",
  "liminal-id",
  "liminal-org",
  "liminal-plaintext",
  "liminal-prose",
  "liminal-tessel",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

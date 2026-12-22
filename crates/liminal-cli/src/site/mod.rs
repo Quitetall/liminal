@@ -16,17 +16,22 @@
 //!    Any other file is an asset, copied as it is, with a note when a
 //!    dialect claims its extension, and so is an SVG image, stylesheet or
 //!    script (`.svg`, `.css`, `.js`, `.mjs`) that no dialect claims.
-//! 3. Every page is lowered and resolved against the basis of its own
-//!    source, and the per-page graphs are merged at the workspace basis of
-//!    every source. A shared node, such as a chess position, is one node
-//!    with a `contains` parent in each page that reaches it.
-//! 4. A link to another page becomes a `liminal.links-to` relation to that
-//!    page's document node. A link to a missing file is a diagnostic, and
-//!    so is a `#fragment` that matches no `id` of the page it names. A link
+//! 3. Every page is read into a [`liminal_workspace::Workspace`]: lowered,
+//!    resolved against the basis of its own source, and its body rendered,
+//!    each on its own and in parallel. Its graph is not kept. A shared
+//!    node, such as a chess position, is listed on every page that holds
+//!    it; [`Built::graph`] merges the pages' graphs again, where it is one
+//!    node with a `contains` parent in each page that reaches it.
+//! 4. A link to another page, or to a directory with an index or README
+//!    page, points at that page. A link to a missing file is a diagnostic,
+//!    one into a file or directory left out is a warning, and so is a
+//!    `#fragment` that matches no `id` of the page it names. A link
 //!    that leaves the directory and comes back in through its name finds
-//!    its page; one that stays outside is a diagnostic of its own.
-//! 5. Each page is rendered with its links pointing at the target pages'
-//!    `.html` (percent-encoded), with backlinks and the shared nodes it has
+//!    its page; one that stays outside is a diagnostic of its own. A
+//!    `?query` is not part of the path, and a `:LINE` or `:LINE:COL` after
+//!    the name of a file names the file.
+//! 5. Each page is rendered with its links to sources pointing at the
+//!    target pages' `.html` (percent-encoded), with backlinks and the shared nodes it has
 //!    in common with other pages (at most 20 pages per node; the index has
 //!    them all). Headings get ids as GitHub gives them (see
 //!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. An
@@ -45,58 +50,39 @@
 //!    page's directories, and a sidebar of the pages and subdirectories of
 //!    the page's own directory.
 //!
+//! A [`SiteBuilder`] keeps the site to build it again: after files change,
+//! it reads only those, renders again only the pages they affect, and
+//! writes only the files of the site whose bytes changed.
+//!
 //! The output depends only on the directory's relative paths and contents,
 //! and on its own name and its parents' names for a link that climbs out of
 //! it and back in (`../../docs/a.md`): no time stamps, and no ordering that
 //! depends on hashing.
 
-mod anchors;
 mod frame;
 mod links;
+mod merged;
 mod outputs;
 mod render;
-mod walk;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::ops::Range;
+use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::DerivedGraph;
-use liminal_cir::view::{GraphView, NodeRef};
-use liminal_cir::workspace::{self, DebugSourceV2, MergeConflict};
-use liminal_dialect::html::{Links, Page, page_path, render_into};
-use liminal_dialect::{Code, Dialect, Problem, pipeline};
-use liminal_hir::reserved;
-use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId};
+use liminal_dialect::html::SiteOptions;
+use liminal_dialect::{Code, Problem};
+pub use liminal_workspace::Markdown;
+use liminal_workspace::{Changed, LoadOptions, Loaded, Target, Workspace};
 
-use self::anchors::{duplicate_places, html_ids};
 use self::frame::{Frame, site_styles};
-use self::links::{LinkOutcome, find_links, percent_decode};
 pub(crate) use self::outputs::MARKER;
-use self::outputs::{Content, GRAPH_JSON, MERGED_GRAPH, Outputs, prepare_out, read_receipts};
-use self::render::{
-    PageInfo, first_heading, index_section, page_sections, resolve_page, shared_counts,
+use self::outputs::{
+    Content, GRAPH_JSON, MERGED_GRAPH, Outputs, Written, prepare_out, read_receipts,
 };
-pub(crate) use self::walk::hidden;
-use self::walk::{Source, Walked, is_site_file, lexical, out_within_root, share_pages, walk};
-use crate::compile::dialects;
+use self::render::{PageInfo, Shared, index_section, page_sections};
 use crate::config::{Config, FILE};
-use crate::glob::Glob;
-
-/// Which Markdown `lim build` reads `.md` and `.markdown` files as.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Markdown {
-    /// `gfm@0.29`, GitHub Flavored Markdown, which claims those extensions.
-    #[default]
-    Gfm,
-    /// `commonmark@0.31.2`, strict CommonMark.
-    CommonMark,
-    /// `gfmx@1`, the Markdown superset: GFM with attributes, fenced divs,
-    /// bracketed spans, definition lists, math and alerts.
-    Gfmx,
-}
 
 /// What `lim build` reads and where it writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +125,18 @@ impl BuildOptions {
             .chain(&self.exclude)
             .map(String::as_str)
     }
+
+    /// How the directory is loaded for these options.
+    fn load_options(&self) -> Result<LoadOptions> {
+        Ok(LoadOptions {
+            markdown: self.markdown,
+            exclude: self.exclude.clone(),
+            out: self.out.clone(),
+            receipts: read_receipts(self.receipts.as_deref())?.map(Arc::from),
+            keep_graphs: false,
+            bodies: Some(SiteOptions::ALL),
+        })
+    }
 }
 
 /// The result of building a site.
@@ -159,8 +157,11 @@ pub struct Built {
     /// its name, receipts no page asks for, or a shared node that differs
     /// between pages.
     pub problems_in_no_file: usize,
-    /// The merged graph of every page.
-    pub graph: DerivedGraph,
+    /// How many files of the site were written: on a rebuild, only those
+    /// whose bytes changed.
+    pub files_written: usize,
+    /// The directory read, for [`Built::graph`].
+    site: Option<Arc<Loaded>>,
 }
 
 impl Built {
@@ -179,29 +180,22 @@ impl Built {
             self.files_read,
         )
     }
-}
 
-/// The byte range of the source a node was read from, or `0..0`.
-fn node_range(node: NodeRef<'_>) -> Range<usize> {
-    node.provenance().map_or(0..0, |p| {
-        usize::try_from(p.range.start).unwrap_or(usize::MAX)
-            ..usize::try_from(p.range.end).unwrap_or(usize::MAX)
-    })
-}
-
-/// What a conflict in merging the pages' graphs says, in the directory
-/// `root` whose pages are `sources`.
-fn conflict_problem(root: &Utf8Path, sources: &[Source], conflict: &MergeConflict) -> Problem {
-    let MergeConflict::SharedPayloadDiffers { node, kept_source } = conflict;
-    let kept = sources
-        .iter()
-        .find(|source| SourceId::from_name(&source.name) == *kept_source)
-        .map_or_else(|| kept_source.to_string(), |source| source.name.clone());
-    Problem::new(
-        Code::SharedNodeDiffers,
-        format!("shared node {node} differs between pages; the one from {kept} is kept"),
-    )
-    .in_file(root)
+    /// The merged graph of every page: each page's graph, made again, and
+    /// a `liminal.links-to` relation from each link to the page it points
+    /// at. A shared node, such as a chess position, is one node with a
+    /// `contains` parent in each page that reaches it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a page's graph cannot be made or viewed, or if this result
+    /// came from [`SiteBuilder::rebuild`], which keeps the pages.
+    pub fn graph(&self) -> Result<DerivedGraph> {
+        match &self.site {
+            Some(site) => merged::merged_graph(site),
+            None => anyhow::bail!("the pages are kept by the site builder"),
+        }
+    }
 }
 
 /// See [`Built::summary`]: `problems`, `in_no_file` of them in no one file,
@@ -234,25 +228,15 @@ fn summary(problems: usize, in_no_file: usize, files: usize, read: usize) -> Opt
 ///
 /// # Errors
 ///
-/// Fails if the root cannot be read, a page cannot be lowered, resolved or
-/// viewed, two sources would be written to the same file, the receipts file
-/// cannot be read, or the output directory is not empty and was not written
-/// by `lim build`, or holds the root; or if the output directory is the
-/// settings' `[build] out` and leads out of the root (see
+/// Fails if the root cannot be read, a page cannot be read, two sources
+/// would be written to the same file, the receipts file cannot be read, or
+/// the output directory is not empty and was not written by `lim build`,
+/// or holds the root; or if the output directory is the settings' `[build]
+/// out` and leads out of the root (see
 /// [`check_out`](crate::config::check_out)).
 pub fn build_site(options: &BuildOptions) -> Result<Built> {
-    // An output directory the settings name must be inside the root; only
-    // one given on the command line may be elsewhere.
-    if let (Some(file), Some(out)) = (&options.config.file, &options.config.build.out)
-        && crate::config::under(&options.root, out) == options.out
-    {
-        crate::config::check_out(file, &options.root, &options.out)?;
-    }
-    let (mut built, outputs) = make_site(options)?;
-    outputs.check()?;
-    in_file_order(&mut built.diagnostics);
-    prepare_out(&options.out)?;
-    outputs.write(&options.out)?;
+    let (builder, mut built) = SiteBuilder::new(options)?;
+    built.site = Some(Arc::new(builder.loaded));
     Ok(built)
 }
 
@@ -264,15 +248,23 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 ///
 /// # Errors
 ///
-/// Fails if the root cannot be read, a page cannot be lowered, resolved or
-/// viewed, the receipts file cannot be read, or the output directory holds
-/// the root.
+/// Fails if the root or a page cannot be read, the receipts file cannot be
+/// read, or the output directory holds the root.
 pub fn check_site(options: &BuildOptions) -> Result<Built> {
-    let (mut built, outputs) = make_site(options)?;
+    let loaded = liminal_workspace::load(&options.root, &options.config, &options.load_options()?)?;
+    let mut builder = SiteBuilder {
+        options: options.clone(),
+        loaded,
+        written: Written::new(),
+        shared: Shared::default(),
+        problems: BTreeMap::new(),
+    };
+    let (mut built, outputs) = builder.make(None)?;
     let collisions = outputs.collisions();
     built.problems_in_no_file += collisions.len();
     built.diagnostics.extend(collisions);
     in_file_order(&mut built.diagnostics);
+    built.site = Some(Arc::new(builder.loaded));
     Ok(built)
 }
 
@@ -285,398 +277,320 @@ fn in_file_order(problems: &mut [Problem]) {
     problems.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| start(a).cmp(&start(b))));
 }
 
-/// The most a file may hold to be read as a page: 8 MiB. A larger one is
-/// copied as it is, with a warning, so that a tree of large generated files
-/// a dialect claims is not all held in memory as text.
-const MAX_PAGE_BYTES: u64 = 8 << 20;
-
-/// `file` read as a page: by the dialect that claims it, with `.md` read as
-/// `markdown`, or else as plain text. `None` if it is not UTF-8.
-fn read_page(
-    registry: &liminal_dialect::Registry,
-    markdown: Markdown,
-    file: &Walked,
-) -> Result<Option<Source>> {
-    let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
-    let Ok(text) = String::from_utf8(bytes) else {
-        return Ok(None);
-    };
-    let Some((mut dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name) else {
-        bail!("no dialect reads {}", file.path);
-    };
-    if dialect.id() == liminal_commonmark::Gfm.id() {
-        match markdown {
-            Markdown::Gfm => {}
-            Markdown::CommonMark => dialect = &liminal_commonmark::CommonMark,
-            Markdown::Gfmx => dialect = &liminal_commonmark::Gfmx,
-        }
-    }
-    // A file made a page by `[build] pages` is plain text, not a document.
-    let document = !fell_back
-        && registry
-            .primary_schema(dialect)
-            .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
-    Ok(Some(Source {
-        page: page_path(&file.name),
-        name: file.name.clone(),
-        text,
-        dialect,
-        document,
-        lines: std::cell::OnceCell::new(),
-    }))
+/// A site built, kept to build again after its files change: only the
+/// files that changed are read again, only the pages they affect are
+/// rendered again, and only the files of the site whose bytes changed are
+/// written.
+#[derive(Debug)]
+pub struct SiteBuilder {
+    options: BuildOptions,
+    loaded: Loaded,
+    /// What the last build wrote.
+    written: Written,
+    /// The nodes shared across pages, at the last build.
+    shared: Shared,
+    /// Each page's problems, at the last build.
+    problems: BTreeMap<String, Vec<Problem>>,
 }
 
-/// The site described by `options`, read, resolved and rendered: what was
-/// found, and the files to write.
-#[allow(clippy::too_many_lines)]
-fn make_site(options: &BuildOptions) -> Result<(Built, Outputs)> {
-    let root = &options.root;
-    match fs::metadata(root) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            bail!("{root} does not exist");
-        }
-        Err(error) => return Err(error).with_context(|| format!("read {root}")),
-        Ok(meta) if !meta.is_dir() => bail!("{root} is not a directory"),
-        Ok(_) => {}
-    }
-    let skip = if options.out.as_str().is_empty() {
-        None
-    } else {
-        out_within_root(root, &options.out)?
-    };
-    let registry = dialects();
-    let mut diagnostics = options.config.problems.clone();
-    let mut in_file = BTreeSet::new();
-    if !diagnostics.is_empty() {
-        in_file.insert(FILE.to_owned());
-    }
-    let receipts = read_receipts(options.receipts.as_deref())?;
+/// The pages to render: all of them, or these by name, with the index if
+/// `index`.
+struct Affected {
+    names: BTreeSet<String>,
+    index: bool,
+    /// Copied files to copy again.
+    assets: BTreeSet<String>,
+}
 
-    let mut sources = Vec::new();
-    let mut asset_files = Vec::new();
-    let exclude: Vec<Glob> = options.excludes().map(Glob::new).collect();
-    let mut used = vec![false; exclude.len()];
-    let walked = walk(root, skip.as_deref(), &exclude, &mut used, &mut diagnostics)?;
-    // A pattern of the settings may match nothing in some trees; one given
-    // on the command line was meant for this one.
-    let given = exclude.len() - options.exclude.len();
-    for (glob, used) in exclude.iter().zip(&used).skip(given) {
-        if !used {
-            diagnostics.push(
-                Problem::new(
-                    Code::ExcludeUnused,
-                    format!("--exclude {} matched no file or directory", glob.written()),
-                )
-                .in_file(root),
-            );
+impl SiteBuilder {
+    /// Build the site described by `options`, as [`build_site`] does, and
+    /// keep it to build again.
+    ///
+    /// # Errors
+    ///
+    /// As [`build_site`].
+    pub fn new(options: &BuildOptions) -> Result<(Self, Built)> {
+        // An output directory the settings name must be inside the root;
+        // only one given on the command line may be elsewhere.
+        if let (Some(file), Some(out)) = (&options.config.file, &options.config.build.out)
+            && crate::config::under(&options.root, out) == options.out
+        {
+            crate::config::check_out(file, &options.root, &options.out)?;
         }
-    }
-    let mut in_no_file = diagnostics.len() - options.config.problems.len();
-    let copy: Vec<Glob> = options
-        .config
-        .build
-        .copy
-        .iter()
-        .map(|glob| Glob::new(glob))
-        .collect();
-    let as_pages: Vec<Glob> = options
-        .config
-        .build
-        .pages
-        .iter()
-        .map(|glob| Glob::new(glob))
-        .collect();
-    for file in walked {
-        let matches = |globs: &[Glob]| globs.iter().any(|glob| glob.matches(&file.name));
-        let claimed = registry.for_file_name(&file.name).is_some();
-        // What a dialect claims is a page, and what none claims is copied
-        // as it is, unless the settings say otherwise; a file a web host
-        // reads is always copied.
-        if matches(&copy) || is_site_file(&file.name) || !(claimed || matches(&as_pages)) {
-            asset_files.push((file.name, file.path));
-            continue;
-        }
-        if file.len > MAX_PAGE_BYTES {
-            let says = format!(
-                "{} MiB is more than the {} MiB a page may be; copied as an asset, not rendered",
-                file.len.div_ceil(1 << 20),
-                MAX_PAGE_BYTES >> 20
-            );
-            diagnostics.push(Problem::new(Code::TooLarge, says).in_file(&file.path));
-            in_file.insert(file.name.clone());
-            asset_files.push((file.name, file.path));
-            continue;
-        }
-        if let Some(source) = read_page(&registry, options.markdown, &file)? {
-            sources.push(source);
-        } else {
-            diagnostics.push(
-                Problem::new(Code::NotUtf8, "not UTF-8; copied as an asset, not rendered")
-                    .in_file(&file.path),
-            );
-            in_file.insert(file.name.clone());
-            asset_files.push((file.name, file.path));
-        }
-    }
-
-    let renamed = share_pages(&mut sources);
-
-    let basis = pipeline::workspace_basis(sources.iter().map(|source| {
-        (
-            source.name.as_str(),
-            ContentHash::of(source.text.as_bytes()),
-        )
-    }));
-    // Each page's graph is folded into the merge as soon as it is made, so
-    // the pages' graphs are not all held beside the merged one.
-    let mut pages_merged = workspace::Merger::default();
-    let mut asked = BTreeSet::new();
-    for source in &sources {
-        let before = diagnostics.len();
-        let graph = resolve_page(
-            &registry,
-            root,
-            source,
-            receipts.as_deref(),
-            &mut asked,
-            &mut diagnostics,
-        )?;
-        if diagnostics.len() > before {
-            in_file.insert(source.name.clone());
-        }
-        pages_merged.add(graph);
-    }
-    if let Some(receipts) = &receipts {
-        let unasked = receipts
-            .iter()
-            .filter(|receipt| !asked.contains(&receipt.request))
-            .count();
-        if unasked > 0 {
-            diagnostics.push(
-                Problem::new(
-                    Code::UnusedReceipt,
-                    format!("receipts for work no page asks for: {unasked}"),
-                )
-                .in_file(root),
-            );
-            in_no_file += 1;
-        }
-    }
-
-    let merged = pages_merged.finish(basis);
-    let mut graph = merged.graph;
-    for conflict in &merged.conflicts {
-        diagnostics.push(conflict_problem(root, &sources, conflict));
-        in_no_file += 1;
-    }
-
-    let by_name: BTreeMap<&str, usize> = sources
-        .iter()
-        .enumerate()
-        .map(|(i, source)| (source.name.as_str(), i))
-        .collect();
-    let assets: BTreeSet<&str> = asset_files.iter().map(|(name, _)| name.as_str()).collect();
-    let links = {
-        let view = GraphView::new(&graph).context("view the merged graph")?;
-        find_links(
-            &registry,
-            &view,
-            &sources,
-            &by_name,
-            &assets,
-            &lexical(root)?,
-        )
-    };
-    let mut broken = Vec::new();
-    let mut fragments = Vec::new();
-    let mut links_to = Vec::new();
-    for outcome in links {
-        match outcome {
-            LinkOutcome::To {
-                link,
-                target,
-                provenance,
-            } => links_to.push((link, target, provenance)),
-            LinkOutcome::Broken {
-                page,
-                range,
-                destination,
-                beyond,
-            } => {
-                let (code, says) = if beyond {
-                    (
-                        Code::LinkOutsideRoot,
-                        "local link leaves the directory being built: ",
-                    )
-                } else {
-                    (Code::BrokenLink, "broken local link to ")
-                };
-                broken.push((page, range.start, range.end, code, says, destination));
-            }
-            LinkOutcome::Search {
-                page,
-                range,
-                destination,
-            } => broken.push((
-                page,
-                range.start,
-                range.end,
-                Code::OrgSearchLink,
-                "Org heading and search links are not resolved; left as written: ",
-                destination,
-            )),
-            LinkOutcome::Fragment {
-                page,
-                range,
-                target,
-                fragment,
-            } => fragments.push((page, range.start, range.end, target, fragment)),
-        }
-    }
-    workspace::add_relations(&mut graph, reserved::LINKS_TO, links_to);
-    broken.sort();
-    for (page, start, end, code, says, destination) in broken {
-        let source = &sources[page];
-        diagnostics.push(source.problem(root, start..end, code, format!("{says}{destination}")));
-        in_file.insert(source.name.clone());
-    }
-
-    let view = GraphView::new(&graph).context("view the merged graph")?;
-    let before_styles = diagnostics.len();
-    let mut pages = BTreeMap::new();
-    for source in &sources {
-        let document = view.document_at(&source.name);
-        let title = document
-            .and_then(liminal_prose::front_matter_title)
-            .or_else(|| document.and_then(first_heading))
-            .unwrap_or_else(|| source.name.clone());
-        pages.insert(
-            source.name.clone(),
-            PageInfo {
-                name: source.name.clone(),
-                page: source.page.clone(),
-                dialect: source.dialect.id(),
-                title,
-            },
-        );
-    }
-
-    let has_index = sources.iter().any(|source| source.page == "index.html");
-    let styles = site_styles(options, &assets, &mut diagnostics);
-    for problem in &diagnostics[before_styles..] {
-        if problem.file.is_some() && problem.file == options.config.file {
-            in_file.insert(FILE.to_owned());
-        } else {
-            in_no_file += 1;
-        }
-    }
-    let frame = Frame::new(options, styles, &pages, !has_index);
-    let counts = shared_counts(&view);
-    let mut outputs = Outputs::default();
-    let mut ids = Vec::with_capacity(sources.len());
-    let mut written_pages = Vec::new();
-    for source in &sources {
-        let info = &pages[&source.name];
-        let Some(document) = view.document_at(&source.name) else {
-            bail!("{}: no document in the merged graph", source.name);
+        let loaded =
+            liminal_workspace::load(&options.root, &options.config, &options.load_options()?)?;
+        let mut builder = Self {
+            options: options.clone(),
+            loaded,
+            written: Written::new(),
+            shared: Shared::default(),
+            problems: BTreeMap::new(),
         };
-        let mut page = Page::new(
-            &registry,
-            Links::Site {
-                page: &source.page,
-                renamed: &renamed,
-            },
-        )
-        .with_heading_ids()
-        .with_site(liminal_dialect::html::SiteOptions::ALL);
-        render_into(document, &mut page);
-        let rendered = page.finish();
-        for (range, id) in duplicate_places(document, &rendered.duplicate_ids) {
-            let shown = liminal_dialect::html::shown_id(id);
-            let says = format!(
-                "id #{shown} is given to more than one element of {}",
-                source.page
-            );
-            diagnostics.push(source.problem(root, range, Code::DuplicateId, says));
-            in_file.insert(source.name.clone());
-        }
-        let body = rendered.html;
-        let mut html = String::new();
-        frame.start(&mut html, &source.page, &info.title);
-        html.push_str(&body);
-        if !body.is_empty() && !body.ends_with('\n') {
-            html.push('\n');
-        }
-        html.push_str("</main>\n");
-        page_sections(&mut html, document, info, &counts, &pages);
-        if source.page == "index.html" {
-            index_section(&mut html, &view, &pages);
-        }
-        Frame::end(&mut html);
-        ids.push(html_ids(&html));
-        outputs.add(source.page.clone(), html.into_bytes().into(), &source.name);
-        written_pages.push(Utf8PathBuf::from(&source.page));
+        let (mut built, outputs) = builder.make(None)?;
+        outputs.check()?;
+        in_file_order(&mut built.diagnostics);
+        prepare_out(&options.out)?;
+        built.files_written = outputs.update(&options.out, &mut builder.written)?;
+        Ok((builder, built))
     }
-    if !has_index {
-        let mut html = String::new();
-        frame.start(&mut html, "index.html", "Index");
-        html.push_str("<h1>Index</h1>\n</main>\n");
-        index_section(&mut html, &view, &pages);
-        Frame::end(&mut html);
-        outputs.add(
-            "index.html".to_owned(),
-            html.into_bytes().into(),
-            "the site index",
-        );
+
+    /// The options the site is built with.
+    #[must_use]
+    pub fn options(&self) -> &BuildOptions {
+        &self.options
     }
-    let mut written_assets = Vec::new();
-    for (name, path) in asset_files {
-        outputs.add(name.clone(), Content::Copy(path), &name);
-        written_assets.push(Utf8PathBuf::from(name));
+
+    /// Build the site again after the files `changed` (names from the
+    /// root, of files added, changed or removed) changed: read them again,
+    /// render again the pages they affect, and write the files of the site
+    /// whose bytes changed. If the settings file changed, or the output
+    /// directory is gone, everything is.
+    ///
+    /// # Errors
+    ///
+    /// As [`build_site`]. After an error, build anew with
+    /// [`SiteBuilder::new`].
+    pub fn rebuild(&mut self, changed: &BTreeSet<String>) -> Result<Built> {
+        let fresh = !self.options.out.join(MARKER).is_file();
+        let what = self.loaded.refresh(changed)?;
+        let affected = if fresh || changed.contains(FILE) {
+            None
+        } else {
+            self.affected(&what)
+        };
+        if affected.is_some() {
+            let again = what
+                .problems_changed
+                .iter()
+                .chain(&what.files)
+                .chain(&what.links_changed)
+                .chain(&what.removed);
+            for name in again {
+                self.problems.remove(name);
+            }
+        } else {
+            self.problems.clear();
+        }
+        let (mut built, outputs) = self.make(affected.as_ref())?;
+        outputs.check()?;
+        in_file_order(&mut built.diagnostics);
+        if fresh {
+            prepare_out(&self.options.out)?;
+            self.written.clear();
+        }
+        built.files_written = outputs.update(&self.options.out, &mut self.written)?;
+        Ok(built)
     }
-    if options.graph {
-        let debug_sources = sources
+
+    /// The pages that what changed affects: the pages that changed; those
+    /// whose links point elsewhere now; those whose backlinks or shared
+    /// nodes involve a page that changed; those whose sidebar shows a title
+    /// that changed, or whose backlinks name it; and the index if a title
+    /// or a shared node changed. `None` for every page, when the set of
+    /// pages changed.
+    fn affected(&self, what: &Changed) -> Option<Affected> {
+        if what.names_changed {
+            return None;
+        }
+        let workspace = &self.loaded.workspace;
+        let mut names: BTreeSet<String> = what
+            .files
             .iter()
-            .map(|source| DebugSourceV2 {
-                holder: JurisdictionKey::Path(PathId(source.name.clone().into())),
-                source: pipeline::source_basis(&source.name, source.text.as_bytes()),
+            .chain(&what.links_changed)
+            .chain(&what.backlinks_changed)
+            .filter(|name| workspace.file(name).is_some())
+            .cloned()
+            .collect();
+        let shared = Shared::of(workspace);
+        let mut index = !what.titles_changed.is_empty();
+        for name in &what.files {
+            if let Some(file) = workspace.file(name) {
+                let before = self.shared.partners(file);
+                let after = shared.partners(file);
+                index |= before != after || !file.shared.is_empty();
+                names.extend(before);
+                names.extend(after);
+            }
+        }
+        for name in &what.titles_changed {
+            let Some(page) = workspace.page_of(name) else {
+                continue;
+            };
+            let dir = page.rsplit_once('/').map_or("", |(dir, _)| dir);
+            for file in workspace.files() {
+                if workspace
+                    .page_of(&file.name)
+                    .is_some_and(|other| other.rsplit_once('/').map_or("", |(d, _)| d) == dir)
+                {
+                    names.insert(file.name.clone());
+                }
+            }
+            if let Some(file) = workspace.file(name) {
+                for at in 0..file.links.len() {
+                    if let Some(Target::File { name: target, .. }) = workspace.target(name, at)
+                        && workspace.file(target).is_some()
+                    {
+                        names.insert(target.clone());
+                    }
+                }
+                names.extend(shared.partners(file));
+            }
+        }
+        let assets = what
+            .files
+            .iter()
+            .filter(|name| workspace.contains(name) && workspace.file(name).is_none())
+            .cloned()
+            .collect();
+        Some(Affected {
+            names,
+            index,
+            assets,
+        })
+    }
+
+    /// Render the pages `affected` names (every page if `None`), and find
+    /// every problem: what was found, and the files of the site.
+    #[allow(clippy::too_many_lines)]
+    fn make(&mut self, affected: Option<&Affected>) -> Result<(Built, Outputs)> {
+        let options = &self.options;
+        let root = &options.root;
+        let workspace = &self.loaded.workspace;
+        let mut diagnostics = options.config.problems.clone();
+        let mut in_file = BTreeSet::new();
+        if !diagnostics.is_empty() {
+            in_file.insert(FILE.to_owned());
+        }
+        let read = self.loaded.problems();
+        let mut in_no_file = read.len() - self.loaded.problem_files().count();
+        in_file.extend(self.loaded.problem_files().map(str::to_owned));
+        diagnostics.extend(read);
+        for file in workspace.files() {
+            let problems = self
+                .problems
+                .entry(file.name.clone())
+                .or_insert_with(|| workspace.problems(&file.name));
+            if !problems.is_empty() {
+                in_file.insert(file.name.clone());
+                diagnostics.extend(problems.iter().cloned());
+            }
+        }
+        let site_problems = workspace.site_problems();
+        in_no_file += site_problems.len();
+        diagnostics.extend(site_problems);
+        let conflicts = conflicts(root, workspace);
+        in_no_file += conflicts.len();
+        diagnostics.extend(conflicts);
+
+        let assets: BTreeSet<&str> = workspace.assets().collect();
+        let before_styles = diagnostics.len();
+        let styles = site_styles(options, &assets, &mut diagnostics);
+        for problem in &diagnostics[before_styles..] {
+            if problem.file.is_some() && problem.file == options.config.file {
+                in_file.insert(FILE.to_owned());
+            } else {
+                in_no_file += 1;
+            }
+        }
+
+        let pages: BTreeMap<String, PageInfo> = workspace
+            .files()
+            .map(|file| {
+                let page = workspace.page_of(&file.name).unwrap_or(&file.name);
+                (file.name.clone(), PageInfo::of(file, page))
             })
             .collect();
-        let json =
-            workspace::serialize_debug_v2_compact(&workspace::to_debug_v2(&graph, debug_sources))
-                .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
-        outputs.add(GRAPH_JSON.to_owned(), json.into(), MERGED_GRAPH);
-    }
-    drop(view);
-
-    fragments.sort();
-    fragments.dedup();
-    for (page, start, end, target, fragment) in fragments {
-        let decoded = percent_decode(&fragment).unwrap_or_else(|| fragment.clone());
-        if ids[target].contains(&decoded) || ids[target].contains(&fragment) {
-            continue;
+        let has_index = pages.values().any(|info| info.page == "index.html");
+        let frame = Frame::new(options, styles, &pages, !has_index);
+        let shared = Shared::of(workspace);
+        let index = affected.is_none_or(|affected| affected.index);
+        let mut outputs = Outputs::default();
+        let mut written_pages = Vec::with_capacity(pages.len());
+        for (name, info) in &pages {
+            let render = affected.is_none_or(|affected| affected.names.contains(name))
+                || (index && info.page == "index.html");
+            let content = render.then(|| {
+                let file = workspace.file(name).expect("a page of the workspace");
+                let body = render::body(workspace, name, &info.page);
+                let mut html = String::with_capacity(body.len() + 8192);
+                frame.start(&mut html, &info.page, &info.title);
+                html.push_str(&body);
+                if !body.is_empty() && !body.ends_with('\n') {
+                    html.push('\n');
+                }
+                html.push_str("</main>\n");
+                page_sections(&mut html, workspace, file, info, &shared, &pages);
+                if info.page == "index.html" {
+                    index_section(&mut html, &shared, &pages);
+                }
+                Frame::end(&mut html);
+                Content::from(html.into_bytes())
+            });
+            outputs.add(info.page.clone(), content, name);
+            written_pages.push(Utf8PathBuf::from(&info.page));
         }
-        let source = &sources[page];
-        let says = format!(
-            "link fragment #{fragment} matches nothing in {}",
-            sources[target].page
-        );
-        diagnostics.push(source.problem(root, start..end, Code::MissingFragment, says));
-        in_file.insert(source.name.clone());
+        if !has_index {
+            let content = index.then(|| {
+                let mut html = String::new();
+                frame.start(&mut html, "index.html", "Index");
+                html.push_str("<h1>Index</h1>\n</main>\n");
+                index_section(&mut html, &shared, &pages);
+                Frame::end(&mut html);
+                Content::from(html.into_bytes())
+            });
+            outputs.add("index.html".to_owned(), content, "the site index");
+        }
+        let mut written_assets = Vec::with_capacity(assets.len());
+        for name in &assets {
+            let copy = affected.is_none_or(|affected| affected.assets.contains(*name));
+            let content = copy.then(|| Content::Copy(self.loaded.path(name)));
+            outputs.add((*name).to_owned(), content, name);
+            written_assets.push(Utf8PathBuf::from(*name));
+        }
+        if options.graph {
+            let json = merged::graph_json(&self.loaded)?;
+            outputs.add(GRAPH_JSON.to_owned(), Some(json.into()), MERGED_GRAPH);
+        }
+        self.shared = shared;
+        let built = Built {
+            files_read: written_pages.len()
+                + written_assets.len()
+                + usize::from(options.config.file.is_some()),
+            pages: written_pages,
+            assets: written_assets,
+            diagnostics,
+            files_with_problems: in_file,
+            problems_in_no_file: in_no_file,
+            files_written: 0,
+            site: None,
+        };
+        Ok((built, outputs))
     }
+}
 
-    let built = Built {
-        files_read: written_pages.len()
-            + written_assets.len()
-            + usize::from(options.config.file.is_some()),
-        pages: written_pages,
-        assets: written_assets,
-        diagnostics,
-        files_with_problems: in_file,
-        problems_in_no_file: in_no_file,
-        graph,
-    };
-    Ok((built, outputs))
+/// A problem for each page that holds a shared node with another payload
+/// than the first page that holds it, by name: the first is kept.
+fn conflicts(root: &Utf8Path, workspace: &Workspace) -> Vec<Problem> {
+    let mut first: BTreeMap<_, (&str, _)> = BTreeMap::new();
+    let mut problems = Vec::new();
+    for file in workspace.files() {
+        for node in &file.shared {
+            let (kept, payload) = *first.entry(node.id).or_insert((&file.name, node.payload));
+            if payload != node.payload {
+                problems.push(
+                    Problem::new(
+                        Code::SharedNodeDiffers,
+                        format!(
+                            "shared node {} differs between pages; the one from {kept} is kept",
+                            node.id
+                        ),
+                    )
+                    .in_file(root),
+                );
+            }
+        }
+    }
+    problems
 }
 
 #[cfg(test)]
@@ -705,31 +619,6 @@ mod tests {
         assert_eq!(
             summary(2, 2, 0, 0).as_deref(),
             Some("2 problems, not in any one file")
-        );
-    }
-
-    #[test]
-    fn a_shared_node_that_differs_names_the_page_kept() {
-        let source = Source {
-            name: "a.md".to_owned(),
-            text: String::new(),
-            dialect: &liminal_commonmark::Gfm,
-            page: "a.html".to_owned(),
-            document: true,
-            lines: std::cell::OnceCell::new(),
-        };
-        let node = liminal_cir::shared_node_id("chess.position:k");
-        let conflict = MergeConflict::SharedPayloadDiffers {
-            node,
-            kept_source: SourceId::from_name("a.md"),
-        };
-        let problem = conflict_problem(Utf8Path::new("docs"), &[source], &conflict);
-        assert_eq!(
-            problem.to_string(),
-            format!(
-                "docs: warning[L0405]: shared node {node} differs between pages; the one from \
-                 a.md is kept"
-            )
         );
     }
 }

@@ -6,15 +6,15 @@
 //! the last build saw. Reading directory entries and their metadata is
 //! cheap next to a build, even for a few thousand files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::BuildOptions;
-use crate::glob::Glob;
+use liminal_workspace::glob::Glob;
+use liminal_workspace::walk::{MARKER, hidden};
 
-use crate::site::MARKER;
+use crate::BuildOptions;
 
 /// How often the tree is polled unless [`Watcher::with_interval`] says
 /// otherwise.
@@ -56,7 +56,7 @@ impl Fingerprint {
             for entry in entries.flatten() {
                 let file_name = entry.file_name();
                 let file_name = file_name.to_string_lossy();
-                if crate::site::hidden(&file_name) {
+                if hidden(&file_name) {
                     continue;
                 }
                 let name = if dir.is_empty() {
@@ -98,6 +98,26 @@ impl Fingerprint {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
+    }
+
+    /// The files added, removed or changed from `before` to this one, by
+    /// relative name.
+    #[must_use]
+    pub fn changes(&self, before: &Fingerprint) -> BTreeSet<String> {
+        let mut changed: BTreeSet<String> = self
+            .files
+            .iter()
+            .filter(|(name, stamp)| before.files.get(*name) != Some(*stamp))
+            .map(|(name, _)| name.clone())
+            .collect();
+        changed.extend(
+            before
+                .files
+                .keys()
+                .filter(|name| !self.files.contains_key(*name))
+                .cloned(),
+        );
+        changed
     }
 }
 
@@ -175,15 +195,24 @@ impl Watcher {
     /// that an editor's save of several files builds once. Returns `true`
     /// for a change, or `false` when `timeout` passed without one.
     pub fn wait(&mut self, timeout: Option<Duration>) -> bool {
+        self.wait_for_changes(timeout).is_some()
+    }
+
+    /// As [`Watcher::wait`], and say which files changed: those added,
+    /// removed or changed since the last change, by name relative to the
+    /// root. `None` when `timeout` passed without a change.
+    pub fn wait_for_changes(&mut self, timeout: Option<Duration>) -> Option<BTreeSet<String>> {
         let start = Instant::now();
         loop {
             let now = Fingerprint::of(&self.options);
             if now != self.seen {
-                self.seen = self.settle(now);
-                return true;
+                let settled = self.settle(now);
+                let changed = settled.changes(&self.seen);
+                self.seen = settled;
+                return Some(changed);
             }
             if timeout.is_some_and(|timeout| start.elapsed() >= timeout) {
-                return false;
+                return None;
             }
             std::thread::sleep(self.interval);
         }

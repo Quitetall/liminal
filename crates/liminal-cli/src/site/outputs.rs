@@ -8,12 +8,11 @@ use anyhow::{Context, Result};
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_dialect::{Code, Problem};
 
+use liminal_id::ContentHash;
+
 use crate::report::Problems;
 
-/// The file that marks a directory as one `lim build` wrote, and so one it
-/// may clear. `lim build` and the watcher do not read a directory that has
-/// it, and `lim serve` serves only one that has it.
-pub(crate) const MARKER: &str = ".liminal-site";
+pub(crate) use liminal_workspace::walk::MARKER;
 
 const MARKER_TEXT: &str = "This directory was written by lim build. \
 Every build replaces its contents.\n";
@@ -28,8 +27,7 @@ pub(super) const MERGED_GRAPH: &str = "the merged graph";
 pub(super) enum Content {
     /// These bytes.
     Bytes(Vec<u8>),
-    /// A copy of this file's bytes, which are not read until it is written,
-    /// in a file with the default permissions.
+    /// A copy of this file, which is not read until it is written.
     Copy(Utf8PathBuf),
 }
 
@@ -39,17 +37,22 @@ impl From<Vec<u8>> for Content {
     }
 }
 
-/// The site's files, by output path: what each holds and the source it
-/// came from, to name every source when two or more write the same file.
+/// What the last build wrote to each file of the site, by output path:
+/// the hash of the bytes, or `None` for a copy.
+pub(super) type Written = BTreeMap<String, Option<ContentHash>>;
+
+/// The site's files, by output path: what each holds, or `None` if it holds
+/// what the last build wrote, and the source it came from, to name every
+/// source when two or more write the same file.
 #[derive(Default)]
 pub(super) struct Outputs {
-    files: BTreeMap<String, (Content, String)>,
+    files: BTreeMap<String, (Option<Content>, String)>,
     /// Output paths more than one source would write, with every source.
     collisions: BTreeMap<String, Vec<String>>,
 }
 
 impl Outputs {
-    pub(super) fn add(&mut self, path: String, content: Content, from: &str) {
+    pub(super) fn add(&mut self, path: String, content: Option<Content>, from: &str) {
         if let Some((_, first)) = self.files.get(&path) {
             let first = first.clone();
             self.collisions
@@ -97,28 +100,89 @@ impl Outputs {
         problems
     }
 
-    /// Write every file into `out`, after the [`MARKER`]; `out` must be
-    /// ready (see [`prepare_out`]).
-    pub(super) fn write(&self, out: &Utf8Path) -> Result<()> {
-        fs::write(out.join(MARKER), MARKER_TEXT)
-            .with_context(|| format!("write {out}/{MARKER}"))?;
+    /// Bring `out` up to date, after the [`MARKER`]: remove the files the
+    /// last build wrote (as `written` says) that this one does not, and
+    /// write each file whose content is new and not what was written. A
+    /// file is replaced, never written through: a symbolic link in its
+    /// place is removed. `written` is updated. Returns how many files were
+    /// written.
+    pub(super) fn update(&self, out: &Utf8Path, written: &mut Written) -> Result<usize> {
+        let marker = out.join(MARKER);
+        if !marker.is_file() {
+            fs::write(&marker, MARKER_TEXT).with_context(|| format!("write {marker}"))?;
+        }
+        let gone: Vec<String> = written
+            .keys()
+            .filter(|path| !self.files.contains_key(*path))
+            .cloned()
+            .collect();
+        for path in gone {
+            written.remove(&path);
+            remove_output(out, &path)?;
+        }
+        let mut count = 0;
         for (path, (content, _)) in &self.files {
+            let Some(content) = content else {
+                continue;
+            };
             let target = out.join(path);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
-            }
             match content {
                 Content::Bytes(bytes) => {
+                    let hash = ContentHash::of(bytes);
+                    if written.get(path) == Some(&Some(hash)) && target.is_file() {
+                        continue;
+                    }
+                    clear_place(out, path)?;
                     fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
+                    written.insert(path.clone(), Some(hash));
                 }
                 Content::Copy(from) => {
+                    clear_place(out, path)?;
                     copy_plain(from, &target)
                         .with_context(|| format!("copy {from} to {target}"))?;
+                    written.insert(path.clone(), None);
                 }
             }
+            count += 1;
         }
-        Ok(())
+        Ok(count)
     }
+}
+
+/// Make room in `out` for the file `path`: its directories exist, and
+/// nothing is where it goes.
+fn clear_place(out: &Utf8Path, path: &str) -> Result<()> {
+    let target = out.join(path);
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
+    }
+    match fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_dir() => {
+            fs::remove_dir_all(&target).with_context(|| format!("remove {target}"))?;
+        }
+        Ok(_) => fs::remove_file(&target).with_context(|| format!("remove {target}"))?,
+        Err(_) => {}
+    }
+    Ok(())
+}
+
+/// Remove the file `path` of `out`, and the directories it leaves empty.
+fn remove_output(out: &Utf8Path, path: &str) -> Result<()> {
+    let target = out.join(path);
+    match fs::symlink_metadata(&target) {
+        Ok(meta) if !meta.is_dir() => {
+            fs::remove_file(&target).with_context(|| format!("remove {target}"))?;
+        }
+        _ => return Ok(()),
+    }
+    let mut dir = target.parent();
+    while let Some(at) = dir {
+        if at == out || !at.starts_with(out) || fs::remove_dir(at).is_err() {
+            break;
+        }
+        dir = at.parent();
+    }
+    Ok(())
 }
 
 /// Copy the bytes of `from` to a new file `to`. On Unix it gets the read

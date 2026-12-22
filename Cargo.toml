@@ -48,6 +48,7 @@ liminal-tessel = { path = "dialects/tessel" }
 liminal-prose = { path = "crates/liminal-prose" }
 liminal-dialect = { path = "crates/liminal-dialect" }
 liminal-effect = { path = "crates/liminal-effect" }
+liminal-workspace = { path = "crates/liminal-workspace" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
