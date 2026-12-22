@@ -282,7 +282,11 @@ css = ["theme.css"]
   built-in stylesheet out.
 
 The built-in stylesheet sets its colours as variables on `:root`, such as
-`--text`, `--back`, `--panel`, `--line` and `--link`. The frame's parts
+`--text`, `--back`, `--panel`, `--line` and `--link`. Code is shown on
+`--panel`, and the colours of highlighted code are chosen to read on the
+default one, at a contrast of 4.5 or more even on a panel a little darker
+(light theme) or lighter (dark theme). If you change `--panel` more than
+that, check its code, or set the `hl-` classes' colours too. The frame's parts
 have the classes `liminal-header`, `liminal-nav`, `liminal-search`,
 `liminal-pages`, `liminal-toc`, `liminal-content`, `liminal-backlinks`,
 `liminal-pager`, `liminal-footer` and `liminal-index`.

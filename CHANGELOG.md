@@ -53,8 +53,10 @@ the problem codes may still change.
   underlined links, scrollable tables), work on phones, and have light and
   dark themes, a sidebar, a table of contents, previous and next links, and
   heading anchors.
-- Code is highlighted at build time; TeX math becomes MathML at build
-  time; code blocks can have a title.
+- Code is highlighted at build time, in colours that keep a contrast of
+  4.5 or more in both themes; TeX math becomes MathML at build time; code
+  blocks can have a title. The example sites pass axe-core with no
+  violations and score 100 for accessibility in Lighthouse.
 - Pages of data and Org are titled from what they hold (an Org
   `#+TITLE:`, a game's event, a JSON `title`) or from the file's name; a
   `404.md` becomes the site's `404.html`; links in raw HTML are checked
