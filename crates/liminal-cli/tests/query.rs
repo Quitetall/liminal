@@ -225,7 +225,7 @@ fn a_built_page_shows_a_query_block_as_a_table() {
 <tr>
 <td><a href=\"notes.html#fix-login\">Fix login</a></td>
 <td><a href=\"notes.html\">Notes</a></td>
-<td>2026-12-30</td>
+<td class=\"liminal-nowrap\">2026-12-30</td>
 <td>open</td>
 </tr>
 <tr>

@@ -8,7 +8,8 @@ use std::ops::Range;
 
 use camino::Utf8Path;
 use liminal_dialect::html::{
-    encode_path, encode_uri, escape_href, escape_html, page_path, relative_url,
+    NOWRAP, encode_path, encode_uri, escape_href, escape_html, keep_together, page_path,
+    relative_url,
 };
 use liminal_dialect::{Code, Problem};
 use liminal_id::NodeId;
@@ -477,8 +478,13 @@ fn query_table(
         page_link(out, page, name, pages);
         out.push_str("</td>\n");
         for column in &columns {
-            out.push_str("<td>");
-            if let Some(value) = element.attribute(column) {
+            let value = element.attribute(column);
+            if value.is_some_and(keep_together) {
+                let _ = write!(out, "<td class=\"{NOWRAP}\">");
+            } else {
+                out.push_str("<td>");
+            }
+            if let Some(value) = value {
                 escape_html(value, out);
             }
             out.push_str("</td>\n");

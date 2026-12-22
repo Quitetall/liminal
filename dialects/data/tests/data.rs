@@ -246,6 +246,31 @@ fn scalars_and_lists_render() {
     assert_eq!(html(""), "");
 }
 
+/// On a site page a table scrolls in a `<div>` of its own, and a cell
+/// holding a short value with a hyphen, such as a date, is kept on one
+/// line; `lim compile` writes neither.
+#[test]
+fn a_site_table_scrolls_and_keeps_dates_together() {
+    use liminal_dialect::html::{Links, Page, SiteOptions, render_into};
+    let registry = registry();
+    let csv = "title,finished\nMiddlemarch,2026-05-30\nLong-winded book title,\n";
+    let resolved = pipeline::graph(&registry, &Csv, "r.csv", csv).expect("graph");
+    let view = GraphView::new(&resolved.graph).expect("view");
+    let document = view.documents().next().expect("one document");
+    let mut page = Page::new(&registry, Links::Verbatim).with_site(SiteOptions::ALL);
+    render_into(document, &mut page);
+    assert_eq!(
+        page.finish().html,
+        "<div class=\"liminal-table\">\n<table>\n<thead>\n<tr><th>title</th><th>finished</th></tr>\n\
+         </thead>\n<tbody>\n<tr><td>Middlemarch</td><td class=\"liminal-nowrap\">2026-05-30</td></tr>\n\
+         <tr><td>Long-winded book title</td><td></td></tr>\n</tbody>\n</table>\n</div>\n"
+    );
+    let compiled = pipeline::html(&registry, &Csv, "r.csv", csv)
+        .expect("renders")
+        .html;
+    assert!(compiled.starts_with("<table>") && !compiled.contains("liminal-"));
+}
+
 #[test]
 fn kind_ids_do_not_collide() {
     assert_eq!(check_kind_ids(&[&DATA]), Ok(()));

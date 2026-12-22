@@ -58,7 +58,9 @@ main a:hover { text-decoration-thickness: 2px; }
   background: var(--back);
 }
 .liminal-skip:focus { top: 0.5rem; }
-.liminal-status {
+/* Read by a screen reader, not shown: the search status, and labels such
+   as "Tags:" before an Org heading's tags. */
+.liminal-status, .liminal-sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -289,6 +291,10 @@ code, kbd, samp, pre {
   background: var(--panel);
   border: 1px solid var(--line);
 }
+/* Short code such as `--shelf`, and short cells such as dates, that a
+   narrow screen would break at a hyphen; a table that grows too wide for
+   them scrolls. Longer code still wraps. */
+.liminal-nowrap { white-space: nowrap; }
 pre {
   padding: 1em;
   overflow: auto;
@@ -372,6 +378,24 @@ mtr.menv-hdashline { border-top: 0.06em dashed; }
   .liminal-footer { border: 0; padding: 0; }
 }
 .chess-board { font-size: 1.5em; line-height: 1; }
+.chess-board td, .footnote-backref { font-variant-emoji: text; }
+/* An Org heading's TODO or DONE keyword and its tags, as pills. */
+.org-keyword, .org-tag {
+  display: inline-block;
+  padding: 0.1em 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.7em;
+  font-weight: normal;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.org-keyword { font-weight: 600; }
+.org-todo { border-color: var(--note); color: var(--note); }
+.org-done { border-color: var(--tip); color: var(--tip); }
+.org-tags { display: inline-flex; flex-wrap: wrap; gap: 0.3em; margin-left: 0.3em; vertical-align: middle; }
 /* Highlighted code. Written by liminal_prose::theme_css() from syntect's
    InspiredGitHub and base16-ocean.dark themes (MIT), with each colour made
    readable on --panel; a test checks that this block is what it writes. */

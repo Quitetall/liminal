@@ -782,7 +782,9 @@ fn headings_get_github_ids_in_every_dialect() {
     let b = read(&out, "b.html");
     for heading in [
         "<h1 id=\"org-heading\">Org heading</h1>",
-        "<h2 id=\"second\">Second</h2>",
+        "<h2 id=\"second\"><span class=\"org-keyword org-todo\">TODO</span> Second \
+         <span class=\"org-tags\"><span class=\"liminal-sr\">Tags:</span> \
+         <span class=\"org-tag\">tag</span></span></h2>",
         "<h1 id=\"org-heading-1\">Org heading</h1>",
     ] {
         assert!(b.contains(heading), "{heading} in {b}");

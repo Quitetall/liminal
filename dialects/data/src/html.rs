@@ -5,9 +5,12 @@
 //! `columns` (a CSV header), then the keys of its rows in order of first
 //! use. A short row gets empty cells. Any other object is a `<dl>` of keys
 //! and values, any other array an `<ol>`. A scalar at the top of a document
-//! is a paragraph.
+//! is a paragraph. On a site page a table scrolls sideways in a `<div
+//! class="liminal-table">`, and a cell holding a short value with a hyphen
+//! or slash, such as a date, is kept on one line (see
+//! [`liminal_dialect::html::SiteOptions`]).
 
-use liminal_dialect::html::{HtmlBackend, Page, Pieces, escape_html};
+use liminal_dialect::html::{HtmlBackend, NOWRAP, Page, Pieces, escape_html, keep_together};
 use liminal_dialect::view::NodeRef;
 
 use crate::emit::columns;
@@ -41,6 +44,15 @@ fn flat_keys<'v>(page: &Page<'_>, object: NodeRef<'v>) -> Option<Vec<&'v str>> {
         keys.push(member.str_attr("key")?);
     }
     Some(keys)
+}
+
+/// Whether a member's value is a string or number a site keeps on one line,
+/// such as a date (see [`keep_together`]).
+fn one_line(page: &Page<'_>, member: NodeRef<'_>) -> bool {
+    page.content_children(member)
+        .first()
+        .and_then(|value| value.own_literal())
+        .is_some_and(keep_together)
 }
 
 /// Write a member's value, or nothing if it has none.
@@ -131,7 +143,14 @@ impl Writer {
         } else {
             None
         };
-        let mut head = String::from("<table>\n<thead>\n<tr>");
+        // On a site page a table scrolls sideways in a `<div>` of its own,
+        // as a prose table does.
+        let scroll = page.site().table_scroll;
+        let mut head = String::from(if scroll {
+            "<div class=\"liminal-table\">\n<table>\n<thead>\n<tr>"
+        } else {
+            "<table>\n<thead>\n<tr>"
+        });
         for key in &self.keys {
             head.push_str("<th>");
             escape_html(key, &mut head);
@@ -146,6 +165,9 @@ impl Writer {
             None => page.out.insert_str(start, &head),
         }
         page.out.push_str("</tbody>\n</table>\n");
+        if scroll {
+            page.out.push_str("</div>\n");
+        }
     }
 }
 
@@ -168,7 +190,13 @@ impl Pieces for Writer {
                     page.out.push_str("<tr>");
                     let members = page.content_children(item);
                     for member in &members {
-                        page.out.push_str("<td>");
+                        if page.site().nowrap && one_line(page, *member) {
+                            page.out.push_str("<td class=\"");
+                            page.out.push_str(NOWRAP);
+                            page.out.push_str("\">");
+                        } else {
+                            page.out.push_str("<td>");
+                        }
                         member_value(page, *member);
                         page.out.push_str("</td>");
                     }

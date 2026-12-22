@@ -289,3 +289,50 @@ fn images_load_lazily() {
          <img src=\"q.png\" alt=\"c\" class=\"x\" loading=\"lazy\" decoding=\"async\" /></p>\n"
     );
 }
+
+/// A footnote's back link asks for its `↩` as text, which a browser could
+/// otherwise draw as a colour emoji; `lim compile` writes what cmark-gfm
+/// writes.
+#[test]
+fn back_links_ask_for_text() {
+    let markdown = "a[^n] b[^n]\n\n[^n]: note\n";
+    let html = page(&Gfm, markdown, only(|o| o.text_symbols = true));
+    assert_eq!(html.matches("\u{21a9}\u{fe0e}").count(), 2, "{html}");
+    assert!(
+        html.contains("aria-label=\"Back to reference 1\">\u{21a9}\u{fe0e}</a>"),
+        "{html}"
+    );
+    let compiled = page(&Gfm, markdown, SiteOptions::default());
+    assert_eq!(compiled.matches('\u{21a9}').count(), 2, "{compiled}");
+    assert!(!compiled.contains('\u{fe0e}'), "{compiled}");
+}
+
+/// Short code and short table cells that a browser could break at a hyphen
+/// or slash are kept on one line; longer ones, and ones with a space, are
+/// not.
+#[test]
+fn short_code_and_cells_with_a_hyphen_stay_on_one_line() {
+    let html = page(
+        &Gfmx,
+        "Use `--shelf`, `ls`, `stockpot add rice --qty 2` and `x`{.k}`a-b`.\n\n\
+         | when | what | note |\n|---|---|---|\n| 2026-12-28 | milk | best before 2026-12-28 |\n",
+        only(|o| o.nowrap = true),
+    );
+    assert!(
+        html.contains("<code class=\"liminal-nowrap\">--shelf</code>"),
+        "{html}"
+    );
+    assert!(html.contains("<code>ls</code>"), "{html}");
+    assert!(
+        html.contains("<code>stockpot add rice --qty 2</code>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<td class=\"liminal-nowrap\">2026-12-28</td>"),
+        "{html}"
+    );
+    assert!(html.contains("<td>milk</td>"), "{html}");
+    assert!(html.contains("<td>best before 2026-12-28</td>"), "{html}");
+    let plain = page(&Gfmx, "`--shelf`\n", SiteOptions::default());
+    assert_eq!(plain, "<p><code>--shelf</code></p>\n");
+}

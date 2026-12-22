@@ -24,7 +24,8 @@ use std::fmt::Write as _;
 
 use liminal_dialect::Code;
 use liminal_dialect::html::{
-    HtmlAttributes, HtmlBackend, Page, Pieces, encode_uri, escape_href, escape_html,
+    HtmlAttributes, HtmlBackend, NOWRAP, Page, Pieces, SCREEN_READER, encode_uri, escape_href,
+    escape_html, keep_together,
 };
 use liminal_dialect::view::NodeRef;
 
@@ -243,12 +244,20 @@ fn raw_html(node: NodeRef<'_>, page: &mut Page<'_>, block: bool) {
 
 /// The opening tag of a table cell: `<th` or `<td`, with the column's
 /// alignment.
-fn cell_open(page: &mut Page<'_>, header: bool, align: &str) {
+fn cell_open(page: &mut Page<'_>, header: bool, align: &str, cell: Option<NodeRef<'_>>) {
     cr(page);
     page.out.push_str(if header { "<th" } else { "<td" });
     if matches!(align, "left" | "center" | "right") {
         page.out.push_str(" align=\"");
         page.out.push_str(align);
+        page.out.push('"');
+    }
+    if let Some(cell) = cell
+        && page.site().nowrap
+        && keep_together(&heading_text(cell, page))
+    {
+        page.out.push_str(" class=\"");
+        page.out.push_str(NOWRAP);
         page.out.push('"');
     }
     page.out.push('>');
@@ -320,9 +329,10 @@ impl Pieces for TableWriter {
             page.out.push_str("<tr>");
             let cells = page.content_children(row);
             for (column, align) in align.iter().enumerate() {
-                cell_open(page, header, align);
-                if let Some(cell) = cells.get(column) {
-                    page.children(*cell);
+                let cell = cells.get(column).copied();
+                cell_open(page, header, align, cell);
+                if let Some(cell) = cell {
+                    page.children(cell);
                 }
                 page.out.push_str(if header { "</th>" } else { "</td>" });
             }
@@ -411,7 +421,7 @@ fn footnote_definition(node: NodeRef<'_>, page: &mut Page<'_>) {
             page.out.push_str("<p>");
             page.children(*last);
             page.out.push(' ');
-            footnotes::backrefs(label, number, references, &mut page.out);
+            backrefs(page, label, number, references);
             page.out.push_str("</p>");
             cr(page);
         }
@@ -419,11 +429,21 @@ fn footnote_definition(node: NodeRef<'_>, page: &mut Page<'_>) {
             for block in blocks {
                 page.node(block);
             }
-            footnotes::backrefs(label, number, references, &mut page.out);
+            backrefs(page, label, number, references);
             page.out.push('\n');
         }
     }
     page.out.push_str("</li>\n");
+}
+
+/// The links back from a footnote's definition to its references (see
+/// [`footnotes::backrefs`]), their `↩` asking for text on a site page.
+fn backrefs(page: &mut Page<'_>, label: &str, number: i64, references: i64) {
+    if page.site().text_symbols {
+        footnotes::text_backrefs(label, number, references, &mut page.out);
+    } else {
+        footnotes::backrefs(label, number, references, &mut page.out);
+    }
 }
 
 /// The text of a heading as its HTML shows it, for its id.
@@ -470,7 +490,11 @@ fn heading(node: NodeRef<'_>, page: &mut Page<'_>) {
     if anchor.is_some() {
         page.out.push_str("<div class=\"liminal-heading\">");
     }
-    inline(node, page, &open, &format!("</h{level}>"));
+    page.out.push_str(&open);
+    org_keyword(node, page);
+    page.children(node);
+    org_tags(node, page);
+    let _ = write!(page.out, "</h{level}>");
     if let Some(id) = anchor {
         let text = heading_text(node, page);
         let label = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -481,6 +505,64 @@ fn heading(node: NodeRef<'_>, page: &mut Page<'_>) {
         page.out.push_str("\">#</a></div>");
     }
     cr(page);
+}
+
+/// The `org.todo` attribute Org gives a heading: its `TODO` or `DONE`
+/// keyword. Org's headings are prose headings, so this backend shows it.
+const ORG_TODO: &str = "org.todo";
+
+/// The `org.tags` attribute Org gives a heading: its tags, in order.
+const ORG_TAGS: &str = "org.tags";
+
+/// An Org heading's keyword, before its text, as a pill:
+/// `<span class="org-keyword org-todo">TODO</span> `.
+fn org_keyword(node: NodeRef<'_>, page: &mut Page<'_>) {
+    let Some(keyword) = node
+        .str_attr(ORG_TODO)
+        .filter(|keyword| !keyword.is_empty())
+    else {
+        return;
+    };
+    page.out.push_str("<span class=\"org-keyword");
+    match keyword {
+        "TODO" => page.out.push_str(" org-todo"),
+        "DONE" => page.out.push_str(" org-done"),
+        _ => {}
+    }
+    page.out.push_str("\">");
+    escape_html(keyword, &mut page.out);
+    page.out.push_str("</span> ");
+}
+
+/// An Org heading's tags, after its text, each a pill. On a site page they
+/// are introduced by "Tags:" for a screen reader.
+fn org_tags(node: NodeRef<'_>, page: &mut Page<'_>) {
+    let tags: Vec<&str> = match node.attr(ORG_TAGS) {
+        Some(liminal_dialect::HirValue::List(values)) => values
+            .iter()
+            .filter_map(|value| match value {
+                liminal_dialect::HirValue::String(tag) if !tag.is_empty() => Some(tag.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => return,
+    };
+    if tags.is_empty() {
+        return;
+    }
+    page.out.push_str(" <span class=\"org-tags\">");
+    if page.site().hidden_labels {
+        let _ = write!(page.out, "<span class=\"{SCREEN_READER}\">Tags:</span> ");
+    }
+    for (at, tag) in tags.iter().enumerate() {
+        if at > 0 {
+            page.out.push(' ');
+        }
+        page.out.push_str("<span class=\"org-tag\">");
+        escape_html(tag, &mut page.out);
+        page.out.push_str("</span>");
+    }
+    page.out.push_str("</span>");
 }
 
 /// The title a code block's info string gives after its first word, with
@@ -648,10 +730,15 @@ impl HtmlBackend for ProseHtml {
             SOFT_BREAK => page.out.push('\n'),
             HARD_BREAK => page.out.push_str("<br />\n"),
             CODE => {
+                let code = node.own_literal().unwrap_or("");
+                let mut attributes = HtmlAttributes::of(node);
+                if page.site().nowrap && keep_together(code) {
+                    attributes.classes.push(Cow::Borrowed(NOWRAP));
+                }
                 page.out.push_str("<code");
-                HtmlAttributes::of(node).write(&mut page.out);
+                attributes.write(&mut page.out);
                 page.out.push('>');
-                escape_html(node.own_literal().unwrap_or(""), &mut page.out);
+                escape_html(code, &mut page.out);
                 page.out.push_str("</code>");
             }
             EMPH => inline(node, page, "<em>", "</em>"),
@@ -696,7 +783,7 @@ impl HtmlBackend for ProseHtml {
                 cr(page);
             }
             TABLE_CELL => {
-                cell_open(page, false, "none");
+                cell_open(page, false, "none", Some(node));
                 page.children(node);
                 page.out.push_str("</td>");
             }

@@ -76,9 +76,16 @@ fn the_notes_example_renders_a_board_through_the_graph() {
     assert_eq!(Org.parse(NOTES).diagnostics(), Vec::new());
     let page = html(&registry, NOTES);
     assert!(page.contains("class=\"chess-board"), "{page}");
-    assert!(page.contains("<h1>Chess notes</h1>"), "{page}");
     assert!(
-        page.contains("<h2>Review the Scholar's Mate</h2>"),
+        page.contains(
+            "<h1>Chess notes <span class=\"org-tags\"><span class=\"org-tag\">chess</span></span></h1>"
+        ),
+        "{page}"
+    );
+    assert!(
+        page.contains(
+            "<h2><span class=\"org-keyword org-todo\">TODO</span> Review the Scholar's Mate</h2>"
+        ),
         "{page}"
     );
     assert!(page.contains("<blockquote>"), "{page}");
@@ -122,7 +129,16 @@ fn the_corpus_matches_the_schema() {
 fn blocks_render_as_prose() {
     let registry = registry();
     let cases: &[(&str, &str)] = &[
-        ("* TODO Title :a:b:\ntext", "<h1>Title</h1>\n<p>text</p>\n"),
+        (
+            "* TODO Title :a:b:\ntext",
+            "<h1><span class=\"org-keyword org-todo\">TODO</span> Title <span class=\"org-tags\">\
+             <span class=\"org-tag\">a</span> <span class=\"org-tag\">b</span></span></h1>\n<p>text</p>\n",
+        ),
+        (
+            "** DONE /Done/ :x_y@1:",
+            "<h2><span class=\"org-keyword org-done\">DONE</span> <em>Done</em> <span class=\"org-tags\">\
+             <span class=\"org-tag\">x_y@1</span></span></h2>\n",
+        ),
         ("******* deep", "<h6>deep</h6>\n"),
         ("- a\n- b", "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n"),
         (
@@ -200,6 +216,30 @@ fn diagnostics_say_what_is_read_as_text() {
     assert_eq!(
         messages(&deep),
         ["nesting deeper than 128 levels is read as text"]
+    );
+}
+
+/// On a site page an Org heading's tags are introduced by a label only a
+/// screen reader reads; its id and anchor are those of its text alone.
+#[test]
+fn a_site_page_labels_tags_for_screen_readers() {
+    use liminal_dialect::html::{Links, Page, SiteOptions, render_into};
+    let registry = registry();
+    let source = "* TODO Order seeds :spring:garden:\n";
+    let resolved = pipeline::graph(&registry, &Org, "g.org", source).expect("graph");
+    let view = GraphView::new(&resolved.graph).expect("view");
+    let document = view.documents().next().expect("one document");
+    let mut page = Page::new(&registry, Links::Verbatim)
+        .with_heading_ids()
+        .with_site(SiteOptions::ALL);
+    render_into(document, &mut page);
+    assert_eq!(
+        page.finish().html,
+        "<div class=\"liminal-heading\"><h1 id=\"order-seeds\"><span class=\"org-keyword org-todo\">\
+         TODO</span> Order seeds <span class=\"org-tags\"><span class=\"liminal-sr\">Tags:</span> \
+         <span class=\"org-tag\">spring</span> <span class=\"org-tag\">garden</span></span></h1>\
+         <a class=\"liminal-anchor\" href=\"#order-seeds\" aria-label=\"Link to this section: \
+         Order seeds\">#</a></div>\n"
     );
 }
 

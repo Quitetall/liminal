@@ -115,6 +115,17 @@ pub struct SiteOptions {
     pub table_scroll: bool,
     /// An image loads lazily and decodes asynchronously.
     pub lazy_images: bool,
+    /// A symbol a browser may draw as a colour emoji, such as a footnote's
+    /// back link `↩`, is followed by U+FE0E, which asks for it as text.
+    pub text_symbols: bool,
+    /// A short code span or table cell with no space in it that a browser
+    /// could break at a hyphen or slash, such as `--shelf` or
+    /// `2026-12-28`, has the class [`NOWRAP`] (see [`keep_together`]).
+    pub nowrap: bool,
+    /// What a page shows as pills, such as an Org heading's tags, is
+    /// introduced by a label only a screen reader reads, of the class
+    /// [`SCREEN_READER`].
+    pub hidden_labels: bool,
 }
 
 impl SiteOptions {
@@ -126,7 +137,34 @@ impl SiteOptions {
         heading_anchors: true,
         table_scroll: true,
         lazy_images: true,
+        text_symbols: true,
+        nowrap: true,
+        hidden_labels: true,
     };
+}
+
+/// The class of an element a site keeps on one line (see
+/// [`SiteOptions::nowrap`]).
+pub const NOWRAP: &str = "liminal-nowrap";
+
+/// The class of a label a site shows only to a screen reader (see
+/// [`SiteOptions::hidden_labels`]).
+pub const SCREEN_READER: &str = "liminal-sr";
+
+/// The most characters a code span or table cell may have to be kept on
+/// one line.
+const NOWRAP_CHARS: usize = 24;
+
+/// Whether `text` is kept on one line on a site page (see
+/// [`SiteOptions::nowrap`]): it is at most 24 characters with no white
+/// space, and holds a hyphen, dash or slash, after which a browser may
+/// break a line, as it may in `--shelf`, `2026-12-28` or `a/b`.
+#[must_use]
+pub fn keep_together(text: &str) -> bool {
+    !text.is_empty()
+        && text.chars().count() <= NOWRAP_CHARS
+        && !text.chars().any(char::is_whitespace)
+        && text.contains(['-', '/', '\u{2010}', '\u{2013}'])
 }
 
 /// The result of rendering a document.
@@ -968,12 +1006,31 @@ mod tests {
         let off = SiteOptions::default();
         assert!(!(off.highlight || off.code_captions || off.math));
         assert!(!(off.heading_anchors || off.table_scroll || off.lazy_images));
+        assert!(!(off.text_symbols || off.nowrap || off.hidden_labels));
         let all = SiteOptions::ALL;
         assert!(all.highlight && all.code_captions && all.math);
         assert!(all.heading_anchors && all.table_scroll && all.lazy_images);
+        assert!(all.text_symbols && all.nowrap && all.hidden_labels);
         let page = page.with_heading_ids().with_site(all);
         assert_eq!(page.site(), all);
         assert!(page.heading_ids());
+    }
+
+    #[test]
+    fn short_words_with_a_hyphen_or_slash_are_kept_together() {
+        for text in ["--shelf", "2026-12-28", "a/b", "1858\u{2013}1859", "e-mail"] {
+            assert!(keep_together(text), "{text}");
+        }
+        for text in [
+            "",
+            "plain",
+            "two words-here",
+            "a\tb-c",
+            "an-overly-long-option-name-indeed",
+        ] {
+            assert!(!keep_together(text), "{text}");
+        }
+        assert!(keep_together(&"é-".repeat(12)));
     }
 
     #[test]
