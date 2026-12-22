@@ -80,8 +80,9 @@ impl Runs {
             .arg("--root")
             .arg(asked.root)
             .args(["--message-format", "json", "--color", "never"]);
+        // `--block=NAME`, so that a name that starts with `-` is a name.
         for block in &asked.blocks {
-            command.arg("--block").arg(block);
+            command.arg(format!("--block={block}"));
         }
         let mut child = command
             .stdin(Stdio::null())
@@ -228,7 +229,7 @@ impl crate::server::Server {
             .split('/')
             .fold(root.clone(), |path, part| path.join(part));
         if let Some(document) = self.documents.get(&(index, name.clone()))
-            && std::fs::read_to_string(&file).ok().as_deref() != Some(document.text.as_str())
+            && !on_disk(&file, &document.text)
         {
             return Err(failure(
                 ErrorCode::RequestFailed,
@@ -315,6 +316,17 @@ impl crate::server::Server {
             .collect();
         Value::Array(lenses)
     }
+}
+
+/// Whether the file at `path` holds `text`, reading no more of it than
+/// that.
+fn on_disk(path: &Path, text: &str) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut bytes = Vec::with_capacity(text.len());
+    let limit = u64::try_from(text.len()).map_or(u64::MAX, |length| length.saturating_add(1));
+    file.take(limit).read_to_end(&mut bytes).is_ok() && bytes == text.as_bytes()
 }
 
 /// The most bytes of each stream a hover shows.

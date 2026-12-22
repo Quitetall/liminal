@@ -324,7 +324,7 @@ mod run {
             &args[2..4],
             ["--root", &client.root().display().to_string()]
         );
-        assert_eq!(&args[args.len() - 2..], ["--block", "t"]);
+        assert_eq!(args[args.len() - 1], "--block=t");
         let shown = hover(&mut client);
         assert!(shown.contains("```text\nhi\n```"), "{shown}");
         assert_eq!(lenses(&mut client), ["Run again: t"]);
