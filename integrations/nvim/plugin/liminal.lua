@@ -14,3 +14,7 @@ end, { desc = 'Check the Liminal workspace into the quickfix list' })
 vim.api.nvim_create_user_command('LimQuery', function(args)
   require('liminal').query(args.args)
 end, { nargs = '+', desc = 'Query the Liminal workspace into the quickfix list' })
+
+vim.api.nvim_create_user_command('LimRun', function(args)
+  require('liminal').run(args.args)
+end, { nargs = '?', desc = 'Run the code blocks marked run, or the one named, and keep their output' })

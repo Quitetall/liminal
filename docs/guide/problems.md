@@ -340,7 +340,9 @@ To fix it, give each node an id of its own.
 
 ### L0301: a broken local link (error)
 
-A link names a file that is not in the directory being built.
+A link names a file that is not in the directory being built. A URL in raw
+HTML, such as `<img src="gone.png">`, is checked too, and reported at its
+value.
 
 ```text
 docs/a.md:3:1: error[L0301]: broken local link to gone.md
@@ -405,7 +407,7 @@ To fix it, link to the file itself, or to a heading's id with `#id`.
 
 Two elements of one page have the same `id`, so a link to it finds only the
 first. Ids made for headings are kept apart (`b`, `b-1`); this is about ids
-an author gives.
+an author gives, with `{#id}` or in raw HTML (`<div id="d">`).
 
 ```text
 docs/a.md:5:1: error[L0401]: id #d is given to more than one element of a.html
@@ -415,16 +417,20 @@ docs/a.md:7:1: error[L0401]: id #d is given to more than one element of a.html
 ```
 
 To fix it, give each element an id of its own. `lim compile` reports the
-same for one file.
+same for one file, for ids given with `{#id}`.
 
 ### L0402: two files would write one page (error)
 
-Two sources would write the same file of the site. The build stops before
-writing anything, and lists every such pair. For example, `r.json` beside
-`r.md` is written to `r.json.html`, which `r.json.md` writes too.
+Two sources would write the same file of the site. Every such file is
+listed, and each is written from one of its sources, which the problem
+names; the others are left out of the site. The rest of the site is built,
+as it is with a broken link, and `--strict` makes the build fail. For
+example, `r.json` beside `r.md` is written to `r.json.html`, which
+`r.json.md` writes too. Pages come before copied files, so a page `a.md`
+beside a file `a.html` writes `a.html`, and the file is not copied.
 
 ```text
-error[L0402]: r.json and r.json.md would both be written to r.json.html
+error[L0402]: r.json and r.json.md would both be written to r.json.html; the build writes the one from r.json
   help: rename one of the files, move it to another directory, or leave it out with --exclude, so that each writes a page of its own
 ```
 
@@ -500,7 +506,9 @@ inside it, which the build skips.
 
 TeX in `$…$`, `$$…$$` or a `math` code block that does not parse, or that
 defines a macro, is too long or nests too deeply, is shown on the page as
-it is written, in a `code` element, instead of as math.
+it is written, in a `code` element, instead of as math. `lim build` and
+`lim check` report it, and so does `lim compile`, though it writes all TeX
+as it is written.
 
 ```text
 notes/a.md:4:1: warning[L0408]: TeX not rendered as math: parsing error: unbalanced group found, expected it to be closed with `}`
@@ -618,6 +626,10 @@ carry.
 These are reported when a receipts file is given with `--receipts`. Each is
 counted for the file, or for the site.
 
+Code blocks marked `run` (see [Running code blocks](run.md)) have problems
+here too, each at the block's first line. L0601 and L0602 cover them as
+well, and L0605, L0606 and L0607 are theirs alone.
+
 ### L0601: requests with no receipt (warning)
 
 The file asks for work that the receipts file has no receipt for, so its
@@ -630,6 +642,17 @@ start.fen: warning[L0601]: requests with no receipt yet: 1
 
 To fix it, run the work and pass the new receipts file.
 
+A code block marked `run` has this problem when it has not been run yet.
+It is reported only when the workspace has a `.liminal/receipts`
+directory, so a page whose blocks were never run checks clean.
+
+```text
+notes.md:3:1: warning[L0601]: this block has not been run yet
+  help: run it with `lim run`; `--block tally` runs this one alone
+```
+
+To fix it, run the block with `lim run`.
+
 ### L0602: receipts that report a failure (warning)
 
 The receipts for some of the file's requests say the work failed.
@@ -640,6 +663,17 @@ start.fen: warning[L0602]: receipts that report a failure: 1
 ```
 
 To fix it, see why in the receipts file, fix that, and run the work again.
+
+A code block marked `run` has this problem when `lim run` could not start
+it, for example because its interpreter is not installed. A block that ran
+and failed is not a problem: the page shows its output and exit status.
+
+```text
+notes.md:3:1: warning[L0602]: this block could not be run: python3 was not found
+  help: fix that, then run it again with `lim run`; `--block 1` runs this one alone
+```
+
+To fix it, fix what the message says, and run the block again.
 
 ### L0603: receipts nothing asks for (warning)
 
@@ -665,6 +699,47 @@ start.fen: warning[L0604]: receipts not used, because an earlier one answers the
 ```
 
 To fix it, keep one receipt for each request.
+
+### L0605: a code block that changed since it was run (warning)
+
+The code of a block marked `run` is not the code its output came from.
+The page still shows the old output, marked as out of date.
+
+```text
+notes.md:3:1: warning[L0605]: this block changed since it was run; the output shown is from before
+  help: run it again with `lim run`; `--block tally` runs this one alone
+```
+
+To fix it, run the block again with `lim run`. A block is matched to its
+old output by its name, so give it an id, such as `{#tally}`, to keep the
+match when blocks move.
+
+### L0606: a code block `lim run` cannot run (warning)
+
+A block is marked `run`, but `lim run` does not run its language. It is
+shown as code, with no output.
+
+```text
+notes.md:3:1: warning[L0606]: `ruby` blocks cannot be run, so this one is shown as code
+  help: lim run runs sh, bash, python, c, rust, lean and tessel blocks; take `run` out of the info string to show the block as code alone
+```
+
+To fix it, take `run` out of the info string, or write the block in a
+language `lim run` runs.
+
+### L0607: two code blocks marked `run` with one name (warning)
+
+Two blocks marked `run` on one page have the same name: the same id, or
+an id of digits alone that is also another block's place. `lim run
+--block` refuses the name, and neither block's old output is shown when
+its code changes.
+
+```text
+notes.md:9:1: warning[L0607]: another block marked run, at line 3, is named `tally` too
+  help: give each block marked run an id of its own, such as {#tally}; an id of digits alone may be another block's place
+```
+
+To fix it, give each block an id of its own.
 
 ## L07xx: settings
 

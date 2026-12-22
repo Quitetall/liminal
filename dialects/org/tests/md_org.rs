@@ -119,6 +119,22 @@ fn lossless_examples_read_back_from_org() {
     );
 }
 
+/// `html` without what Markdown cannot carry and the conversion reports as
+/// lost: an Org heading's keyword and tags, shown as pills.
+fn without_pills(html: &str) -> String {
+    let mut out = html.to_owned();
+    for (open, close) in [
+        ("<span class=\"org-keyword", "</span> "),
+        (" <span class=\"org-tags\">", "</span></span>"),
+    ] {
+        while let Some(start) = out.find(open) {
+            let end = start + out[start..].find(close).expect("closed") + close.len();
+            out.replace_range(start..end, "");
+        }
+    }
+    out
+}
+
 #[test]
 fn the_org_corpus_renders_the_same_as_commonmark() {
     let registry = registry();
@@ -126,7 +142,7 @@ fn the_org_corpus_renders_the_same_as_commonmark() {
         let (markdown, _) = convert_text(&registry, &Org, source, &CommonMark);
         assert_eq!(
             html(&registry, &CommonMark, &markdown),
-            html(&registry, &Org, source),
+            without_pills(&html(&registry, &Org, source)),
             "{name}\n--- markdown\n{markdown}"
         );
     }

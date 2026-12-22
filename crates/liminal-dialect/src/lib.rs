@@ -21,6 +21,7 @@ pub mod limits;
 pub mod line_index;
 pub mod pipeline;
 pub mod problem;
+pub mod raw_html;
 pub mod schema;
 pub mod stream;
 pub mod unicode;

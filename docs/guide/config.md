@@ -76,7 +76,7 @@ What the site says about itself.
 | `lang` | string | The language of the pages, as a BCP 47 tag such as `"en"`: each page's `<html lang>`. `en` without it. |
 | `description` | string | A sentence about the site: the description of pages that have none of their own, and of the index. |
 | `favicon` | string | The site's icon: a path from the root to a file the site copies, or a URL. A path that names no such file is an error (`L0409`). Without it, a `favicon.ico` at the root is used if there is one. |
-| `head` | string | A file whose text goes, as it is, at the end of every page's `<head>`: a path from the root to a regular file inside it, which is not copied. A path outside the root, or through a name that starts with `.` such as `.env`, is `L0704`. One that is not there, or is a symbolic link out of the root or to a hidden file, is an error (`L0409`). |
+| `head` | string | A file whose text goes, as it is, at the end of every page's `<head>`: a path from the root to a regular file inside it, which is not copied. A path outside the root, or through a name that starts with `.` such as `.env`, is `L0704`. One that is not there, or is a symbolic link out of the root or to a hidden file, is an error (`L0409`). Its links are written from the root, and each page writes them relative to itself ([Your own head and footer](sites.md#your-own-head-and-footer)). |
 | `footer` | string | As `head`, for text in a `<footer>` after every page's text. |
 | `index` | `"auto"` or `"off"` | `"auto"`, the default, writes an index page for the root and each directory that has no `index` or `README` page of its own. `"off"` writes none. |
 | `feed` | boolean | `true` writes `feed.xml`, an Atom feed of the pages whose front matter gives a `date`, newest first, at most 50. It needs `base_url` (else `L0704`). |
@@ -166,6 +166,23 @@ these, is a problem in `Liminal.toml`
 ([L0702](problems.md#l0702-a-section-or-key-liminaltoml-does-not-have-error),
 [L0703](problems.md#l0703-a-value-of-the-wrong-type-error),
 [L0704](problems.md#l0704-a-value-that-is-not-allowed-error)).
+
+## `[run]`
+
+Limits on the code blocks [`lim run`](run.md) runs.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `timeout` | integer | Seconds a block may take, compiling included, before it is stopped. 30 by default; at most 86400. |
+| `max_output` | integer | Bytes of a block's standard output that are kept, and as many of its standard error. 65536 by default; at most 1048576. Longer output is cut, and says so. |
+
+A value of 0, or above the most, is a problem
+([L0704](problems.md#l0704-a-value-that-is-not-allowed-error)), and the
+default is used.
+
+There is no key for the environment a block sees. Only `lim run --env`
+widens it, so a repository's settings cannot pass your secrets to its
+code. See [Running code](run.md#the-environment).
 
 ## An example
 

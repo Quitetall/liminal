@@ -15,6 +15,7 @@ use crate::analysis::{AnalyzeOptions, Anchor, FileAnalysis, analyze, resolve_fil
 use crate::config::{AttributeType, ClassDecl};
 use crate::element::Element;
 use crate::index::Item;
+use crate::run::RunReceipts;
 use crate::target::{
     Local, Target, Via, has_scheme, is_org_search, lexical, local_target, needs_no_match, path_end,
     percent_decode, relative_path, resolve_path, strip_line_suffix,
@@ -35,6 +36,10 @@ pub struct WorkspaceOptions {
     pub keep_graphs: bool,
     /// Receipts from an effect runner, for every page's requests.
     pub receipts: Option<Arc<[Receipt]>>,
+    /// The receipts of `lim run`, for every page's code blocks marked
+    /// `run` (see [`crate::run`]); `None` when the workspace has no
+    /// receipts directory.
+    pub runs: Option<Arc<RunReceipts>>,
     /// Render each page's body as `lim build` does, with these site
     /// options (see [`crate::AnalyzeOptions::body`]).
     pub bodies: Option<SiteOptions>,
@@ -151,8 +156,8 @@ pub struct Reference {
 /// What a hover over a link shows of the file it points at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
-    /// The title: the front matter's `title`, the first heading's text, or
-    /// the file's name.
+    /// The title the file gives itself (see [`FileAnalysis::title`]), or
+    /// else its name.
     pub title: String,
     /// The first paragraph, as plain text on one line.
     pub first_paragraph: Option<String>,
@@ -476,6 +481,7 @@ pub struct Analyzer {
     overrides: BTreeMap<&'static str, &'static dyn Dialect>,
     keep_graph: bool,
     receipts: Option<Arc<[Receipt]>>,
+    runs: Option<Arc<RunReceipts>>,
     body: Option<SiteOptions>,
 }
 
@@ -515,6 +521,7 @@ impl Analyzer {
         AnalyzeOptions {
             keep_graph: self.keep_graph,
             receipts: self.receipts.as_deref(),
+            runs: self.runs.as_deref(),
             body: self.body,
         }
     }
@@ -638,6 +645,7 @@ impl Workspace {
             overrides: self.overrides.clone(),
             keep_graph: self.options.keep_graphs,
             receipts: self.options.receipts.clone(),
+            runs: self.options.runs.clone(),
             body: self.options.bodies,
         }
     }
@@ -646,8 +654,39 @@ impl Workspace {
         AnalyzeOptions {
             keep_graph: self.options.keep_graphs,
             receipts: self.options.receipts.as_deref(),
+            runs: self.options.runs.as_deref(),
             body: self.options.bodies,
         }
+    }
+
+    /// Read code blocks marked `run` with the receipts `runs` from now on,
+    /// and analyse again every page that has such a block, since what it
+    /// shows and its problems may change. `None` is a workspace with no
+    /// receipts directory.
+    pub fn set_runs(&mut self, runs: Option<Arc<RunReceipts>>) -> Changed {
+        self.options.runs = runs;
+        let registry = Arc::clone(&self.registry);
+        let options = self.analyze_options();
+        let again: Vec<FileAnalysis> = self
+            .files
+            .values()
+            .filter(|entry| !entry.analysis.run_blocks.is_empty())
+            .filter_map(|entry| {
+                let file = &entry.analysis;
+                let dialect = self.dialect_for(&file.name)?;
+                Some(analyze(
+                    &registry,
+                    &file.name,
+                    Arc::clone(&file.text),
+                    dialect,
+                    &options,
+                ))
+            })
+            .collect();
+        if again.is_empty() {
+            return Changed::default();
+        }
+        self.put(again)
     }
 
     /// Whether the text and dialect are those `name` was analysed with.

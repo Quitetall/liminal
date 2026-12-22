@@ -389,6 +389,51 @@ fn a_rebuild_with_site_settings_writes_what_a_build_from_scratch_writes() {
     }
 }
 
+/// A page and a copied file that would write one file: the page wins
+/// (L0402). When the page is withdrawn, as a draft or by removing it, the
+/// copied file takes its place at the next rebuild, though it did not
+/// change, and the page's text is not left in the site.
+#[test]
+fn a_rebuild_after_a_collision_writes_what_now_wins() {
+    let root = scratch("collided");
+    std::fs::write(root.join("a.md"), "# Withdrawn text\n").unwrap();
+    std::fs::write(root.join("a.html"), "<p>copied</p>\n").unwrap();
+    std::fs::write(root.join("b.md"), "# B\n").unwrap();
+    let out = Utf8PathBuf::from(format!("{root}-out"));
+    if out.exists() {
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+    let (mut builder, built) = SiteBuilder::new(&options(&root, &out)).unwrap();
+    assert!(said(&built).iter().any(|line| line.contains("L0402")));
+    assert!(
+        std::fs::read_to_string(out.join("a.html"))
+            .unwrap()
+            .contains("Withdrawn text")
+    );
+
+    std::fs::write(
+        root.join("a.md"),
+        "---\ndraft: true\n---\n# Withdrawn text\n",
+    )
+    .unwrap();
+    let built = builder.rebuild(&set(&["a.md"])).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(out.join("a.html")).unwrap(),
+        "<p>copied</p>\n"
+    );
+    same_as_from_scratch(&root, &out, &built, "after the page became a draft");
+
+    std::fs::write(root.join("a.md"), "# Withdrawn text\n").unwrap();
+    builder.rebuild(&set(&["a.md"])).unwrap();
+    std::fs::remove_file(root.join("a.md")).unwrap();
+    let built = builder.rebuild(&set(&["a.md"])).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(out.join("a.html")).unwrap(),
+        "<p>copied</p>\n"
+    );
+    same_as_from_scratch(&root, &out, &built, "after the page was removed");
+}
+
 #[test]
 fn a_rebuild_starts_anew_when_the_output_is_gone() {
     let root = scratch("gone");

@@ -46,6 +46,7 @@ fuzz_target!(|data: &[u8]| {
     let options = AnalyzeOptions {
         keep_graph: true,
         receipts: None,
+        runs: None,
         body: Some(SiteOptions::ALL),
     };
     let file = analyze(registry(), NAME, Arc::from(&*text), dialect, &options);

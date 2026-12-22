@@ -44,6 +44,7 @@ mod fuzzy;
 mod navigation;
 mod preview;
 mod rename;
+mod run;
 mod server;
 mod state;
 mod transport;

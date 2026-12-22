@@ -397,8 +397,9 @@ fn check_exits_4_on_errors_and_writes_nothing() {
     assert_eq!(tree(&dir), before, "lim check writes nothing");
 }
 
-/// Two files that would write one page stop a build, but `lim check`
-/// reports them as problems among the rest.
+/// Two files that would write one page are a problem among the rest, in
+/// `lim check` and in `lim build`, which still writes the site and fails
+/// with `--strict`.
 #[test]
 fn check_reports_a_collision_as_a_problem() {
     let dir = scratch(
@@ -415,13 +416,22 @@ fn check_reports_a_collision_as_a_problem() {
     let report = stderr(&output);
     assert!(
         report.starts_with(
-            "error[L0402]: r.json and r.json.md would both be written to r.json.html\n"
+            "error[L0402]: r.json and r.json.md would both be written to r.json.html; the build \
+             writes the one from r.json\n"
         ),
         "{report}"
     );
     assert!(report.contains("\na.md:1:1: error[L0301]"), "{report}");
     let build = lim_in(&dir, &["build", "--out", "site"]);
-    assert_eq!(build.status.code(), Some(1), "{}", stderr(&build));
+    assert_eq!(build.status.code(), Some(0), "{}", stderr(&build));
+    assert!(
+        stderr(&build).contains("error[L0402]"),
+        "{}",
+        stderr(&build)
+    );
+    assert!(dir.join("site/r.json.html").is_file());
+    let strict = lim_in(&dir, &["build", "--strict", "--out", "site"]);
+    assert_eq!(strict.status.code(), Some(4), "{}", stderr(&strict));
 }
 
 /// With a directory given, its own `Liminal.toml` is read and none above

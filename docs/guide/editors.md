@@ -17,6 +17,8 @@ any editor with a language server client can use it.
   other links to its target. Anywhere else, list the links to the file you
   are in: its backlinks.
 - **Hover.** On a link, see the title and first paragraph of its target.
+  On a code block marked `run`, see the output [`lim run`](run.md) kept
+  for it.
 - **Completion.** Paths after `](`, `#fragments` of the target file, and
   footnote labels. In an attribute block of the Markdown superset, classes,
   and the attributes and values a class declares under
@@ -34,6 +36,13 @@ any editor with a language server client can use it.
   of `{uri, range, kind, id, text, classes, attributes}`. A query that does
   not parse is an error (`-32602`) whose message gives the column and what
   to write instead.
+- **Run.** The `liminal.run` command takes `{"uri": "...", "block":
+  "..."}` and runs [`lim run`](run.md) on that saved page, for that block
+  or, without `block`, for all of them. It answers with `lim run`'s exit
+  `status` and `messages` when the run ends, and the new output shows at
+  once. A lens over each block marked `run` offers the command. Nothing
+  else the server does runs a block: opening, hovering, showing lenses and
+  saving only read the output kept.
 
 It works on Markdown and Org files.
 
@@ -76,6 +85,10 @@ this order:
 }
 ```
 
+Zed has no way yet for an extension to run a language server's
+command, so run code blocks with `lim run` in Zed's terminal. Hovering
+over a block then shows its output.
+
 To use Liminal beside another Markdown language server, list both:
 
 ```json
@@ -97,7 +110,7 @@ return {
     "Quitetall/liminal",
     name = "liminal.nvim",
     ft = { "markdown", "org" },
-    cmd = { "LimPreview", "LimCheck", "LimQuery" },
+    cmd = { "LimPreview", "LimCheck", "LimQuery", "LimRun" },
     config = function(plugin)
       vim.opt.rtp:append(plugin.dir .. "/integrations/nvim")
       vim.cmd("runtime plugin/liminal.lua")
@@ -115,6 +128,7 @@ commands:
 | `:LimPreview` | Builds the site and opens it in your browser |
 | `:LimCheck` | Runs `lim check` on the workspace and fills the quickfix list |
 | `:LimQuery QUERY` | Runs a [query](query.md) over the workspace and fills the quickfix list with what it finds, such as `:LimQuery class:task attr.status!=done` |
+| `:LimRun [BLOCK]` | Writes the buffer if it changed, then runs its code blocks marked `run`, or the one named, with [`lim run`](run.md) |
 
 Its options, with their defaults:
 

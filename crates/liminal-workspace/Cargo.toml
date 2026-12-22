@@ -25,6 +25,8 @@ liminal-org.workspace = true
 liminal-plaintext.workspace = true
 liminal-prose.workspace = true
 liminal-tessel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]

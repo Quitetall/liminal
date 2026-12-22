@@ -421,6 +421,7 @@ pub fn compile_in(
 /// # Errors
 ///
 /// As [`compile_in`].
+#[allow(clippy::too_many_lines)]
 pub fn compile_streamed(
     workspace: &Utf8Path,
     path: &Utf8Path,
@@ -455,19 +456,22 @@ pub fn compile_streamed(
         .collect();
     let answered = receipts.map(|receipts| (requests(&registry, &*parsed), receipts));
     let name = crate::source::name(workspace, path);
+    // The output of blocks marked `run`, read, never made.
+    let runs = (target == CompileTarget::Html && liminal_workspace::run::may_hold_runs(source))
+        .then(|| crate::runs::receipts_for(path))
+        .flatten();
     // Indexed only if there is a diagnostic to place.
     let lines = std::cell::OnceCell::new();
     let lines = || lines.get_or_init(|| LineIndex::new(source));
-    if target == CompileTarget::Tree || (target == CompileTarget::Html && answered.is_none()) {
+    if target == CompileTarget::Tree
+        || (target == CompileTarget::Html && answered.is_none() && runs.is_none())
+    {
         let (output, found) = if target == CompileTarget::Tree {
             let found = embedded_problems(&registry, chosen, &name, source, &*parsed);
             (parsed.outline(), found)
         } else {
-            let size = pipeline::PART_SIZE;
-            let (rendered, found) =
-                pipeline::html_by_parts(&registry, chosen, &name, source, &*parsed, size)
-                    .with_context(|| format!("render {path}"))?;
-            (rendered.html, found)
+            html_in_parts(&registry, chosen, &name, source, &*parsed)
+                .with_context(|| format!("render {path}"))?
         };
         diagnostics.extend(
             liminal_dialect::in_source_order(parsed.diagnostics(), found)
@@ -503,8 +507,23 @@ pub fn compile_streamed(
             let (_, outcome) = liminal_effect::Results::new(requests, receipts);
             diagnostics.extend(receipt_problems(path, &outcome, true));
         }
-        let rendered = pipeline::html_of(&registry, chosen, &name, source, hir)
-            .with_context(|| format!("render {path}"))?;
+        let rendered = match &runs {
+            Some((receipts, key)) => crate::runs::html_with_runs(
+                &registry,
+                chosen,
+                &name,
+                source,
+                hir,
+                (receipts, key),
+                (path, lines()),
+                &mut diagnostics,
+            ),
+            None => pipeline::html_of(&registry, chosen, &name, source, hir).map_err(Into::into),
+        }
+        .with_context(|| format!("render {path}"))?;
+        diagnostics.extend(
+            warnings(rendered.warnings).map(|found| Problem::of_diagnostic(path, lines(), &found)),
+        );
         return Ok(done(Output::Bytes(rendered.html.into_bytes()), diagnostics));
     }
     if let Some(outcome) = effects {
@@ -529,6 +548,35 @@ pub fn compile_streamed(
     let graph = liminal_cir::into_debug_v1(resolved.graph, holder, source_basis);
     liminal_cir::check_debug_v1(&graph).map_err(|error| anyhow::anyhow!(error))?;
     Ok(done(Output::Graph(Box::new(graph)), diagnostics))
+}
+
+/// The HTML of `parsed`, a file of `dialect` named `name` whose text is
+/// `source`, written in parts (see [`pipeline::html_by_parts`]), with what
+/// was found in its embedded regions and what the page could not show as
+/// it is meant, such as TeX that is not math, in order.
+fn html_in_parts(
+    registry: &Registry,
+    dialect: &'static dyn Dialect,
+    name: &str,
+    source: &str,
+    parsed: &dyn liminal_dialect::Parsed,
+) -> Result<(String, Vec<Diagnostic>), pipeline::PipelineError> {
+    let size = pipeline::PART_SIZE;
+    let (rendered, mut found) =
+        pipeline::html_by_parts(registry, dialect, name, source, parsed, size)?;
+    found.extend(warnings(rendered.warnings));
+    found.sort_by_key(|diagnostic| diagnostic.range.start);
+    Ok((rendered.html, found))
+}
+
+/// What a page could not show as it is meant (see
+/// [`liminal_dialect::html::Rendered::warnings`]), as diagnostics.
+fn warnings(
+    warnings: Vec<(std::ops::Range<usize>, Code, String)>,
+) -> impl Iterator<Item = Diagnostic> {
+    warnings
+        .into_iter()
+        .map(|(range, code, why)| Diagnostic::new(code, range, why))
 }
 
 #[cfg(test)]

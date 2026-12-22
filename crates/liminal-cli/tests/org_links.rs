@@ -153,7 +153,11 @@ fn fragments_name_org_heading_ids() {
     let page = std::fs::read_to_string(out.join("a.html")).unwrap();
     assert!(page.contains("<h1 id=\"first\">First</h1>"), "{page}");
     assert!(
-        page.contains("<h2 id=\"second-heading\">Second heading</h2>"),
+        page.contains(
+            "<h2 id=\"second-heading\"><span class=\"org-keyword org-todo\">TODO</span> \
+             Second heading <span class=\"org-tags\"><span class=\"liminal-sr\">Tags:</span> \
+             <span class=\"org-tag\">tag</span></span></h2>"
+        ),
         "{page}"
     );
     assert!(
