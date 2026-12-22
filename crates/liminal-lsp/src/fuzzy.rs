@@ -115,7 +115,11 @@ mod tests {
         assert_eq!(distance("kitten", "sitting"), 3);
         assert_eq!(distance("", "abc"), 3);
         assert_eq!(
-            closest("notes/intro.md", ["notes/intor.md", "notes/other.md", "x.md"], 3),
+            closest(
+                "notes/intro.md",
+                ["notes/intor.md", "notes/other.md", "x.md"],
+                3
+            ),
             ["notes/intor.md"]
         );
         assert_eq!(closest("a.md", ["zzzzzzzz.md"], 3), Vec::<&str>::new());

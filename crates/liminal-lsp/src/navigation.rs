@@ -130,8 +130,7 @@ impl Server {
                     let Some(score) = fuzzy::score(query, &heading.text) else {
                         continue;
                     };
-                    let range =
-                        convert::range(&file.lines, &heading.range, self.caps.encoding);
+                    let range = convert::range(&file.lines, &heading.range, self.caps.encoding);
                     found.push((
                         score,
                         symbol(
@@ -146,7 +145,12 @@ impl Server {
         }
         found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
         found.truncate(MAX_SYMBOLS);
-        to_json(found.into_iter().map(|(_, symbol)| symbol).collect::<Vec<_>>())
+        to_json(
+            found
+                .into_iter()
+                .map(|(_, symbol)| symbol)
+                .collect::<Vec<_>>(),
+        )
     }
 
     pub(crate) fn definition(&self, params: &lsp_types::GotoDefinitionParams) -> Answer {
@@ -190,7 +194,11 @@ impl Server {
                     let label = footnote.cloned().unwrap_or_default();
                     if declare {
                         for definition in file.footnotes.iter().filter(|d| d.label == label) {
-                            locations.extend(self.location(spot.folder, &spot.name, &definition.range));
+                            locations.extend(self.location(
+                                spot.folder,
+                                &spot.name,
+                                &definition.range,
+                            ));
                         }
                     }
                     for reference in file.footnote_references.iter().filter(|r| r.label == label) {
@@ -281,7 +289,11 @@ impl Server {
                         file.footnotes.iter().find(|d| d.label == reference.label)
                     {
                         return hover(
-                            format!("[^{}]: {}", definition.label, definition.text),
+                            format!(
+                                "\\[^{}\\]: {}",
+                                escape(&definition.label),
+                                escape(&definition.text)
+                            ),
                             &reference.range,
                         );
                     }
@@ -418,9 +430,9 @@ impl Server {
             // Each range holds the one before it.
             let mut chain: Vec<Range<usize>> = Vec::new();
             for range in ranges {
-                let holds = chain
-                    .last()
-                    .is_none_or(|last| range.start <= last.start && last.end <= range.end && range != *last);
+                let holds = chain.last().is_none_or(|last| {
+                    range.start <= last.start && last.end <= range.end && range != *last
+                });
                 if holds && (range.contains(&offset) || range.end == offset || range.is_empty()) {
                     chain.push(range);
                 }
@@ -492,28 +504,89 @@ fn link_hover(workspace: &Workspace, name: &str, link: usize) -> Option<String> 
             let mut text = String::new();
             match workspace.summary(target) {
                 Some(summary) => {
-                    let _ = write!(text, "**{}**", summary.title);
-                    if let Some(heading) = anchor_heading(workspace, target, file.links[link].fragment.as_deref()) {
-                        let _ = write!(text, " › {heading}");
+                    let _ = write!(text, "**{}**", escape(&summary.title));
+                    let fragment = file.links[link].fragment.as_deref();
+                    if let Some(heading) = anchor_heading(workspace, target, fragment) {
+                        let _ = write!(text, " › {}", escape(&heading));
                     }
-                    let _ = write!(text, "\n\n`{target}`");
+                    let _ = write!(text, "\n\n{}", code(target));
                     if let Some(paragraph) = summary.first_paragraph {
-                        let _ = write!(text, "\n\n{paragraph}");
+                        let _ = write!(text, "\n\n{}", escape(&paragraph));
                     }
                 }
-                None => {
-                    let _ = write!(text, "`{target}`");
-                }
+                None => text.push_str(&code(target)),
             }
             Some(text)
         }
         Target::SamePage => {
             let heading = anchor_heading(workspace, name, file.links[link].fragment.as_deref())?;
-            Some(format!("§ {heading}"))
+            Some(format!("§ {}", escape(&heading)))
         }
-        Target::Missing { path, .. } => Some(format!("`{path}` is not a file of the workspace")),
+        Target::Missing { path, .. } => {
+            Some(format!("{} is not a file of the workspace", code(path)))
+        }
         _ => None,
     }
+}
+
+/// Whether `c` ends a line: a hover must not let document text start a
+/// new Markdown block.
+fn breaks_line(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// `c` made safe to show on one line: a line break or tab is a space, any
+/// other control character U+FFFD.
+fn one_line(c: char) -> char {
+    if breaks_line(c) || c == '\t' {
+        ' '
+    } else if c.is_control() {
+        '\u{fffd}'
+    } else {
+        c
+    }
+}
+
+/// `text`, from a document, on one line, with every character that
+/// Markdown or HTML would read as markup escaped, so a hover shows it as
+/// written. A run of line breaks is one space.
+pub(crate) fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if breaks_line(c) {
+            while chars.next_if(|&next| breaks_line(next)).is_some() {}
+            escaped.push(' ');
+            continue;
+        }
+        if matches!(
+            c,
+            '\\' | '`' | '*' | '_' | '[' | ']' | '(' | ')' | '<' | '>' | '!' | '#' | '&' | '|'
+        ) {
+            escaped.push('\\');
+        }
+        escaped.push(one_line(c));
+    }
+    escaped
+}
+
+/// `text` as a Markdown code span on one line, its fence longer than any
+/// run of backticks in it.
+pub(crate) fn code(text: &str) -> String {
+    let text: String = text.chars().map(one_line).collect();
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    // A space inside the fence, which a code span drops, keeps a backtick
+    // at either end from joining it.
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
 }
 
 /// The text of the heading the `#fragment` names in file `name`, if it
@@ -539,7 +612,12 @@ fn item_range(file: &FileAnalysis, item: Item) -> Option<Range<usize>> {
 }
 
 #[allow(deprecated)] // `deprecated` is a field every symbol must have.
-fn symbol(name: String, kind: SymbolKind, location: Location, container: Option<String>) -> SymbolInformation {
+fn symbol(
+    name: String,
+    kind: SymbolKind,
+    location: Location,
+    container: Option<String>,
+) -> SymbolInformation {
     SymbolInformation {
         name,
         kind,
@@ -565,7 +643,10 @@ fn outline(file: &FileAnalysis, encoding: Encoding) -> Vec<DocumentSymbol> {
     let mut roots: Vec<DocumentSymbol> = Vec::new();
     let mut stack: Vec<(u8, DocumentSymbol)> = Vec::new();
     for (heading, section) in file.headings.iter().zip(&sections) {
-        while stack.last().is_some_and(|(level, _)| *level >= heading.level) {
+        while stack
+            .last()
+            .is_some_and(|(level, _)| *level >= heading.level)
+        {
             close(&mut stack, &mut roots);
         }
         let selection = heading.text_range.as_ref().unwrap_or(&heading.range);
@@ -594,17 +675,65 @@ fn flat_outline(file: &FileAnalysis, uri: &Uri, encoding: Encoding) -> Vec<Symbo
     let mut parents: Vec<(u8, String)> = Vec::new();
     let mut symbols = Vec::new();
     for heading in &file.headings {
-        while parents.last().is_some_and(|(level, _)| *level >= heading.level) {
+        while parents
+            .last()
+            .is_some_and(|(level, _)| *level >= heading.level)
+        {
             parents.pop();
         }
         let name = heading_name(&heading.text);
         symbols.push(symbol(
             name.clone(),
             SymbolKind::STRING,
-            Location::new(uri.clone(), convert::range(&file.lines, &heading.range, encoding)),
+            Location::new(
+                uri.clone(),
+                convert::range(&file.lines, &heading.range, encoding),
+            ),
             parents.last().map(|(_, parent)| parent.clone()),
         ));
         parents.push((heading.level, name));
     }
     symbols
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markup_from_documents_is_escaped() {
+        assert_eq!(
+            escape("<img src=x onerror=alert(1)> **b** [l](u) #h & |t| !`c`_\\"),
+            "\\<img src=x onerror=alert\\(1\\)\\> \\*\\*b\\*\\* \\[l\\]\\(u\\) \\#h \\& \\|t\\| \\!\\`c\\`\\_\\\\"
+        );
+        assert_eq!(escape("plain words"), "plain words");
+    }
+
+    #[test]
+    fn document_text_stays_on_one_line() {
+        let heading = escape("Title\n# injected");
+        assert_eq!(heading, "Title \\# injected");
+        assert!(
+            !escape("a\r\n\r\n[x](y)\u{2028}b\u{2029}c\u{85}d")
+                .contains(['\n', '\r', '\u{2028}', '\u{2029}', '\u{85}'])
+        );
+        assert_eq!(escape("a\n\n\nb\tc\u{7}"), "a b c\u{fffd}");
+    }
+
+    #[test]
+    fn names_are_code_spans() {
+        assert_eq!(code("a.md"), "`a.md`");
+        assert_eq!(code("a`b.md"), "``a`b.md``");
+        assert_eq!(code("a``b"), "```a``b```");
+        assert_eq!(code("`a"), "`` `a ``");
+    }
+
+    #[test]
+    fn code_spans_stay_on_one_line() {
+        assert!(!code("a\n\n[x](y)").contains('\n'));
+        assert_eq!(code("a\n\n[x](y)"), "`a  [x](y)`");
+        assert_eq!(code("a\u{2028}b\u{2029}c\u{0}d\re"), "`a b c\u{fffd}d e`");
+        // The fence is found on the cleaned text.
+        assert_eq!(code("`\n`"), "`` ` ` ``");
+    }
 }

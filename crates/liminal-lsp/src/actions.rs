@@ -12,9 +12,9 @@ use lsp_types::{
 };
 use serde_json::Value;
 
-use crate::convert;
 use crate::fuzzy;
 use crate::server::{Answer, Server, to_json};
+use crate::{convert, walk};
 
 /// How many replacements are offered for a broken link.
 const SUGGESTIONS: usize = 3;
@@ -52,6 +52,32 @@ fn title_for(text: &str, link: &Link, path: &str) -> String {
     }
 }
 
+/// What a broken link's missing target is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Missing {
+    /// A file that could be made: a clean name under the root.
+    File(String),
+    /// A destination whose path is no name at all, such as an escape that
+    /// is not UTF-8: the workspace gives it as written, not as a name.
+    Unreadable,
+    /// Anything else, such as `/` with no index.
+    Other,
+}
+
+/// What `link`, whose target is [`Target::Missing`] at `path`, misses.
+fn missing(link: &Link, path: &str) -> Missing {
+    let destination = &link.destination;
+    let end = destination.find(['?', '#']).unwrap_or(destination.len());
+    if liminal_workspace::percent_decode(&destination[..end]).is_none() {
+        return Missing::Unreadable;
+    }
+    if walk::is_clean_name(path) {
+        Missing::File(path.to_owned())
+    } else {
+        Missing::Other
+    }
+}
+
 /// The first text of a new page `path` titled `title`, by its extension.
 fn new_page(path: &str, title: &str) -> Option<String> {
     let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
@@ -66,7 +92,12 @@ fn new_page(path: &str, title: &str) -> Option<String> {
 fn anchor_ids(file: &FileAnalysis) -> impl Iterator<Item = &str> {
     file.anchors
         .iter()
-        .filter(|anchor| !matches!(anchor.kind, AnchorKind::Footnote | AnchorKind::FootnoteReference))
+        .filter(|anchor| {
+            !matches!(
+                anchor.kind,
+                AnchorKind::Footnote | AnchorKind::FootnoteReference
+            )
+        })
         .map(|anchor| anchor.id.as_str())
 }
 
@@ -92,14 +123,17 @@ fn undefined_footnotes(file: &FileAnalysis, range: &Range<usize>) -> Vec<(String
         let close = open + 2 + close;
         at = close + 1;
         let label = &text[open + 2..close];
-        if label.is_empty() || label.contains(['[', ' ', '\t']) || text[close + 1..].starts_with(':') {
+        if label.is_empty()
+            || label.contains(['[', ' ', '\t'])
+            || text[close + 1..].starts_with(':')
+        {
             continue;
         }
-        let in_code = file
-            .code_blocks
+        let in_code = file.code_blocks.iter().any(|block| block.contains(&open));
+        let defined = file
+            .footnotes
             .iter()
-            .any(|block| block.contains(&open));
-        let defined = file.footnotes.iter().any(|footnote| key(&footnote.label) == key(label));
+            .any(|footnote| key(&footnote.label) == key(label));
         let known = file
             .footnote_references
             .iter()
@@ -114,7 +148,9 @@ fn undefined_footnotes(file: &FileAnalysis, range: &Range<usize>) -> Vec<(String
 impl Server {
     pub(crate) fn code_actions(&self, params: &lsp_types::CodeActionParams) -> Answer {
         if let Some(only) = &params.context.only
-            && !only.iter().any(|kind| kind.as_str().starts_with("quickfix"))
+            && !only
+                .iter()
+                .any(|kind| kind.as_str().starts_with("quickfix"))
         {
             return to_json(Vec::<CodeActionOrCommand>::new());
         }
@@ -150,14 +186,34 @@ impl Server {
                 .cloned()
                 .collect();
             match workspace.target(&name, link_index) {
-                Some(Target::Missing { path, directory: false }) if link.kind == LinkKind::Local => {
-                    self.missing_file_actions(index, &name, file, link, path, &related, &mut actions);
+                Some(Target::Missing {
+                    path,
+                    directory: false,
+                }) if link.kind == LinkKind::Local => {
+                    self.missing_file_actions(
+                        index,
+                        &name,
+                        file,
+                        link,
+                        path,
+                        &related,
+                        &mut actions,
+                    );
                 }
                 Some(Target::File { name: target, .. }) => {
-                    if let (Some(fragment), Some(target_file)) = (&link.fragment, workspace.file(target))
+                    if let (Some(fragment), Some(target_file)) =
+                        (&link.fragment, workspace.file(target))
                         && !target_file.has_fragment(fragment)
                     {
-                        self.fragment_actions(uri, file, link, fragment, target_file, &related, &mut actions);
+                        self.fragment_actions(
+                            uri,
+                            file,
+                            link,
+                            fragment,
+                            target_file,
+                            &related,
+                            &mut actions,
+                        );
                     }
                 }
                 Some(Target::SamePage) => {
@@ -165,7 +221,15 @@ impl Server {
                         && !fragment.is_empty()
                         && !file.has_fragment(fragment)
                     {
-                        self.fragment_actions(uri, file, link, fragment, file, &related, &mut actions);
+                        self.fragment_actions(
+                            uri,
+                            file,
+                            link,
+                            fragment,
+                            file,
+                            &related,
+                            &mut actions,
+                        );
                     }
                 }
                 _ => {}
@@ -192,18 +256,30 @@ impl Server {
             return;
         };
         let encoding = self.caps.encoding;
+        // Only a clean name that stays under the root, and is not there
+        // yet (outside the workspace, say in a skipped directory).
+        let creatable = match missing(link, path) {
+            Missing::File(path) => Some(path).filter(|path| {
+                folder.inside(path) && std::fs::symlink_metadata(folder.path_of(path)).is_err()
+            }),
+            Missing::Unreadable | Missing::Other => None,
+        };
         if self.caps.create_files
-            && let Some(new_uri) = folder.uri_of(path)
+            && let Some(path) = creatable
+            && let Some(new_uri) = folder.uri_of(&path)
         {
-            let mut operations = vec![DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
-                uri: new_uri.clone(),
-                options: Some(CreateFileOptions {
-                    overwrite: Some(false),
-                    ignore_if_exists: Some(true),
-                }),
-                annotation_id: None,
-            }))];
-            if let Some(text) = new_page(path, &title_for(&file.text, link, path)) {
+            let mut operations = vec![DocumentChangeOperation::Op(ResourceOp::Create(
+                CreateFile {
+                    uri: new_uri.clone(),
+                    // Fails, edit and all, if the file appears meanwhile.
+                    options: Some(CreateFileOptions {
+                        overwrite: Some(false),
+                        ignore_if_exists: Some(false),
+                    }),
+                    annotation_id: None,
+                },
+            ))];
+            if let Some(text) = new_page(&path, &title_for(&file.text, link, &path)) {
                 operations.push(DocumentChangeOperation::Edit(TextDocumentEdit {
                     text_document: OptionalVersionedTextDocumentIdentifier {
                         uri: new_uri,
@@ -230,7 +306,11 @@ impl Server {
         };
         let written = &file.text[path_range.clone()];
         let candidates = folder.workspace.path_completions(name);
-        let closest = fuzzy::closest(written, candidates.iter().map(|c| c.path.as_str()), SUGGESTIONS);
+        let closest = fuzzy::closest(
+            written,
+            candidates.iter().map(|c| c.path.as_str()),
+            SUGGESTIONS,
+        );
         for (rank, candidate) in closest.into_iter().enumerate() {
             let edit = TextEdit {
                 range: convert::range(&file.lines, &path_range, encoding),
@@ -356,4 +436,40 @@ fn action(
         disabled: None,
         data: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link(destination: &str) -> Link {
+        Link {
+            range: 0..1,
+            destination: destination.to_owned(),
+            destination_range: None,
+            syntax: LinkSyntax::Inline,
+            image: false,
+            kind: LinkKind::Local,
+            path: None,
+            query: None,
+            fragment: None,
+        }
+    }
+
+    #[test]
+    fn only_clean_names_can_be_made() {
+        assert_eq!(
+            missing(&link("new.md"), "new.md"),
+            Missing::File("new.md".to_owned())
+        );
+        assert_eq!(
+            missing(&link("../docs/n.md#x"), "notes/n.md"),
+            Missing::File("notes/n.md".to_owned())
+        );
+        assert_eq!(missing(&link("%ff.md"), "%ff.md"), Missing::Unreadable);
+        assert_eq!(missing(&link("/"), "/"), Missing::Other);
+        assert_eq!(missing(&link("a"), "../a"), Missing::Other);
+        assert_eq!(missing(&link("a"), "a/./b"), Missing::Other);
+        assert_eq!(missing(&link("a"), "a\\b.md"), Missing::Other);
+    }
 }

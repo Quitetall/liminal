@@ -48,6 +48,22 @@ pub(crate) fn ignored(name: &str) -> bool {
     false
 }
 
+/// Whether `name` is a clean name relative to a root: `/`-separated
+/// components, none empty, `.` or `..`, and no backslash (nor, on Windows,
+/// a `:` that could name a drive). Only such names are read from disk or
+/// made into URIs.
+pub(crate) fn is_clean_name(name: &str) -> bool {
+    #[cfg(windows)]
+    const UNCLEAN: &[char] = &['\\', '\0', ':'];
+    #[cfg(not(windows))]
+    const UNCLEAN: &[char] = &['\\', '\0'];
+    !name.is_empty()
+        && !name.contains(UNCLEAN)
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
 /// Whether the file `name` is read as a page, by its name.
 pub(crate) fn is_page(registry: &Registry, name: &str) -> bool {
     registry.for_file_name(name).is_some() && !is_web_asset(name)
@@ -107,11 +123,18 @@ pub(crate) fn walk(root: &Path, registry: &Registry, shallow: bool) -> Walked {
             } else {
                 format!("{dir}/{file_name}")
             };
+            if !is_clean_name(&name) {
+                continue;
+            }
+            // Not followed: a symbolic link is neither a file nor a
+            // directory here.
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
             if kind.is_dir() {
-                if shallow || skip_dir(&file_name) || path.join(&file_name).join(SITE_MARKER).is_file()
+                if shallow
+                    || skip_dir(&file_name)
+                    || path.join(&file_name).join(SITE_MARKER).is_file()
                 {
                     walked.skipped.push(name);
                 } else {
@@ -134,7 +157,9 @@ pub(crate) fn walk(root: &Path, registry: &Registry, shallow: bool) -> Walked {
             break;
         }
     }
-    walked.files.sort_by(|a, b| found_name(a).cmp(found_name(b)));
+    walked
+        .files
+        .sort_by(|a, b| found_name(a).cmp(found_name(b)));
     walked.skipped.sort();
     walked
 }
@@ -156,8 +181,12 @@ pub(crate) enum Read {
     Gone,
 }
 
-/// Read the page `name` at `path`.
+/// Read the page `name` at `path`. A symbolic link is not followed: it is
+/// [`Read::Gone`], as the walker never finds one.
 pub(crate) fn read_page(path: &Path, name: &str) -> Read {
+    if !fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return Read::Gone;
+    }
     match fs::read(path) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(text) => Read::Text(Arc::from(text)),
@@ -182,6 +211,44 @@ pub(crate) type Unread = BTreeMap<String, Problem>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_names() {
+        for clean in ["a.md", "notes/a b.md", "x/y/z.org", "...md"] {
+            assert!(is_clean_name(clean), "{clean}");
+        }
+        for unclean in [
+            "",
+            "/a.md",
+            "a//b.md",
+            "./a.md",
+            "a/./b.md",
+            "../a.md",
+            "a/../b.md",
+            "a\\b.md",
+            "a/",
+            "a\0b",
+        ] {
+            assert!(!is_clean_name(unclean), "{unclean:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symbolic_links_are_not_read() {
+        let dir = liminal_scratch::ScratchDir::new("lsp-walk-link").expect("dir");
+        let root: &Path = dir.as_ref();
+        fs::write(root.join("real.md"), "# Real\n").expect("write");
+        std::os::unix::fs::symlink(root.join("real.md"), root.join("link.md")).expect("link");
+        assert!(matches!(
+            read_page(&root.join("real.md"), "real.md"),
+            Read::Text(_)
+        ));
+        assert!(matches!(
+            read_page(&root.join("link.md"), "link.md"),
+            Read::Gone
+        ));
+    }
 
     #[test]
     fn hidden_and_build_directories_are_ignored() {

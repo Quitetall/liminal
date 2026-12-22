@@ -33,6 +33,8 @@ pub(crate) struct Folder {
     pub(crate) root: PathBuf,
     /// The root with symbolic links resolved, if that differs.
     pub(crate) canonical: Option<PathBuf>,
+    /// The root with symbolic links resolved.
+    pub(crate) real_root: PathBuf,
     /// Every file under the root.
     pub(crate) workspace: Workspace,
     /// Whether only the root's own files are read, not its directories': a
@@ -91,8 +93,10 @@ pub(crate) struct Synced {
 impl Folder {
     /// A folder for `root`, empty until loaded.
     pub(crate) fn new(root: PathBuf, registry: Registry, shallow: bool) -> Self {
-        let canonical = fs::canonicalize(&root).ok().filter(|c| *c != root);
+        let real_root = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let canonical = Some(real_root.clone()).filter(|c| *c != root);
         Self {
+            real_root,
             workspace: Workspace::new(registry, options(&root)),
             root,
             canonical,
@@ -131,9 +135,41 @@ impl Folder {
         self.root.join(name)
     }
 
-    /// The URI of the file `name`.
+    /// The URI of the file `name`, if it is a clean name (see
+    /// [`walk::is_clean_name`]).
     pub(crate) fn uri_of(&self, name: &str) -> Option<Uri> {
+        if !walk::is_clean_name(name) {
+            return None;
+        }
         convert::path_to_uri(&self.path_of(name))
+    }
+
+    /// Whether the file `name` is under the root on disk: a clean name
+    /// whose path, as far as it exists, resolves to the resolved root
+    /// joined with the name. A symbolic link anywhere on the way, the file
+    /// itself included, makes it not.
+    pub(crate) fn inside(&self, name: &str) -> bool {
+        if !walk::is_clean_name(name) {
+            return false;
+        }
+        let mut parts: Vec<&str> = name.split('/').collect();
+        loop {
+            // Joined part by part: a Windows verbatim path keeps a `/`.
+            let path = parts
+                .iter()
+                .fold(self.root.clone(), |path, part| path.join(part));
+            let expected = parts
+                .iter()
+                .fold(self.real_root.clone(), |path, part| path.join(part));
+            match fs::canonicalize(&path) {
+                Ok(real) => return real == expected,
+                Err(_) => {
+                    if parts.pop().is_none() {
+                        return false;
+                    }
+                }
+            }
+        }
     }
 
     /// Read the file or directory `name` again from disk, unless `open`
@@ -141,12 +177,17 @@ impl Folder {
     /// added, and what is gone removed.
     pub(crate) fn sync(&mut self, name: &str, open: &dyn Fn(&str) -> bool) -> Synced {
         let mut synced = Synced::default();
-        if walk::ignored(name) {
+        if walk::ignored(name) || !walk::is_clean_name(name) {
             return synced;
         }
         let path = self.path_of(name);
-        match fs::metadata(&path) {
-            Ok(meta) if meta.is_dir() => {
+        // A symbolic link, or a path through one, is as good as absent:
+        // nothing outside the root is read.
+        let meta = fs::symlink_metadata(&path)
+            .ok()
+            .filter(|_| self.inside(name));
+        match meta {
+            Some(meta) if meta.is_dir() => {
                 if self.shallow {
                     return synced;
                 }
@@ -172,7 +213,7 @@ impl Folder {
                     self.forget(&file, open, &mut synced);
                 }
             }
-            Ok(meta) if meta.is_file() => {
+            Some(meta) if meta.is_file() => {
                 let page =
                     meta.len() <= walk::MAX_PAGE && walk::is_page(self.workspace.registry(), name);
                 self.sync_file(name, page, open, &mut synced);
@@ -193,7 +234,13 @@ impl Folder {
         synced
     }
 
-    fn sync_file(&mut self, name: &str, page: bool, open: &dyn Fn(&str) -> bool, synced: &mut Synced) {
+    fn sync_file(
+        &mut self,
+        name: &str,
+        page: bool,
+        open: &dyn Fn(&str) -> bool,
+        synced: &mut Synced,
+    ) {
         if open(name) {
             return;
         }
@@ -315,4 +362,69 @@ pub(crate) fn problems(folder: &Folder, name: &str) -> Vec<Problem> {
         problems.push(problem.clone());
     }
     problems
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    fn registry() -> Registry {
+        let mut registry = Registry::new();
+        registry.register(&liminal_commonmark::Gfm);
+        registry
+    }
+
+    #[test]
+    fn nothing_is_read_through_a_symbolic_link_or_out_of_the_root() {
+        let root_dir = liminal_scratch::ScratchDir::new("lsp-state-root").expect("root");
+        let outside = liminal_scratch::ScratchDir::new("lsp-state-outside").expect("outside");
+        let root: &Path = root_dir.as_ref();
+        let out: &Path = outside.as_ref();
+        fs::write(out.join("secret.md"), "# Secret\n").expect("write");
+        fs::write(root.join("real.md"), "# Real\n").expect("write");
+        fs::create_dir(root.join("sub")).expect("dir");
+        fs::write(root.join("sub/page.md"), "# Page\n").expect("write");
+        symlink(out.join("secret.md"), root.join("link.md")).expect("link");
+        symlink(out, root.join("dir")).expect("link");
+        let mut folder = Folder::new(root.to_owned(), registry(), false);
+        let closed = |_: &str| false;
+        for name in ["real.md", "sub/page.md"] {
+            let _ = folder.sync(name, &closed);
+            assert!(folder.workspace.file(name).is_some(), "{name}");
+            assert!(folder.inside(name), "{name}");
+        }
+        for name in [
+            "link.md",
+            "dir/secret.md",
+            "dir",
+            "../secret.md",
+            "sub/../real.md",
+            "a\\b.md",
+        ] {
+            let _ = folder.sync(name, &closed);
+            assert!(!folder.workspace.contains(name), "{name}");
+            assert!(!folder.inside(name), "{name}");
+        }
+        // A name not yet on disk is inside when its nearest directory is.
+        assert!(folder.inside("sub/new.md"));
+        assert!(folder.inside("new/deeper.md"));
+        assert!(!folder.inside("dir/new.md"));
+        // A file that turns into a link is forgotten.
+        fs::remove_file(root.join("real.md")).expect("remove");
+        symlink(out.join("secret.md"), root.join("real.md")).expect("link");
+        let _ = folder.sync("real.md", &closed);
+        assert!(!folder.workspace.contains("real.md"));
+    }
+
+    #[test]
+    fn only_clean_names_have_uris() {
+        let root_dir = liminal_scratch::ScratchDir::new("lsp-state-uri").expect("root");
+        let folder = Folder::new(root_dir.as_std_path().to_owned(), registry(), false);
+        assert!(folder.uri_of("a/b.md").is_some());
+        for name in ["../a.md", "a/../b.md", "a\\b.md", "./a.md", "", "a//b.md"] {
+            assert!(folder.uri_of(name).is_none(), "{name:?}");
+        }
+    }
 }

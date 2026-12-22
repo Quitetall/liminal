@@ -30,7 +30,8 @@ pub(crate) fn stdio(client: Connection) -> Option<JoinHandle<()>> {
             loop {
                 match Message::read(&mut input) {
                     Ok(Some(message)) => {
-                        let exit = matches!(&message, Message::Notification(n) if n.method == "exit");
+                        let exit =
+                            matches!(&message, Message::Notification(n) if n.method == "exit");
                         if sender.send(message).is_err() || exit {
                             return;
                         }
@@ -57,7 +58,9 @@ pub(crate) fn stdio(client: Connection) -> Option<JoinHandle<()>> {
             let mut output = io::stdout().lock();
             for message in receiver {
                 if let Err(error) = message.write(&mut output) {
-                    log(format_args!("lim lsp: cannot write standard output: {error}"));
+                    log(format_args!(
+                        "lim lsp: cannot write standard output: {error}"
+                    ));
                     return;
                 }
             }

@@ -97,7 +97,8 @@ mod tests {
 
     #[test]
     fn suffixes_differ() {
-        let suffixes: std::collections::BTreeSet<String> = (0..100).map(|_| random_suffix()).collect();
+        let suffixes: std::collections::BTreeSet<String> =
+            (0..100).map(|_| random_suffix()).collect();
         assert_eq!(suffixes.len(), 100);
     }
 }

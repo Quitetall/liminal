@@ -149,7 +149,10 @@ fn anchors(workspace: &Workspace, target: &str, range: lsp_types::Range) -> Vec<
         .iter()
         .enumerate()
         .filter(|(_, anchor)| {
-            !matches!(anchor.kind, AnchorKind::Footnote | AnchorKind::FootnoteReference)
+            !matches!(
+                anchor.kind,
+                AnchorKind::Footnote | AnchorKind::FootnoteReference
+            )
         })
         .map(|(index, anchor)| {
             let detail = anchor
@@ -168,6 +171,27 @@ fn anchors(workspace: &Workspace, target: &str, range: lsp_types::Range) -> Vec<
         .collect()
 }
 
+/// The footnote definitions written in `text` (`[^label]: text` at the
+/// start of a line, indented at most three spaces), as label and text.
+/// GFM drops a definition nothing refers to, so the workspace does not know
+/// it; completing `[^` is how it gets its first reference.
+fn written_footnotes(text: &str) -> Vec<(&str, &str)> {
+    text.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start_matches(' ');
+            if line.len() - trimmed.len() > 3 {
+                return None;
+            }
+            let rest = trimmed.strip_prefix("[^")?;
+            let (label, after) = rest.split_once("]:")?;
+            let ok = !label.is_empty()
+                && !label.contains(['[', ']'])
+                && !label.contains(char::is_whitespace);
+            ok.then(|| (label, after.trim()))
+        })
+        .collect()
+}
+
 /// The footnote labels of file `name`, each with its text; `closed` when a
 /// `]` follows already.
 fn footnotes(
@@ -176,22 +200,35 @@ fn footnotes(
     range: lsp_types::Range,
     closed: bool,
 ) -> Vec<CompletionItem> {
-    let file = workspace.file(name);
-    workspace
-        .footnote_labels(name)
+    let Some(file) = workspace.file(name) else {
+        return Vec::new();
+    };
+    let mut labels: Vec<(String, Option<String>)> = file
+        .footnotes
+        .iter()
+        .map(|footnote| (footnote.label.clone(), Some(footnote.text.clone())))
+        .collect();
+    if file.dialect.starts_with("gfm") {
+        for (label, text) in written_footnotes(&file.text) {
+            if !labels.iter().any(|(known, _)| known == label) {
+                labels.push((
+                    label.to_owned(),
+                    Some(text.to_owned()).filter(|t| !t.is_empty()),
+                ));
+            }
+        }
+    }
+    labels
         .into_iter()
         .enumerate()
-        .map(|(index, label)| {
-            let detail = file
-                .and_then(|file| file.footnotes.iter().find(|footnote| footnote.label == label))
-                .map(|footnote| footnote.text.clone());
+        .map(|(index, (label, detail))| {
             let insert = if closed {
-                label.to_owned()
+                label.clone()
             } else {
                 format!("{label}]")
             };
             item(
-                label.to_owned(),
+                label,
                 CompletionItemKind::TEXT,
                 detail,
                 insert,
@@ -264,6 +301,15 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn footnote_definitions_are_found_in_the_text() {
+        let text = "Text[^a].\n\n[^a]: Used.\n   [^b]: Not yet used.\n    [^c]: Code.\n[^d e]: No.\n[^]: No.";
+        assert_eq!(
+            written_footnotes(text),
+            [("a", "Used."), ("b", "Not yet used.")]
+        );
+    }
 
     #[test]
     fn contexts() {

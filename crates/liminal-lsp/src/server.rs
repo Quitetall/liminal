@@ -11,7 +11,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use liminal_workspace::{Changed, Encoding, FileAnalysis, LineIndex, Workspace};
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response, ResponseError};
+use lsp_server::{
+    Connection, ErrorCode, Message, Notification, Request, RequestId, Response, ResponseError,
+};
 use lsp_types::{Location, Uri};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -63,13 +65,15 @@ impl Caps {
         let get = |pointer: &str| params.pointer(pointer);
         let flag = |pointer: &str| get(pointer).and_then(Value::as_bool).unwrap_or(false);
         let strings = |pointer: &str| -> Vec<String> {
-            get(pointer).and_then(Value::as_array).map_or_else(Vec::new, |items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
+            get(pointer)
+                .and_then(Value::as_array)
+                .map_or_else(Vec::new, |items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
         };
         let encodings = strings("/capabilities/general/positionEncodings");
         let encoding = if encodings.iter().any(|e| e == "utf-8") {
@@ -96,7 +100,11 @@ impl Caps {
 /// The folders the client names at start: its workspace folders, or else
 /// its root.
 fn client_roots(params: &Value) -> Vec<PathBuf> {
-    let from_uri = |uri: &str| Uri::from_str(uri).ok().and_then(|uri| convert::uri_to_path(&uri));
+    let from_uri = |uri: &str| {
+        Uri::from_str(uri)
+            .ok()
+            .and_then(|uri| convert::uri_to_path(&uri))
+    };
     if let Some(folders) = params.get("workspaceFolders").and_then(Value::as_array) {
         return folders
             .iter()
@@ -104,7 +112,11 @@ fn client_roots(params: &Value) -> Vec<PathBuf> {
             .filter_map(from_uri)
             .collect();
     }
-    if let Some(root) = params.get("rootUri").and_then(Value::as_str).and_then(from_uri) {
+    if let Some(root) = params
+        .get("rootUri")
+        .and_then(Value::as_str)
+        .and_then(from_uri)
+    {
         return vec![root];
     }
     params
@@ -175,7 +187,8 @@ pub(crate) fn params<T: DeserializeOwned>(value: Value) -> Result<T, Failure> {
 
 /// `value` as JSON.
 pub(crate) fn to_json(value: impl serde::Serialize) -> Answer {
-    serde_json::to_value(value).map_err(|error| failure(ErrorCode::InternalError, error.to_string()))
+    serde_json::to_value(value)
+        .map_err(|error| failure(ErrorCode::InternalError, error.to_string()))
 }
 
 /// A place in a file of a folder: the file and a byte offset in its text.
@@ -264,7 +277,9 @@ pub(crate) fn run(connection: Connection, config: &Config) -> Result<(), Error> 
 fn initialize(connection: &Connection) -> Result<(RequestId, Value), Error> {
     loop {
         let Ok(message) = connection.receiver.recv() else {
-            return Err(Error("the client closed the connection before initializing".to_owned()));
+            return Err(Error(
+                "the client closed the connection before initializing".to_owned(),
+            ));
         };
         match message {
             Message::Request(request) if request.method == "initialize" => {
@@ -279,7 +294,9 @@ fn initialize(connection: &Connection) -> Result<(RequestId, Value), Error> {
                 let _ = connection.sender.send(refused.into());
             }
             Message::Notification(notification) if notification.method == "exit" => {
-                return Err(Error("the client asked to exit before initializing".to_owned()));
+                return Err(Error(
+                    "the client asked to exit before initializing".to_owned(),
+                ));
             }
             _ => {}
         }
@@ -335,7 +352,9 @@ impl Server {
                         return if shut_down {
                             Ok(())
                         } else {
-                            Err(Error("the client asked to exit without shutting down".to_owned()))
+                            Err(Error(
+                                "the client asked to exit without shutting down".to_owned(),
+                            ))
                         };
                     }
                     if !shut_down {
@@ -348,7 +367,9 @@ impl Server {
                 Event::Progress(token, progress) => self.report(&token, progress),
                 Event::Disconnected => {
                     self.previews.stop_all();
-                    return Err(Error("the client closed the connection without exit".to_owned()));
+                    return Err(Error(
+                        "the client closed the connection without exit".to_owned(),
+                    ));
                 }
             }
         }
@@ -357,7 +378,10 @@ impl Server {
     /// Runs `f`, logging a panic instead of dying of it.
     fn guarded(&mut self, what: &str, f: impl FnOnce(&mut Self)) {
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| f(self))) {
-            log(format_args!("lim lsp: {what} failed: {}", panic_message(&*panic)));
+            log(format_args!(
+                "lim lsp: {what} failed: {}",
+                panic_message(&*panic)
+            ));
         }
     }
 
@@ -453,7 +477,10 @@ impl Server {
             _ => Ok(()),
         };
         if let Err(error) = result {
-            log(format_args!("lim lsp: {}: {}", notification.method, error.message));
+            log(format_args!(
+                "lim lsp: {}: {}",
+                notification.method, error.message
+            ));
         }
     }
 
@@ -493,7 +520,10 @@ impl Server {
         let generation = folder.generation;
         let root = folder.root.clone();
         let shallow = folder.shallow;
-        let token = self.caps.progress.then(|| format!("liminal/load/{index}/{generation}"));
+        let token = self
+            .caps
+            .progress
+            .then(|| format!("liminal/load/{index}/{generation}"));
         if let Some(token) = &token {
             self.ask("window/workDoneProgress/create", json!({ "token": token }));
             self.notify(
@@ -647,7 +677,12 @@ impl Server {
     }
 
     /// Publishes the problems of the files `changed` names.
-    pub(crate) fn publish_changed(&mut self, index: usize, changed: &Changed, more: &BTreeSet<String>) {
+    pub(crate) fn publish_changed(
+        &mut self,
+        index: usize,
+        changed: &Changed,
+        more: &BTreeSet<String>,
+    ) {
         let names: BTreeSet<String> = changed
             .problems_changed
             .iter()
@@ -691,7 +726,9 @@ impl Server {
         if diagnostics.is_empty() {
             folder.published.remove(name);
         } else {
-            folder.published.insert(name.to_owned(), diagnostics.clone());
+            folder
+                .published
+                .insert(name.to_owned(), diagnostics.clone());
         }
         let Some(uri) = uri else {
             return;
@@ -774,7 +811,12 @@ impl Server {
 
     /// The range of bytes `range` of file `name`, or the start of the file
     /// if it is not a page.
-    pub(crate) fn range(&self, folder: usize, name: &str, range: &Range<usize>) -> lsp_types::Range {
+    pub(crate) fn range(
+        &self,
+        folder: usize,
+        name: &str,
+        range: &Range<usize>,
+    ) -> lsp_types::Range {
         match self.file(folder, name) {
             Some(file) => convert::range(&file.lines, range, self.caps.encoding),
             None => convert::start(),
@@ -782,7 +824,12 @@ impl Server {
     }
 
     /// The location of bytes `range` of file `name`.
-    pub(crate) fn location(&self, folder: usize, name: &str, range: &Range<usize>) -> Option<Location> {
+    pub(crate) fn location(
+        &self,
+        folder: usize,
+        name: &str,
+        range: &Range<usize>,
+    ) -> Option<Location> {
         Some(Location::new(
             self.uri(folder, name)?,
             self.range(folder, name, range),
@@ -815,6 +862,9 @@ impl Server {
             };
             let text: Arc<str> = Arc::from(document.text.as_str());
             let update = folder.workspace.update(name, text);
+            // The editor's text stands in for a file that is not UTF-8 on
+            // disk; closing the buffer reads the disk again.
+            let _ = folder.unread.remove(name);
             let mut more = Changed::default();
             more.files.insert(name.clone());
             more.merge(update);

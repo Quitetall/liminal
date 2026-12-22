@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::str::FromStr;
 
-use liminal_workspace::{AnchorKind, Edits, Encoding, Item, LinkKind, LinkSyntax, Reference, Target};
+use liminal_workspace::{
+    AnchorKind, Edits, Encoding, Item, LinkKind, LinkSyntax, Reference, Target,
+};
 use lsp_server::ErrorCode;
 use lsp_types::{
     DocumentChangeOperation, DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier,
@@ -86,7 +88,11 @@ impl Server {
                     });
                     if let Some(anchor) = written_id {
                         let range = anchor.id_range.clone()?;
-                        return Some((Renamable::Anchor(anchor.id.clone()), range.clone(), spelled(&range)?));
+                        return Some((
+                            Renamable::Anchor(anchor.id.clone()),
+                            range.clone(),
+                            spelled(&range)?,
+                        ));
                     }
                     let range = heading.text_range.clone()?;
                     return Some((Renamable::Heading(index), range.clone(), spelled(&range)?));
@@ -96,20 +102,31 @@ impl Server {
                     if let Some(range) = &anchor.id_range
                         && matches!(anchor.kind, AnchorKind::Explicit | AnchorKind::Html)
                     {
-                        return Some((Renamable::Anchor(anchor.id.clone()), range.clone(), spelled(range)?));
+                        return Some((
+                            Renamable::Anchor(anchor.id.clone()),
+                            range.clone(),
+                            spelled(range)?,
+                        ));
                     }
                 }
                 Item::Link(index) => {
                     let link = file.links.get(index)?;
-                    if link.kind != LinkKind::Local || matches!(link.syntax, LinkSyntax::Reference { .. }) {
+                    if link.kind != LinkKind::Local
+                        || matches!(link.syntax, LinkSyntax::Reference { .. })
+                    {
                         continue;
                     }
-                    let Some(Target::File { name, .. }) = workspace.target(&spot.name, index) else {
+                    let Some(Target::File { name, .. }) = workspace.target(&spot.name, index)
+                    else {
                         continue;
                     };
                     let range = path_part(&file.text, link.destination_range.as_ref()?)?;
                     if holds(&range) {
-                        return Some((Renamable::File(name.clone()), range.clone(), spelled(&range)?));
+                        return Some((
+                            Renamable::File(name.clone()),
+                            range.clone(),
+                            spelled(&range)?,
+                        ));
                     }
                 }
                 Item::LinkDefinition(index) => {
@@ -123,7 +140,9 @@ impl Server {
                     });
                     let target = match used {
                         Some(link) => workspace.target(&spot.name, link).cloned(),
-                        None => Some(workspace.resolve(&spot.name, &spelled(&definition.destination_range)?)),
+                        None => Some(
+                            workspace.resolve(&spot.name, &spelled(&definition.destination_range)?),
+                        ),
                     };
                     if let Some(Target::File { name, .. }) = target {
                         return Some((Renamable::File(name), range.clone(), spelled(&range)?));
@@ -204,7 +223,8 @@ impl Server {
             else {
                 continue;
             };
-            let (Some((folder, from)), Some((new_folder, to))) = (self.locate(&old), self.locate(&new))
+            let (Some((folder, from)), Some((new_folder, to))) =
+                (self.locate(&old), self.locate(&new))
             else {
                 continue;
             };
@@ -258,9 +278,11 @@ impl Server {
             .iter()
             .take(5)
             .map(|reference| {
-                let line = self
-                    .file(folder, &reference.file)
-                    .map_or(0, |file| file.lines.line_col(reference.range.start, Encoding::Utf32).line);
+                let line = self.file(folder, &reference.file).map_or(0, |file| {
+                    file.lines
+                        .line_col(reference.range.start, Encoding::Utf32)
+                        .line
+                });
                 format!("{}:{}", reference.file, line + 1)
             })
             .collect();
@@ -356,7 +378,6 @@ impl Server {
             ..WorkspaceEdit::default()
         }
     }
-
 }
 
 #[cfg(test)]
@@ -365,11 +386,23 @@ mod tests {
 
     #[test]
     fn link_paths_name_files() {
-        assert_eq!(name_from_link("notes/a.md", "b.md").as_deref(), Some("notes/b.md"));
-        assert_eq!(name_from_link("notes/a.md", "../c%20d.md").as_deref(), Some("c d.md"));
-        assert_eq!(name_from_link("notes/a.md", "/x/y.md").as_deref(), Some("x/y.md"));
+        assert_eq!(
+            name_from_link("notes/a.md", "b.md").as_deref(),
+            Some("notes/b.md")
+        );
+        assert_eq!(
+            name_from_link("notes/a.md", "../c%20d.md").as_deref(),
+            Some("c d.md")
+        );
+        assert_eq!(
+            name_from_link("notes/a.md", "/x/y.md").as_deref(),
+            Some("x/y.md")
+        );
         assert_eq!(name_from_link("a.md", "../out.md"), None);
-        assert_eq!(name_from_link("a.md", "./sub/./b.md").as_deref(), Some("sub/b.md"));
+        assert_eq!(
+            name_from_link("a.md", "./sub/./b.md").as_deref(),
+            Some("sub/b.md")
+        );
     }
 
     #[test]

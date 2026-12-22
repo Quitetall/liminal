@@ -430,12 +430,19 @@ mod tests {
         let b = TempSite::new().expect("b");
         assert_ne!(a.path(), b.path());
         assert!(a.path().is_dir());
-        let name = a.path().file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let name = a
+            .path()
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         assert!(name.starts_with("lim-serve-"), "{name}");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(a.path()).expect("meta").permissions().mode();
+            let mode = std::fs::metadata(a.path())
+                .expect("meta")
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o700);
         }
         let path = a.path().to_owned();

@@ -29,7 +29,11 @@ pub(crate) fn position(lines: &LineIndex, offset: usize, encoding: Encoding) -> 
 }
 
 /// The range of bytes `range` of the text `lines` indexes.
-pub(crate) fn range(lines: &LineIndex, range: &Range<usize>, encoding: Encoding) -> lsp_types::Range {
+pub(crate) fn range(
+    lines: &LineIndex,
+    range: &Range<usize>,
+    encoding: Encoding,
+) -> lsp_types::Range {
     lsp_types::Range::new(
         position(lines, range.start, encoding),
         position(lines, range.end.max(range.start), encoding),
@@ -108,9 +112,11 @@ fn native(path: &str) -> String {
 }
 
 /// The `file:` URI of the absolute path `path`, percent-encoded as
-/// RFC 3986 requires and no more.
+/// RFC 3986 requires and no more. A backslash separates directories only
+/// on Windows; elsewhere it is part of a name, `%5C`.
 pub(crate) fn path_to_uri(path: &Path) -> Option<Uri> {
     let text = path.to_str()?;
+    #[cfg(windows)]
     let text = text.replace('\\', "/");
     let mut uri = String::with_capacity(text.len() + 8);
     uri.push_str("file://");
@@ -160,6 +166,14 @@ mod tests {
         assert!(uri.as_str().contains("a%20b"), "{}", uri.as_str());
         assert!(uri.as_str().contains("%231.md"), "{}", uri.as_str());
         assert_eq!(uri_to_path(&uri).unwrap(), path);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_backslash_is_part_of_a_name() {
+        let uri = path_to_uri(Path::new("/notes/a\\b.md")).unwrap();
+        assert_eq!(uri.as_str(), "file:///notes/a%5Cb.md");
+        assert_eq!(uri_to_path(&uri).unwrap(), Path::new("/notes/a\\b.md"));
     }
 
     #[test]
