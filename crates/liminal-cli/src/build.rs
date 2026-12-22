@@ -1645,7 +1645,8 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                 renamed: &renamed,
             },
         )
-        .with_heading_ids();
+        .with_heading_ids()
+        .with_site(liminal_dialect::html::SiteOptions::ALL);
         render_into(document, &mut page);
         let rendered = page.finish();
         for (at, id) in duplicate_places(document, &rendered.duplicate_ids) {

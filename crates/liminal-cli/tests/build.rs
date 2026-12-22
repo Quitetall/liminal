@@ -353,7 +353,10 @@ fn svg_css_and_js_files_are_assets() {
     assert_eq!(read(&out, "d.svg"), svg);
     assert!(!out.join("d.svg.html").exists());
     let a = read(&out, "a.html");
-    assert!(a.contains("<img src=\"d.svg\" alt=\"d\" />"), "{a}");
+    assert!(
+        a.contains("<img src=\"d.svg\" alt=\"d\" loading=\"lazy\" decoding=\"async\" />"),
+        "{a}"
+    );
     assert!(a.contains("<a href=\"S.CSS\">s</a>"), "{a}");
 }
 
@@ -738,7 +741,10 @@ fn front_matter_titles_gfm_pages() {
     }
     let fm = read(&out, "fm.html");
     assert!(
-        fm.contains("<main>\n<h1 id=\"real\">Real</h1>\n</main>"),
+        fm.contains(
+            "<main>\n<div class=\"liminal-heading\"><h1 id=\"real\">Real</h1>\
+             <a class=\"liminal-anchor\" href=\"#real\" aria-label=\"Link to this section: Real\">#</a></div>\n</main>"
+        ),
         "{fm}"
     );
     assert!(!fm.contains("tags"), "{fm}");
@@ -1073,7 +1079,10 @@ fn explicit_ids_in_a_gfmx_site() {
     );
     let page = read(&out, "a.html");
     assert!(
-        page.contains("<h1 id=\"b-1\">B</h1>\n<h1 id=\"b\">X</h1>\n"),
+        page.contains(
+            "<h1 id=\"b-1\">B</h1><a class=\"liminal-anchor\" href=\"#b-1\" aria-label=\"Link to this section: B\">#</a></div>\n\
+             <div class=\"liminal-heading\"><h1 id=\"b\">X</h1>"
+        ),
         "{page}"
     );
     assert!(

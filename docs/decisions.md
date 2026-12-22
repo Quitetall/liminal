@@ -3,6 +3,15 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-22: syntect 5.3 (MIT, `default-fancy`: pure Rust, no Oniguruma)
+  highlights code in built sites, with classes and generated light and dark
+  themes; it is the maintained Rust highlighter with Sublime syntaxes, and
+  passes `cargo deny`.
+- 2026-12-22: pulldown-latex 0.8 (MIT, no dependencies) writes site math as
+  MathML at build time. Over 40 expressions it rendered 33 of 33 well-formed
+  ones right and refused 7 of 7 malformed; latex2mathml 0.2.3 (MIT, last
+  release 2020) rendered 22 right and accepted 4 malformed, 3 of them with
+  "[PARSE ERROR]" in its MathML. Both pass `cargo deny`.
 - 2026-12-22: Liminal is "a compiler for your own writing": plain files in the
   editor you use, checked as you type, built into sites, programs and other
   formats. Next: diagnostics with positions, an incremental workspace, `lim
