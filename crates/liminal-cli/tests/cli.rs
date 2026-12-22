@@ -678,3 +678,33 @@ fn watch_mode_stamps_each_build() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A directory that is not there is an error at once, not one to watch or
+/// serve until it appears.
+#[test]
+fn a_missing_directory_is_not_waited_for() {
+    let dir = small_site("cli-missing");
+    std::fs::write(dir.join("file.md"), "# F\n").unwrap();
+    for args in [
+        &["serve", "nowhere", "--port", "0"][..],
+        &["build", "nowhere", "-o", "out", "--watch"],
+        &["build", "nowhere"],
+        &["check", "nowhere"],
+        &["check", "file.md"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lim"))
+            .current_dir(&dir)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        let said = stderr(&output);
+        assert!(
+            said == "nowhere does not exist\n" || said == "file.md is not a directory\n",
+            "{args:?}: {said}"
+        );
+    }
+    assert!(!dir.join("out").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

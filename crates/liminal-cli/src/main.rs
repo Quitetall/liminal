@@ -790,6 +790,23 @@ fn site_options(
             return Err(ExitCode::from(1));
         }
     };
+    // Said before anything is built, watched or served: a mistyped
+    // directory is not one to wait for.
+    match std::fs::metadata(&root) {
+        Ok(found) if found.is_dir() => {}
+        Ok(_) => {
+            fail(format_args!("{root} is not a directory"));
+            return Err(ExitCode::from(1));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fail(format_args!("{root} does not exist"));
+            return Err(ExitCode::from(1));
+        }
+        Err(error) => {
+            fail(format_args!("{root}: {error}"));
+            return Err(ExitCode::from(1));
+        }
+    }
     if let (Some(file), None, None) = (&config.file, dir, &args.settings.config)
         && root != "."
     {
