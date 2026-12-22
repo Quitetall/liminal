@@ -6,8 +6,13 @@ shows it as a table, and any spreadsheet opens it.
 
 ## Reading now
 
-- [*Walden*](walden.md), for the second time.
-- [*Chess Fundamentals*](chess-fundamentals.md), a chapter a week.
+[*Walden*](walden.md) for the second time, and
+[*Chess Fundamentals*](chess-fundamentals.md) a chapter a week. Each
+book's note says how far along it is:
+
+```lim-query
+class:book attr.status=reading sort:text
+```
 
 ## Notes on books
 

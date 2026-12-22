@@ -317,7 +317,8 @@ fn cut(text: &str, width: usize) -> String {
 }
 
 /// How many columns the terminal has: `COLUMNS`, or else, on Unix, what
-/// `stty size` says of the terminal.
+/// `/bin/stty size` says of the terminal (named in full, so no program on
+/// the search path stands in for it).
 fn terminal_width() -> Option<usize> {
     let given = std::env::var("COLUMNS")
         .ok()
@@ -329,7 +330,7 @@ fn terminal_width() -> Option<usize> {
     #[cfg(unix)]
     {
         let tty = std::fs::File::open("/dev/tty").ok()?;
-        let output = std::process::Command::new("stty")
+        let output = std::process::Command::new("/bin/stty")
             .arg("size")
             .stdin(tty)
             .stderr(std::process::Stdio::null())
