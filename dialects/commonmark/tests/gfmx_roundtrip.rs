@@ -303,7 +303,7 @@ fn attributes_are_written_where_they_read_back() {
         text,
         "## Choice {#db-choice .decision status=\"accepted\"}\n\n\
          ```rust {#main .numbered}\nfn main() {}\n```\n\n\
-         [a](<\\/a>){.external} [Brian]{.person role=\"owner\"}\n"
+         [a](/a){.external} [Brian]{.person role=\"owner\"}\n"
     );
 }
 

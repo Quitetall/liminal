@@ -2,10 +2,16 @@
 //! `commonmark@0.31.2` or `gfm@0.29` text.
 //!
 //! The text is written so that it reads back to the same HTML, not to
-//! resemble any source it came from. Every ASCII punctuation character in
-//! text is backslash-escaped, code blocks are always fenced, headings are
-//! ATX unless they hold line breaks, and emphasis falls back to raw `<em>`
-//! and `<strong>` tags where no delimiter would read back the same.
+//! resemble any source it came from. Text is backslash-escaped only where
+//! a character could open or close something there (see the `escape`
+//! module for the rules), and each paragraph, heading and cell written so
+//! is read back; if it reads differently, every ASCII punctuation
+//! character in its text is escaped instead. A link is written inline,
+//! with its destination bare where that reads back, or as its URL or an
+//! autolink where its text is its destination. Code blocks are always
+//! fenced, headings are ATX unless they hold line breaks, and emphasis
+//! falls back to raw `<em>` and `<strong>` tags where no delimiter would
+//! read back the same.
 //!
 //! Text that is lost on the way through the graph (reference definitions,
 //! the choice between `*` and `_`, entities and escapes, and the like) is
@@ -17,7 +23,7 @@
 //! `[x]` after its marker, strike-through is `~~`, a footnote reference is
 //! `[^label]`, and the footnote definitions come at the end, where the
 //! graph has them. Each paragraph, heading and table cell is read back as
-//! GFM. Escaped punctuation keeps text from reading as a `www.` or URL
+//! GFM. One escaped character keeps text from reading as a `www.` or URL
 //! autolink, but GFM finds email addresses in text whatever is escaped, so
 //! such text is reported. So is raw HTML that GFM's tag filter would
 //! change, and footnotes that would read back with other numbers.
@@ -74,6 +80,10 @@ use crate::inlines::{self, RefMap, SourceMap};
 use crate::math::MathScanner;
 use crate::scan::{escape_href, escape_html, is_punct, is_unicode_ws, normalize_uri};
 use crate::{AlertKind, Flavor, Kind, Node};
+
+mod escape;
+
+use escape::{Around, Line};
 
 /// The text kind of the pipeline.
 const LITERAL: &str = "literal";
@@ -253,6 +263,7 @@ fn emit_markdown(document: NodeRef<'_>, out: &mut Emission<'_>, flavor: Flavor) 
         emission: &mut *out,
         flavor,
         task_box: None,
+        task_line: false,
     };
     let mut lines = Vec::new();
     if flavor.gfm() {
@@ -435,6 +446,7 @@ enum Style {
 }
 
 /// Where a run of inline nodes sits.
+#[allow(clippy::struct_excessive_bools)] // Each is one independent fact about the place.
 #[derive(Debug, Clone, Copy)]
 struct Context {
     /// What comes before the first node.
@@ -447,11 +459,57 @@ struct Context {
     single_line: bool,
     /// The run is inside a link's text, where links cannot be written.
     in_link: bool,
+    /// The run is inside brackets, a link's text or a bracketed span,
+    /// where a bracket in text would end them.
+    bracketed: bool,
+    /// A line the run starts could start a block: the run is a
+    /// paragraph's or a setext heading's, not an ATX heading's or a table
+    /// cell's.
+    opens: bool,
+    /// The run is the first paragraph of an unchecked GFM task item.
+    task_line: bool,
     /// How many tildes GFM strike-through in the run is written with: 2,
     /// or 1 inside strike-through written with 2 (and 2 again inside
     /// that), since a closer matches the nearest opener of its own length.
     tildes: usize,
     style: Style,
+    escapes: Escapes,
+}
+
+/// How text is escaped in one attempt at a paragraph, heading or cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Escapes {
+    /// Only what must be, where it stands (see [`escape`]). A link whose
+    /// text is its destination is written as an autolink.
+    Minimal,
+    /// Every ASCII punctuation character, and every link inline: the
+    /// fallback for text the minimal escapes would not read back.
+    Full,
+}
+
+/// What a run of inline nodes is written as, for the checks on its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Block {
+    /// A paragraph, or a setext heading's text: its lines must not start
+    /// other blocks, and it is read back as a block too.
+    Paragraph,
+    /// An ATX heading's text, on one line.
+    Heading,
+    /// A table cell's text.
+    Cell,
+}
+
+/// How a link is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LinkForm {
+    /// As its text, a URL or an email address GFM makes a link of.
+    Bare(String),
+    /// As an autolink, `<…>`.
+    Angle,
+    /// Inline, `[text](destination "title")`.
+    Inline,
+    /// As raw HTML `<a>`, inside another link's text.
+    Raw,
 }
 
 /// How text written for a paragraph reads back.
@@ -465,10 +523,10 @@ enum ReadBack {
     Different,
 }
 
-/// Escape `text` for CommonMark: ASCII punctuation is backslash-escaped,
-/// spaces and tabs that would be trimmed at the start or end of a line are
-/// written as character references, as are line endings, and NUL becomes
-/// U+FFFD.
+/// Escape `text` fully, for [`Escapes::Full`]: every ASCII punctuation
+/// character is backslash-escaped, spaces and tabs that would be trimmed
+/// at the start or end of a line are written as character references, as
+/// are line endings, and NUL becomes U+FFFD.
 fn escape_text(text: &str, line_start: bool, line_end: bool, out: &mut String) {
     let lead = if line_start {
         text.len() - text.trim_start_matches(char::is_whitespace).len()
@@ -499,6 +557,34 @@ fn push_reference(c: char, out: &mut String) {
     let _ = write!(out, "&#{};", u32::from(c));
 }
 
+/// Escape a code block's info string, which the reader unescapes and
+/// decodes: `\\` before ASCII punctuation or at the end, `&` that starts a
+/// character reference, and in `gfmx@1` `{`, which could start
+/// attributes. Spaces and tabs at either end, which the reader would trim,
+/// and line endings are written as character references; NUL becomes
+/// U+FFFD. A backtick fence's info string holds no backtick.
+fn escape_info(info: &str, flavor: Flavor, out: &mut String) {
+    let lead = info.len() - info.trim_start_matches(char::is_whitespace).len();
+    let trail = info.trim_end_matches(char::is_whitespace).len();
+    let reference = |at: usize, c: char| {
+        matches!(c, '\n' | '\r') || (c.is_whitespace() && (at < lead || at >= trail))
+    };
+    for (at, c) in info.char_indices() {
+        let next = info[at + c.len_utf8()..].chars().next();
+        match c {
+            '\0' => out.push('\u{fffd}'),
+            c if reference(at, c) => push_reference(c, out),
+            // Before punctuation, or a reference's `&`.
+            '\\' if next.is_none_or(|d| d.is_ascii_punctuation() || reference(at + 1, d)) => {
+                out.push_str("\\\\");
+            }
+            '&' if crate::scan::decode_entity(&info[at..]).is_some() => out.push_str("\\&"),
+            '{' if flavor.ext() => out.push_str("\\{"),
+            c => out.push(c),
+        }
+    }
+}
+
 /// The text of an image's descendants, as HTML writes its `alt`: literals,
 /// with a space for each line break.
 fn alt_text(image: NodeRef<'_>) -> String {
@@ -527,31 +613,48 @@ fn is_thematic(line: &str) -> bool {
 }
 
 /// Whether a paragraph line that is not its first could start a block, so
-/// it must be indented to read as a continuation. Text never can, because
-/// its punctuation is escaped; raw HTML and delimiters might. In GFM, a
-/// line starting with `|` or `:` might be a table's delimiter row, which
-/// would make the line before it a header, and one starting with `[^` a
-/// footnote definition, which can interrupt a paragraph. An indented line
-/// is neither.
+/// it must be indented to read as a continuation. Text is escaped where
+/// its line would start one; raw HTML and delimiters might. A line that
+/// starts with a space or a tab, or one that read after a line of text
+/// starts a block, does; so do, in GFM, a table's delimiter row, which
+/// would make the line before it a header, and a line starting with `[^`,
+/// which may be a footnote definition (one nothing refers to reads as
+/// nothing). An indented line is none of these.
 fn needs_indent(line: &str, flavor: Flavor) -> bool {
-    let bytes = line.as_bytes();
-    match bytes.first() {
-        Some(
-            b' ' | b'\t' | b'#' | b'>' | b'`' | b'~' | b'<' | b'=' | b'-' | b'+' | b'*' | b'_',
-        ) => true,
-        Some(b'|' | b':') => flavor.gfm(),
-        Some(b'[') => flavor.gfm() && line.starts_with("[^"),
-        Some(c) if c.is_ascii_digit() => {
-            let digits = bytes.iter().take_while(|c| c.is_ascii_digit()).count();
-            matches!(bytes.get(digits), Some(b'.' | b')'))
+    match line.chars().next() {
+        None => false,
+        Some(' ' | '\t') => true,
+        // No block starts with a letter, a backslash or a reference.
+        Some(c) if c.is_alphabetic() || c == '\\' || c == '&' => false,
+        Some(_) => {
+            let probe = crate::blocks::parse(&format!("p\n{line}\n"), flavor).0;
+            !matches!(probe.children.as_slice(), [paragraph] if paragraph.kind == Kind::Paragraph)
+                || (flavor.gfm()
+                    && (line.starts_with("[^") || crate::table::is_delimiter_row(line)))
         }
-        _ => false,
+    }
+}
+
+/// Whether `lines`, a paragraph's, read back as one paragraph and nothing
+/// else.
+fn one_paragraph(lines: &[String], flavor: Flavor) -> bool {
+    let probe = crate::blocks::parse(&lines.join("\n"), flavor).0;
+    matches!(probe.children.as_slice(), [paragraph] if paragraph.kind == Kind::Paragraph)
+}
+
+/// Write `\\` before the closing sequence an ATX heading's `text` would
+/// end with: a run of `#` after a space or a tab, or alone.
+fn keep_hashes(text: &mut String) {
+    let kept = text.trim_end_matches('#').len();
+    if kept < text.len() && (kept == 0 || text[..kept].ends_with([' ', '\t'])) {
+        text.insert(kept, '\\');
     }
 }
 
 /// Whether `line`, written as the first line of a list item's content,
-/// starts a GFM task item of a list nested in it. Text never writes `[`
-/// unescaped, so a box after a list marker is one the emitter wrote.
+/// starts a GFM task item of a list nested in it. Text that would start a
+/// list item is escaped, so a box after a list marker is one the emitter
+/// wrote.
 fn starts_task(line: &str) -> bool {
     let bytes = line.as_bytes();
     let marker = match bytes.first() {
@@ -898,12 +1001,84 @@ fn alert_kind(name: &str) -> Option<AlertKind> {
     AlertKind::ALL.into_iter().find(|kind| kind.name() == name)
 }
 
+/// Write a link's destination, percent-encoded, bare: `&` that starts a
+/// character reference is escaped, and every parenthesis unless they
+/// balance (no deeper than the reader follows). An empty one is `<>`
+/// before a title, which would otherwise be read as the destination.
+fn write_destination(destination: &str, titled: bool, out: &mut String) {
+    if destination.is_empty() {
+        if titled {
+            out.push_str("<>");
+        }
+        return;
+    }
+    let mut depth = 0u32;
+    let mut balanced = true;
+    for c in destination.chars() {
+        match c {
+            '(' => {
+                depth += 1;
+                balanced &= depth <= 32;
+            }
+            ')' if depth == 0 => balanced = false,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    balanced &= depth == 0;
+    for (at, c) in destination.char_indices() {
+        let escaped = match c {
+            '(' | ')' => !balanced,
+            '\\' => true,
+            '&' => crate::scan::decode_entity(&destination[at..]).is_some(),
+            _ => false,
+        };
+        if escaped {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+}
+
+/// Write a link's title in quotes: `"`, or `'` if it holds `"` and no
+/// `'`. The quote is escaped, `\\` before ASCII punctuation or the closing
+/// quote, and `&` that starts a character reference; line endings are
+/// written as character references, and NUL as U+FFFD.
+fn write_title(title: &str, out: &mut String) {
+    let quote = if title.contains('"') && !title.contains('\'') {
+        '\''
+    } else {
+        '"'
+    };
+    out.push(quote);
+    for (at, c) in title.char_indices() {
+        let next = title[at + c.len_utf8()..].chars().next();
+        match c {
+            '\n' | '\r' => push_reference(c, out),
+            '\0' => out.push('\u{fffd}'),
+            '\\' if next.is_none_or(|d| d.is_ascii_punctuation() || matches!(d, '\n' | '\r')) => {
+                out.push_str("\\\\");
+            }
+            '&' if crate::scan::decode_entity(&title[at..]).is_some() => out.push_str("\\&"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+}
+
 struct Writer<'e, 'a> {
     emission: &'e mut Emission<'a>,
     flavor: Flavor,
     /// A task item's box, written by CommonMark as raw HTML at the start of
     /// the next paragraph: the item's first.
     task_box: Option<&'static str>,
+    /// GFM: the next paragraph starts an unchecked task item, whose line
+    /// reads as checked if it holds `[x]`.
+    task_line: bool,
 }
 
 /// `gfmx@1`: a link reference definition no link uses (the emitter
@@ -1409,7 +1584,8 @@ impl Writer<'_, '_> {
     /// Write inline nodes as a paragraph, after the box of the task item
     /// it starts, if CommonMark writes one.
     fn paragraph(&mut self, owner: NodeRef<'_>, nodes: &[NodeRef<'_>]) -> Vec<String> {
-        let mut text = self.inline_text(owner, nodes, false, true);
+        let mut text = self.inline_text(owner, nodes, false, true, Block::Paragraph);
+        self.task_line = false;
         if let Some(task_box) = self.task_box.take() {
             // GFM writes a space after the box; at the end of the line, a
             // space would be trimmed, so it is written as a reference.
@@ -1430,9 +1606,9 @@ impl Writer<'_, '_> {
     ///
     /// A first line that starts with raw HTML that would open an HTML block
     /// is put after an unused link reference definition, `[//]: #`, so that
-    /// it is a paragraph continuation instead. Every link is written inline
-    /// and every bracket in text is escaped, so the definition is never
-    /// used.
+    /// it is a paragraph continuation instead. No link is written as a
+    /// reference, and text never writes `[//]` unescaped, so the
+    /// definition is never used.
     fn continuation_lines(text: &str, flavor: Flavor) -> Vec<String> {
         let mut lines = Vec::new();
         if text.starts_with('<') {
@@ -1463,7 +1639,11 @@ impl Writer<'_, '_> {
         }
         let spec = self.spec(node);
         let children = self.emission.content_children(node);
-        let text = self.inline_text(node, &children, false, true);
+        let mut text = self.inline_text(node, &children, false, true, Block::Heading);
+        if text.contains('\n') {
+            // Written over lines, its text is a paragraph's.
+            text = self.inline_text(node, &children, false, true, Block::Paragraph);
+        }
         // The attributes end an ATX heading's text, after a space, or go
         // on a line of their own before a heading with no text (`# {#a}`
         // is text) or one written over two lines.
@@ -1472,6 +1652,9 @@ impl Writer<'_, '_> {
             lines.push(spec.clone());
         }
         if !text.contains('\n') {
+            if spec.is_empty() {
+                keep_hashes(&mut text);
+            }
             let hashes = "#".repeat(usize::try_from(clamped).unwrap_or(1));
             lines.push(if text.is_empty() {
                 hashes
@@ -1491,9 +1674,14 @@ impl Writer<'_, '_> {
             node,
             "a line break in a heading of level 3 to 6 is written as a space",
         );
-        let text = self.inline_text(node, &children, true, false);
+        let mut text = self
+            .inline_text(node, &children, true, false, Block::Heading)
+            .replace('\n', " ");
+        if spec.is_empty() {
+            keep_hashes(&mut text);
+        }
         let hashes = "#".repeat(usize::try_from(clamped).unwrap_or(1));
-        lines.push(format!("{hashes} {}", text.replace('\n', " ")));
+        lines.push(format!("{hashes} {text}"));
         lines
     }
 
@@ -1504,11 +1692,8 @@ impl Writer<'_, '_> {
         let fence = fence_char
             .to_string()
             .repeat((longest_run(code, fence_char) + 1).max(3));
-        // Spaces at either end of the info string, which the reader would
-        // trim, are written as character references, like text at a line's
-        // ends.
         let mut opening = fence.clone();
-        escape_text(info, true, true, &mut opening);
+        escape_info(info, self.flavor, &mut opening);
         let spec = self.spec(node);
         if !spec.is_empty() {
             opening.push(' ');
@@ -1786,7 +1971,7 @@ impl Writer<'_, '_> {
             self.emission
                 .lose(cell, "a line break in a table cell is written as a space");
         }
-        self.inline_text(cell, &children, true, true)
+        self.inline_text(cell, &children, true, true, Block::Cell)
             .replace('|', "\\|")
     }
 
@@ -1966,7 +2151,13 @@ impl Writer<'_, '_> {
                         body
                     }
                 }
-                _ => self.blocks(&children, tight),
+                Some((text, _)) => {
+                    self.task_line = starts && text == "[ ]";
+                    let body = self.blocks(&children, tight);
+                    self.task_line = false;
+                    body
+                }
+                None => self.blocks(&children, tight),
             };
             boxes.push(task.filter(|_| self.flavor.gfm()).map(|(text, _)| text));
             paragraph_first.push(starts);
@@ -2137,38 +2328,63 @@ impl Writer<'_, '_> {
     }
 
     /// Write the inline nodes of a paragraph, heading or table cell, trying
-    /// each emphasis style until the text reads back to the same HTML, if
-    /// `check`. A `single_line` run has its line breaks written as spaces.
+    /// each emphasis style, first with the minimal escapes and then with
+    /// every punctuation character escaped, until the text reads back to
+    /// the same HTML, if `check`. A paragraph's text must also read back
+    /// as one paragraph. Unchecked text has every punctuation character
+    /// escaped. A `single_line` run has its line breaks written as spaces.
     fn inline_text(
         &mut self,
         owner: NodeRef<'_>,
         nodes: &[NodeRef<'_>],
         single_line: bool,
         check: bool,
+        block: Block,
     ) -> String {
         let mut last = String::new();
-        for style in [Style::Stars, Style::Strict, Style::Raw] {
-            let context = Context {
-                before: LINE,
-                after: LINE,
-                block: true,
-                single_line,
-                in_link: false,
-                tildes: 2,
-                style,
-            };
-            let mut text = String::new();
-            self.inlines(nodes, context, &mut text);
-            if !check {
-                return text;
-            }
-            match self.reads_back(nodes, &text, single_line) {
-                ReadBack::Same => return text,
-                ReadBack::Emails => {
-                    self.emission.lose(owner, EMAIL_NOTE);
+        let tries: &[Escapes] = if check {
+            &[Escapes::Minimal, Escapes::Full]
+        } else {
+            &[Escapes::Full]
+        };
+        for &escapes in tries {
+            for style in [Style::Stars, Style::Strict, Style::Raw] {
+                let context = Context {
+                    before: LINE,
+                    after: LINE,
+                    block: true,
+                    single_line,
+                    in_link: false,
+                    bracketed: false,
+                    opens: block == Block::Paragraph,
+                    task_line: self.task_line,
+                    tildes: 2,
+                    style,
+                    escapes,
+                };
+                let mut text = String::new();
+                self.inlines(nodes, context, &mut text);
+                if !check {
                     return text;
                 }
-                ReadBack::Different => last = text,
+                let read = self.reads_back(nodes, &text, single_line);
+                if read != ReadBack::Different
+                    && !text.is_empty()
+                    && block == Block::Paragraph
+                    && escapes == Escapes::Minimal
+                    && !one_paragraph(&Self::continuation_lines(&text, self.flavor), self.flavor)
+                {
+                    last = text;
+                    continue;
+                }
+                match read {
+                    ReadBack::Same => return text,
+                    ReadBack::Emails => {
+                        self.emission.lose(owner, EMAIL_NOTE);
+                        return text;
+                    }
+                    ReadBack::Different => last = text,
+                }
             }
         }
         self.emission.lose(
@@ -2333,8 +2549,6 @@ impl Writer<'_, '_> {
     /// How `written`, read back as a paragraph's text, renders compared
     /// with `nodes`. The block phase strips each line's leading spaces and
     /// tabs and the ends of the whole text before the inline phase sees it.
-    /// GFM reads footnote references against the labels `nodes` refer to,
-    /// and numbers them later, so numbers are not compared.
     fn reads_back(&self, nodes: &[NodeRef<'_>], written: &str, single_line: bool) -> ReadBack {
         let mut expected = Vec::new();
         self.tree(nodes, single_line, &mut expected);
@@ -2344,6 +2558,14 @@ impl Writer<'_, '_> {
             .collect();
         let subject = subject.join("\n");
         let subject = subject.trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+        self.compare(expected, subject)
+    }
+
+    /// How `subject`, read as a paragraph's inline text, renders compared
+    /// with the tree `expected`. GFM reads footnote references against the
+    /// labels `expected` refers to, and numbers them later, so numbers are
+    /// not compared.
+    fn compare(&self, mut expected: Vec<Node>, subject: &str) -> ReadBack {
         let map = SourceMap {
             segs: &[(0, 0)],
             base: 0,
@@ -2380,30 +2602,69 @@ impl Writer<'_, '_> {
         let Some(&next) = nodes.get(index + 1) else {
             return context.after;
         };
-        if let Some(text) = self.as_text(next) {
+        if let Some((text, end)) = self.text_run(nodes, index + 1) {
             if text.is_empty() {
-                return self.next_edge(nodes, index + 1, context);
+                return self.next_edge(nodes, end - 1, context);
             }
-            let line_end = Self::ends_line(nodes, index + 1, context);
-            let mut written = String::new();
-            escape_text(text, false, line_end, &mut written);
-            return written.chars().next().map_or(Edge::Punct, Edge::Char);
+            let line_end = Self::ends_line(nodes, end - 1, context);
+            return match context.escapes {
+                Escapes::Minimal => {
+                    escape::first_written(&text, line_end, self.flavor).unwrap_or(Edge::Punct)
+                }
+                Escapes::Full => {
+                    let mut written = String::new();
+                    escape_text(&text, false, line_end, &mut written);
+                    written.chars().next().map_or(Edge::Punct, Edge::Char)
+                }
+            };
         }
+        let gfm = self.flavor.gfm();
+        let ext = self.flavor.ext();
         match next.kind() {
             SOFT_BREAK | HARD_BREAK if context.single_line => Edge::Char(' '),
             SOFT_BREAK => LINE,
             HARD_BREAK => Edge::Char('\\'),
             CODE => Edge::Char('`'),
-            LINK => Edge::Char('['),
+            LINK => match self.link_form(nodes, index + 1, context) {
+                LinkForm::Bare(text) => text.chars().next().map_or(Edge::Punct, Edge::Char),
+                LinkForm::Angle | LinkForm::Raw => Edge::Char('<'),
+                LinkForm::Inline => Edge::Char('['),
+            },
             IMAGE => Edge::Char('!'),
-            FOOTNOTE_REFERENCE if self.flavor.gfm() => Edge::Char('['),
-            FOOTNOTE_REFERENCE => Edge::Char('<'),
             HTML_INLINE => next
                 .own_literal()
                 .and_then(|html| html.chars().next())
                 .map_or(Edge::Punct, Edge::Char),
+            FOOTNOTE_REFERENCE if gfm => Edge::Char('['),
+            SPAN | UNDERLINE if ext => Edge::Char('['),
+            FOOTNOTE_REFERENCE | SPAN | UNDERLINE => Edge::Char('<'),
+            STRIKE if !gfm => Edge::Char('<'),
+            MATH if !ext => Edge::Char('$'),
+            MATH => {
+                let tex = next.own_literal().unwrap_or("");
+                if math_writable(tex, next.bool_attr("display") == Some(true)) {
+                    Edge::Char('$')
+                } else {
+                    Edge::Char('<')
+                }
+            }
             _ => Edge::Punct,
         }
+    }
+
+    /// The literals of the run of text nodes from `nodes[index]`, written
+    /// as one text, and the index after the run; `None` if `nodes[index]`
+    /// is not text.
+    fn text_run(&self, nodes: &[NodeRef<'_>], index: usize) -> Option<(String, usize)> {
+        let mut end = index;
+        let mut text = String::new();
+        while let Some(&node) = nodes.get(end)
+            && let Some(literal) = self.as_text(node)
+        {
+            text.push_str(literal);
+            end += 1;
+        }
+        (end > index).then_some((text, end))
     }
 
     /// Whether `nodes[index]` ends a line.
@@ -2426,35 +2687,61 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Write `text`, the literal at `nodes[index]`, escaped.
+    /// Write `text`, the literals of the run of text nodes `nodes[run]`,
+    /// escaped. `before` is what is written before it.
     fn text(
         &self,
         text: &str,
         nodes: &[NodeRef<'_>],
-        index: usize,
+        run: std::ops::Range<usize>,
+        before: Edge,
         context: Context,
         out: &mut String,
     ) {
-        let line_start = Self::starts_line(nodes, index, context);
-        let line_end = Self::ends_line(nodes, index, context);
+        let line_start = Self::starts_line(nodes, run.start, context);
+        let line_end = Self::ends_line(nodes, run.end - 1, context);
         // A digit right after math would keep its closing `$`
         // from closing it, so it is written as a reference.
         let after_math = self.flavor.ext()
-            && index > 0
-            && nodes[index - 1].is(MATH)
+            && run.start > 0
+            && nodes[run.start - 1].is(MATH)
             && text.starts_with(|c: char| c.is_ascii_digit());
         let mut chars = text.chars();
+        let mut before = before;
         if after_math && let Some(digit) = chars.next() {
             push_reference(digit, out);
+            before = Edge::Char(';');
         }
-        escape_text(chars.as_str(), line_start && !after_math, line_end, out);
+        let line_start = line_start && !after_math;
+        match context.escapes {
+            Escapes::Full => escape_text(chars.as_str(), line_start, line_end, out),
+            Escapes::Minimal => {
+                let line = if !context.opens || !line_start {
+                    Line::Inline
+                } else if run.start == 0 {
+                    Line::First
+                } else {
+                    Line::Next
+                };
+                let around = Around {
+                    before,
+                    after: self.next_edge(nodes, run.end - 1, context),
+                    line_start,
+                    line_end,
+                    line,
+                    bracketed: context.bracketed,
+                    task_line: context.task_line,
+                };
+                escape::minimal(chars.as_str(), around, self.flavor, out);
+            }
+        }
         // Before a line break, the reader trims the spaces of the
         // last text, character references included; one more space
         // is written for it to trim.
         if line_end
             && text.ends_with(' ')
             && !context.single_line
-            && nodes.get(index + 1).is_some_and(|next| next.is(SOFT_BREAK))
+            && nodes.get(run.end).is_some_and(|next| next.is(SOFT_BREAK))
         {
             out.push_str("&#32;");
         }
@@ -2462,7 +2749,9 @@ impl Writer<'_, '_> {
 
     fn inlines(&mut self, nodes: &[NodeRef<'_>], context: Context, out: &mut String) {
         let start = out.len();
-        for (index, &node) in nodes.iter().enumerate() {
+        let mut index = 0;
+        while index < nodes.len() {
+            let node = nodes[index];
             let before = match out[start..].chars().next_back() {
                 // An escaped `~` is no part of a run of them. `~` has no
                 // other character to stand in for it, as `*` and `_` do
@@ -2471,24 +2760,33 @@ impl Writer<'_, '_> {
                 Some(c) => Edge::Char(c),
                 None => context.before,
             };
-            if let Some(text) = self.as_text(node) {
-                if node.is(HTML_INLINE) {
-                    self.emission.lose(
-                        node,
-                        "GFM's tag filter disables this tag; CommonMark has none, \
-                         so it is written as text, which shows it as GFM does",
-                    );
+            if let Some((text, end)) = self.text_run(nodes, index) {
+                for &node in &nodes[index..end] {
+                    if node.is(HTML_INLINE) {
+                        self.emission.lose(
+                            node,
+                            "GFM's tag filter disables this tag; CommonMark has none, \
+                             so it is written as text, which shows it as GFM does",
+                        );
+                    }
                 }
-                self.text(text, nodes, index, context, out);
+                let text_before = match out[start..].chars().next_back() {
+                    Some(c) => Edge::Char(c),
+                    None => context.before,
+                };
+                self.text(&text, nodes, index..end, text_before, context, out);
+                index = end;
                 continue;
             }
+            let at = index;
+            index += 1;
             match node.kind() {
                 SOFT_BREAK if context.single_line => out.push(' '),
                 SOFT_BREAK => {
                     // A line holding nothing else would be blank and end
                     // the paragraph; a space reference keeps it, and the
                     // reader trims it before the break.
-                    if Self::starts_line(nodes, index, context) {
+                    if Self::starts_line(nodes, at, context) {
                         out.push_str("&#32;");
                     }
                     out.push('\n');
@@ -2496,25 +2794,14 @@ impl Writer<'_, '_> {
                 HARD_BREAK => {
                     if context.single_line {
                         out.push(' ');
-                    } else if index + 1 == nodes.len() && context.block {
+                    } else if at + 1 == nodes.len() && context.block {
                         self.emission
                             .lose(node, "a line break at the end of a paragraph is dropped");
                     } else {
                         out.push_str("\\\n");
                     }
                 }
-                CODE => {
-                    let spec = self.spec(node);
-                    let span = Self::code_span(node.own_literal().unwrap_or(""), before, out);
-                    if span {
-                        out.push_str(&spec);
-                    } else if !spec.is_empty() {
-                        self.emission.lose(
-                            node,
-                            "this code is written as raw HTML <code>, which cannot take attributes",
-                        );
-                    }
-                }
+                CODE => self.code(node, before, context.escapes, out),
                 HTML_INLINE => {
                     let html = node.own_literal().unwrap_or("");
                     if self.flavor.gfm()
@@ -2529,21 +2816,16 @@ impl Writer<'_, '_> {
                     self.bracketed(node, "{.underline}", context, out);
                 }
                 EMPH | STRONG | STRIKE | UNDERLINE => {
-                    let after = self.next_edge(nodes, index, context);
+                    let after = self.next_edge(nodes, at, context);
                     self.emphasis(node, before, after, context, out);
                 }
                 SPAN => self.span(node, context, out),
-                MATH => self.math(node, out),
-                LINK => self.link(node, context, out),
-                IMAGE => {
-                    let spec = self.spec(node);
-                    self.lose_marks_in_alt(node);
-                    out.push_str("![");
-                    escape_text(&alt_text(node), false, false, out);
-                    out.push(']');
-                    self.destination(node, out);
-                    out.push_str(&spec);
+                MATH => self.math(node, context.escapes, out),
+                LINK => {
+                    let form = self.link_form(nodes, at, context);
+                    self.link(node, form, context, out);
                 }
+                IMAGE => self.image(node, context.escapes, out),
                 FOOTNOTE_REFERENCE => self.footnote_reference(node, out),
                 _ => {
                     if !is_inline(node) && node.kind() != ITEM {
@@ -2553,7 +2835,7 @@ impl Writer<'_, '_> {
                     let children = self.emission.content_children(node);
                     let inner = Context {
                         before,
-                        after: self.next_edge(nodes, index, context),
+                        after: self.next_edge(nodes, at, context),
                         block: false,
                         ..context
                     };
@@ -2602,37 +2884,152 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Write a link inline. A link in a link's text (an autolink can be)
-    /// would end the outer one, so it is written as raw tags.
-    fn link(&mut self, node: NodeRef<'_>, context: Context, out: &mut String) {
+    /// How the link `nodes[index]` is written. A link in a link's text (an
+    /// autolink can be) would end the outer one, so it is raw HTML. With
+    /// the minimal escapes, a link whose only text is its destination, as
+    /// an autolink reads it, is written as that text where GFM links it
+    /// the same (see [`Self::bare_fits`]), else as an autolink `<…>` if
+    /// that reads back; other links are written inline.
+    fn link_form(&self, nodes: &[NodeRef<'_>], index: usize, context: Context) -> LinkForm {
+        let node = nodes[index];
+        if context.in_link {
+            return LinkForm::Raw;
+        }
+        if context.escapes == Escapes::Full {
+            return LinkForm::Inline;
+        }
+        let Some(text) = self.autolink_text(node) else {
+            return LinkForm::Inline;
+        };
+        if self.flavor.gfm() && self.bare_fits(nodes, index, context, text) {
+            let mut expected = Vec::new();
+            self.tree(&[node], true, &mut expected);
+            push_text(&mut expected, " x");
+            if self.compare(expected, &format!("{text} x")) == ReadBack::Same {
+                return LinkForm::Bare(text.to_owned());
+            }
+        }
+        if self.reads_back(&[node], &format!("<{text}>"), true) == ReadBack::Same {
+            return LinkForm::Angle;
+        }
+        LinkForm::Inline
+    }
+
+    /// The text of a link that might be written as an autolink: its one
+    /// child, text with no whitespace, and it has no title and no
+    /// attributes to write.
+    fn autolink_text<'v>(&self, node: NodeRef<'v>) -> Option<&'v str> {
+        if !node.str_attr("title").unwrap_or("").is_empty()
+            || (self.flavor.ext() && !author_attributes(node).0.is_empty())
+        {
+            return None;
+        }
+        let children = self.emission.content_children(node);
+        let [child] = children.as_slice() else {
+            return None;
+        };
+        let text = child.literal()?;
+        (!text.is_empty() && !text.contains(char::is_whitespace)).then_some(text)
+    }
+
+    /// Whether GFM would read `text`, a URL or an email address written
+    /// for the link `nodes[index]`, as starting and ending where the link
+    /// does: after the start of a line, a space, a tab or `(`, and before
+    /// the end of a line, a space or a tab, or punctuation GFM leaves out
+    /// of such a link (`.,:!?'"`, and `)` where `text` has no `(`) and
+    /// then one of those.
+    fn bare_fits(&self, nodes: &[NodeRef<'_>], index: usize, context: Context, text: &str) -> bool {
+        let before = match index.checked_sub(1) {
+            None => context.before,
+            Some(previous) => self.end_edge(nodes[previous], context),
+        };
+        if !matches!(before, Edge::Char(' ' | '\t' | '\n' | '(')) {
+            return false;
+        }
+        match nodes.get(index + 1) {
+            None => matches!(context.after, Edge::Char(' ' | '\t' | '\n')),
+            Some(next) if next.is(SOFT_BREAK) => true,
+            Some(next) if next.is(HARD_BREAK) => context.single_line,
+            Some(_) => {
+                let Some((after, end)) = self.text_run(nodes, index + 1) else {
+                    return false;
+                };
+                let left_out: &[char] = if text.contains('(') {
+                    &['.', ',', ':', '!', '?', '\'', '"']
+                } else {
+                    &['.', ',', ':', '!', '?', '\'', '"', ')']
+                };
+                let rest = after.trim_start_matches(left_out);
+                // Spaces that end a line are written as references, which
+                // GFM would take into the link.
+                let ends_line = Self::ends_line(nodes, end - 1, context);
+                if rest.is_empty() {
+                    ends_line
+                } else {
+                    rest.starts_with([' ', '\t'])
+                        && (!ends_line || !rest.trim_start_matches([' ', '\t']).is_empty())
+                }
+            }
+        }
+    }
+
+    /// What `node`, written, ends with, as far as [`Self::bare_fits`]
+    /// needs to know: a text's last character, a line end, or
+    /// punctuation.
+    fn end_edge(&self, node: NodeRef<'_>, context: Context) -> Edge {
+        if let Some(text) = self.as_text(node) {
+            return text.chars().next_back().map_or(Edge::Punct, Edge::Char);
+        }
+        match node.kind() {
+            SOFT_BREAK | HARD_BREAK if context.single_line => Edge::Char(' '),
+            SOFT_BREAK | HARD_BREAK => LINE,
+            _ => Edge::Punct,
+        }
+    }
+
+    /// Write a link as `form` says.
+    fn link(&mut self, node: NodeRef<'_>, form: LinkForm, context: Context, out: &mut String) {
         let children = self.emission.content_children(node);
         let spec = self.spec(node);
-        if context.in_link {
-            if !spec.is_empty() {
-                self.emission.lose(
-                    node,
-                    "a link inside a link's text is written as raw HTML <a>, which cannot \
-                     take attributes",
-                );
+        match form {
+            LinkForm::Bare(text) => {
+                out.push_str(&text);
+                return;
             }
-            let destination = node.str_attr("destination").unwrap_or("");
-            out.push_str("<a href=\"");
-            escape_href(destination, out);
-            let title = node.str_attr("title").unwrap_or("");
-            if !title.is_empty() {
-                out.push_str("\" title=\"");
-                escape_html(title, out);
+            LinkForm::Angle => {
+                out.push('<');
+                out.push_str(self.autolink_text(node).unwrap_or(""));
+                out.push('>');
+                return;
             }
-            out.push_str("\">");
-            let inner = Context {
-                before: Edge::Char('>'),
-                after: Edge::Char('<'),
-                block: false,
-                ..context
-            };
-            self.inlines(&children, inner, out);
-            out.push_str("</a>");
-            return;
+            LinkForm::Inline => {}
+            LinkForm::Raw => {
+                if !spec.is_empty() {
+                    self.emission.lose(
+                        node,
+                        "a link inside a link's text is written as raw HTML <a>, which cannot \
+                         take attributes",
+                    );
+                }
+                let destination = node.str_attr("destination").unwrap_or("");
+                out.push_str("<a href=\"");
+                escape_href(destination, out);
+                let title = node.str_attr("title").unwrap_or("");
+                if !title.is_empty() {
+                    out.push_str("\" title=\"");
+                    escape_html(title, out);
+                }
+                out.push_str("\">");
+                let inner = Context {
+                    before: Edge::Char('>'),
+                    after: Edge::Char('<'),
+                    block: false,
+                    ..context
+                };
+                self.inlines(&children, inner, out);
+                out.push_str("</a>");
+                return;
+            }
         }
         out.push('[');
         let inner = Context {
@@ -2640,11 +3037,12 @@ impl Writer<'_, '_> {
             after: Edge::Char(']'),
             block: false,
             in_link: true,
+            bracketed: true,
             ..context
         };
         self.inlines(&children, inner, out);
         out.push(']');
-        self.destination(node, out);
+        self.destination(node, context.escapes, out);
         out.push_str(&spec);
     }
 
@@ -2657,6 +3055,7 @@ impl Writer<'_, '_> {
             before: Edge::Char('['),
             after: Edge::Char(']'),
             block: false,
+            bracketed: true,
             ..context
         };
         self.inlines(&children, inner, out);
@@ -2693,7 +3092,7 @@ impl Writer<'_, '_> {
     /// Write math: in `gfmx@1`, between dollars where it reads back, else
     /// as the raw HTML it renders to with its TeX as text; in GFM and
     /// CommonMark as GitHub writes it, `` $`…`$ ``.
-    fn math(&mut self, node: NodeRef<'_>, out: &mut String) {
+    fn math(&mut self, node: NodeRef<'_>, escapes: Escapes, out: &mut String) {
         let tex = node.own_literal().unwrap_or("");
         let display = node.bool_attr("display") == Some(true);
         if !self.flavor.ext() {
@@ -2702,7 +3101,7 @@ impl Writer<'_, '_> {
                 "math is written as GitHub writes it, $`…`$, which reads back as text and code",
             );
             out.push('$');
-            Self::code_span(tex, Edge::Char('$'), out);
+            self.code_span(tex, Edge::Char('$'), escapes, out);
             out.push('$');
             return;
         }
@@ -2720,8 +3119,28 @@ impl Writer<'_, '_> {
         );
         let (open, close) = math_html_parts(display);
         out.push_str(open);
-        escape_text(&math_text(tex, display), false, false, out);
+        self.raw_text(&math_text(tex, display), escapes, out);
         out.push_str(close);
+    }
+
+    /// Write `text` escaped between raw HTML tags, `>` before it and `<`
+    /// after.
+    fn raw_text(&self, text: &str, escapes: Escapes, out: &mut String) {
+        match escapes {
+            Escapes::Minimal => {
+                let around = Around {
+                    before: Edge::Char('>'),
+                    after: Edge::Char('<'),
+                    line_start: false,
+                    line_end: false,
+                    line: Line::Inline,
+                    bracketed: false,
+                    task_line: false,
+                };
+                escape::minimal(text, around, self.flavor, out);
+            }
+            Escapes::Full => escape_text(text, false, false, out),
+        }
     }
 
     /// Write display math alone in a paragraph, for GFM and CommonMark, as
@@ -2744,6 +3163,48 @@ impl Writer<'_, '_> {
         }
         lines.push(fence);
         lines
+    }
+
+    /// Write a code span and its attributes, or raw `<code>` tags, which
+    /// cannot take them.
+    fn code(&mut self, node: NodeRef<'_>, before: Edge, escapes: Escapes, out: &mut String) {
+        let spec = self.spec(node);
+        let span = self.code_span(node.own_literal().unwrap_or(""), before, escapes, out);
+        if span {
+            out.push_str(&spec);
+        } else if !spec.is_empty() {
+            self.emission.lose(
+                node,
+                "this code is written as raw HTML <code>, which cannot take attributes",
+            );
+        }
+    }
+
+    /// Write an image: its alt text in `![…]`, its destination and its
+    /// attributes.
+    fn image(&mut self, node: NodeRef<'_>, escapes: Escapes, out: &mut String) {
+        let spec = self.spec(node);
+        self.lose_marks_in_alt(node);
+        out.push_str("![");
+        let alt = alt_text(node);
+        match escapes {
+            Escapes::Minimal => {
+                let around = Around {
+                    before: Edge::Char('['),
+                    after: Edge::Char(']'),
+                    line_start: false,
+                    line_end: false,
+                    line: Line::Inline,
+                    bracketed: true,
+                    task_line: false,
+                };
+                escape::minimal(&alt, around, self.flavor, out);
+            }
+            Escapes::Full => escape_text(&alt, false, false, out),
+        }
+        out.push(']');
+        self.destination(node, escapes, out);
+        out.push_str(&spec);
     }
 
     /// Write emphasis or strike-through with delimiters if they read back,
@@ -2810,10 +3271,10 @@ impl Writer<'_, '_> {
     /// `<code>` tags around escaped text.
     ///
     /// Returns whether it was written as a code span.
-    fn code_span(code: &str, before: Edge, out: &mut String) -> bool {
+    fn code_span(&self, code: &str, before: Edge, escapes: Escapes, out: &mut String) -> bool {
         if code.is_empty() || code.contains(['\n', '\r']) || before == Edge::Char('`') {
             out.push_str("<code>");
-            escape_text(code, false, false, out);
+            self.raw_text(code, escapes, out);
             out.push_str("</code>");
             return false;
         }
@@ -2834,13 +3295,32 @@ impl Writer<'_, '_> {
         true
     }
 
-    /// Write `(<destination> "title")` for a link or image.
-    fn destination(&mut self, node: NodeRef<'_>, out: &mut String) {
+    /// Write `(destination "title")` for a link or image. With the
+    /// minimal escapes the destination, percent-encoded as the reader
+    /// would, holds no space or `<`, so it is written as it is: `&` that
+    /// starts a character reference is escaped, and parentheses unless
+    /// they balance. An empty destination before a title is `<>`. The
+    /// title is quoted with `"`, or `'` if it holds `"` and no `'`; that
+    /// quote, `\\` before punctuation and `&` that starts a reference are
+    /// escaped. With every escape, the destination is `<…>` and every
+    /// punctuation character is escaped.
+    fn destination(&mut self, node: NodeRef<'_>, escapes: Escapes, out: &mut String) {
         let destination = node.str_attr("destination").unwrap_or("");
         let normalized = normalize_uri(destination);
         if normalized != destination {
             self.emission
                 .lose(node, "the link destination is written percent-encoded");
+        }
+        let title = node.str_attr("title").unwrap_or("");
+        if escapes == Escapes::Minimal {
+            out.push('(');
+            write_destination(&normalized, !title.is_empty(), out);
+            if !title.is_empty() {
+                out.push(' ');
+                write_title(title, out);
+            }
+            out.push(')');
+            return;
         }
         out.push_str("(<");
         for c in normalized.chars() {
@@ -2850,7 +3330,6 @@ impl Writer<'_, '_> {
             out.push(c);
         }
         out.push('>');
-        let title = node.str_attr("title").unwrap_or("");
         if !title.is_empty() {
             out.push_str(" \"");
             for c in title.chars() {

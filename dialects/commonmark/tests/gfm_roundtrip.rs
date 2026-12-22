@@ -285,7 +285,7 @@ fn tables_are_written_with_pipes_and_a_delimiter_row() {
     let tree = node(Kind::Document, vec![sample_table()]);
     assert_eq!(
         gfm(&tree),
-        "| a | b\\\\|c | `x\\|y` |  |\n\
+        "| a | b\\|c | `x\\|y` |  |\n\
          | --- | :-- | :-: | --: |\n\
          | *e* | &#32;padded&#32; |\n\
          | back\\\\ |\n"
@@ -380,7 +380,7 @@ fn task_items_are_written_with_their_box() {
          - [ ] \n\
          - [x] \n  ```\n  code\n  ```\n\
          -\n  - [ ] nested\n\
-         - \\[ \\] not a task\n"
+         - \\[ ] not a task\n"
     );
 }
 
@@ -539,8 +539,8 @@ fn footnotes_are_written_at_the_end() {
         text,
         "One[^a] two[^Note-2] again[^a]\n\
          \n\
-         [^a]: First\\.\n\
-         \n    More\\.\n\
+         [^a]: First.\n\
+         \n    More.\n\
          \n\
          [^Note-2]:\n    ```\n    a\n\n    b\n    ```\n"
     );
@@ -762,7 +762,8 @@ fn an_email_address_in_text_is_reported() {
     let view = GraphView::new(&resolved.graph).unwrap();
     let document = view.documents().next().unwrap();
     let (text, losses) = convert(&registry, document, &Gfm).unwrap();
-    assert_eq!(text, "write to foo\\@example\\.com\n");
+    // GFM links the address whatever is escaped, so nothing is.
+    assert_eq!(text, "write to foo@example.com\n");
     assert!(
         notes(&losses).iter().any(|note| note.contains("email")),
         "{:?}",
