@@ -21,6 +21,8 @@ extend-ignore-re = [
 [default.extend-words]
 # EPD operation code "analysis count: nodes", from the PGN standard.
 acn = "acn"
+# LaTeX's `multline` environment, in the MathML stylesheet.
+multline = "multline"
 
 [files]
 extend-exclude = [

@@ -19,16 +19,18 @@ publish = false                                         # binaries ship through 
 # ---- external: few, each recorded in docs/decisions.md ----
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"                                            # library error enums
-anyhow = "1"                                               # the lim binary and tests
-camino = { version = "1", features = ["serde1"] }          # UTF-8 paths
+thiserror = "2" # library error enums
+anyhow = "1" # the lim binary and tests
+camino = { version = "1", features = ["serde1"] } # UTF-8 paths
 uuid = { version = "1", features = ["v5", "v7", "serde"] } # node and relation ids
-blake3 = "1"                                               # content hashes
+blake3 = "1" # content hashes
 clap = { version = "4", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["std", "parse"] } # Liminal.toml
 proptest = "1"
-syntect = { version = "5.3", default-features = false, features = ["default-fancy"] } # site code highlighting, pure Rust
-pulldown-latex = "0.8"                                     # site math: TeX to MathML
+syntect = { version = "5.3", default-features = false, features = [
+  "default-fancy",
+] } # site code highlighting, pure Rust
+pulldown-latex = "0.8" # site math: TeX to MathML
 
 # ---- internal ----
 liminal-id = { path = "crates/liminal-id" }
