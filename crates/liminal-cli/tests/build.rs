@@ -457,11 +457,12 @@ fn lim_build(cwd: &Path, dir: &str, out: &str) {
     lim_build_with(cwd, dir, out, &[]);
 }
 
-/// Run `lim build DIR --out OUT` with more arguments in `cwd`.
+/// Run `lim build DIR --out OUT` with more arguments in `cwd`, quietly:
+/// it says nothing unless there is a problem.
 fn lim_build_with(cwd: &Path, dir: &str, out: &str, more: &[&str]) {
     let output = Command::new(env!("CARGO_BIN_EXE_lim"))
         .current_dir(cwd)
-        .args(["build", dir, "--out", out])
+        .args(["build", "--quiet", dir, "--out", out])
         .args(more)
         .output()
         .unwrap();
@@ -1621,8 +1622,9 @@ fn a_large_file_is_copied_not_rendered() {
     assert_eq!(
         said(&built),
         [format!(
-            "{root}/big.md: warning[L0004]: 9 MiB is more than the 8 MiB a page may be; copied \
-             as an asset, not rendered"
+            "{}: warning[L0004]: 9 MiB is more than the 8 MiB a page may be; copied as an \
+             asset, not rendered",
+            root.join("big.md")
         )]
     );
     let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();

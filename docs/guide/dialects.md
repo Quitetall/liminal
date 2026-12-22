@@ -10,7 +10,7 @@ gfm@0.29             .md .markdown   GitHub Flavored Markdown: CommonMark 0.31.2
 gfmx@1               -               The Markdown superset: GitHub Flavored Markdown with attributes, fenced divs, bracketed spans, definition lists, TeX math and alerts
 chess.pgn@1          .pgn            Chess games in Portable Game Notation, every move checked against the rules
 chess.fen@1          .fen .epd       Chess positions, one FEN or EPD record per line
-text@1               .txt .text      Plain text: paragraphs separated by blank lines; also any file no other dialect claims
+text@1               .txt .text      Plain text: paragraphs separated by blank lines
 org@0.1              .org            A subset of Org mode: headings, lists, blocks, markup and links
 json@rfc8259         .json           JSON, as specified by RFC 8259
 csv@rfc4180          .csv            Comma-separated values with a header row, as specified by RFC 4180

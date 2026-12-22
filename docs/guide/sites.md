@@ -275,16 +275,19 @@ lim serve
 
 ```text
 serving site at http://127.0.0.1:8000/ (Ctrl-C to stop)
-built site (4 pages, 0 files copied); watching . for changes
+[14:03:22] built 4 pages in 0.02 s
+watching . for changes
 ```
 
 `lim serve` builds the site, serves it, and builds again when a file
-changes. Pages in the browser reload after each build.
+changes, with the time at the start of each build's line. Pages in the
+browser reload after each build. `lim build --watch` builds again the
+same way, without serving.
 
 - It listens on `127.0.0.1:8000`. If that port is taken, it tries the next
   19. `--port` and `--host` change this.
-- It writes the site to `--out`, else to `out` under `[build]`, else to a
-  new directory in the system's temporary directory.
+- It writes the site to `-o` (`--out`), else to `out` under `[build]`,
+  else to a new directory in the system's temporary directory.
 - It is for your own machine, not for publishing: it answers only `GET`
   and `HEAD`, and serves only files under the site directory.
 - It reads `Liminal.toml` once. Restart it after you change the settings.

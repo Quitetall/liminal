@@ -34,10 +34,9 @@ The `help:` line is there when the code has help, indented by two spaces.
 
 ### The JSON format
 
-`--message-format json`, on `lim compile`, `lim convert`, `lim init`,
-`lim check`, `lim build` and `lim serve`, writes every line of standard
-error as one JSON object instead. The format is meant for editors and CI. Other commands, such as
-`lim effects` and `lim make`, write plain text.
+`--message-format json`, which every command takes, writes every line of
+standard error as one JSON object instead. The format is meant for
+editors and CI.
 
 A problem looks like this (wrapped here; it is one line):
 
@@ -57,10 +56,12 @@ A problem looks like this (wrapped here; it is one line):
 - `file`, `line`, `column`, `range` and `help` are `null` when the problem
   has none.
 
-Any other line is a note, such as a count of what was lost:
+Any other line is a note, such as a count of problems or what a command
+did:
 
 ```json
 {"type":"note","message":"3 problems in 2 of 193 files"}
+{"type":"note","message":"checked 193 files in 0.12 s"}
 ```
 
 A line that says why a command stopped is an error:

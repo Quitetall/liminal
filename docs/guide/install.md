@@ -44,9 +44,10 @@ has an archive for each of these platforms:
 | macOS, Apple silicon | `lim-VERSION-aarch64-apple-darwin.tar.gz` |
 | Windows, x86-64 | `lim-VERSION-x86_64-pc-windows-msvc.zip` |
 
-Each archive holds `lim` (or `lim.exe`), the README and the licenses. The
-release's `SHA256SUMS` file lists a checksum for each archive. Check the
-one you downloaded before you unpack it:
+Each archive holds `lim` (or `lim.exe`), its manual pages in `man/`, shell
+completions in `completions/`, the README and the licenses. The release's
+`SHA256SUMS` file lists a checksum for each archive. Check the one you
+downloaded before you unpack it:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -57,7 +58,35 @@ Then move `lim` to a directory on your PATH, such as `~/.local/bin`.
 
 ## Shell completions
 
-Shell completions and a man page are planned.
+`lim completions SHELL` prints a completion script for `bash`, `zsh`,
+`fish`, `elvish` or `powershell`. Save it where your shell looks:
+
+```sh
+# bash
+mkdir -p ~/.local/share/bash-completion/completions
+lim completions bash > ~/.local/share/bash-completion/completions/lim
+# zsh: a directory on your fpath, before compinit runs in ~/.zshrc
+mkdir -p ~/.zfunc
+lim completions zsh > ~/.zfunc/_lim
+# fish
+lim completions fish > ~/.config/fish/completions/lim.fish
+```
+
+For PowerShell, add `lim completions powershell | Out-String |
+Invoke-Expression` to your profile. Run the command again after you
+update `lim`. A release archive has the same scripts in `completions/`.
+
+## Manual pages
+
+A release archive has the manual pages in `man/`: `lim.1`, and
+`lim-COMMAND.1` for each command, such as `lim-build.1`. Copy them to a
+directory on your `MANPATH`, such as `~/.local/share/man/man1`, then run
+`man lim`. Built from source, `lim man --out DIR` writes them:
+
+```sh
+lim man --out ~/.local/share/man/man1
+man lim-build
+```
 
 ## Next
 
