@@ -310,13 +310,7 @@ impl SiteBuilder {
     ///
     /// As [`build_site`].
     pub fn new(options: &BuildOptions) -> Result<(Self, Built)> {
-        // An output directory the settings name must be inside the root;
-        // only one given on the command line may be elsewhere.
-        if let (Some(file), Some(out)) = (&options.config.file, &options.config.build.out)
-            && crate::config::under(&options.root, out) == options.out
-        {
-            crate::config::check_out(file, &options.root, &options.out)?;
-        }
+        check_output(options)?;
         let loaded =
             liminal_workspace::load(&options.root, &options.config, &options.load_options()?)?;
         let mut builder = Self {
@@ -351,7 +345,11 @@ impl SiteBuilder {
     /// As [`build_site`]. After an error, build anew with
     /// [`SiteBuilder::new`].
     pub fn rebuild(&mut self, changed: &BTreeSet<String>) -> Result<Built> {
-        let fresh = !self.options.out.join(MARKER).is_file();
+        // Watching, the site is built again and again: the output directory
+        // is checked each time, and anything in it that is not what the
+        // last build wrote, such as a symbolic link, has it written anew.
+        check_output(&self.options)?;
+        let fresh = !outputs::intact(&self.options.out, &self.written);
         let what = self.loaded.refresh(changed)?;
         let affected = if fresh || changed.contains(FILE) {
             None
@@ -567,6 +565,19 @@ impl SiteBuilder {
         };
         Ok((built, outputs))
     }
+}
+
+/// Check that the site may be written to the output directory: one the
+/// settings name must stay inside the root (only one given on the command
+/// line may be elsewhere; see [`check_out`](crate::config::check_out)),
+/// and it may not be a symbolic link.
+fn check_output(options: &BuildOptions) -> Result<()> {
+    if let (Some(file), Some(out)) = (&options.config.file, &options.config.build.out)
+        && crate::config::under(&options.root, out) == options.out
+    {
+        crate::config::check_out(file, &options.root, &options.out)?;
+    }
+    outputs::check_out_dir(&options.out)
 }
 
 /// A problem for each page that holds a shared node with another payload

@@ -97,6 +97,9 @@ fn same_as_from_scratch(root: &Utf8Path, out: &Utf8Path, built: &Built, step: &s
     }
 }
 
+/// A step: what it is, and each file it writes, or removes with `None`.
+type Step<'a> = (&'a str, &'a [(&'a str, Option<&'a str>)]);
+
 fn set(names: &[&str]) -> BTreeSet<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
@@ -135,7 +138,7 @@ fn a_rebuild_writes_what_a_build_from_scratch_writes() {
     let built = builder.rebuild(&set(&["b.md"])).unwrap();
     assert_eq!(built.files_written, 0);
 
-    let steps: [(&str, &[(&str, Option<&str>)]); 8] = [
+    let steps: [Step<'_>; 8] = [
         (
             "a heading renamed",
             &[("b.md", Some("# B\n\nOther text.\n\n## Section\n"))],
@@ -197,4 +200,58 @@ fn a_rebuild_starts_anew_when_the_output_is_gone() {
     std::fs::remove_dir_all(&out).unwrap();
     let built = builder.rebuild(&BTreeSet::new()).unwrap();
     same_as_from_scratch(&root, &out, &built, "after the output was removed");
+}
+
+/// A symbolic link planted in the site, at a page's place or a
+/// directory's, is replaced, never written through: nothing outside the
+/// output directory changes, and the site is what a build from scratch
+/// writes.
+#[cfg(unix)]
+#[test]
+fn a_rebuild_never_writes_through_a_symbolic_link() {
+    use std::os::unix::fs::symlink;
+    let root = scratch("links");
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(root.join("a.md"), "# A\n\n[b](b.md)\n").unwrap();
+    std::fs::write(root.join("b.md"), "# B\n").unwrap();
+    std::fs::write(root.join("notes/c.md"), "# C\n").unwrap();
+    std::fs::write(root.join("notes/d.md"), "# D\n").unwrap();
+    let outside = scratch("links-outside");
+    std::fs::write(outside.join("b.html"), "outside").unwrap();
+    std::fs::create_dir_all(outside.join("notes")).unwrap();
+    std::fs::write(outside.join("notes/c.html"), "outside too").unwrap();
+    let before = tree(outside.as_std_path());
+    let out = Utf8PathBuf::from(format!("{root}-out"));
+    if out.exists() {
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+    let (mut builder, _) = SiteBuilder::new(&options(&root, &out)).unwrap();
+
+    // A page's file, and a directory of pages, made links to elsewhere.
+    std::fs::remove_file(out.join("b.html")).unwrap();
+    symlink(outside.join("b.html"), out.join("b.html")).unwrap();
+    std::fs::remove_dir_all(out.join("notes")).unwrap();
+    symlink(outside.join("notes"), out.join("notes")).unwrap();
+    std::fs::write(root.join("b.md"), "# B\n\nChanged.\n").unwrap();
+    std::fs::write(root.join("notes/c.md"), "# C\n\nChanged.\n").unwrap();
+    let built = builder.rebuild(&set(&["b.md", "notes/c.md"])).unwrap();
+    assert_eq!(tree(outside.as_std_path()), before, "outside the site");
+    for path in ["b.html", "notes"] {
+        let kind = std::fs::symlink_metadata(out.join(path))
+            .unwrap()
+            .file_type();
+        assert!(!kind.is_symlink(), "{path} is still a link");
+    }
+    same_as_from_scratch(&root, &out, &built, "after links were planted");
+
+    // The output directory itself made a link is refused.
+    let moved = Utf8PathBuf::from(format!("{out}-moved"));
+    if moved.exists() {
+        std::fs::remove_dir_all(&moved).unwrap();
+    }
+    std::fs::rename(&out, &moved).unwrap();
+    symlink(&moved, &out).unwrap();
+    let error = builder.rebuild(&set(&["b.md"])).unwrap_err();
+    assert!(error.to_string().contains("symbolic link"), "{error}");
+    std::fs::remove_file(&out).unwrap();
 }
