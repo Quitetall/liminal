@@ -406,12 +406,16 @@ same for one file, for ids given with `{#id}`.
 
 ### L0402: two files would write one page (error)
 
-Two sources would write the same file of the site. The build stops before
-writing anything, and lists every such pair. For example, `r.json` beside
-`r.md` is written to `r.json.html`, which `r.json.md` writes too.
+Two sources would write the same file of the site. Every such file is
+listed, and each is written from one of its sources, which the problem
+names; the others are left out of the site. The rest of the site is built,
+as it is with a broken link, and `--strict` makes the build fail. For
+example, `r.json` beside `r.md` is written to `r.json.html`, which
+`r.json.md` writes too. Pages come before copied files, so a page `a.md`
+beside a file `a.html` writes `a.html`, and the file is not copied.
 
 ```text
-error[L0402]: r.json and r.json.md would both be written to r.json.html
+error[L0402]: r.json and r.json.md would both be written to r.json.html; the build writes the one from r.json
   help: rename one of the files, move it to another directory, or leave it out with --exclude, so that each writes a page of its own
 ```
 

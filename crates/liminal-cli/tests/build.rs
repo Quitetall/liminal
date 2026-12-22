@@ -937,7 +937,8 @@ fn gfm_footnotes_and_tables_in_a_site() {
 
 /// Findings 8 and 38: every collision is listed at once, with a hint.
 /// `report.json` beside `report.md` moves to `report.json.html`, which
-/// `report.json.md` writes too.
+/// `report.json.md` writes too. A collision does not stop the build: the
+/// file is written from the source the problem names.
 #[test]
 fn every_collision_is_listed() {
     let root = scratch("collide-src");
@@ -948,21 +949,25 @@ fn every_collision_is_listed() {
         std::fs::write(root.join(dir).join("report.json.md"), "# J\n").unwrap();
     }
     let out = scratch("collide-out");
-    let error = build_err(&root, &out);
+    let built = build(&root, &out);
+    let said = said(&built);
+    for dir in ["x", "y"] {
+        let line = format!(
+            "error[L0402]: {dir}/report.json and {dir}/report.json.md would both be written to \
+             {dir}/report.json.html; the build writes the one from {dir}/report.json"
+        );
+        assert!(said.contains(&line), "{said:#?}");
+    }
     assert!(
-        error.contains(
-            "x/report.json and x/report.json.md would both be written to x/report.json.html"
-        ),
-        "{error}"
+        built.diagnostics.iter().all(|problem| problem
+            .help
+            .as_deref()
+            .is_some_and(|help| help.contains("rename"))),
+        "{said:#?}"
     );
-    assert!(
-        error.contains(
-            "y/report.json and y/report.json.md would both be written to y/report.json.html"
-        ),
-        "{error}"
-    );
-    assert!(error.contains("rename"), "{error}");
-    assert!(!out.join("index.html").exists());
+    assert!(out.join("index.html").exists());
+    assert!(read(&out, "x/report.html").contains("R</h1>"));
+    assert!(!read(&out, "x/report.json.html").contains("J</h1>"));
 }
 
 /// An input file named `graph.json` collides with the merged graph only
@@ -973,7 +978,7 @@ fn a_graph_json_input_collides_only_with_graph() {
     std::fs::write(root.join("a.md"), "# A\n").unwrap();
     std::fs::write(root.join("graph.json"), b"\xff\xfe").unwrap();
     let out = scratch("graph-collide-out");
-    let error = build_site(&BuildOptions {
+    let built = build_site(&BuildOptions {
         styles: Vec::new(),
         default_style: true,
         root: root.clone(),
@@ -984,17 +989,20 @@ fn a_graph_json_input_collides_only_with_graph() {
         exclude: Vec::new(),
         config: liminal_cli::Config::default(),
     })
-    .unwrap_err();
-    let error = format!("{error:#}");
-    assert!(
-        error.contains("graph.json and the merged graph would both be written to graph.json"),
-        "{error}"
+    .unwrap();
+    // The input is also not UTF-8, which is a warning of its own.
+    assert_eq!(
+        said(&built)[0],
+        "error[L0402]: graph.json and the merged graph would both be written to graph.json; the \
+         build writes the one from graph.json"
     );
+    let help = built.diagnostics[0].help.as_deref().unwrap_or_default();
     assert!(
-        error.contains("--graph writes the merged graph to graph.json"),
-        "{error}"
+        help.contains("--graph writes the merged graph to graph.json"),
+        "{help}"
     );
-    assert!(!out.join("index.html").exists());
+    assert_eq!(std::fs::read(out.join("graph.json")).unwrap(), b"\xff\xfe");
+    assert!(out.join("index.html").exists());
 
     let out = scratch("graph-collide-plain");
     build(&root, &out);
@@ -1003,9 +1011,20 @@ fn a_graph_json_input_collides_only_with_graph() {
     std::fs::write(other.join("r.md"), "# R\n").unwrap();
     std::fs::write(other.join("r.json"), "{}\n").unwrap();
     std::fs::write(other.join("r.json.md"), "# J\n").unwrap();
-    let error = build_err(&other, &scratch("graph-collide-other-out"));
-    assert!(error.contains("would both be written"), "{error}");
-    assert!(!error.contains("--graph"), "{error}");
+    let built = build(&other, &scratch("graph-collide-other-out"));
+    let problem = &built.diagnostics[0];
+    assert!(
+        problem.message.contains("would both be written"),
+        "{problem}"
+    );
+    assert!(
+        !problem
+            .help
+            .as_deref()
+            .unwrap_or_default()
+            .contains("--graph"),
+        "{problem:?}"
+    );
 }
 
 /// Finding 9: a file a dialect claims that is not UTF-8 gets a note.
@@ -1583,19 +1602,23 @@ fn pages_and_copy_patterns_choose() {
     assert_eq!(read(&out, "raw/a.md"), "# Not a page\n");
 }
 
-/// A copied file and a page that would be written to one path stop the
-/// build, and `lim check` reports them.
+/// A copied file and a page that would be written to one path are a
+/// problem of `lim build` and of `lim check`. The build writes the page,
+/// and the rest of the site.
 #[test]
 fn a_copied_file_and_a_page_collide() {
     let root = scratch("copy-collide");
     std::fs::write(root.join("a.md"), "# A\n").unwrap();
     std::fs::write(root.join("a.html"), "<p>a</p>\n").unwrap();
+    std::fs::write(root.join("b.md"), "# B\n").unwrap();
     let out = scratch("copy-collide-out");
-    let error = build_err(&root, &out);
-    assert!(
-        error.contains("error[L0402]: a.html and a.md would both be written to a.html"),
-        "{error}"
-    );
+    let said_by = "error[L0402]: a.html and a.md would both be written to a.html; the build \
+                   writes the one from a.md";
+    let built = build(&root, &out);
+    assert_eq!(said(&built), [said_by]);
+    assert!(read(&out, "a.html").contains("A</h1>"));
+    assert!(!read(&out, "a.html").contains("<p>a</p>"));
+    assert!(read(&out, "b.html").contains("B</h1>"));
     let checked = liminal_cli::check_site(&BuildOptions {
         styles: Vec::new(),
         default_style: true,
@@ -1608,10 +1631,7 @@ fn a_copied_file_and_a_page_collide() {
         config: liminal_cli::Config::default(),
     })
     .unwrap();
-    assert_eq!(
-        said(&checked),
-        ["error[L0402]: a.html and a.md would both be written to a.html"]
-    );
+    assert_eq!(said(&checked), [said_by]);
 }
 
 /// A file a dialect claims that is larger than 8 MiB is copied as it is,

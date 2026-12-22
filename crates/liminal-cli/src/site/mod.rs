@@ -272,9 +272,8 @@ fn summary(problems: usize, in_no_file: usize, files: usize, read: usize) -> Opt
 ///
 /// # Errors
 ///
-/// Fails if the root cannot be read, a page cannot be read, two sources
-/// would be written to the same file, the receipts file cannot be read, or
-/// the output directory is not empty and was not written by `lim build`,
+/// Fails if the root cannot be read, a page cannot be read, the receipts
+/// file cannot be read, or the output directory is not empty and was not written by `lim build`,
 /// or holds the root; or if the output directory is the settings' `[build]
 /// out` and leads out of the root (see
 /// [`check_out`](crate::config::check_out)).
@@ -285,10 +284,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 }
 
 /// Read, resolve and render the site described by `options` as
-/// [`build_site`] does, and report its problems, but write nothing. Two
-/// sources that would write the same file are a problem here, not a
-/// failure. An empty [`BuildOptions::out`] names no output directory to
-/// leave out of the reading.
+/// [`build_site`] does, and report its problems, but write nothing. An
+/// empty [`BuildOptions::out`] names no output directory to leave out of
+/// the reading.
 ///
 /// # Errors
 ///
@@ -306,12 +304,20 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
         search: BTreeMap::new(),
     };
     let (mut built, outputs) = builder.make(None)?;
-    let collisions = outputs.collisions();
-    built.problems_in_no_file += collisions.len();
-    built.diagnostics.extend(collisions);
+    collided(&mut built, &outputs);
     in_file_order(&mut built.diagnostics);
     built.site = Some(Arc::new(builder.loaded));
     Ok(built)
+}
+
+/// Report each file of the site that two or more sources would write
+/// (L0402) with the other problems of `built`. One such file does not stop
+/// the build: it is written from one of them, which the problem names, as
+/// a broken link does not stop it either.
+fn collided(built: &mut Built, outputs: &Outputs) {
+    let collisions = outputs.collisions();
+    built.problems_in_no_file += collisions.len();
+    built.diagnostics.extend(collisions);
 }
 
 /// Read the directory `options` describe as [`check_site`] does, but
@@ -429,7 +435,7 @@ impl SiteBuilder {
             search: BTreeMap::new(),
         };
         let (mut built, outputs) = builder.make(None)?;
-        outputs.check()?;
+        collided(&mut built, &outputs);
         in_file_order(&mut built.diagnostics);
         prepare_out(&options.out)?;
         built.files_written = builder.write(&outputs)?;
@@ -485,7 +491,7 @@ impl SiteBuilder {
             self.problems.clear();
         }
         let (mut built, outputs) = self.make(affected.as_ref())?;
-        outputs.check()?;
+        collided(&mut built, &outputs);
         in_file_order(&mut built.diagnostics);
         if fresh {
             prepare_out(&self.options.out)?;
