@@ -175,6 +175,18 @@ fn every_superset_case_reads_back_from_its_emitted_text() {
     );
 }
 
+/// A block indented after a definition list, as raw HTML keeps its
+/// indent, stays after it: the definitions are offset further than the
+/// block is indented, or it would be read into the last of them.
+#[test]
+fn a_block_indented_after_definitions_stays_after_them() {
+    let registry = registry();
+    for markdown in ["<\n ~ <\n  <p\n", "Term\n  : Def\n\n  <div>\n"] {
+        let problems = problems(&registry, markdown, false);
+        assert!(problems.is_empty(), "{markdown:?}: {problems:#?}");
+    }
+}
+
 // Graphs lowered from hand-built trees, for the emitter's text.
 
 fn node(kind: Kind, children: Vec<Node>) -> Node {
@@ -303,7 +315,7 @@ fn attributes_are_written_where_they_read_back() {
         text,
         "## Choice {#db-choice .decision status=\"accepted\"}\n\n\
          ```rust {#main .numbered}\nfn main() {}\n```\n\n\
-         [a](<\\/a>){.external} [Brian]{.person role=\"owner\"}\n"
+         [a](/a){.external} [Brian]{.person role=\"owner\"}\n"
     );
 }
 
