@@ -16,10 +16,16 @@ fn lim_in(dir: &Path, args: &[&str]) -> Output {
 
 /// Standard error, without the line that ends a build or check that did
 /// its work (`built 2 pages in 0.01 s → site/`, `checked 2 files: no
-/// problems, in 0.01 s`), whose time differs from run to run. `cli.rs`
-/// tests that line.
+/// problems, in 0.01 s`), whose time differs from run to run, and with
+/// Windows' path separators written as `/` so one expectation serves every
+/// system. `cli.rs` tests that line.
 fn stderr(output: &Output) -> String {
     let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    let text = if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    };
     let body = text.strip_suffix('\n').unwrap_or(&text);
     let (before, last) = body.rsplit_once('\n').unwrap_or(("", body));
     let done = (last.starts_with("built ") || last.starts_with("checked "))
@@ -484,6 +490,7 @@ fn the_search_stops_below_home() {
         Command::new(env!("CARGO_BIN_EXE_lim"))
             .current_dir(&notes)
             .env("HOME", home)
+            .env("USERPROFILE", home)
             .arg("check")
             .output()
             .unwrap()

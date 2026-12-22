@@ -574,6 +574,9 @@ pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
         }
         Settings::Find(None) => {
             let here = std::env::current_dir().context("read the current directory")?;
+            // Spelled as `home()` is, so the two compare: on Windows both
+            // take the `\\?\` form.
+            let here = std::fs::canonicalize(&here).unwrap_or(here);
             let home = home();
             let device = device_of(&here);
             for (levels, dir) in here.ancestors().enumerate() {
