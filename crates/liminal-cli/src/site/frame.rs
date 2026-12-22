@@ -37,7 +37,7 @@ pub(super) struct Frame<'p> {
 }
 
 /// The directory part of a site path, `""` for the root.
-fn dir_of(page: &str) -> &str {
+pub(super) fn dir_of(page: &str) -> &str {
     page.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -77,6 +77,29 @@ impl<'p> Frame<'p> {
             dirs,
             titles,
         }
+    }
+
+    /// Every directory a page's frame can be in: those that hold pages,
+    /// those above them, and the root.
+    pub(super) fn dirs(&self) -> impl Iterator<Item = &'p str> {
+        std::iter::once("")
+            .chain(self.by_dir.keys().copied())
+            .chain(self.dirs.iter().copied())
+    }
+
+    /// What the frame shows on every page in `dir`: its breadcrumbs and
+    /// sidebar, as for a page of `dir` that is not one of the site's. Two
+    /// frames that show a directory alike frame each of its pages alike.
+    pub(super) fn dir_frame(&self, dir: &str) -> String {
+        let page = if dir.is_empty() {
+            "\0".to_owned()
+        } else {
+            format!("{dir}/\0")
+        };
+        let mut out = String::new();
+        self.breadcrumbs(&mut out, &page);
+        self.sidebar(&mut out, &page);
+        out
     }
 
     /// The page a directory opens on: its `index.html`, else the page of its

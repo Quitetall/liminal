@@ -29,6 +29,11 @@ pub(super) enum Content {
     Bytes(Vec<u8>),
     /// A copy of this file, which is not read until it is written.
     Copy(Utf8PathBuf),
+    /// The page made from this source, rendered only when it is written,
+    /// so that the site is never held in memory whole.
+    Page(String),
+    /// The generated index, rendered when it is written.
+    Index,
 }
 
 impl From<Vec<u8>> for Content {
@@ -103,10 +108,16 @@ impl Outputs {
     /// Bring `out` up to date, after the [`MARKER`]: remove the files the
     /// last build wrote (as `written` says) that this one does not, and
     /// write each file whose content is new and not what was written. A
-    /// file is replaced, never written through: a symbolic link in its
+    /// page is rendered by `render` as it comes, and dropped once written.
+    /// A file is replaced, never written through: a symbolic link in its
     /// place is removed. `written` is updated. Returns how many files were
     /// written.
-    pub(super) fn update(&self, out: &Utf8Path, written: &mut Written) -> Result<usize> {
+    pub(super) fn update(
+        &self,
+        out: &Utf8Path,
+        written: &mut Written,
+        render: &mut dyn FnMut(&Content) -> Vec<u8>,
+    ) -> Result<usize> {
         if !is_plain_file(&out.join(MARKER)) {
             write_new(out, MARKER, MARKER_TEXT.as_bytes())?;
         }
@@ -125,21 +136,27 @@ impl Outputs {
                 continue;
             };
             let target = out.join(path);
-            match content {
-                Content::Bytes(bytes) => {
-                    let hash = ContentHash::of(bytes);
-                    if written.get(path) == Some(&Some(hash)) && is_plain_file(&target) {
-                        continue;
-                    }
-                    write_new(out, path, bytes)?;
-                    written.insert(path.clone(), Some(hash));
+            let rendered;
+            let bytes = match content {
+                Content::Bytes(bytes) => Some(bytes),
+                Content::Page(_) | Content::Index => {
+                    rendered = render(content);
+                    Some(&rendered)
                 }
-                Content::Copy(from) => {
-                    clear_place(out, path)?;
-                    copy_plain(from, &target)
-                        .with_context(|| format!("copy {from} to {target}"))?;
-                    written.insert(path.clone(), None);
+                Content::Copy(_) => None,
+            };
+            if let Some(bytes) = bytes {
+                let hash = ContentHash::of(bytes);
+                if written.get(path) == Some(&Some(hash)) && is_plain_file(&target) {
+                    continue;
                 }
+                write_new(out, path, bytes)?;
+                written.insert(path.clone(), Some(hash));
+            }
+            if let Content::Copy(from) = content {
+                clear_place(out, path)?;
+                copy_plain(from, &target).with_context(|| format!("copy {from} to {target}"))?;
+                written.insert(path.clone(), None);
             }
             count += 1;
         }
@@ -416,7 +433,7 @@ mod tests {
             ("d/page.html", "1"),
             ("d/gone.html", "1"),
         ])
-        .update(&out, &mut written)
+        .update(&out, &mut written, &mut |_| Vec::new())
         .unwrap();
         fs::remove_file(out.join("page.html")).unwrap();
         symlink(outside.join("page.html"), out.join("page.html")).unwrap();
@@ -426,7 +443,8 @@ mod tests {
 
         let mut next = outputs(&[("page.html", "2"), ("d/page.html", "2")]);
         next.add("copy.png".to_owned(), Some(Content::Copy(source)), "asset");
-        next.update(&out, &mut written).unwrap();
+        next.update(&out, &mut written, &mut |_| Vec::new())
+            .unwrap();
 
         for (path, text) in [
             ("page.html", "outside"),
@@ -460,7 +478,7 @@ mod tests {
         symlink(outside.join("d"), out.join("d/gone.html")).unwrap();
         written.insert("d/gone.html".to_owned(), None);
         outputs(&[("page.html", "2")])
-            .update(&out, &mut written)
+            .update(&out, &mut written, &mut |_| Vec::new())
             .unwrap();
         assert!(fs::symlink_metadata(out.join("d/gone.html")).is_err());
         assert!(outside.join("d/page.html").exists());
