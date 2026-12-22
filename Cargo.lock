@@ -618,6 +618,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "liminal-workspace"
+version = "0.1.0"
+dependencies = [
+ "camino",
+ "liminal-chess",
+ "liminal-cir",
+ "liminal-commonmark",
+ "liminal-data",
+ "liminal-dialect",
+ "liminal-effect",
+ "liminal-hir",
+ "liminal-id",
+ "liminal-org",
+ "liminal-plaintext",
+ "liminal-prose",
+ "liminal-tessel",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

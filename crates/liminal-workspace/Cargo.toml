@@ -1,0 +1,30 @@
+[package]
+name = "liminal-workspace"
+description = "An incremental, in-memory model of a directory of documents: each file's links, anchors, outline and problems, and the answers across files that the site builder and the language server ask for."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+camino.workspace = true
+liminal-cir.workspace = true
+liminal-dialect.workspace = true
+liminal-effect.workspace = true
+liminal-hir.workspace = true
+liminal-id.workspace = true
+liminal-prose.workspace = true
+
+[dev-dependencies]
+liminal-chess.workspace = true
+liminal-commonmark.workspace = true
+liminal-data.workspace = true
+liminal-org.workspace = true
+liminal-plaintext.workspace = true
+liminal-tessel.workspace = true
+
+[lints]
+workspace = true
