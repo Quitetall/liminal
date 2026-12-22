@@ -111,6 +111,8 @@ impl<R: Read> Games<R> {
             }
         }
         if last || self.capped {
+            // In source order, as `pgn::parse` gives a whole file's.
+            self.held.sort_by_key(|(at, _)| *at);
             piece
                 .diagnostics
                 .extend(self.held.drain(..).map(|(_, located)| located));
@@ -196,6 +198,7 @@ impl<R: Read> Games<R> {
             Box::new(nothing()),
         );
         self.input.advance(end);
+        found.sort_by_key(|d| d.range.start);
         let document = Document {
             nodes: games,
             diagnostics: found.clone(),

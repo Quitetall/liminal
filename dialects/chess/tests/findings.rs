@@ -533,3 +533,28 @@ fn an_empty_fen_tag_is_not_a_position() {
         );
     }
 }
+
+/// A game's diagnostics are in source order, as `Parsed::diagnostics`
+/// promises: a variation left open is reported where it opens, before the
+/// problems inside it, and so whole and in parts. It was reported last
+/// (found by the `pipeline` fuzz target, comparing a Markdown page's
+/// diagnostics whole and in parts).
+#[test]
+fn a_variation_left_open_is_reported_in_source_order() {
+    let text = "1. e4 (1. d4 Qh5 *\n";
+    let document = parse_pgn(text);
+    let starts: Vec<usize> = document.diagnostics.iter().map(|d| d.range.start).collect();
+    assert_eq!(starts.len(), 2, "{:?}", messages(&document));
+    assert!(starts.is_sorted(), "{:?}", document.diagnostics);
+    let mut stream = Pgn
+        .stream(Box::new(text.as_bytes()), 1)
+        .expect("PGN streams");
+    let mut streamed = Vec::new();
+    while let Some(piece) = stream.next_piece().expect("reads") {
+        streamed.extend(piece.diagnostics.into_iter().map(|d| d.range.start));
+    }
+    assert_eq!(
+        streamed,
+        starts.iter().map(|&s| s as u64).collect::<Vec<_>>()
+    );
+}
