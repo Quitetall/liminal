@@ -1535,8 +1535,9 @@ fn a_large_file_is_copied_not_rendered() {
     assert_eq!(
         said(&built),
         [format!(
-            "{root}/big.md: warning[L0004]: 9 MiB is more than the 8 MiB a page may be; copied \
-             as an asset, not rendered"
+            "{}: warning[L0004]: 9 MiB is more than the 8 MiB a page may be; copied as an \
+             asset, not rendered",
+            root.join("big.md")
         )]
     );
     let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
