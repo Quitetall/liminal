@@ -42,17 +42,24 @@ fn build(root: &Utf8Path, out: &Utf8Path) -> Built {
     build_with(root, out, Markdown::CommonMark)
 }
 
-fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
-    build_site(&BuildOptions {
+fn options(root: &Utf8Path, out: &Utf8Path) -> BuildOptions {
+    BuildOptions {
         styles: Vec::new(),
         default_style: true,
         root: root.to_owned(),
         out: out.to_owned(),
         graph: false,
         receipts: None,
-        markdown,
+        markdown: Markdown::CommonMark,
         exclude: Vec::new(),
         config: liminal_cli::Config::default(),
+    }
+}
+
+fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
+    build_site(&BuildOptions {
+        markdown,
+        ..options(root, out)
     })
     .unwrap()
 }
@@ -173,21 +180,25 @@ fn pages_link_to_pages_and_back() {
     assert!(index.contains("<a href=\"positions/mate.html\">The final position</a>"));
     assert!(!index.contains(".md\""));
     assert!(index.contains(
-        "<nav class=\"liminal-backlinks\">\n<h2>Linked from</h2>\n<ul>\n\
-         <li><a href=\"notes/opening.html\">Notes on the opening</a></li>\n</ul>\n</nav>"
+        "<section class=\"liminal-backlinks\" aria-labelledby=\"liminal-linked-from\">\n\
+         <h2 id=\"liminal-linked-from\">Linked from</h2>\n<ul>\n\
+         <li><a href=\"notes/opening.html\">Notes on the opening</a></li>\n</ul>\n</section>"
     ));
 
     let opening = read(&out, "notes/opening.html");
     assert!(opening.contains(
-        "<nav class=\"liminal-nav\"><a href=\"../index.html\">Index</a><span aria-hidden=\"true\">›</span>notes</nav>"
+        "<nav class=\"liminal-nav\" aria-label=\"Breadcrumbs\">\n<ol>\n\
+         <li><a href=\"../index.html\">Index</a></li>\n<li><a href=\"index.html\">notes</a></li>\n\
+         </ol>\n</nav>"
     ));
     assert!(opening.contains("<a href=\"../positions/mate.html\">position page</a>"));
     assert!(opening.contains("<a href=\"../index.html\">index</a>"));
     assert!(!opening.contains(".md\""));
     assert!(!opening.contains(".fen#"));
     assert!(opening.contains(
-        "<nav class=\"liminal-backlinks\">\n<h2>Linked from</h2>\n<ul>\n\
-         <li><a href=\"../index.html\">A small chess site</a></li>\n</ul>\n</nav>"
+        "<section class=\"liminal-backlinks\" aria-labelledby=\"liminal-linked-from\">\n\
+         <h2 id=\"liminal-linked-from\">Linked from</h2>\n<ul>\n\
+         <li><a href=\"../index.html\">A small chess site</a></li>\n</ul>\n</section>"
     ));
     assert!(opening.contains("<table class=\"chess-board\" role=\"img\""));
 
@@ -195,7 +206,8 @@ fn pages_link_to_pages_and_back() {
     assert!(mate.contains("<a href=\"../index.html\">A small chess site</a>"));
     assert!(mate.contains("<a href=\"../notes/opening.html\">Notes on the opening</a>"));
     assert!(mate.contains(&format!(
-        "<section class=\"liminal-shared\">\n<h2>Shared with other pages</h2>\n<ul>\n\
+        "<section class=\"liminal-shared\" aria-labelledby=\"liminal-shared\">\n\
+         <h2 id=\"liminal-shared\">Shared with other pages</h2>\n<ul>\n\
          <li><code>chess.position:{MATE}</code>: \
          <a href=\"../games/opera.html\">games/opera.pgn</a>, \
          <a href=\"../notes/opening.html\">Notes on the opening</a></li>\n</ul>\n</section>"
@@ -204,34 +216,50 @@ fn pages_link_to_pages_and_back() {
 
 #[test]
 fn the_index_lists_every_page_and_the_shared_position() {
+    // The site's own index.md is its index, with nothing added.
     let out = scratch("index");
     build(&site_root(), &out);
     let index = read(&out, "index.html");
-    for (href, path, dialect) in [
-        ("games/opera.html", "games/opera.pgn", "chess.pgn@1"),
-        ("index.html", "index.md", "commonmark@0.31.2"),
-        (
-            "notes/opening.html",
-            "notes/opening.md",
-            "commonmark@0.31.2",
-        ),
-        ("positions/mate.html", "positions/mate.fen", "chess.fen@1"),
-        ("readme.html", "readme.txt", "text@1"),
-    ] {
-        assert!(
-            index.contains(&format!(
-                "<tr><td><a href=\"{href}\">{path}</a></td><td>{dialect}</td>"
-            )),
-            "{path}"
-        );
-    }
-    assert!(index.contains("<h2>Shared across files</h2>"));
+    assert!(!index.contains("liminal-index"));
+    assert!(!index.contains("chess.pgn@1"));
+    // Without one, the site writes an index that lists every page by
+    // title, folder by folder, then the nodes shared across files.
+    let out = scratch("index-made");
+    let built = build_site(&BuildOptions {
+        exclude: vec!["index.md".to_owned()],
+        ..options(&site_root(), &out)
+    })
+    .unwrap();
+    let said = said(&built);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].ends_with("link to a file left out of the build: ../index.md"));
+    let index = read(&out, "index.html");
+    assert!(index.contains("<main id=\"liminal-main\">\n<h1>Index</h1>\n"));
+    assert!(index.contains(
+        "<h2 id=\"pages\">Pages</h2>\n<ul class=\"liminal-list\">\n\
+         <li><a href=\"readme.html\">readme.txt</a></li>\n</ul>\n\
+         <h3><a href=\"games/index.html\">games/</a></h3>\n<ul class=\"liminal-list\">\n\
+         <li><a href=\"games/opera.html\">games/opera.pgn</a></li>\n</ul>\n\
+         <h3><a href=\"notes/index.html\">notes/</a></h3>\n<ul class=\"liminal-list\">\n\
+         <li><a href=\"notes/opening.html\">Notes on the opening</a></li>\n</ul>\n"
+    ));
+    assert!(index.contains("<h2 id=\"shared-across-files\">Shared across files</h2>"));
     assert!(index.contains(&format!(
         "<li><code>chess.position:{MATE}</code>: \
          <a href=\"games/opera.html\">games/opera.pgn</a>, \
          <a href=\"notes/opening.html\">Notes on the opening</a>, \
          <a href=\"positions/mate.html\">positions/mate.fen</a></li>"
     )));
+    let main = index.find("<main").unwrap();
+    let end = index.find("</main>").unwrap();
+    assert!(main < index.find("Shared across files").unwrap());
+    assert!(index.find("Shared across files").unwrap() < end);
+    // Each folder without an index page has one too.
+    let games = read(&out, "games/index.html");
+    assert!(games.contains(
+        "<h1>games</h1>\n<ul class=\"liminal-list\">\n\
+         <li><a href=\"opera.html\">games/opera.pgn</a></li>\n</ul>\n</main>"
+    ));
 }
 
 /// With `graph`, the site holds the merged graph as `graph.json`: valid v2
@@ -464,7 +492,10 @@ fn builds_are_byte_identical_across_runs_and_spellings() {
     let one = tree(first.as_std_path());
     assert!(one.contains_key(".liminal-site"));
     assert!(one.contains_key("graph.json"));
-    assert_eq!(one.len(), 7);
+    assert!(one.contains_key("404.html"));
+    assert!(one.contains_key("search-index.json"));
+    assert!(one.contains_key("games/index.html"));
+    assert_eq!(one.len(), 14);
     assert_eq!(one, tree(second.as_std_path()));
     assert_eq!(one, tree(third.as_std_path()));
 }
@@ -559,7 +590,8 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
 /// The `href`s of a page from its `<main>` on, leaving out the frame's
 /// breadcrumbs and sidebar.
 fn hrefs(html: &str) -> Vec<&str> {
-    html[html.find("<main>").unwrap_or(0)..]
+    let main = &html[html.find("<main").unwrap_or(0)..];
+    main[..main.find("</main>").unwrap_or(main.len())]
         .split("href=\"")
         .skip(1)
         .map(|rest| &rest[..rest.find('"').unwrap()])
@@ -644,9 +676,12 @@ fn titles_are_the_heading_text() {
         );
     }
     let index = read(&out, "index.html");
-    assert!(index.contains("<td>title: T tags: [a]</td>"), "{index}");
     assert!(
-        index.contains("<td>Title with bold &amp; more</td>"),
+        index.contains("<a href=\"fm.html\">title: T tags: [a]</a>"),
+        "{index}"
+    );
+    assert!(
+        index.contains("<a href=\"t.html\">Title with bold &amp; more</a>"),
         "{index}"
     );
 }
@@ -697,8 +732,8 @@ fn an_unmatched_fragment_is_a_diagnostic() {
     assert_eq!(
         said(&built),
         [
-            format!("{a}:5:64: error[L0302]: link fragment #nowhere matches nothing in a.html"),
-            format!("{a}:5:78: error[L0302]: link fragment #Part matches nothing in b.html"),
+            format!("{a}:5:64: error[L0302]: link fragment #nowhere matches nothing in a.md"),
+            format!("{a}:5:78: error[L0302]: link fragment #Part matches nothing in b.md"),
         ]
     );
     assert!(read(&out, "a.html").contains("<h2 id=\"top-section\">Top section</h2>"));
@@ -783,26 +818,23 @@ fn front_matter_titles_gfm_pages() {
     let fm = read(&out, "fm.html");
     assert!(
         fm.contains(
-            "<main>\n<div class=\"liminal-heading\"><h1 id=\"real\">Real</h1>\
+            "<main id=\"liminal-main\">\n<div class=\"liminal-heading\"><h1 id=\"real\">Real</h1>\
              <a class=\"liminal-anchor\" href=\"#real\" aria-label=\"Link to this section: Real\">#</a></div>\n</main>"
         ),
         "{fm}"
     );
     assert!(!fm.contains("tags"), "{fm}");
     let index = read(&out, "index.html");
-    for (href, path) in [
-        ("fm.html", "fm.md"),
-        ("none.html", "none.md"),
-        ("plain.html", "plain.markdown"),
+    for (href, title) in [
+        ("fm.html", "T"),
+        ("none.html", "Heading title"),
+        ("plain.html", "Plain"),
     ] {
         assert!(
-            index.contains(&format!(
-                "<tr><td><a href=\"{href}\">{path}</a></td><td>gfm@0.29</td>"
-            )),
-            "{path} in {index}"
+            index.contains(&format!("<li><a href=\"{href}\">{title}</a></li>")),
+            "{href} in {index}"
         );
     }
-    assert!(index.contains("<td>T</td>"), "{index}");
 }
 
 /// `lim build --markdown gfm` reads Markdown as GFM, `--markdown gfmx` as
@@ -813,7 +845,7 @@ fn the_markdown_option_chooses_the_dialect() {
     let root = scratch("markdown-option-src");
     std::fs::write(
         root.join("a.md"),
-        "---\ntitle: From front matter\n---\n# H\n",
+        "---\ntitle: From front matter\n---\n# H {#custom}\n",
     )
     .unwrap();
     let cwd = repo();
@@ -826,7 +858,7 @@ fn the_markdown_option_chooses_the_dialect() {
         lim_build_with(&cwd, root.as_str(), gfm.as_str(), more);
         let page = read(&gfm, "a.html");
         assert!(page.contains("<title>From front matter</title>"), "{page}");
-        assert!(read(&gfm, "index.html").contains("<td>gfm@0.29</td>"));
+        assert!(page.contains("H {#custom}</h1>"), "{page}");
     }
     let commonmark = scratch("markdown-option-commonmark");
     lim_build_with(
@@ -837,13 +869,12 @@ fn the_markdown_option_chooses_the_dialect() {
     );
     let page = read(&commonmark, "a.html");
     assert!(page.contains("<hr />"), "{page}");
-    assert!(read(&commonmark, "index.html").contains("<td>commonmark@0.31.2</td>"));
     // The superset reads front matter as GFM does.
     let gfmx = scratch("markdown-option-gfmx");
     lim_build_with(&cwd, root.as_str(), gfmx.as_str(), &["--markdown", "gfmx"]);
     let page = read(&gfmx, "a.html");
     assert!(page.contains("<title>From front matter</title>"), "{page}");
-    assert!(read(&gfmx, "index.html").contains("<td>gfmx@1</td>"));
+    assert!(page.contains("<h1 id=\"custom\">H</h1>"), "{page}");
     let refused = Command::new(env!("CARGO_BIN_EXE_lim"))
         .current_dir(&cwd)
         .args(["build", root.as_str(), "--out"])
@@ -876,7 +907,7 @@ fn gfm_footnotes_and_tables_in_a_site() {
     assert_eq!(
         said(&built),
         [format!(
-            "{}:3:51: error[L0302]: link fragment #fn-x matches nothing in a.html",
+            "{}:3:51: error[L0302]: link fragment #fn-x matches nothing in a.md",
             root.join("a.md")
         )]
     );
@@ -1119,7 +1150,7 @@ fn explicit_ids_in_a_gfmx_site() {
                 "{a}:9:17: error[L0401]: id #twice is given to more than one element of a.html"
             ),
             format!("{a}:9:33: error[L0401]: id #fn-1 is given to more than one element of a.html"),
-            format!("{c}:1:36: error[L0302]: link fragment #nope matches nothing in a.html"),
+            format!("{c}:1:36: error[L0302]: link fragment #nope matches nothing in a.md"),
         ]
     );
     let page = read(&out, "a.html");
@@ -1312,21 +1343,60 @@ fn pages_have_style_breadcrumbs_and_a_sidebar() {
     assert!(
         usage.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
     );
-    assert!(usage.contains("<style>\n:root {"), "{usage}");
+    assert!(
+        usage.starts_with("<!DOCTYPE html>\n<html lang=\"en\">\n"),
+        "{usage}"
+    );
+    assert!(
+        usage.contains("<link rel=\"stylesheet\" href=\"../_liminal/site-"),
+        "{usage}"
+    );
+    assert!(!usage.contains("<style>"), "{usage}");
+    assert!(
+        usage.contains(
+            "<a class=\"liminal-skip\" href=\"#liminal-main\">Skip to content</a>\n\
+         <header class=\"liminal-header\">\n\
+         <nav class=\"liminal-nav\" aria-label=\"Breadcrumbs\">\n<ol>\n\
+         <li><a href=\"../index.html\">Index</a></li>\n<li><a href=\"README.html\">guide</a></li>\n\
+         </ol>\n</nav>\n</header>\n"
+        ),
+        "{usage}"
+    );
     assert!(usage.contains(
-        "<nav class=\"liminal-nav\"><a href=\"../index.html\">Index</a><span aria-hidden=\"true\">›</span><a href=\"README.html\">guide</a></nav>"
+        "<nav class=\"liminal-pages\" aria-label=\"Pages\">\n<details>\n<summary>guide</summary>\n\
+         <p class=\"liminal-label\" aria-hidden=\"true\">guide</p>\n<ul>\n\
+         <li><a href=\"README.html\">Guide</a></li>\n\
+         <li><a href=\"usage.html\" aria-current=\"page\">Usage &amp; more</a></li>\n\
+         <li class=\"liminal-dir\"><a href=\"setup/index.html\">setup/</a></li>\n</ul>\n</details>\n</nav>"
     ), "{usage}");
-    assert!(usage.contains("<aside class=\"liminal-pages\">\n<h2>guide</h2>\n<ul>\n<li><a href=\"README.html\">Guide</a></li>\n<li><a href=\"usage.html\" aria-current=\"page\">Usage &amp; more</a></li>\n<li class=\"liminal-dir\">setup/</li>\n</ul>\n</aside>"), "{usage}");
+    // The sidebar comes before the page's own heading, with none of its own.
+    let main = usage.find("<main id=\"liminal-main\">").unwrap();
+    assert!(!usage[..main].contains("<h1") && !usage[..main].contains("<h2"));
+    assert!(
+        usage.contains(
+            "<nav class=\"liminal-pager\" aria-label=\"Previous and next pages\">\n\
+         <a rel=\"prev\" href=\"README.html\"><span>Previous</span> Guide</a>\n\
+         <a rel=\"next\" href=\"setup/install.html\"><span>Next</span> Install</a>\n</nav>"
+        ),
+        "{usage}"
+    );
 
     let install = read(&out, "guide/setup/install.html");
     assert!(install.contains(
-        "<a href=\"../../index.html\">Index</a><span aria-hidden=\"true\">›</span><a href=\"../README.html\">guide</a><span aria-hidden=\"true\">›</span>setup</nav>"
+        "<li><a href=\"../../index.html\">Index</a></li>\n<li><a href=\"../README.html\">guide</a></li>\n\
+         <li><a href=\"index.html\">setup</a></li>\n</ol>"
     ), "{install}");
 
     let index = read(&out, "index.html");
-    assert!(index.contains("<li><a href=\"README.html\">Home</a></li>\n<li><a href=\"index.html\" aria-current=\"page\">Index</a></li>\n<li class=\"liminal-dir\"><a href=\"guide/README.html\">guide/</a></li>"), "{index}");
     assert!(
-        index.ends_with("</section>\n</div>\n</div>\n</body>\n</html>\n"),
+        index.contains(
+            "<li><a href=\"README.html\">Home</a></li>\n\
+         <li class=\"liminal-dir\"><a href=\"guide/README.html\">guide/</a></li>"
+        ),
+        "{index}"
+    );
+    assert!(
+        index.ends_with("</section>\n</main>\n</div>\n</div>\n</div>\n</body>\n</html>\n"),
         "{index}"
     );
 }
@@ -1365,8 +1435,19 @@ fn style_options_link_stylesheets() {
     );
     assert_eq!(built.problems_in_no_file, 1);
     let a = read(&out, "docs/a.html");
-    assert!(!a.contains("<style>"), "{a}");
-    assert!(a.contains("<link rel=\"stylesheet\" href=\"../theme.css\">\n<link rel=\"stylesheet\" href=\"https://example.com/x.css\">\n</head>"), "{a}");
+    assert!(!a.contains("rel=\"stylesheet\" href=\"../_liminal/"), "{a}");
+    assert!(a.contains("<link rel=\"stylesheet\" href=\"../theme.css\">\n<link rel=\"stylesheet\" href=\"https://example.com/x.css\">\n<script"), "{a}");
+    let made: Vec<String> = out
+        .join("_liminal")
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        made.iter().all(|name| name.starts_with("site-")
+            && Path::new(name).extension().is_some_and(|kind| kind == "js")),
+        "{made:?}"
+    );
     assert_eq!(read(&out, "theme.css"), "body { color: red }\n");
 
     let cli_out = scratch("style-cli-out");

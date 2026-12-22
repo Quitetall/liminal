@@ -12,6 +12,7 @@
   --warning: #9a6700;
   --caution: #d1242f;
   --chess-muted: var(--muted);
+  --mark: #fff1a8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -29,6 +30,7 @@
     --chess-light: #a8957a;
     --chess-dark: #7d6249;
     --chess-piece: #000;
+    --mark: #6b5300;
   }
 }
 * { box-sizing: border-box; }
@@ -42,17 +44,45 @@ body {
 }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
-.liminal-nav {
+main a { text-decoration: underline; text-underline-offset: 0.15em; }
+main a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.liminal-skip {
+  position: absolute;
+  left: 0.5rem;
+  top: -4rem;
+  z-index: 30;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--link);
+  border-radius: 6px;
+  background: var(--back);
+}
+.liminal-skip:focus { top: 0.5rem; }
+.liminal-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.liminal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
   padding: 0.6rem 1.5rem;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   font-size: 0.9rem;
-  color: var(--muted);
 }
-.liminal-nav span[aria-hidden] { margin: 0 0.4rem; }
+.liminal-nav ol { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; color: var(--muted); }
+.liminal-nav li { margin: 0; }
+.liminal-nav li + li::before { content: "›"; content: "›" / ""; margin: 0 0.45rem; }
+.liminal-nav a[aria-current] { color: var(--text); font-weight: 600; }
 .liminal-layout {
   display: flex;
-  max-width: 76rem;
+  max-width: 90rem;
   margin: 0 auto;
 }
 .liminal-pages {
@@ -61,29 +91,150 @@ a:hover { text-decoration: underline; }
   border-right: 1px solid var(--line);
   font-size: 0.9rem;
 }
-.liminal-pages ul { list-style: none; margin: 0; padding: 0; }
-.liminal-pages li { margin: 0.15rem 0; }
+.liminal-pages ul, .liminal-toc ul { list-style: none; margin: 0; padding: 0; }
+.liminal-pages li, .liminal-toc li { margin: 0.2rem 0; }
 .liminal-pages a[aria-current] { font-weight: 600; color: var(--text); }
-.liminal-pages h2 {
+.liminal-label { display: none; }
+.liminal-pages summary, .liminal-toc summary, .liminal-label {
+  cursor: pointer;
   font-size: 0.75rem;
-  margin: 0 0 0.5rem;
-  border: 0;
-  padding: 0;
+  font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
+.liminal-pages details[open] > summary, .liminal-toc details[open] > summary { margin-bottom: 0.5rem; }
+.liminal-label { cursor: default; margin: 0 0 0.5rem; }
 .liminal-content {
   flex: 1 1 auto;
   min-width: 0;
-  max-width: 52rem;
   padding: 1.5rem 2rem 3rem;
 }
-@media (max-width: 48rem) {
-  .liminal-layout { display: block; }
-  .liminal-pages { border-right: 0; border-bottom: 1px solid var(--line); padding: 1rem 1.5rem; }
-  .liminal-content { padding: 1rem 1.25rem 2rem; }
+.liminal-article { min-width: 0; max-width: 52rem; }
+.liminal-toc { margin: 0 0 1.5rem; font-size: 0.875rem; }
+.liminal-toc ul ul { padding-left: 1rem; }
+.liminal-toc > details { padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
+.liminal-toc a { color: var(--muted); }
+.liminal-toc a:hover { color: var(--link); }
+@media (min-width: 48.0625rem) {
+  @supports selector(::details-content) {
+    .liminal-pages > details > summary { display: none; }
+    .liminal-pages > details > .liminal-label { display: block; }
+    .liminal-pages > details::details-content { content-visibility: visible; }
+  }
 }
+@media (min-width: 75rem) {
+  .liminal-has-toc {
+    display: grid;
+    grid-template-columns: minmax(0, 52rem) 13rem;
+    column-gap: 2.5rem;
+    align-items: start;
+  }
+  .liminal-has-toc > .liminal-toc {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow: auto;
+    margin: 0;
+  }
+  .liminal-has-toc > .liminal-article { grid-column: 1; grid-row: 1; }
+  .liminal-toc > details { padding: 0 0 0 1rem; border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+  @supports selector(::details-content) {
+    .liminal-toc > details > summary { display: none; }
+    .liminal-toc > details > .liminal-label { display: block; }
+    .liminal-toc > details::details-content { content-visibility: visible; }
+  }
+}
+@media (max-width: 48rem) {
+  .liminal-header { padding: 0.5rem 1rem; }
+  .liminal-layout { display: block; }
+  .liminal-pages { border-right: 0; border-bottom: 1px solid var(--line); padding: 0.6rem 1rem; }
+  .liminal-content { padding: 1rem 1rem 2rem; }
+}
+.liminal-pager {
+  display: flex;
+  gap: 1rem;
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.liminal-pager a {
+  max-width: 48%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.liminal-pager a:hover { border-color: var(--link); text-decoration: none; }
+.liminal-pager a[rel="next"] { margin-left: auto; text-align: right; }
+.liminal-pager span { display: block; font-size: 0.8rem; color: var(--muted); }
+.liminal-footer {
+  max-width: 90rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.5rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.liminal-search { position: relative; margin-left: auto; }
+.liminal-search input {
+  width: 15rem;
+  max-width: 100%;
+  padding: 0.3rem 0.6rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--back);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.liminal-search input::placeholder { color: var(--muted); opacity: 1; }
+.liminal-results {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.3rem);
+  z-index: 20;
+  width: min(30rem, 92vw);
+  max-height: 70vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  background: var(--back);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+}
+.liminal-results li { margin: 0; }
+.liminal-results a { display: block; padding: 0.4rem 0.6rem; border-radius: 4px; color: var(--text); }
+.liminal-results a:hover, .liminal-results a:focus { background: var(--panel); text-decoration: none; }
+.liminal-result-title { display: block; font-weight: 600; color: var(--link); }
+.liminal-result-text { display: block; font-size: 0.85em; color: var(--muted); }
+.liminal-result-none { padding: 0.4rem 0.6rem; color: var(--muted); }
+.liminal-results mark { background: var(--mark); color: var(--text); border-radius: 2px; }
+@media (max-width: 48rem) {
+  .liminal-search { flex: 1 1 100%; margin-left: 0; }
+  .liminal-search input { width: 100%; }
+  .liminal-results { left: 0; right: auto; width: 100%; }
+}
+.liminal-pre { position: relative; margin: 0 0 1em; }
+.liminal-pre > pre, .liminal-code > .liminal-pre { margin: 0; }
+.liminal-code > .liminal-pre > pre { border-radius: 0 0 6px 6px; }
+.liminal-copy {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  font: 0.75rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--muted);
+  background: var(--back);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0;
+}
+.liminal-pre:hover .liminal-copy, .liminal-copy:focus { opacity: 1; }
+@media (hover: none) { .liminal-copy { opacity: 1; } }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.5em 0 0.6em; font-weight: 600; }
 h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
 h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
@@ -103,7 +254,8 @@ main > :first-child, main > .liminal-heading:first-child > :first-child { margin
   color: var(--muted);
   opacity: 0;
 }
-.liminal-anchor:hover { text-decoration: none; color: var(--link); }
+.liminal-anchor, .liminal-anchor:hover { text-decoration: none; }
+.liminal-anchor:hover { color: var(--link); }
 .liminal-heading:hover .liminal-anchor, .liminal-anchor:focus { opacity: 1; }
 h1 + .liminal-anchor { font-size: 2em; }
 h2 + .liminal-anchor { font-size: 1.5em; }
@@ -153,7 +305,6 @@ pre code { font-size: 1em; background: none; border: 0; padding: 0; }
 table { border-collapse: collapse; }
 .liminal-table { max-width: 100%; overflow-x: auto; margin: 0 0 1em; }
 .liminal-table > table { margin: 0; }
-.liminal-index table { display: block; max-width: 100%; overflow: auto; }
 th, td { padding: 0.4em 0.8em; border: 1px solid var(--line); }
 th { font-weight: 600; background: var(--panel); }
 .markdown-alert { padding: 0.5em 1em; margin: 0 0 1em; border-left: 0.25em solid var(--note); }
@@ -192,13 +343,26 @@ mtd.menv-left-dashed { border-left: 0.06em dashed; }
 mtd.menv-right-dashed { border-right: 0.06em dashed; }
 mtr.menv-hline { border-top: 0.06em solid; }
 mtr.menv-hdashline { border-top: 0.06em dashed; }
-.liminal-backlinks, .liminal-shared, .liminal-index {
+.liminal-backlinks, .liminal-shared {
   margin-top: 2.5em;
   padding-top: 1em;
   border-top: 1px solid var(--line);
   font-size: 0.95em;
 }
 .liminal-backlinks h2, .liminal-shared h2 { font-size: 1.1em; border: 0; margin-top: 0; }
+.liminal-index h3 { margin-top: 1.25em; }
+.liminal-list { padding-left: 1.25em; }
+@media print {
+  .liminal-skip, .liminal-header, .liminal-pages, .liminal-toc, .liminal-pager, .liminal-copy,
+  .liminal-anchor, .liminal-status { display: none !important; }
+  body { color: #000; background: #fff; font-size: 11pt; }
+  .liminal-layout, .liminal-content, .liminal-article { display: block; max-width: none; margin: 0; padding: 0; }
+  main a[href^="http"]::after { content: " <" attr(href) ">"; font-size: 0.85em; overflow-wrap: anywhere; }
+  pre { white-space: pre-wrap; overflow: visible; }
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; }
+  pre, blockquote, table, figure, img { break-inside: avoid; }
+  .liminal-footer { border: 0; padding: 0; }
+}
 .chess-board { font-size: 1.5em; line-height: 1; }
 /* Highlighted code. Written by liminal_prose::theme_css() from syntect's
    InspiredGitHub and base16-ocean.dark themes (MIT), with each colour made

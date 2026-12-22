@@ -262,7 +262,8 @@ fn a_wrong_setting_is_a_problem_at_its_key() {
     assert_eq!(
         stderr(&output),
         "Liminal.toml:2:1: error[L0702]: `titel` is not a key of [site]\n  \
-         help: the keys of [site] are title, base_url, lang, description, favicon\n\
+         help: the keys of [site] are title, base_url, lang, description, favicon, head, \
+         footer, index, feed\n\
          Liminal.toml:5:1: error[L0703]: `[build] exclude` must be a list of strings, not a \
          string\n  help: write it like exclude = [\"drafts\"]\n\
          2 problems in 1 of 2 files\n"
