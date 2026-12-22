@@ -28,18 +28,20 @@ fn workspace(files: &[(&str, &str)]) -> Workspace {
 }
 
 /// Every problem of the workspace, as `lim` prints it.
-/// Every problem as printed, with Windows' path separators written as `/`
-/// so one expectation serves every system.
+/// Every problem as printed, with Windows' path separators in its file
+/// name written as `/` so one expectation serves every system. The message
+/// is left as it is: it may hold escapes such as `\u{1b}`.
 fn said(workspace: &Workspace) -> Vec<String> {
     workspace
         .all_problems()
         .iter()
         .map(|problem| {
             let text = problem.to_string();
-            if cfg!(windows) {
-                text.replace('\\', "/")
-            } else {
-                text
+            match text.split_once(": ") {
+                Some((place, rest)) if cfg!(windows) => {
+                    format!("{}: {rest}", place.replace('\\', "/"))
+                }
+                _ => text,
             }
         })
         .collect()
