@@ -276,6 +276,29 @@ p, ul, ol, dl, table, pre, blockquote, details { margin: 0 0 1em; }
 ul, ol { padding-left: 2em; }
 li + li { margin-top: 0.25em; }
 li > input[type="checkbox"] { margin: 0 0.4em 0 -1.3em; vertical-align: middle; }
+/* A task's box, drawn so that open and done read apart in either scheme: an
+   empty box with a border of 3:1 or more against the page, or one filled
+   with the link colour and a check. A browser's own disabled box is faint. */
+main input[type="checkbox"] {
+  appearance: none;
+  box-sizing: border-box;
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  border: 2px solid var(--muted);
+  border-radius: 4px;
+  background: var(--back);
+  opacity: 1;
+  print-color-adjust: exact;
+}
+main input[type="checkbox"]:checked {
+  border-color: var(--link);
+  background: var(--link) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+}
+@media (forced-colors: active) {
+  main input[type="checkbox"] { appearance: auto; }
+}
+li:has(> input[type="checkbox"]:checked) { color: var(--muted); }
 dt { font-weight: 600; }
 dd { margin: 0 0 0.5em 1.5em; }
 hr { height: 0.25em; border: 0; background: var(--line); margin: 1.5em 0; }
