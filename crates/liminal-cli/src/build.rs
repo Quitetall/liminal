@@ -14,14 +14,17 @@
 //!    strict CommonMark, or, with [`Markdown::Gfmx`], as the Markdown
 //!    superset.
 //!    Any other file is an asset, copied as it is, with a note when a
-//!    dialect claims its extension.
+//!    dialect claims its extension, and so is an SVG image, stylesheet or
+//!    script (`.svg`, `.css`, `.js`, `.mjs`) that no dialect claims.
 //! 3. Every page is lowered and resolved against the basis of its own
 //!    source, and the per-page graphs are merged at the workspace basis of
 //!    every source. A shared node, such as a chess position, is one node
 //!    with a `contains` parent in each page that reaches it.
 //! 4. A link to another page becomes a `liminal.links-to` relation to that
 //!    page's document node. A link to a missing file is a diagnostic, and
-//!    so is a `#fragment` that matches no `id` of the page it names.
+//!    so is a `#fragment` that matches no `id` of the page it names. A link
+//!    that leaves the directory and comes back in through its name finds
+//!    its page; one that stays outside is a diagnostic of its own.
 //! 5. Each page is rendered with its links pointing at the target pages'
 //!    `.html` (percent-encoded), with backlinks and the shared nodes it has
 //!    in common with other pages (at most 20 pages per node; the index has
@@ -37,8 +40,10 @@
 //!    `graph.json` holds the merged graph as compact debug JSON; no page
 //!    refers to it.
 //!
-//! The output depends only on the directory's relative paths and contents:
-//! no time stamps, and no ordering that depends on hashing.
+//! The output depends only on the directory's relative paths and contents,
+//! and on its own name and its parents' names for a link that climbs out of
+//! it and back in (`../../docs/a.md`): no time stamps, and no ordering that
+//! depends on hashing.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -441,6 +446,9 @@ enum Local {
     File(String),
     /// A local path that cannot name a file of the site.
     Outside,
+    /// A local path that leaves the directory being built and does not come
+    /// back into it.
+    Beyond,
 }
 
 /// Whether `destination`, written in an Org file, is Org's search for a
@@ -457,7 +465,13 @@ fn is_org_search(source: &Source, destination: &str) -> bool {
 
 /// Resolve `destination`, written on the page at `from` (a root-relative
 /// name), to a root-relative file name. A leading `/` means the root.
-fn local_target(from: &str, destination: &str) -> Local {
+///
+/// `root` is the directory being built, as [`lexical`] gives it, so a
+/// path that climbs out of it and back in through its own name, such as
+/// `../../docs/a.md` from `notes/b.md` when the root is `…/docs`, names
+/// `a.md`, as it does on GitHub. A path that stays outside is
+/// [`Local::Beyond`].
+fn local_target(root: &[String], from: &str, destination: &str) -> Local {
     if has_scheme(destination) || destination.starts_with("//") {
         return Local::Elsewhere;
     }
@@ -469,7 +483,7 @@ fn local_target(from: &str, destination: &str) -> Local {
     let Some(path) = percent_decode(path) else {
         return Local::Outside;
     };
-    let mut parts: Vec<&str> = Vec::new();
+    let mut parts: Vec<&str> = root.iter().map(String::as_str).collect();
     let rest = if let Some(rest) = path.strip_prefix('/') {
         rest
     } else {
@@ -483,16 +497,19 @@ fn local_target(from: &str, destination: &str) -> Local {
             "" | "." => {}
             ".." => {
                 if parts.pop().is_none() {
-                    return Local::Outside;
+                    return Local::Beyond;
                 }
             }
             other => parts.push(other),
         }
     }
-    if parts.is_empty() {
+    if parts.len() < root.len() || parts[..root.len()] != *root {
+        return Local::Beyond;
+    }
+    if parts.len() == root.len() {
         return Local::Outside;
     }
-    Local::File(parts.join("/"))
+    Local::File(parts[root.len()..].join("/"))
 }
 
 /// The URL of `target` relative to the page at `from`, both site-relative
@@ -955,6 +972,8 @@ enum LinkOutcome {
         page: usize,
         at: usize,
         destination: String,
+        /// Whether the path leaves the directory being built.
+        beyond: bool,
     },
     /// An Org heading link or other search, left as written (see
     /// [`is_org_search`]).
@@ -1061,6 +1080,7 @@ fn find_links(
     sources: &[Source],
     by_name: &BTreeMap<&str, usize>,
     assets: &BTreeSet<&str>,
+    root: &[String],
 ) -> Vec<LinkOutcome> {
     let mut found = Vec::new();
     for node in view.nodes() {
@@ -1094,7 +1114,7 @@ fn find_links(
             .split_once('#')
             .map(|(_, fragment)| fragment)
             .filter(|fragment| !needs_no_match(fragment));
-        match local_target(&sources[page].name, destination) {
+        match local_target(root, &sources[page].name, destination) {
             Local::Elsewhere => {
                 if destination.starts_with('#')
                     && let Some(fragment) = fragment
@@ -1127,14 +1147,35 @@ fn find_links(
                     });
                 }
             }
-            Local::File(_) | Local::Outside => found.push(LinkOutcome::Broken {
-                page,
-                at,
-                destination: destination.to_owned(),
-            }),
+            local @ (Local::File(_) | Local::Outside | Local::Beyond) => {
+                found.push(LinkOutcome::Broken {
+                    page,
+                    at,
+                    destination: destination.to_owned(),
+                    beyond: local == Local::Beyond,
+                });
+            }
         }
     }
     found
+}
+
+/// Extensions of text files a browser uses as they are: an image in
+/// `<img src="diagram.svg">`, a stylesheet or a script. Unless a dialect
+/// claims one, such a file is copied as an asset, not read as a text page,
+/// so the page that uses it gets the file.
+const WEB_ASSETS: [&str; 4] = ["svg", "css", "js", "mjs"];
+
+/// Whether the file `name` is a [`WEB_ASSETS`] file, by its extension in
+/// any case.
+fn is_web_asset(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty()
+            && !stem.ends_with('/')
+            && WEB_ASSETS
+                .iter()
+                .any(|asset| extension.eq_ignore_ascii_case(asset))
+    })
 }
 
 /// Build the site described by `options`.
@@ -1181,6 +1222,10 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let mut in_file = BTreeSet::new();
     for file in walked {
         let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
+        if is_web_asset(&file.name) && registry.for_file_name(&file.name).is_none() {
+            asset_files.push((file.name, bytes));
+            continue;
+        }
         match String::from_utf8(bytes) {
             Ok(text) => {
                 let Some((mut dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name)
@@ -1283,7 +1328,14 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let assets: BTreeSet<&str> = asset_files.iter().map(|(name, _)| name.as_str()).collect();
     let links = {
         let view = GraphView::new(&graph).context("view the merged graph")?;
-        find_links(&registry, &view, &sources, &by_name, &assets)
+        find_links(
+            &registry,
+            &view,
+            &sources,
+            &by_name,
+            &assets,
+            &lexical(root)?,
+        )
     };
     let mut broken = Vec::new();
     let mut fragments = Vec::new();
@@ -1299,7 +1351,17 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                 page,
                 at,
                 destination,
-            } => broken.push((page, at, destination, "broken local link to ")),
+                beyond,
+            } => broken.push((
+                page,
+                at,
+                destination,
+                if beyond {
+                    "local link leaves the directory being built: "
+                } else {
+                    "broken local link to "
+                },
+            )),
             LinkOutcome::Search {
                 page,
                 at,
@@ -1494,7 +1556,7 @@ mod tests {
             "?q=1",
         ] {
             assert_eq!(
-                local_target("a.md", destination),
+                local_target(&[], "a.md", destination),
                 Local::Elsewhere,
                 "{destination}"
             );
@@ -1503,24 +1565,32 @@ mod tests {
 
     #[test]
     fn local_paths_resolve_against_the_page_directory() {
+        let root = ["/", "repo", "docs"].map(str::to_owned);
+        let at = |from: &str, destination: &str| local_target(&root, from, destination);
         let file = |s: &str| Local::File(s.to_owned());
-        assert_eq!(local_target("notes/a.md", "b.md"), file("notes/b.md"));
-        assert_eq!(
-            local_target("notes/a.md", "../index.md#x"),
-            file("index.md")
-        );
-        assert_eq!(
-            local_target("notes/a.md", "/games/g.pgn?x"),
-            file("games/g.pgn")
-        );
-        assert_eq!(
-            local_target("notes/a.md", "./c%20d.md"),
-            file("notes/c d.md")
-        );
-        assert_eq!(local_target("a.md", "x/../y.md"), file("y.md"));
-        assert_eq!(local_target("notes/a.md", "../../up.md"), Local::Outside);
-        assert_eq!(local_target("a.md", "/"), Local::Outside);
-        assert_eq!(local_target("a.md", "%ff.md"), Local::Outside);
+        assert_eq!(at("notes/a.md", "b.md"), file("notes/b.md"));
+        assert_eq!(at("notes/a.md", "../index.md#x"), file("index.md"));
+        assert_eq!(at("notes/a.md", "/games/g.pgn?x"), file("games/g.pgn"));
+        assert_eq!(at("notes/a.md", "./c%20d.md"), file("notes/c d.md"));
+        assert_eq!(at("a.md", "x/../y.md"), file("y.md"));
+        assert_eq!(at("a.md", "/"), Local::Outside);
+        assert_eq!(at("a.md", "%ff.md"), Local::Outside);
+    }
+
+    /// A path out of the root comes back in through the root's own name,
+    /// as it does on GitHub; any other path out of it is beyond the site.
+    #[test]
+    fn local_paths_may_climb_out_of_the_root_and_back() {
+        let root = ["/", "repo", "docs"].map(str::to_owned);
+        let at = |from: &str, destination: &str| local_target(&root, from, destination);
+        let file = |s: &str| Local::File(s.to_owned());
+        assert_eq!(at("notes/a.md", "../../docs/b.md"), file("b.md"));
+        assert_eq!(at("a.md", "../docs/notes/c.md#x"), file("notes/c.md"));
+        assert_eq!(at("a.md", "../docs"), Local::Outside);
+        assert_eq!(at("notes/a.md", "../../up.md"), Local::Beyond);
+        assert_eq!(at("a.md", "../other/docs/b.md"), Local::Beyond);
+        assert_eq!(at("a.md", "../../../../../b.md"), Local::Beyond);
+        assert_eq!(local_target(&[], "a.md", "../b.md"), Local::Beyond);
     }
 
     #[test]

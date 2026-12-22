@@ -288,7 +288,7 @@ fn a_broken_local_link_is_a_diagnostic() {
         [
             format!("{}:3:16: broken local link to gone.md#x", root.join("a.md")),
             format!(
-                "{}:3:35: broken local link to ../../up.md",
+                "{}:3:35: local link leaves the directory being built: ../../up.md",
                 root.join("a.md")
             ),
         ]
@@ -297,6 +297,58 @@ fn a_broken_local_link_is_a_diagnostic() {
     assert!(a.contains("<a href=\"b.html\">b</a>"));
     assert!(a.contains("<a href=\"gone.md#x\">gone</a>"));
     assert!(a.contains("<a href=\"https://example.com/\">web</a>"));
+}
+
+/// A link that climbs out of the directory being built and back in through
+/// its own name, as generated docs often write `../../docs/x.md`, names the
+/// page, as it does on GitHub.
+#[test]
+fn a_link_back_in_through_the_root_name_finds_its_page() {
+    let parent = scratch("reenter");
+    let root = parent.join("docs");
+    std::fs::create_dir_all(root.join("gen")).unwrap();
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(
+        root.join("gen/a.md"),
+        "# A\n\n[b](../../docs/sub/b.md#b) and [up](../../README.md)\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("sub/b.md"), "# B\n").unwrap();
+    std::fs::write(parent.join("README.md"), "# Up\n").unwrap();
+    let out = scratch("reenter-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [format!(
+            "{}:3:32: local link leaves the directory being built: ../../README.md",
+            root.join("gen/a.md")
+        )]
+    );
+    let a = read(&out, "gen/a.html");
+    assert!(a.contains("<a href=\"../sub/b.html#b\">b</a>"), "{a}");
+    assert!(read(&out, "sub/b.html").contains("Linked from"));
+}
+
+/// An SVG image, a stylesheet or a script is copied as it is, not made a
+/// text page, so `<img src="d.svg">` shows the image.
+#[test]
+fn svg_css_and_js_files_are_assets() {
+    let root = scratch("web-assets");
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n";
+    std::fs::write(root.join("a.md"), "# A\n\n![d](d.svg) [s](S.CSS)\n").unwrap();
+    std::fs::write(root.join("d.svg"), svg).unwrap();
+    std::fs::write(root.join("S.CSS"), "p {}\n").unwrap();
+    std::fs::write(root.join("x.js"), "1;\n").unwrap();
+    let out = scratch("web-assets-out");
+    let built = build(&root, &out);
+    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(built.pages.len(), 1);
+    assert_eq!(built.assets.len(), 3);
+    assert_eq!(read(&out, "d.svg"), svg);
+    assert!(!out.join("d.svg.html").exists());
+    let a = read(&out, "a.html");
+    assert!(a.contains("<img src=\"d.svg\" alt=\"d\" />"), "{a}");
+    assert!(a.contains("<a href=\"S.CSS\">s</a>"), "{a}");
 }
 
 /// A page saved with a byte order mark reads as one saved without: its
