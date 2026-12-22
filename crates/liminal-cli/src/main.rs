@@ -870,7 +870,11 @@ fn site_options(
     if let (Some(file), None, None) = (&config.file, dir, &args.settings.config)
         && root != "."
     {
-        note(format_args!("reading {root}, the directory of {file}"));
+        note(format_args!(
+            "reading {}, the directory of {}",
+            slashed(root.as_str()),
+            slashed(file.as_str())
+        ));
     }
     // Built again from its parts, so that `site/` checks and writes the
     // same entry as `site`.
@@ -983,7 +987,8 @@ fn serve(
         return ExitCode::from(1);
     }
     say(format_args!(
-        "serving {out} at http://{address}/ (Ctrl-C to stop)"
+        "serving {} at http://{address}/ (Ctrl-C to stop)",
+        slashed(out.as_str())
     ));
     if open && let Err(error) = liminal_cli::serve::open_browser(&format!("http://{address}/")) {
         say(format_args!("cannot open a web browser: {error}"));
