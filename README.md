@@ -14,6 +14,17 @@ file is read as a chess game, not as a code block.
 listed under [How it is checked](#how-it-is-checked). Nothing is released, and
 the formats of the JSON outputs will change.
 
+## Installing
+
+Download a build for Linux, macOS (Apple silicon) or Windows from the
+[GitHub Releases](../../releases) page. Each archive has a SHA-256 sum.
+
+Or build it from a checkout:
+
+```sh
+cargo install --path crates/liminal-cli --locked
+```
+
 ## Try it
 
 You need Rust (the version is pinned in `rust-toolchain.toml`).

@@ -199,7 +199,7 @@ checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 
 [[package]]
 name = "liminal-graph"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "camino",
  "crc32fast",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-id"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "camino",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-jurisdiction"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "liminal-graph",
  "liminal-id",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-revision"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "liminal-id",
  "serde",
@@ -260,21 +260,21 @@ dependencies = [
 
 [[package]]
 name = "liminal-safety"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "vstd",
 ]
 
 [[package]]
 name = "liminal-scratch"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "camino",
 ]
 
 [[package]]
 name = "liminal-source"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "camino",
  "liminal-id",
