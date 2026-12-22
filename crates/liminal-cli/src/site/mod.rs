@@ -973,6 +973,7 @@ impl SiteBuilder {
         if let Some(base) = base_url(options) {
             let paths = pages
                 .values()
+                .filter(|info| info.listed())
                 .map(|info| info.page.as_str())
                 .chain(site.generated.values().map(String::as_str));
             outputs.add(
@@ -1066,8 +1067,8 @@ fn search_index(
     kept: &mut BTreeMap<String, SearchEntry>,
     pages: &BTreeMap<String, PageInfo>,
 ) -> Vec<u8> {
-    kept.retain(|name, _| pages.contains_key(name));
-    for (name, info) in pages {
+    kept.retain(|name, _| pages.get(name).is_some_and(PageInfo::listed));
+    for (name, info) in pages.iter().filter(|(_, info)| info.listed()) {
         let Some(body) = workspace.file(name).and_then(|file| file.body.as_ref()) else {
             kept.remove(name);
             continue;

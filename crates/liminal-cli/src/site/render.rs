@@ -120,6 +120,14 @@ impl PageInfo {
             toc,
         }
     }
+
+    /// Whether the site lists the page: in sidebars, the previous and next
+    /// links, indexes, backlinks, the sitemap, the feed and the search
+    /// index. The page for a missing page, `404.html` at the root, is
+    /// written but never listed.
+    pub(super) fn listed(&self) -> bool {
+        self.page != super::frame::NOT_FOUND
+    }
 }
 
 /// Where the value of `key` is written in the YAML front matter that
@@ -694,7 +702,7 @@ pub(super) fn page_sections(
     let from: Vec<&str> = workspace
         .backlinks(&file.name)
         .into_iter()
-        .filter(|name| *name != file.name && pages.contains_key(*name))
+        .filter(|name| *name != file.name && pages.get(*name).is_some_and(PageInfo::listed))
         .collect();
     if !from.is_empty() {
         out.push_str(

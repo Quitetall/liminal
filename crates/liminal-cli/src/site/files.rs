@@ -347,6 +347,7 @@ pub(super) fn robots(base: &str) -> Vec<u8> {
 pub(super) fn feed(base: &str, title: &str, pages: &BTreeMap<String, PageInfo>) -> Vec<u8> {
     let mut dated: Vec<(&str, &PageInfo)> = pages
         .values()
+        .filter(|info| info.listed())
         .filter_map(|info| Some((info.date.as_deref()?, info)))
         .collect();
     dated.sort_by(|a, b| b.0.cmp(a.0).then_with(|| a.1.page.cmp(&b.1.page)));

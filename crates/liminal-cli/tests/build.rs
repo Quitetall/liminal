@@ -1886,3 +1886,50 @@ fn a_feed_date_cannot_write_markup() {
     assert!(feed.contains("<title>]]&gt; &lt;b&gt;</title>"), "{feed}");
     assert_eq!(feed.matches("<entry>").count(), 1, "{feed}");
 }
+
+/// A page of the site's own for a missing page, `404.md` at the root,
+/// becomes `404.html` and nothing else: no sidebar, previous or next link,
+/// index, backlink, sitemap, feed or search index lists it.
+#[test]
+fn a_page_for_a_missing_page_is_only_404_html() {
+    let root = scratch("not-found-src");
+    std::fs::write(root.join("index.md"), "# Home\n\n[guide](guide.md)\n").unwrap();
+    std::fs::write(root.join("guide.md"), "# Guide\n").unwrap();
+    std::fs::write(
+        root.join("404.md"),
+        "---\ndate: 2026-01-01\n---\n# Lostpagequux\n\nGo [home](index.md) or to the [guide](guide.md).\n",
+    )
+    .unwrap();
+    let config = settings(
+        &root,
+        "[site]\nbase_url = \"https://e.com/docs/\"\nfeed = true\n",
+    );
+    let out = scratch("not-found-out");
+    let built = build_site(&BuildOptions {
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(said(&built), Vec::<String>::new());
+    let page = read(&out, "404.html");
+    assert!(page.contains(">Lostpagequux</h1>"), "{page}");
+    assert!(
+        page.contains("<base href=\"https://e.com/docs/\">"),
+        "{page}"
+    );
+    assert!(page.contains("<a href=\"index.html\">home</a>"), "{page}");
+    assert!(
+        !page.contains("rel=\"prev\"") && !page.contains("rel=\"next\""),
+        "{page}"
+    );
+    // Only the page itself names it.
+    assert_eq!(
+        holding(&out, "Lostpagequux"),
+        [out.join("404.html").into_string()]
+    );
+    assert!(!read(&out, "sitemap.xml").contains("404"));
+    let guide = read(&out, "guide.html");
+    assert!(!guide.contains("404.html"), "{guide}");
+    assert!(guide.contains("Linked from"), "{guide}");
+}

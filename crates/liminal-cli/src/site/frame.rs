@@ -193,8 +193,11 @@ impl<'p> Frame<'p> {
         let mut dirs: BTreeSet<&str> = BTreeSet::new();
         let mut titles = BTreeMap::new();
         for info in pages.values() {
-            by_dir.entry(dir_of(&info.page)).or_default().push(info);
             titles.insert(info.page.as_str(), info.title.as_str());
+            if !info.listed() {
+                continue;
+            }
+            by_dir.entry(dir_of(&info.page)).or_default().push(info);
             let mut dir = dir_of(&info.page);
             while !dir.is_empty() && dirs.insert(dir) {
                 dir = dir_of(dir);
