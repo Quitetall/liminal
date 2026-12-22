@@ -142,6 +142,7 @@ fn format_file(
     file: &Utf8Path,
     check: bool,
 ) -> Outcome {
+    let _reading = liminal_workspace::reading::reading(file.as_str());
     let source = match std::fs::read(file) {
         Ok(bytes) => bytes,
         Err(error) => {

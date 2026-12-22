@@ -607,6 +607,7 @@ impl SiteBuilder {
             let mut html = String::new();
             match content {
                 Content::Page(name) => {
+                    let _reading = liminal_workspace::reading::reading(name);
                     let info = &pages[name];
                     let file = workspace.file(name).expect("a page of the workspace");
                     let body = render::body(workspace, name, &info.page, pages);

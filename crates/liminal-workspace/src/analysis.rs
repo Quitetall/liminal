@@ -509,6 +509,7 @@ pub fn analyze(
     dialect: &'static dyn Dialect,
     options: &AnalyzeOptions<'_>,
 ) -> FileAnalysis {
+    let _reading = crate::reading::reading(name);
     let started = std::time::Instant::now();
     let mut analysis = analyze_untimed(registry, name, text, dialect, options);
     analysis.elapsed = started.elapsed();
