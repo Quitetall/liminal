@@ -96,7 +96,7 @@ fn insert_dotted(root: &mut Map<String, Value>, name: &str, value: Value) -> Opt
 fn output(node: NodeRef<'_>) -> Value {
     let mut root = Map::new();
     for (name, attribute) in node.attributes() {
-        if RECEIPT_ATTRIBUTES.contains(&name.as_str()) || name.starts_with("liminal.") {
+        if RECEIPT_ATTRIBUTES.contains(&name) || name.starts_with("liminal.") {
             continue;
         }
         let _ = insert_dotted(&mut root, name, json(attribute));

@@ -900,19 +900,22 @@ fn resolve_page(
         asked.extend(requests.iter().map(|request| request.id.clone()));
     }
     let answered = requests.as_deref().zip(receipts);
-    let lowered = pipeline::lower(
-        registry,
-        source.dialect,
-        &source.name,
-        &source.text,
-        answered,
-    )
-    .with_context(|| format!("lower {display}"))?;
+    // The syntax tree is lowered once and dropped before the page is
+    // resolved, so a long file's tree and graph are not held together.
+    let pipeline::Lowered {
+        parsed,
+        hir,
+        diagnostics: found,
+        effects,
+    } = pipeline::lower_parsed(registry, parsed, &source.name, &source.text, answered)
+        .with_context(|| format!("lower {display}"))?;
+    drop(parsed);
     let mut positions = Positions::new(&source.text);
-    for diagnostic in &lowered.diagnostics {
+    for diagnostic in &found {
         diagnostics.push(describe(&display, &mut positions, diagnostic));
     }
-    if let Some(outcome) = lowered.effects {
+    drop(found);
+    if let Some(outcome) = effects {
         for (count, what) in [
             (outcome.missing, "requests with no receipt yet"),
             (outcome.failed, "receipts that report a failure"),
@@ -927,14 +930,14 @@ fn resolve_page(
         source.name.as_str(),
         ContentHash::of(source.text.as_bytes()),
     )]);
-    let resolved = pipeline::resolve(source.dialect, &source.name, &lowered.hir, &basis)
+    let resolved = pipeline::resolve(source.dialect, &source.name, &hir, &basis)
         .with_context(|| format!("resolve {display}"))?;
     // An author's id given twice is reported where the page is rendered,
     // with the place of each element that has it.
     let shared = |subject: Option<liminal_hir::HirId>| {
         subject
             .and_then(|id| {
-                let items = &lowered.hir.items;
+                let items = &hir.items;
                 items
                     .binary_search_by_key(&id, |item| item.id)
                     .ok()
@@ -1138,7 +1141,7 @@ fn find_links(
                     });
                 }
                 let target = liminal_cir::document_node_id(SourceId::from_name(&name));
-                let provenance = node.provenance().or_else(|| document.provenance()).cloned();
+                let provenance = node.provenance().or_else(|| document.provenance());
                 if let Some(provenance) = provenance {
                     found.push(LinkOutcome::To {
                         link: node.id(),
@@ -1276,7 +1279,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             ContentHash::of(source.text.as_bytes()),
         )
     }));
-    let mut graphs = Vec::with_capacity(sources.len());
+    // Each page's graph is folded into the merge as soon as it is made, so
+    // the pages' graphs are not all held beside the merged one.
+    let mut pages_merged = workspace::Merger::default();
     let mut asked = BTreeSet::new();
     for source in &sources {
         let before = diagnostics.len();
@@ -1291,7 +1296,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         if diagnostics.len() > before {
             in_file.insert(source.name.clone());
         }
-        graphs.push(graph);
+        pages_merged.add(graph);
     }
     if let Some(receipts) = &receipts {
         let unasked = receipts
@@ -1306,7 +1311,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         }
     }
 
-    let merged = workspace::merge(basis, graphs);
+    let merged = pages_merged.finish(basis);
     let mut graph = merged.graph;
     for conflict in merged.conflicts {
         let MergeConflict::SharedPayloadDiffers { node, kept_source } = conflict;
