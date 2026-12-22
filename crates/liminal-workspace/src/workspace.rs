@@ -1,15 +1,21 @@
 //! The workspace: every file's analysis, and the answers across files.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
 use camino::Utf8PathBuf;
 use liminal_cir::DerivedGraph;
-use liminal_dialect::{Dialect, Problem, Receipt, Registry};
+use liminal_dialect::html::{page_path, shown_id};
+use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, Severity};
+use liminal_id::ContentHash;
 
-use crate::analysis::{Anchor, FileAnalysis};
-use crate::target::Target;
+use crate::analysis::{AnalyzeOptions, Anchor, FileAnalysis, analyze, resolve_file};
+use crate::index::Item;
+use crate::target::{
+    Local, Target, Via, has_scheme, is_org_search, lexical, local_target, needs_no_match, path_end,
+    percent_decode, relative_path, strip_line_suffix,
+};
 
 /// How a [`Workspace`] reads its files.
 #[derive(Debug, Clone, Default)]
@@ -32,7 +38,8 @@ pub struct WorkspaceOptions {
 /// pages affected. Every set holds file names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changed {
-    /// Files analysed again, added or removed: their own pages change.
+    /// Files analysed again, added or removed, or whose page moved (when
+    /// another file takes its page's name): their own pages change.
     pub files: BTreeSet<String>,
     /// Files removed, pages and assets.
     pub removed: BTreeSet<String>,
@@ -64,12 +71,41 @@ impl Changed {
     /// Every file named in any set.
     #[must_use]
     pub fn all(&self) -> BTreeSet<String> {
-        BTreeSet::new()
+        let mut all = BTreeSet::new();
+        for set in [
+            &self.files,
+            &self.removed,
+            &self.titles_changed,
+            &self.anchors_changed,
+            &self.backlinks_changed,
+            &self.links_changed,
+            &self.problems_changed,
+        ] {
+            all.extend(set.iter().cloned());
+        }
+        all
     }
 
     /// Fold `other`, a later change, into this one.
     pub fn merge(&mut self, other: Changed) {
-        drop(other);
+        let Changed {
+            files,
+            removed,
+            titles_changed,
+            anchors_changed,
+            backlinks_changed,
+            links_changed,
+            problems_changed,
+            names_changed,
+        } = other;
+        self.files.extend(files);
+        self.removed.extend(removed);
+        self.titles_changed.extend(titles_changed);
+        self.anchors_changed.extend(anchors_changed);
+        self.backlinks_changed.extend(backlinks_changed);
+        self.links_changed.extend(links_changed);
+        self.problems_changed.extend(problems_changed);
+        self.names_changed |= names_changed;
     }
 }
 
@@ -123,12 +159,40 @@ pub struct PathCompletion {
 /// name relative to the root, `/`-separated. The caller decides which
 /// files are pages: the workspace reads what it is given.
 pub struct Workspace {
-    registry: Arc<Registry>,
-    options: WorkspaceOptions,
-    files: BTreeMap<String, Arc<FileAnalysis>>,
-    assets: BTreeSet<String>,
-    excluded: BTreeSet<String>,
+    pub(crate) registry: Arc<Registry>,
+    pub(crate) options: WorkspaceOptions,
+    /// The root as [`lexical`] gives it.
+    root: Vec<String>,
     overrides: BTreeMap<&'static str, &'static dyn Dialect>,
+    pub(crate) files: BTreeMap<String, Entry>,
+    pub(crate) assets: BTreeSet<String>,
+    excluded: BTreeSet<String>,
+    /// The page each source writes.
+    pages: BTreeMap<String, String>,
+    /// The source of each page.
+    sources: HashMap<String, String>,
+    /// The pages not at `page_path` of their source.
+    renamed: BTreeMap<String, String>,
+    /// Every directory that holds a file, with its index or README page,
+    /// if it has one. The root is `""`.
+    dirs: BTreeMap<String, Option<String>>,
+    /// The links to each file: the file they are in and their index.
+    incoming: HashMap<String, Vec<(String, u32)>>,
+}
+
+/// A file to analyse: its name, text and dialect.
+type Work = (String, Arc<str>, &'static dyn Dialect);
+
+/// A page of the workspace.
+#[derive(Debug, Clone)]
+pub(crate) struct Entry {
+    pub(crate) analysis: Arc<FileAnalysis>,
+    /// Whether it is a document: read by a dialect that claims its name,
+    /// whose primary schema is `prose@1`. Of sources that would write the
+    /// same page, a document keeps it.
+    document: bool,
+    /// Where each of its links points.
+    pub(crate) targets: Vec<Target>,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -141,18 +205,40 @@ impl std::fmt::Debug for Workspace {
     }
 }
 
+/// Whether a link's fragment, as written, names `id`: it is `id`, or its
+/// percent-decoding is.
+pub(crate) fn fragment_names(fragment: &str, id: &str) -> bool {
+    fragment == id || percent_decode(fragment).is_some_and(|decoded| decoded == id)
+}
+
+/// The files a file's targets point at, other than itself.
+fn target_files<'t>(name: &str, targets: &'t [Target]) -> BTreeSet<&'t str> {
+    targets
+        .iter()
+        .filter_map(Target::file)
+        .filter(|target| *target != name)
+        .collect()
+}
+
 impl Workspace {
     /// An empty workspace whose files are read with the dialects of
     /// `registry`.
     #[must_use]
     pub fn new(registry: Registry, options: WorkspaceOptions) -> Self {
+        let root = options.root.as_deref().map_or_else(Vec::new, lexical);
         Self {
             registry: Arc::new(registry),
             options,
+            root,
+            overrides: BTreeMap::new(),
             files: BTreeMap::new(),
             assets: BTreeSet::new(),
             excluded: BTreeSet::new(),
-            overrides: BTreeMap::new(),
+            pages: BTreeMap::new(),
+            sources: HashMap::new(),
+            renamed: BTreeMap::new(),
+            dirs: BTreeMap::new(),
+            incoming: HashMap::new(),
         }
     }
 
@@ -184,20 +270,75 @@ impl Workspace {
         Some(self.overrides.get(dialect.id()).copied().unwrap_or(dialect))
     }
 
+    fn analyze_options(&self) -> AnalyzeOptions<'_> {
+        AnalyzeOptions {
+            keep_graph: self.options.keep_graphs,
+            receipts: self.options.receipts.as_deref(),
+        }
+    }
+
+    /// Whether the text and dialect are those `name` was analysed with.
+    fn unchanged(&self, name: &str, text: &str, dialect: &'static dyn Dialect) -> bool {
+        self.files.get(name).is_some_and(|entry| {
+            entry.analysis.dialect == dialect.id()
+                && entry.analysis.hash == ContentHash::of(text.as_bytes())
+        })
+    }
+
     /// Add the pages `files`, by name and text, all at once: as
     /// [`Workspace::update`] for each, with the files analysed in parallel
     /// and the tables across files made once.
     pub fn load(&mut self, files: Vec<(String, Arc<str>)>) -> Changed {
-        drop(files);
-        Changed::default()
+        let mut work: Vec<Work> = files
+            .into_iter()
+            .filter_map(|(name, text)| {
+                let dialect = self.dialect_for(&name)?;
+                (!self.unchanged(&name, &text, dialect)).then_some((name, text, dialect))
+            })
+            .collect();
+        if work.is_empty() {
+            return Changed::default();
+        }
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZero::get)
+            .min(work.len().div_ceil(8))
+            .max(1);
+        let registry = &*self.registry;
+        let options = self.analyze_options();
+        let mut parts: Vec<Vec<Work>> = (0..threads).map(|_| Vec::new()).collect();
+        for (at, file) in work.drain(..).enumerate() {
+            parts[at % threads].push(file);
+        }
+        let analysed: Vec<FileAnalysis> = std::thread::scope(|scope| {
+            let running: Vec<_> = parts
+                .into_iter()
+                .map(|part| {
+                    let options = &options;
+                    scope.spawn(move || {
+                        part.into_iter()
+                            .map(|(name, text, dialect)| {
+                                analyze(registry, &name, text, dialect, options)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            running
+                .into_iter()
+                .flat_map(|thread| thread.join().unwrap_or_default())
+                .collect()
+        });
+        self.insert(analysed)
     }
 
     /// Add or change the page `name`, read with [`Workspace::dialect_for`].
     /// Text the same as before changes nothing and costs a hash. A name
     /// that was an asset becomes a page.
     pub fn update(&mut self, name: &str, text: impl Into<Arc<str>>) -> Changed {
-        let _ = (name, text.into());
-        Changed::default()
+        match self.dialect_for(name) {
+            Some(dialect) => self.update_with(name, text, dialect),
+            None => Changed::default(),
+        }
     }
 
     /// As [`Workspace::update`], read with `dialect`.
@@ -207,21 +348,305 @@ impl Workspace {
         text: impl Into<Arc<str>>,
         dialect: &'static dyn Dialect,
     ) -> Changed {
-        let _ = (name, text.into(), dialect);
-        Changed::default()
+        let text = text.into();
+        if self.unchanged(name, &text, dialect) {
+            return Changed::default();
+        }
+        let analysis = analyze(&self.registry, name, text, dialect, &self.analyze_options());
+        self.insert(vec![analysis])
+    }
+
+    /// Put analyses in, and make the tables across files again.
+    fn insert(&mut self, analyses: Vec<FileAnalysis>) -> Changed {
+        let mut changed = Changed::default();
+        let mut names = false;
+        let mut before = Vec::with_capacity(analyses.len());
+        for analysis in analyses {
+            let name = analysis.name.clone();
+            names |= self.assets.remove(&name);
+            let document = analysis.prose && self.registry.for_file_name(&name).is_some();
+            let entry = Entry {
+                analysis: Arc::new(analysis),
+                document,
+                targets: Vec::new(),
+            };
+            let old = self.files.insert(name.clone(), entry);
+            match &old {
+                // A document that stops being one may give up its page.
+                Some(old) => names |= old.document != document,
+                None => names = true,
+            }
+            before.push((name, old));
+        }
+        for (name, old) in &before {
+            let new = &self.files[name].analysis;
+            changed.files.insert(name.clone());
+            changed.problems_changed.insert(name.clone());
+            let old = old.as_ref().map(|old| &old.analysis);
+            if old.map(|old| &old.title) != Some(&new.title) {
+                changed.titles_changed.insert(name.clone());
+            }
+            let ids = |analysis: &FileAnalysis| {
+                analysis
+                    .anchor_ids()
+                    .map(str::to_owned)
+                    .collect::<BTreeSet<_>>()
+            };
+            if old.is_none_or(|old| ids(old) != ids(new)) {
+                changed.anchors_changed.insert(name.clone());
+            }
+        }
+        if names {
+            let mut olds: HashMap<String, Vec<Target>> = HashMap::new();
+            for (name, old) in before {
+                if let Some(old) = old {
+                    olds.insert(name, old.targets);
+                }
+            }
+            self.relink_all(olds, &mut changed);
+            changed.names_changed = true;
+        } else {
+            for (name, old) in before {
+                let old = old.map_or_else(Vec::new, |old| old.targets);
+                self.relink(&name, &old, &mut changed);
+            }
+        }
+        self.after(&mut changed);
+        changed
+    }
+
+    /// The linkers of files whose anchors changed may have problems that
+    /// changed.
+    fn after(&self, changed: &mut Changed) {
+        let mut more = BTreeSet::new();
+        for name in &changed.anchors_changed {
+            if let Some(links) = self.incoming.get(name) {
+                more.extend(links.iter().map(|(from, _)| from.clone()));
+            }
+        }
+        more.extend(changed.links_changed.iter().cloned());
+        changed.problems_changed.extend(more);
+    }
+
+    /// Resolve one file's links again, the names of the workspace being
+    /// the same; `old` is where they pointed before.
+    fn relink(&mut self, name: &str, old: &[Target], changed: &mut Changed) {
+        let Some(entry) = self.files.get(name) else {
+            return;
+        };
+        let analysis = Arc::clone(&entry.analysis);
+        let targets: Vec<Target> = self.link_targets(&analysis);
+        for target in old.iter().filter_map(Target::file) {
+            if let Some(links) = self.incoming.get_mut(target) {
+                links.retain(|(from, _)| from != name);
+            }
+        }
+        for (at, target) in targets.iter().enumerate() {
+            if let Some(target) = target.file() {
+                self.incoming
+                    .entry(target.to_owned())
+                    .or_default()
+                    .push((name.to_owned(), u32::try_from(at).unwrap_or(u32::MAX)));
+            }
+        }
+        for target in target_files(name, old).symmetric_difference(&target_files(name, &targets)) {
+            changed.backlinks_changed.insert((*target).to_owned());
+        }
+        if let Some(entry) = self.files.get_mut(name) {
+            entry.targets = targets;
+        }
+    }
+
+    /// Make the tables of names again, and resolve every link: after a
+    /// file was added or removed. `olds` holds the targets of files
+    /// analysed again, from before.
+    fn relink_all(&mut self, mut olds: HashMap<String, Vec<Target>>, changed: &mut Changed) {
+        let pages_before = std::mem::take(&mut self.pages);
+        self.tables();
+        for (name, page) in &self.pages {
+            if pages_before.get(name).is_some_and(|before| before != page) {
+                changed.files.insert(name.clone());
+            }
+        }
+        let names: Vec<String> = self.files.keys().cloned().collect();
+        let mut incoming: HashMap<String, Vec<(String, u32)>> = HashMap::new();
+        for name in names {
+            let analysis = Arc::clone(&self.files[&name].analysis);
+            let targets = self.link_targets(&analysis);
+            for (at, target) in targets.iter().enumerate() {
+                if let Some(target) = target.file() {
+                    incoming
+                        .entry(target.to_owned())
+                        .or_default()
+                        .push((name.clone(), u32::try_from(at).unwrap_or(u32::MAX)));
+                }
+            }
+            let entry = self.files.get_mut(&name).map(|entry| &mut entry.targets);
+            let Some(slot) = entry else { continue };
+            let old = olds.remove(&name).unwrap_or_else(|| std::mem::take(slot));
+            if !changed.files.contains(&name) && old != targets {
+                changed.links_changed.insert(name.clone());
+            }
+            for target in
+                target_files(&name, &old).symmetric_difference(&target_files(&name, &targets))
+            {
+                changed.backlinks_changed.insert((*target).to_owned());
+            }
+            *slot = targets;
+        }
+        // The links to a page that moved point at it under its new name.
+        for (name, page) in &self.pages {
+            if pages_before.get(name).is_some_and(|before| before != page)
+                && let Some(links) = incoming.get(name)
+            {
+                changed
+                    .links_changed
+                    .extend(links.iter().map(|(from, _)| from.clone()));
+            }
+        }
+        for removed in &changed.removed {
+            if let Some(links) = self.incoming.get(removed) {
+                changed
+                    .links_changed
+                    .extend(links.iter().map(|(from, _)| from.clone()));
+            }
+        }
+        changed
+            .links_changed
+            .retain(|name| self.files.contains_key(name));
+        self.incoming = incoming;
+    }
+
+    /// The tables of names: each source's page, the directories, and each
+    /// directory's index or README page.
+    fn tables(&mut self) {
+        let mut by_page: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        for name in self.files.keys() {
+            by_page.entry(page_path(name)).or_default().push(name);
+        }
+        let mut pages = BTreeMap::new();
+        let mut renamed = BTreeMap::new();
+        for (page, sharing) in by_page {
+            let keeps = sharing
+                .iter()
+                .copied()
+                .min_by(|a, b| {
+                    self.files[*b]
+                        .document
+                        .cmp(&self.files[*a].document)
+                        .then_with(|| a.cmp(b))
+                })
+                .unwrap_or(sharing[0]);
+            for name in sharing {
+                if name == keeps {
+                    pages.insert(name.to_owned(), page.clone());
+                } else {
+                    let moved = format!("{name}.html");
+                    renamed.insert(name.to_owned(), moved.clone());
+                    pages.insert(name.to_owned(), moved);
+                }
+            }
+        }
+        self.sources = pages
+            .iter()
+            .map(|(name, page)| (page.clone(), name.clone()))
+            .collect();
+        let mut dirs: BTreeMap<String, Option<String>> = BTreeMap::new();
+        dirs.insert(String::new(), None);
+        for name in self.files.keys().chain(&self.assets) {
+            let mut at = name.as_str();
+            while let Some((dir, _)) = at.rsplit_once('/') {
+                if dirs.insert(dir.to_owned(), None).is_some() {
+                    break;
+                }
+                at = dir;
+            }
+        }
+        for (dir, page) in &mut dirs {
+            let prefix = if dir.is_empty() {
+                String::new()
+            } else {
+                format!("{dir}/")
+            };
+            *page = self.sources.get(&format!("{prefix}index.html")).cloned();
+            if page.is_some() {
+                continue;
+            }
+            // A README, a document first, then the first by name.
+            *page = self
+                .files
+                .range(prefix.clone()..)
+                .take_while(|(name, _)| name.starts_with(&prefix))
+                .filter(|(name, _)| {
+                    let file = &name[prefix.len()..];
+                    !file.contains('/')
+                        && file
+                            .split_once('.')
+                            .map_or(file, |(stem, _)| stem)
+                            .eq_ignore_ascii_case("readme")
+                })
+                .min_by(|(a, x), (b, y)| y.document.cmp(&x.document).then_with(|| a.cmp(b)))
+                .map(|(name, _)| name.clone());
+        }
+        self.pages = pages;
+        self.renamed = renamed;
+        self.dirs = dirs;
+    }
+
+    /// Where each link of `analysis` points.
+    fn link_targets(&self, analysis: &FileAnalysis) -> Vec<Target> {
+        let org = analysis.dialect.split('@').next() == Some("org");
+        analysis
+            .links
+            .iter()
+            .map(|link| self.resolve_in(&analysis.name, org, &link.destination))
+            .collect()
     }
 
     /// Remove the page or asset `name`.
     pub fn remove(&mut self, name: &str) -> Changed {
-        let _ = name;
-        Changed::default()
+        let mut changed = Changed::default();
+        if self.assets.remove(name) {
+            changed.files.insert(name.to_owned());
+        } else if let Some(old) = self.files.remove(name) {
+            changed.files.insert(name.to_owned());
+            for target in target_files(name, &old.targets) {
+                changed.backlinks_changed.insert(target.to_owned());
+            }
+            changed.titles_changed.insert(name.to_owned());
+        } else {
+            return changed;
+        }
+        changed.removed.insert(name.to_owned());
+        changed.names_changed = true;
+        self.relink_all(HashMap::new(), &mut changed);
+        self.incoming.remove(name);
+        changed
+            .files
+            .retain(|file| file == name || self.contains(file));
+        self.after(&mut changed);
+        changed
     }
 
     /// Add the asset `name`: a file that is not a page, such as an image.
     /// A name that was a page becomes an asset.
     pub fn add_asset(&mut self, name: &str) -> Changed {
-        let _ = name;
-        Changed::default()
+        if self.assets.contains(name) {
+            return Changed::default();
+        }
+        let mut changed = Changed::default();
+        if let Some(old) = self.files.remove(name) {
+            for target in target_files(name, &old.targets) {
+                changed.backlinks_changed.insert(target.to_owned());
+            }
+            changed.titles_changed.insert(name.to_owned());
+        }
+        self.assets.insert(name.to_owned());
+        changed.files.insert(name.to_owned());
+        changed.names_changed = true;
+        self.relink_all(HashMap::new(), &mut changed);
+        self.after(&mut changed);
+        changed
     }
 
     /// Leave the file or directory `path` out: a link to it, or into it,
@@ -229,19 +654,46 @@ impl Workspace {
     /// directories whose names start with `.` are left out without being
     /// named.
     pub fn exclude(&mut self, path: &str) -> Changed {
-        self.excluded.insert(path.to_owned());
-        Changed::default()
+        let path = path.trim_matches('/');
+        if path.is_empty() || !self.excluded.insert(path.to_owned()) {
+            return Changed::default();
+        }
+        let mut changed = Changed::default();
+        self.relink_all(HashMap::new(), &mut changed);
+        self.after(&mut changed);
+        changed
+    }
+
+    /// Whether `path` is left out: hidden, or excluded or under an
+    /// excluded directory.
+    fn is_excluded(&self, path: &str) -> bool {
+        if path
+            .split('/')
+            .any(|part| part.starts_with('.') && part != "." && part != "..")
+        {
+            return true;
+        }
+        let mut at = path;
+        loop {
+            if self.excluded.contains(at) {
+                return true;
+            }
+            match at.rsplit_once('/') {
+                Some((dir, _)) => at = dir,
+                None => return false,
+            }
+        }
     }
 
     /// The analysis of page `name`.
     #[must_use]
     pub fn file(&self, name: &str) -> Option<&FileAnalysis> {
-        self.files.get(name).map(AsRef::as_ref)
+        self.files.get(name).map(|entry| entry.analysis.as_ref())
     }
 
     /// Every page's analysis, by name.
     pub fn files(&self) -> impl Iterator<Item = &FileAnalysis> {
-        self.files.values().map(AsRef::as_ref)
+        self.files.values().map(|entry| entry.analysis.as_ref())
     }
 
     /// Every asset's name, sorted.
@@ -259,8 +711,26 @@ impl Workspace {
     /// sorted.
     #[must_use]
     pub fn files_under(&self, dir: &str) -> Vec<&str> {
-        let _ = dir;
-        Vec::new()
+        let dir = dir.trim_matches('/');
+        let prefix = if dir.is_empty() {
+            String::new()
+        } else {
+            format!("{dir}/")
+        };
+        let mut found: Vec<&str> = self
+            .files
+            .range(prefix.clone()..)
+            .map(|(name, _)| name.as_str())
+            .take_while(|name| name.starts_with(&prefix))
+            .chain(
+                self.assets
+                    .range(prefix.clone()..)
+                    .map(String::as_str)
+                    .take_while(|name| name.starts_with(&prefix)),
+            )
+            .collect();
+        found.sort_unstable();
+        found
     }
 
     /// The path, relative to the site root, of the page that `name`
@@ -268,8 +738,7 @@ impl Workspace {
     /// takes `a.html`.
     #[must_use]
     pub fn page_of(&self, name: &str) -> Option<&str> {
-        let _ = name;
-        None
+        self.pages.get(name).map(String::as_str)
     }
 
     /// The pages whose output path is not [`liminal_dialect::html::page_path`]
@@ -277,22 +746,127 @@ impl Workspace {
     /// them.
     #[must_use]
     pub fn renamed_pages(&self) -> &BTreeMap<String, String> {
-        static EMPTY: BTreeMap<String, String> = BTreeMap::new();
-        &EMPTY
+        &self.renamed
     }
 
     /// Where `destination`, written in file `from`, points.
     #[must_use]
     pub fn resolve(&self, from: &str, destination: &str) -> Target {
-        let _ = (from, destination);
-        Target::Empty
+        let dialect = self
+            .file(from)
+            .map(|file| file.dialect)
+            .or_else(|| self.dialect_for(from).map(Dialect::id));
+        let org = dialect.and_then(|id| id.split('@').next()) == Some("org");
+        self.resolve_in(from, org, destination)
+    }
+
+    /// Where `destination`, written in file `from` (an Org file if `org`),
+    /// points.
+    pub(crate) fn resolve_in(&self, from: &str, org: bool, destination: &str) -> Target {
+        if org && is_org_search(destination) {
+            return Target::OrgSearch;
+        }
+        if let Some(path) = strip_line_suffix(destination)
+            && !has_scheme(path)
+            && !path.starts_with("//")
+            && let Local::File(name) = local_target(&self.root, from, path)
+            && let Some(Target::File { name, .. }) = self.file_target(name)
+        {
+            return Target::File {
+                name,
+                via: Via::LineSuffix,
+            };
+        }
+        match local_target(&self.root, from, destination) {
+            Local::Elsewhere => {
+                if destination.starts_with('#') {
+                    Target::SamePage
+                } else if has_scheme(destination) || destination.starts_with("//") {
+                    Target::External
+                } else {
+                    Target::Empty
+                }
+            }
+            Local::Root => self.directory_target(""),
+            Local::File(name) => self.file_target(name.clone()).unwrap_or_else(|| {
+                if self.is_excluded(&name) {
+                    Target::Excluded { path: name }
+                } else {
+                    Target::Missing {
+                        path: name,
+                        directory: false,
+                    }
+                }
+            }),
+            Local::Unreadable => Target::Missing {
+                path: destination[..path_end(destination)].to_owned(),
+                directory: false,
+            },
+            Local::Beyond => Target::Beyond,
+        }
+    }
+
+    /// The file a root-relative path names: by its source name, by its
+    /// page, or as a directory with an index or README page. `None` if it
+    /// names nothing.
+    fn file_target(&self, name: String) -> Option<Target> {
+        if self.contains(&name) {
+            return Some(Target::File {
+                name,
+                via: Via::Source,
+            });
+        }
+        if let Some(source) = self.sources.get(&name) {
+            return Some(Target::File {
+                name: source.clone(),
+                via: Via::Page,
+            });
+        }
+        if name == "index.html" {
+            return Some(Target::SiteIndex);
+        }
+        if self.dirs.contains_key(&name) {
+            return Some(self.directory_target(&name));
+        }
+        None
+    }
+
+    /// What a link to the directory `dir` points at: its index or README
+    /// page, or the site's index for the root.
+    fn directory_target(&self, dir: &str) -> Target {
+        match self.dirs.get(dir).cloned().flatten() {
+            Some(name) => Target::File {
+                name,
+                via: Via::Directory,
+            },
+            None if dir.is_empty() => Target::SiteIndex,
+            None => Target::Missing {
+                path: dir.to_owned(),
+                directory: true,
+            },
+        }
     }
 
     /// Where link `link` of file `from` points.
     #[must_use]
     pub fn target(&self, from: &str, link: usize) -> Option<&Target> {
-        let _ = (from, link);
-        None
+        self.files.get(from)?.targets.get(link)
+    }
+
+    /// How problems name the file `name`.
+    fn display(&self, name: &str) -> Utf8PathBuf {
+        match &self.options.root {
+            Some(root) => root.join(name),
+            None => Utf8PathBuf::from(name),
+        }
+    }
+
+    /// The page `name` writes, for messages.
+    fn page_name(&self, name: &str) -> String {
+        self.pages
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| page_path(name))
     }
 
     /// The problems of file `name`: its own (see
@@ -300,16 +874,152 @@ impl Workspace {
     /// its links that points at nothing, out of the root, or at a fragment
     /// the target page does not have. In source order.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn problems(&self, name: &str) -> Vec<Problem> {
-        let _ = name;
-        Vec::new()
+        let Some(entry) = self.files.get(name) else {
+            return Vec::new();
+        };
+        let file = &entry.analysis;
+        let display = self.display(name);
+        let lines = &file.lines;
+        let mut found: Vec<Problem> = file
+            .problems
+            .iter()
+            .map(|problem| {
+                let mut problem = problem.clone();
+                if self.options.root.is_some() {
+                    problem.file = Some(display.clone());
+                }
+                problem
+            })
+            .collect();
+        let page = self.page_name(name);
+        for (range, id) in &file.duplicate_ids {
+            let says = format!(
+                "id #{} is given to more than one element of {page}",
+                shown_id(id)
+            );
+            found.push(
+                Problem::new(Code::DuplicateId, says)
+                    .in_file(&display)
+                    .at(range.clone(), lines),
+            );
+        }
+        for (link, target) in file.links.iter().zip(&entry.targets) {
+            let at = |code: Code, says: String| {
+                Problem::new(code, says)
+                    .in_file(&display)
+                    .at(link.range.clone(), lines)
+            };
+            let destination = &link.destination;
+            let checked = match target {
+                Target::Missing { path, directory } => {
+                    let problem = at(
+                        Code::BrokenLink,
+                        format!("broken local link to {destination}"),
+                    );
+                    found.push(if *directory {
+                        problem.with_help(format!(
+                            "{path} is a directory with no index or README page; link to a \
+                             file in it"
+                        ))
+                    } else {
+                        problem
+                    });
+                    None
+                }
+                Target::Excluded { .. } => {
+                    found.push(
+                        at(
+                            Code::BrokenLink,
+                            format!("link to a file left out of the build: {destination}"),
+                        )
+                        .with_severity(Severity::Warning)
+                        .with_help(
+                            "files and directories whose names start with a dot, and those \
+                             excluded, are not built; link to a file that is, or stop leaving \
+                             it out",
+                        ),
+                    );
+                    None
+                }
+                Target::Beyond => {
+                    found.push(at(
+                        Code::LinkOutsideRoot,
+                        format!("local link leaves the directory being built: {destination}"),
+                    ));
+                    None
+                }
+                Target::OrgSearch => {
+                    found.push(at(
+                        Code::OrgSearchLink,
+                        format!(
+                            "Org heading and search links are not resolved; left as written: \
+                             {destination}"
+                        ),
+                    ));
+                    None
+                }
+                Target::SamePage => Some(name),
+                Target::File { name: target, .. } => {
+                    self.files.contains_key(target).then_some(target.as_str())
+                }
+                Target::SiteIndex | Target::External | Target::Empty => None,
+            };
+            if let Some(target) = checked
+                && let Some(fragment) = link.fragment.as_deref().filter(|f| !needs_no_match(f))
+                && let Some(page) = self.files.get(target)
+                && !page.analysis.has_fragment(fragment)
+            {
+                found.push(at(
+                    Code::MissingFragment,
+                    format!(
+                        "link fragment #{fragment} matches nothing in {}",
+                        self.page_name(target)
+                    ),
+                ));
+            }
+        }
+        found.sort_by_key(|problem| {
+            problem
+                .span
+                .as_ref()
+                .map(|span| (span.range.start, span.range.end))
+        });
+        found
     }
 
     /// The problems of every file, by file name, then problems in no one
     /// file (receipts no page asks for).
     #[must_use]
     pub fn all_problems(&self) -> Vec<Problem> {
-        Vec::new()
+        let mut found: Vec<Problem> = self
+            .files
+            .keys()
+            .flat_map(|name| self.problems(name))
+            .collect();
+        if let Some(receipts) = &self.options.receipts {
+            let asked: BTreeSet<&str> = self
+                .files
+                .values()
+                .flat_map(|entry| entry.analysis.requests.iter().map(String::as_str))
+                .collect();
+            let unasked = receipts
+                .iter()
+                .filter(|receipt| !asked.contains(receipt.request.as_str()))
+                .count();
+            if unasked > 0 {
+                let mut problem = Problem::new(
+                    Code::UnusedReceipt,
+                    format!("receipts for work no page asks for: {unasked}"),
+                );
+                if let Some(root) = &self.options.root {
+                    problem = problem.in_file(root);
+                }
+                found.push(problem);
+            }
+        }
+        found
     }
 
     /// Every link in the workspace that points at file `name`, or, with
@@ -317,15 +1027,59 @@ impl Workspace {
     /// percent-decoding, is the id). In file and source order.
     #[must_use]
     pub fn references(&self, name: &str, anchor: Option<&str>) -> Vec<Reference> {
-        let _ = (name, anchor);
-        Vec::new()
+        let mut found = Vec::new();
+        let mut push = |file: &str, link: usize| {
+            if let Some(entry) = self.files.get(file)
+                && let Some(found_link) = entry.analysis.links.get(link)
+                && anchor.is_none_or(|id| {
+                    found_link
+                        .fragment
+                        .as_deref()
+                        .is_some_and(|fragment| fragment_names(fragment, id))
+                })
+            {
+                found.push(Reference {
+                    file: file.to_owned(),
+                    link,
+                    range: found_link.range.clone(),
+                });
+            }
+        };
+        if let Some(links) = self.incoming.get(name) {
+            for (from, at) in links {
+                push(from, *at as usize);
+            }
+        }
+        if anchor.is_some()
+            && let Some(entry) = self.files.get(name)
+        {
+            for (at, target) in entry.targets.iter().enumerate() {
+                if *target == Target::SamePage {
+                    push(name, at);
+                }
+            }
+        }
+        found.sort_by(|a, b| {
+            (&a.file, a.range.start, a.link).cmp(&(&b.file, b.range.start, b.link))
+        });
+        found.dedup();
+        found
     }
 
     /// The files with a link to file `name`, other than itself, sorted.
     #[must_use]
     pub fn backlinks(&self, name: &str) -> Vec<&str> {
-        let _ = name;
-        Vec::new()
+        let mut found: Vec<&str> = self
+            .incoming
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|(from, _)| from.as_str())
+            .filter(|from| *from != name)
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 
     /// Where what is at byte `offset` of file `name` is defined: a link's
@@ -333,7 +1087,41 @@ impl Workspace {
     /// reference's definition, or a reference link's definition.
     #[must_use]
     pub fn definition(&self, name: &str, offset: usize) -> Option<Location> {
-        let _ = (name, offset);
+        let entry = self.files.get(name)?;
+        let file = &entry.analysis;
+        for item in file.at(offset) {
+            match item {
+                Item::Link(at) => {
+                    let link = &file.links[at];
+                    let target = match &entry.targets[at] {
+                        Target::File { name, .. } => name.as_str(),
+                        Target::SamePage => name,
+                        _ => return None,
+                    };
+                    let range = self
+                        .file(target)
+                        .zip(link.fragment.as_deref())
+                        .and_then(|(target, fragment)| target.anchor_for(fragment))
+                        .map_or(0..0, |anchor| anchor.range.clone());
+                    return Some(Location {
+                        file: target.to_owned(),
+                        range,
+                    });
+                }
+                Item::FootnoteReference(at) => {
+                    let label = &file.footnote_references[at].label;
+                    return file
+                        .footnotes
+                        .iter()
+                        .find(|footnote| &footnote.label == label)
+                        .map(|footnote| Location {
+                            file: name.to_owned(),
+                            range: footnote.range.clone(),
+                        });
+                }
+                _ => {}
+            }
+        }
         None
     }
 
@@ -347,31 +1135,75 @@ impl Workspace {
     /// order, for completing `[^`.
     #[must_use]
     pub fn footnote_labels(&self, name: &str) -> Vec<&str> {
-        let _ = name;
-        Vec::new()
+        self.file(name).map_or_else(Vec::new, |file| {
+            file.footnotes
+                .iter()
+                .map(|footnote| footnote.label.as_str())
+                .collect()
+        })
     }
 
     /// Every page and asset other than `from`, with the path a link in
     /// `from` writes to it, sorted by path.
     #[must_use]
     pub fn path_completions(&self, from: &str) -> Vec<PathCompletion> {
-        let _ = from;
-        Vec::new()
+        let mut found: Vec<PathCompletion> = self
+            .files
+            .iter()
+            .filter(|(name, _)| name.as_str() != from)
+            .map(|(name, entry)| PathCompletion {
+                path: relative_path(from, name),
+                name: name.clone(),
+                page: true,
+                title: entry.analysis.title.clone(),
+            })
+            .chain(
+                self.assets
+                    .iter()
+                    .filter(|name| name.as_str() != from)
+                    .map(|name| PathCompletion {
+                        path: relative_path(from, name),
+                        name: name.clone(),
+                        page: false,
+                        title: None,
+                    }),
+            )
+            .collect();
+        found.sort();
+        found
     }
 
     /// The title and first paragraph of page `name`, for a hover over a
     /// link to it.
     #[must_use]
     pub fn summary(&self, name: &str) -> Option<Summary> {
-        let _ = name;
-        None
+        let file = self.file(name)?;
+        Some(Summary {
+            title: file.title.clone().unwrap_or_else(|| name.to_owned()),
+            first_paragraph: file.summary.clone(),
+        })
     }
 
     /// The resolved graph of page `name`: the one kept, or else made again
     /// from its text.
     #[must_use]
     pub fn graph(&self, name: &str) -> Option<Arc<DerivedGraph>> {
-        let _ = name;
-        None
+        let file = self.file(name)?;
+        if let Some(graph) = &file.graph {
+            return Some(Arc::clone(graph));
+        }
+        let dialect = self.registry.by_id(file.dialect)?;
+        resolve_file(
+            &self.registry,
+            name,
+            &file.text,
+            file.hash,
+            dialect,
+            self.options.receipts.as_deref(),
+            &file.lines,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .map(Arc::new)
     }
 }
