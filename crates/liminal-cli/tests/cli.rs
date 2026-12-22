@@ -166,7 +166,6 @@ fn a_directory_where_a_file_is_needed_is_named() {
 #[test]
 fn an_engine_does_not_outlive_a_killed_lim() {
     use std::io::{BufRead, BufReader};
-    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     use std::time::Duration;
@@ -181,12 +180,10 @@ fn an_engine_does_not_outlive_a_killed_lim() {
     std::fs::write(dir.join("requests.json"), &requests.stdout).unwrap();
     // Both processes hold the FIFO open, so its end is the end of both.
     let engine = dir.join("engine.sh");
-    std::fs::write(
+    write_script(
         &engine,
         "#!/bin/sh\nexec 3> alive\nsleep 50 &\necho up >&3\nexec sleep 50\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&engine, PermissionsExt::from_mode(0o755)).unwrap();
+    );
     let made = Command::new("mkfifo")
         .arg(dir.join("alive"))
         .status()
@@ -317,4 +314,19 @@ fn a_full_disk_is_reported() {
             stderr(&output)
         );
     }
+}
+
+/// Write an executable script at `path`. The text goes to a second file,
+/// and `cp` writes the script, so this process never holds the script open
+/// for writing: a child another test thread forked at that moment would
+/// inherit it, and running the script would fail with "Text file busy"
+/// (ETXTBSY) until that child execs.
+#[cfg(unix)]
+fn write_script(path: &Path, text: &str) {
+    let draft = path.with_extension("draft");
+    std::fs::write(&draft, text).unwrap();
+    let copied = Command::new("cp").arg(&draft).arg(path).status().unwrap();
+    assert!(copied.success());
+    std::fs::remove_file(&draft).unwrap();
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 }
