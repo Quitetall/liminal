@@ -51,6 +51,12 @@ the problem codes may still change.
   heading anchors.
 - Code is highlighted at build time; TeX math becomes MathML at build
   time; code blocks can have a title.
+- Pages of data and Org are titled from what they hold (an Org
+  `#+TITLE:`, a game's event, a JSON `title`) or from the file's name; a
+  `404.md` becomes the site's `404.html`; links in raw HTML are checked
+  and pointed at pages, as Markdown links are.
+- Two files that would write one page (L0402) are reported, and the rest
+  of the site is still built.
 - A search box over a `search-index.json`, a `404.html`, a `sitemap.xml`
   and `robots.txt` with a base URL, an opt-in Atom feed of dated pages,
   meta descriptions and Open Graph tags, head and footer partials, and a
@@ -67,6 +73,17 @@ the problem codes may still change.
 - `[classes.NAME]` in `Liminal.toml` declares a class's attributes, their
   types and allowed values; `lim check` and the editor report the rest
   (L0801 to L0803).
+
+### Running code
+
+- `lim run FILE` runs the code blocks marked `run` (` ```python run `):
+  shell, Python, C, Rust, Lean and Tessel. Each block's output is kept in
+  `.liminal/receipts/`, shown under the block in the built page, and
+  marked stale (L0605) once the block changes.
+- Nothing runs during `build`, `serve`, `check` or in the editor; only
+  `lim run`, or the editor's run command (`:LimRun` in Neovim).
+- Blocks run with a timeout, a cap on their output, a clean environment
+  (`--env NAME` passes more) and a private scratch directory.
 
 ### Dialects and other commands
 
