@@ -332,6 +332,7 @@ fn every_code_is_produced() {
         use std::os::unix::fs::PermissionsExt as _;
         let file = settings.join("Liminal.toml");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     seen.extend(expect(
         &settings,

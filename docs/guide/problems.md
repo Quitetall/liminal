@@ -675,8 +675,10 @@ names away first.
 
 A `Liminal.toml` comes with the directory it is in, so a cloned repository
 may carry one. Its `[build] out` must name a directory inside the root: not
-an absolute path, a drive, `..`, or the root itself. Such a key is left
-out, and `lim build` then needs `--out`.
+an absolute path, a drive, `..`, the root itself, or a path through a
+directory whose name starts with `.`, such as `.git` in any case, which a
+build would clear. Such a key is left out, and `lim build` then needs
+`--out`.
 
 ```text
 Liminal.toml:5:1: error[L0706]: `[build] out` climbs out of the root with `..`: ../public
@@ -684,9 +686,10 @@ Liminal.toml:5:1: error[L0706]: `[build] out` climbs out of the root with `..`: 
 ```
 
 Before anything is cleared or written, the output directory is checked
-again with symbolic links resolved. If a link leads it out of the root,
-`lim build` stops with exit status 1, and `lim serve` serves from a
-temporary directory instead.
+again with symbolic links resolved. If a link leads it out of the root, or
+into a directory inside it whose name starts with `.`, `lim build` stops
+with exit status 1, and `lim serve` serves from a temporary directory
+instead.
 
 ```text
 Liminal.toml: error[L0706]: `[build] out` is public/html, which leads to /home/me/other/html, not inside the root /home/me/notes
@@ -698,14 +701,24 @@ site elsewhere: only a directory given on the command line may be outside.
 ### L0707: a `Liminal.toml` another user could have written (error)
 
 On Unix, a `Liminal.toml` found in the directory given or by looking up
-from the current one is not read if it belongs to another user, or if its
-group or everyone may write to it. The command stops with exit status 1.
+from the current one is not read, and the command stops with exit status
+1, if:
+
+- it, or the file it links to, belongs to another user, or is not a
+  regular file;
+- everyone may write to it;
+- its directory belongs to someone other than you or root, or everyone may
+  write to the directory;
+- `lim` cannot tell which user it runs as (it asks `/proc/self` on Linux).
+
+The file is opened once, checked through that handle and read from it, so
+it cannot be swapped between the check and the read.
 
 ```text
-Liminal.toml: error[L0707]: not read, because other users may write to it (mode 666)
-  help: check what it says, then pass --config Liminal.toml to read it anyway, or --no-config to read none; chmod go-w Liminal.toml makes it safe to find
+Liminal.toml: error[L0707]: not read, because every user may write to it (mode 666)
+  help: check what it says, then pass --config Liminal.toml to read it anyway, or --no-config to read none; chmod o-w Liminal.toml makes it safe to find
 ```
 
-To fix it, make the file yours and writable by you alone
-(`chmod go-w Liminal.toml`), or name it with `--config` to read it anyway,
-or pass `--no-config`.
+To fix it, make the file and its directory yours and writable by you alone
+(`chmod o-w Liminal.toml .`), or name it with `--config PATH` to read it
+without these checks, or pass `--no-config`.

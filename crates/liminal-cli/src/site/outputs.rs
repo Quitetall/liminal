@@ -28,7 +28,8 @@ pub(super) const MERGED_GRAPH: &str = "the merged graph";
 pub(super) enum Content {
     /// These bytes.
     Bytes(Vec<u8>),
-    /// A copy of this file, which is not read until it is written.
+    /// A copy of this file's bytes, which are not read until it is written,
+    /// in a file with the default permissions.
     Copy(Utf8PathBuf),
 }
 
@@ -111,12 +112,31 @@ impl Outputs {
                     fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
                 }
                 Content::Copy(from) => {
-                    fs::copy(from, &target).with_context(|| format!("copy {from} to {target}"))?;
+                    copy_plain(from, &target)
+                        .with_context(|| format!("copy {from} to {target}"))?;
                 }
             }
         }
         Ok(())
     }
+}
+
+/// Copy the bytes of `from` to a new file `to`. On Unix it gets the read
+/// and write bits of `from`, less the umask, and never its execute or
+/// special bits: a copied asset is never executable, and never readable by
+/// more users than its source was. (`fs::copy` keeps the whole mode.)
+fn copy_plain(from: &Utf8Path, to: &Utf8Path) -> std::io::Result<()> {
+    let mut source = fs::File::open(from)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+        options.mode(source.metadata()?.mode() & 0o666);
+    }
+    let mut target = options.open(to)?;
+    std::io::copy(&mut source, &mut target)?;
+    Ok(())
 }
 
 /// Empty `out`, or create it, after checking that it is safe to clear: it

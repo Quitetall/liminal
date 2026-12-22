@@ -34,13 +34,15 @@ fn scratch(name: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
-/// Make `path` writable by its owner alone, as a found `Liminal.toml` must
-/// be, whatever the umask.
+/// Make `path` and its directory writable by their owner alone, as a found
+/// `Liminal.toml` must be, whatever the umask.
 fn safe(path: &Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let dir = path.parent().unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     #[cfg(not(unix))]
     let _ = path;
@@ -509,9 +511,9 @@ fn settings_others_may_write_are_refused() {
         );
         assert_eq!(
             stderr(&output),
-            "Liminal.toml: error[L0707]: not read, because other users may write to it \
+            "Liminal.toml: error[L0707]: not read, because every user may write to it \
              (mode 666)\n  help: check what it says, then pass --config Liminal.toml to read \
-             it anyway, or --no-config to read none; chmod go-w Liminal.toml makes it safe \
+             it anyway, or --no-config to read none; chmod o-w Liminal.toml makes it safe \
              to find\n",
             "{args:?}"
         );
@@ -535,6 +537,14 @@ fn out_from_the_settings_stays_inside_the_root() {
         ("site/../../elsewhere", "climbs out of the root with `..`"),
         ("/tmp/elsewhere", "is an absolute path"),
         ("./", "names the root itself"),
+        (
+            ".git",
+            "leads into a directory whose name starts with `.`, such as .git",
+        ),
+        (
+            "public/.GIT/x",
+            "leads into a directory whose name starts with `.`, such as .git",
+        ),
     ] {
         let dir = scratch(
             "out-leaves",
@@ -624,4 +634,81 @@ fn out_through_a_link_out_of_the_root_is_refused() {
     assert!(said.last().unwrap().starts_with("serving "), "{said:?}");
     assert!(!said.last().unwrap().contains("public"), "{said:?}");
     assert_eq!(tree(&dir.join("outside")), ["keep.txt"]);
+}
+
+/// A link inside the root may not lead `[build] out` into a dot directory
+/// such as `.git` either.
+#[cfg(unix)]
+#[test]
+fn out_through_a_link_into_git_is_refused() {
+    let dir = scratch(
+        "out-git",
+        &[
+            ("Liminal.toml", "[build]\nout = \"public/html\"\n"),
+            ("a.md", "# A\n"),
+            (".git/HEAD", "ref: refs/heads/main\n"),
+        ],
+    );
+    std::os::unix::fs::symlink(dir.join(".git"), dir.join("public")).unwrap();
+    let output = lim_in(&dir, &["build"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let report = stderr(&output);
+    assert!(
+        report.starts_with(
+            "Liminal.toml: error[L0706]: `[build] out` is public/html, which leads into a \
+             directory whose name starts with `.`, such as .git: "
+        ),
+        "{report}"
+    );
+    assert_eq!(tree(&dir.join(".git")), ["HEAD"]);
+}
+
+/// A found `Liminal.toml` is read only if the file it opens and the
+/// directory that holds it are the user's and others may not write to
+/// them; a symbolic link to such a file is read.
+#[cfg(unix)]
+#[test]
+fn a_found_file_and_its_directory_must_be_safe() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = |path: &Path, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let dir = scratch(
+        "unsafe-dir",
+        &[
+            ("site/Liminal.toml", "[site]\ntitle = \"T\"\n"),
+            ("site/a.md", "# A\n"),
+            ("shared/real.toml", "[site]\ntitle = \"Linked\"\n"),
+        ],
+    );
+    let site = dir.join("site");
+    mode(&site, 0o777);
+    let output = lim_in(&site, &["check"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        "Liminal.toml: error[L0707]: not read, because every user may write to its directory \
+         (mode 777)\n  help: check what it says, then pass --config Liminal.toml to read it \
+         anyway, or --no-config to read none; chmod o-w . makes it safe to find\n"
+    );
+    mode(&site, 0o755);
+
+    // A link is followed, and what it opens is checked.
+    std::fs::remove_file(site.join("Liminal.toml")).unwrap();
+    std::os::unix::fs::symlink(dir.join("shared/real.toml"), site.join("Liminal.toml")).unwrap();
+    mode(&dir.join("shared/real.toml"), 0o644);
+    let output = lim_in(&dir, &["build", "site", "--out", "out"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(read(&dir.join("out/a.html")).contains("<title>A · Linked</title>"));
+    mode(&dir.join("shared/real.toml"), 0o666);
+    let output = lim_in(&dir, &["check", "site"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).starts_with(
+            "site/Liminal.toml: error[L0707]: not read, because every user may write to it \
+             (mode 666)"
+        ),
+        "{}",
+        stderr(&output)
+    );
 }

@@ -489,9 +489,13 @@ fn up(dir: &Utf8Path, levels: usize) -> Utf8PathBuf {
     }
 }
 
+/// What `[build] out` says when it leads into a dot directory.
+const INTO_DOT: &str = "leads into a directory whose name starts with `.`, such as .git";
+
 /// Why `out`, a `[build] out`, would lead out of the root, if it would: it
 /// must be a relative path that names a directory below the root, without
-/// `..`.
+/// `..`, and not in or into a directory whose name starts with `.`, such as
+/// `.git`, which a build would clear.
 fn leaves_root(out: &Utf8Path) -> Option<&'static str> {
     use camino::Utf8Component;
     let mut below = false;
@@ -501,6 +505,7 @@ fn leaves_root(out: &Utf8Path) -> Option<&'static str> {
             Utf8Component::RootDir => return Some("is an absolute path"),
             Utf8Component::ParentDir => return Some("climbs out of the root with `..`"),
             Utf8Component::CurDir => {}
+            Utf8Component::Normal(name) if name.starts_with('.') => return Some(INTO_DOT),
             Utf8Component::Normal(_) => below = true,
         }
     }
@@ -533,8 +538,8 @@ pub enum Settings<'a> {
 /// # Errors
 ///
 /// Fails if the file cannot be read or is not TOML, or, on Unix, with a
-/// [`Code::UnsafeConfig`] problem if a file found by looking belongs to
-/// another user or others may write to it.
+/// [`Code::UnsafeConfig`] problem if another user could have written the
+/// file found, or which user this is cannot be told.
 pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
     let given = |dir: Option<&Utf8Path>| match dir {
         Some(dir) if !dir.as_str().is_empty() => dir.to_owned(),
@@ -556,8 +561,7 @@ pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
             if !root.is_dir() || !file.is_file() {
                 return Ok((root, Config::default()));
             }
-            safe_to_read(&file)?;
-            Ok((root, Config::read(&file)?))
+            Ok((root, read_found(&file)?))
         }
         Settings::Find(None) => {
             let here = std::env::current_dir().context("read the current directory")?;
@@ -573,8 +577,7 @@ pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
                 if dir.join(FILE).is_file() {
                     let root = up(Utf8Path::new("."), levels);
                     let file = under(&root, FILE);
-                    safe_to_read(&file)?;
-                    return Ok((root, Config::read(&file)?));
+                    return Ok((root, read_found(&file)?));
                 }
             }
             Ok((Utf8PathBuf::from("."), Config::default()))
@@ -602,46 +605,159 @@ fn device_of(dir: &std::path::Path) -> Option<u64> {
     }
 }
 
-/// Fail with a [`Code::UnsafeConfig`] problem if another user could have
-/// written `file`: on Unix, if it belongs to another user, or its group or
-/// everyone may write to it.
-fn safe_to_read(file: &Utf8Path) -> Result<(), Problems> {
+/// The settings in `file`, a [`FILE`] found by looking for one. On Unix it
+/// is opened once, checked through that handle, and read from it, so it
+/// cannot be swapped between the check and the read.
+///
+/// # Errors
+///
+/// Fails if the file cannot be read or is not TOML, or with a
+/// [`Code::UnsafeConfig`] problem if another user could have written it
+/// (see [`unsafe_because`]).
+fn read_found(file: &Utf8Path) -> Result<Config> {
     #[cfg(unix)]
     {
+        use std::io::Read as _;
         use std::os::unix::fs::MetadataExt as _;
-        let Ok(meta) = std::fs::metadata(file) else {
-            return Ok(());
+        let owned = |meta: &std::fs::Metadata| Owned {
+            uid: meta.uid(),
+            mode: meta.mode(),
         };
-        let why = if let Some(me) = user_id()
-            && meta.uid() != me
-        {
-            Some(format!("it belongs to another user (uid {})", meta.uid()))
-        } else if meta.mode() & 0o022 != 0 {
-            Some(format!(
-                "other users may write to it (mode {:o})",
-                meta.mode() & 0o777
-            ))
-        } else {
-            None
+        let link = std::fs::symlink_metadata(file).with_context(|| format!("read {file}"))?;
+        let mut handle = std::fs::File::open(file).with_context(|| format!("read {file}"))?;
+        let opened = handle.metadata().with_context(|| format!("read {file}"))?;
+        let dir = match file.parent() {
+            Some(parent) if !parent.as_str().is_empty() => parent,
+            _ => Utf8Path::new("."),
         };
-        if let Some(why) = why {
+        let holder = std::fs::metadata(dir).with_context(|| format!("read {dir}"))?;
+        let found = Found {
+            link: owned(&link),
+            file: owned(&opened),
+            regular: opened.is_file(),
+            dir: owned(&holder),
+        };
+        if let Some((why, fix)) = unsafe_because(user_id(), &found) {
+            let fix = match fix {
+                Fix::File => format!("; chmod o-w {file} makes it safe to find"),
+                Fix::Dir => format!("; chmod o-w {dir} makes it safe to find"),
+                Fix::None => String::new(),
+            };
             let help = format!(
                 "check what it says, then pass --config {file} to read it anyway, or \
-                 --no-config to read none; chmod go-w {file} makes it safe to find"
+                 --no-config to read none{fix}"
             );
             let problem = Problem::new(Code::UnsafeConfig, format!("not read, because {why}"))
                 .in_file(file)
                 .with_help(help);
-            return Err(Problems(vec![problem]));
+            return Err(Problems(vec![problem]).into());
         }
+        let mut text = String::new();
+        handle
+            .read_to_string(&mut text)
+            .with_context(|| format!("read {file}"))?;
+        Ok(Config::parse(file, &text)?)
     }
     #[cfg(not(unix))]
-    let _ = file;
-    Ok(())
+    Config::read(file)
 }
 
-/// The id of the user this process runs as: on Linux, the owner of
-/// `/proc/self`; elsewhere, the owner of a file made for the purpose.
+/// Who owns a file and its mode.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy)]
+struct Owned {
+    uid: u32,
+    mode: u32,
+}
+
+/// What [`read_found`] learns about a [`FILE`] it found.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy)]
+struct Found {
+    /// The name itself, a symbolic link or not.
+    link: Owned,
+    /// The file opened.
+    file: Owned,
+    /// Whether the file opened is a regular file.
+    regular: bool,
+    /// The directory that holds the name.
+    dir: Owned,
+}
+
+/// How the help says to make a refused file safe to find.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fix {
+    File,
+    Dir,
+    None,
+}
+
+/// Why a found [`FILE`] is not read, if it is not, when `me` is the user
+/// this process runs as: the user is not known; the name, a symbolic link
+/// or not, or the file it opens belongs to another user; the file is not a
+/// regular file; everyone may write to it; or its directory belongs to
+/// someone other than the user or root, or everyone may write to that. A
+/// file or directory its group may write to is read, as git reads one: on
+/// systems that give each user a group of their own, umask 002 makes
+/// every file so.
+#[cfg(unix)]
+fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
+    let Some(me) = me else {
+        return Some((
+            "lim cannot tell which user it runs as".to_owned(),
+            Fix::None,
+        ));
+    };
+    let written = |mode: u32| mode & 0o002 != 0;
+    let why = if found.link.uid != me {
+        (
+            format!("it belongs to another user (uid {})", found.link.uid),
+            Fix::None,
+        )
+    } else if found.file.uid != me {
+        (
+            format!(
+                "the file it names belongs to another user (uid {})",
+                found.file.uid
+            ),
+            Fix::None,
+        )
+    } else if !found.regular {
+        ("it is not a regular file".to_owned(), Fix::None)
+    } else if written(found.file.mode) {
+        (
+            format!(
+                "every user may write to it (mode {:o})",
+                found.file.mode & 0o777
+            ),
+            Fix::File,
+        )
+    } else if found.dir.uid != me && found.dir.uid != 0 {
+        (
+            format!(
+                "its directory belongs to another user (uid {})",
+                found.dir.uid
+            ),
+            Fix::None,
+        )
+    } else if written(found.dir.mode) {
+        (
+            format!(
+                "every user may write to its directory (mode {:o})",
+                found.dir.mode & 0o777
+            ),
+            Fix::Dir,
+        )
+    } else {
+        return None;
+    };
+    Some(why)
+}
+
+/// The id of the user this process runs as, without `unsafe`: on Linux,
+/// the owner of `/proc/self`; elsewhere, the owner of a file made for the
+/// purpose. `None` if neither tells, and then no found [`FILE`] is read.
 #[cfg(unix)]
 fn user_id() -> Option<u32> {
     use std::os::unix::fs::MetadataExt as _;
@@ -659,8 +775,8 @@ fn user_id() -> Option<u32> {
 /// Fail with a [`Code::OutLeavesRoot`] problem, placed in `file`, unless
 /// `out`, the `[build] out` of the settings joined to `root`, is a
 /// directory inside the root once symbolic links are resolved: the deepest
-/// part of it that exists, resolved, is inside the resolved root, and is
-/// not the root.
+/// part of it that exists, resolved, is inside the resolved root, is not
+/// the root, and is not in a directory whose name starts with `.`.
 ///
 /// # Errors
 ///
@@ -705,8 +821,20 @@ pub fn check_out(file: &Utf8Path, root: &Utf8Path, out: &Utf8Path) -> Result<(),
         }
     };
     let real = rest.iter().rev().fold(real, |path, part| path.join(part));
-    if real.starts_with(&real_root) && real != real_root {
-        return Ok(());
+    if let Ok(inside) = real.strip_prefix(&real_root)
+        && real != real_root
+    {
+        // A link inside the root may lead into `.git` as well as out.
+        let dot = inside
+            .components()
+            .any(|part| part.as_os_str().to_string_lossy().starts_with('.'));
+        if !dot {
+            return Ok(());
+        }
+        return Err(refuse(format!(
+            "is {out}, which {INTO_DOT}: {}",
+            real.display()
+        )));
     }
     Err(refuse(format!(
         "is {out}, which leads to {}, not inside the root {}",
@@ -812,6 +940,132 @@ mod tests {
             "{}",
             problems[0]
         );
+    }
+
+    #[test]
+    fn out_may_not_lead_into_a_dot_directory() {
+        for out in [".git", ".GIT", "public/.git", "a/.site/b", ".well-known"] {
+            assert_eq!(leaves_root(Utf8Path::new(out)), Some(INTO_DOT), "{out}");
+        }
+        for out in ["site", "public/html", "./site", "a.b/c"] {
+            assert_eq!(leaves_root(Utf8Path::new(out)), None, "{out}");
+        }
+        let config = parse("[build]\nout = \".git\"\n");
+        assert_eq!(config.build.out, None);
+        assert_eq!(
+            said(&config),
+            [format!(
+                "Liminal.toml:2:1: error[L0706]: `[build] out` {INTO_DOT}: .git"
+            )]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_found_file_is_judged_by_owner_and_mode() {
+        let mine = Owned {
+            uid: 1000,
+            mode: 0o100_644,
+        };
+        let dir = Owned {
+            uid: 1000,
+            mode: 0o040_755,
+        };
+        let safe = Found {
+            link: mine,
+            file: mine,
+            regular: true,
+            dir,
+        };
+        let why = |me: Option<u32>, found: Found| unsafe_because(me, &found).map(|(why, _)| why);
+        assert_eq!(why(Some(1000), safe), None);
+        // A directory of root's is fine.
+        let rooted = Found {
+            dir: Owned { uid: 0, ..dir },
+            ..safe
+        };
+        assert_eq!(why(Some(1000), rooted), None);
+        // Group-writable, as umask 002 makes them, is read.
+        let grouped = Found {
+            file: Owned {
+                mode: 0o100_664,
+                ..mine
+            },
+            link: Owned {
+                mode: 0o100_664,
+                ..mine
+            },
+            dir: Owned {
+                mode: 0o040_775,
+                ..dir
+            },
+            ..safe
+        };
+        assert_eq!(why(Some(1000), grouped), None);
+        // Not knowing the user refuses, rather than reading.
+        assert_eq!(
+            why(None, safe).as_deref(),
+            Some("lim cannot tell which user it runs as")
+        );
+        let other = Owned { uid: 1001, ..mine };
+        for (found, says) in [
+            (
+                Found {
+                    link: other,
+                    ..safe
+                },
+                "it belongs to another user (uid 1001)",
+            ),
+            (
+                Found {
+                    file: other,
+                    ..safe
+                },
+                "the file it names belongs to another user (uid 1001)",
+            ),
+            (
+                Found {
+                    regular: false,
+                    ..safe
+                },
+                "it is not a regular file",
+            ),
+            (
+                Found {
+                    file: Owned {
+                        mode: 0o100_666,
+                        ..mine
+                    },
+                    ..safe
+                },
+                "every user may write to it (mode 666)",
+            ),
+            (
+                Found {
+                    dir: Owned { uid: 1001, ..dir },
+                    ..safe
+                },
+                "its directory belongs to another user (uid 1001)",
+            ),
+            (
+                Found {
+                    dir: Owned {
+                        mode: 0o041_777,
+                        ..dir
+                    },
+                    ..safe
+                },
+                "every user may write to its directory (mode 777)",
+            ),
+        ] {
+            assert_eq!(why(Some(1000), found).as_deref(), Some(says));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_user_is_known_on_linux() {
+        assert!(user_id().is_some());
     }
 
     #[test]
