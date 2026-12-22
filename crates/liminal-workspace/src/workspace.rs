@@ -1628,13 +1628,27 @@ impl Workspace {
                 && let Some(page) = self.files.get(target)
                 && !page.analysis.has_fragment(fragment)
             {
-                fragments.push(at(
+                let problem = at(
                     Code::MissingFragment,
                     format!(
                         "link fragment #{} matches nothing in {target}",
                         shown_id(fragment)
                     ),
-                ));
+                );
+                fragments.push(if let Some(near) = page.analysis.near_fragment(fragment) {
+                    problem.with_help(format!(
+                        "did you mean #{}? A fragment must match an id exactly, case and all",
+                        shown_id(&near.id)
+                    ))
+                } else if page.analysis.writes_unread_id(fragment) {
+                    problem.with_help(format!(
+                        "{target} writes {{#{}}}, which only the Markdown superset reads; set \
+                         markdown = \"gfmx\" under [build] in Liminal.toml",
+                        shown_id(fragment)
+                    ))
+                } else {
+                    problem
+                });
             }
         }
         for (range, id) in &file.duplicate_ids {

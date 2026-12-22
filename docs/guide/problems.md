@@ -357,7 +357,18 @@ docs/a.md:3:14: error[L0302]: link fragment #nope matches nothing in b.md
 ```
 
 To fix it, link to an id the page has. A heading's id is made as GitHub
-makes it: lower case, with spaces as `-`.
+makes it: lower case, with spaces as `-`, and without most punctuation,
+`.` included. When the page has an id that differs only in case or in
+`.`s, the help names it:
+
+```text
+docs/a.md:3:14: error[L0302]: link fragment #Version-0.1 matches nothing in b.md
+  help: did you mean #version-01? A fragment must match an id exactly, case and all
+```
+
+When the page writes `{#id}` after a heading but is read as GFM, which
+does not read it, the help says to read Markdown as the superset
+(`markdown = "gfmx"` under `[build]`).
 
 ### L0303: a link out of the directory being built (error)
 
