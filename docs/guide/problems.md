@@ -706,9 +706,9 @@ from the current one is not read, and the command stops with exit status
 
 - it, or the file it links to, belongs to another user, or is not a
   regular file;
-- everyone may write to it;
-- its directory belongs to someone other than you or root, or everyone may
-  write to the directory;
+- everyone, or a group other than your own, may write to it;
+- its directory belongs to someone other than you or root, or everyone or
+  a group other than your own may write to the directory;
 - `lim` cannot tell which user it runs as (it asks `/proc/self` on Linux).
 
 The file is opened once, checked through that handle and read from it, so

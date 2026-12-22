@@ -31,11 +31,12 @@ Paths in the file are relative to the root. The file itself is not part of
 the site: it is not copied or made a page.
 
 On Unix, a `Liminal.toml` that is read without `--config` must belong to
-you, as must the file it links to if it is a link, and not everyone may
-be able to write to it. Its directory must belong to you or root, and not
-everyone may be able to write to that either. A file or directory your
-group may write to is fine, as it is for git: umask 002 makes every file
-so on systems that give each user a group of their own. Otherwise, or if `lim` cannot tell which user it runs as,
+you, as must the file it links to if it is a link, and neither everyone
+nor a shared group may be able to write to it. Its directory must belong
+to you or root, with the same rule. A file or directory that only your own
+group may write to is fine: systems that give each user a group of their
+own, with the same id as the user, use umask 002, which makes every file
+so. Otherwise, or if `lim` cannot tell which user it runs as,
 the file is not read and the command stops (`L0707`). Check what it says,
 then make it safe with `chmod o-w Liminal.toml .`, or name it with
 `--config PATH` to read it without these checks. `lim init` writes the
