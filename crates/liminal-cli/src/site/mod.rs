@@ -73,6 +73,7 @@ mod merged;
 mod outputs;
 mod render;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -1078,7 +1079,7 @@ fn search_index(
         });
         if !fresh {
             let url = liminal_dialect::html::encode_path(&info.page);
-            let entry = files::search_entry(&info.title, &url, &body.html);
+            let entry = files::search_entry(&info.title, &url, &without_queries(body));
             kept.insert(
                 name.clone(),
                 SearchEntry {
@@ -1091,6 +1092,23 @@ fn search_index(
         }
     }
     files::search_index(kept.values().map(|entry| entry.entry.as_str()))
+}
+
+/// A page's body without its `lim-query` blocks, for the search index: a
+/// block's query is not what the page shows, and the items it finds are
+/// found on their own pages.
+fn without_queries(body: &liminal_workspace::Body) -> Cow<'_, str> {
+    if body.queries.is_empty() {
+        return Cow::Borrowed(&body.html);
+    }
+    let mut html = String::with_capacity(body.html.len());
+    let mut at = 0;
+    for (range, _) in &body.queries {
+        html.push_str(body.html.get(at..range.start).unwrap_or_default());
+        at = range.end.max(at);
+    }
+    html.push_str(body.html.get(at..).unwrap_or_default());
+    Cow::Owned(html)
 }
 
 /// Check that the site may be written to the output directory: one the

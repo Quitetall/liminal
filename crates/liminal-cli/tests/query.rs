@@ -241,6 +241,27 @@ fn a_built_page_shows_a_query_block_as_a_table() {
 <pre><code class=\"language-lim-query\">kind:nope
 </code></pre>";
     assert!(main.contains(table), "{main}");
+    // The search index has the page's own text, not a query or the items
+    // it finds, which are found on their own pages; a block whose query
+    // does not parse is shown as code, and indexed as code is.
+    let index = std::fs::read_to_string(out.join("search-index.json")).unwrap();
+    let tasks = index
+        .lines()
+        .find(|line| line.contains("\"tasks.html\""))
+        .unwrap_or(&index);
+    assert!(tasks.contains("kind:nope"), "{tasks}");
+    for shown_elsewhere in [
+        "class:task",
+        "class:nothing",
+        "Open tasks",
+        "Fix login",
+        "No matches",
+    ] {
+        assert!(
+            !tasks.contains(shown_elsewhere),
+            "{shown_elsewhere} in {tasks}"
+        );
+    }
     // `lim compile` reads one file, so it shows the block as code.
     let output = lim(&dir, &["compile", "tasks.md", "--dialect", "gfmx"]);
     let html = stdout(&output);
