@@ -27,6 +27,8 @@ blake3 = "1"                                               # content hashes
 clap = { version = "4", features = ["derive"] }
 toml = "0.8"                                               # front matter and config
 proptest = "1"
+lsp-server = "0.10"                                        # lim lsp: JSON-RPC transport
+lsp-types = "0.97"                                         # lim lsp: protocol types
 
 # ---- internal ----
 liminal-id = { path = "crates/liminal-id" }
@@ -46,6 +48,8 @@ liminal-tessel = { path = "dialects/tessel" }
 liminal-prose = { path = "crates/liminal-prose" }
 liminal-dialect = { path = "crates/liminal-dialect" }
 liminal-effect = { path = "crates/liminal-effect" }
+liminal-workspace = { path = "crates/liminal-workspace" }
+liminal-lsp = { path = "crates/liminal-lsp" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

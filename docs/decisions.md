@@ -3,6 +3,8 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-22: `lim lsp` is built on lsp-server 0.10 and lsp-types 0.97 (which
+  bring crossbeam-channel, fluent-uri and log), each checked by `cargo deny`.
 - 2026-12-22: Liminal is "a compiler for your own writing": plain files in the
   editor you use, checked as you type, built into sites, programs and other
   formats. Next: diagnostics with positions, an incremental workspace, `lim

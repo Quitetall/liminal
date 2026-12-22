@@ -1,0 +1,318 @@
+//! What the server holds: a [`Folder`] for each workspace root, with its
+//! workspace, and the open [`Document`]s.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+use camino::Utf8PathBuf;
+use liminal_dialect::{Problem, Registry};
+use liminal_workspace::{Changed, Workspace, WorkspaceOptions};
+use lsp_types::{Diagnostic, Uri};
+
+use crate::convert;
+use crate::walk::{self, Found, Read, Unread};
+
+/// A buffer the client has open: its text stands in for the file's.
+#[derive(Debug)]
+pub(crate) struct Document {
+    /// The URI as the client gave it.
+    pub(crate) uri: Uri,
+    /// The client's version of the text.
+    pub(crate) version: i32,
+    /// The text.
+    pub(crate) text: String,
+    /// Whether the text changed since the workspace last read it.
+    pub(crate) pending: bool,
+}
+
+/// A workspace root and what is known of the files under it.
+pub(crate) struct Folder {
+    /// The root, absolute, as the client spells it.
+    pub(crate) root: PathBuf,
+    /// The root with symbolic links resolved, if that differs.
+    pub(crate) canonical: Option<PathBuf>,
+    /// Every file under the root.
+    pub(crate) workspace: Workspace,
+    /// Whether only the root's own files are read, not its directories': a
+    /// folder made for a file opened outside every root.
+    pub(crate) shallow: bool,
+    /// Whether the files are still being read for the first time.
+    pub(crate) loading: bool,
+    /// Which load the folder waits for: a load that ends after another
+    /// started is dropped.
+    pub(crate) generation: u64,
+    /// Pages that could not be read as text, with their problems.
+    pub(crate) unread: Unread,
+    /// Files changed on disk while loading, to read again once loaded.
+    pub(crate) dirty: BTreeSet<String>,
+    /// The diagnostics last published for each file.
+    pub(crate) published: HashMap<String, Vec<Diagnostic>>,
+}
+
+impl std::fmt::Debug for Folder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Folder")
+            .field("root", &self.root)
+            .field("loading", &self.loading)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The options of a workspace rooted at `root`.
+pub(crate) fn options(root: &Path) -> WorkspaceOptions {
+    WorkspaceOptions {
+        root: Utf8PathBuf::from_path_buf(root.to_owned()).ok(),
+        ..WorkspaceOptions::default()
+    }
+}
+
+/// The root for a folder the client names: the nearest directory at or
+/// above it holding a `Liminal.toml`, or else the folder itself.
+pub(crate) fn root_for(folder: &Path) -> PathBuf {
+    folder
+        .ancestors()
+        .find(|dir| dir.join("Liminal.toml").is_file())
+        .unwrap_or(folder)
+        .to_owned()
+}
+
+/// What syncing files from disk changed.
+#[derive(Debug, Default)]
+pub(crate) struct Synced {
+    /// What the workspace says changed.
+    pub(crate) changed: Changed,
+    /// Files whose problems changed outside the workspace: pages that are
+    /// not UTF-8, or no longer.
+    pub(crate) unread: BTreeSet<String>,
+}
+
+impl Folder {
+    /// A folder for `root`, empty until loaded.
+    pub(crate) fn new(root: PathBuf, registry: Registry, shallow: bool) -> Self {
+        let canonical = fs::canonicalize(&root).ok().filter(|c| *c != root);
+        Self {
+            workspace: Workspace::new(registry, options(&root)),
+            root,
+            canonical,
+            shallow,
+            loading: false,
+            generation: 0,
+            unread: Unread::new(),
+            dirty: BTreeSet::new(),
+            published: HashMap::new(),
+        }
+    }
+
+    /// The name in the workspace of the file at `path`, if it is under the
+    /// root (and, for a shallow folder, in the root itself).
+    pub(crate) fn name_of(&self, path: &Path) -> Option<String> {
+        let relative = path
+            .strip_prefix(&self.root)
+            .ok()
+            .or_else(|| path.strip_prefix(self.canonical.as_ref()?).ok())?;
+        let mut parts = Vec::new();
+        for component in relative.components() {
+            match component {
+                Component::Normal(part) => parts.push(part.to_str()?),
+                Component::CurDir => {}
+                _ => return None,
+            }
+        }
+        if parts.is_empty() || (self.shallow && parts.len() > 1) {
+            return None;
+        }
+        Some(parts.join("/"))
+    }
+
+    /// The path of the file `name`.
+    pub(crate) fn path_of(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    /// The URI of the file `name`.
+    pub(crate) fn uri_of(&self, name: &str) -> Option<Uri> {
+        convert::path_to_uri(&self.path_of(name))
+    }
+
+    /// Read the file or directory `name` again from disk, unless `open`
+    /// says a buffer stands in for it: a page is read again, an asset
+    /// added, and what is gone removed.
+    pub(crate) fn sync(&mut self, name: &str, open: &dyn Fn(&str) -> bool) -> Synced {
+        let mut synced = Synced::default();
+        if walk::ignored(name) {
+            return synced;
+        }
+        let path = self.path_of(name);
+        match fs::metadata(&path) {
+            Ok(meta) if meta.is_dir() => {
+                if self.shallow {
+                    return synced;
+                }
+                let walked = walk::walk(&path, self.workspace.registry(), false);
+                let mut seen = BTreeSet::new();
+                for found in walked.files {
+                    let (under, page) = match found {
+                        Found::Page(under) => (under, true),
+                        Found::Asset(under) => (under, false),
+                    };
+                    let full = format!("{name}/{under}");
+                    self.sync_file(&full, page, open, &mut synced);
+                    seen.insert(full);
+                }
+                let gone: Vec<String> = self
+                    .workspace
+                    .files_under(name)
+                    .into_iter()
+                    .filter(|file| !seen.contains(*file))
+                    .map(str::to_owned)
+                    .collect();
+                for file in gone {
+                    self.forget(&file, open, &mut synced);
+                }
+            }
+            Ok(meta) if meta.is_file() => {
+                let page =
+                    meta.len() <= walk::MAX_PAGE && walk::is_page(self.workspace.registry(), name);
+                self.sync_file(name, page, open, &mut synced);
+            }
+            _ => {
+                let under: Vec<String> = self
+                    .workspace
+                    .files_under(name)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect();
+                for file in under {
+                    self.forget(&file, open, &mut synced);
+                }
+                self.forget(name, open, &mut synced);
+            }
+        }
+        synced
+    }
+
+    fn sync_file(&mut self, name: &str, page: bool, open: &dyn Fn(&str) -> bool, synced: &mut Synced) {
+        if open(name) {
+            return;
+        }
+        if !page {
+            if self.workspace.file(name).is_some() || !self.workspace.contains(name) {
+                synced.changed.merge(self.workspace.add_asset(name));
+            }
+            if self.unread.remove(name).is_some() {
+                synced.unread.insert(name.to_owned());
+            }
+            return;
+        }
+        match walk::read_page(&self.path_of(name), name) {
+            Read::Text(text) => {
+                synced.changed.merge(self.workspace.update(name, text));
+                if self.unread.remove(name).is_some() {
+                    synced.unread.insert(name.to_owned());
+                }
+            }
+            Read::NotUtf8(problem) => {
+                synced.changed.merge(self.workspace.add_asset(name));
+                self.unread.insert(name.to_owned(), problem);
+                synced.unread.insert(name.to_owned());
+            }
+            Read::Gone => self.forget(name, open, synced),
+        }
+    }
+
+    fn forget(&mut self, name: &str, open: &dyn Fn(&str) -> bool, synced: &mut Synced) {
+        if open(name) {
+            return;
+        }
+        if self.workspace.contains(name) {
+            synced.changed.merge(self.workspace.remove(name));
+        }
+        if self.unread.remove(name).is_some() {
+            synced.unread.insert(name.to_owned());
+        }
+    }
+}
+
+/// What a load read.
+pub(crate) struct Loaded {
+    /// The folder's index.
+    pub(crate) folder: usize,
+    /// The folder's generation when the load started.
+    pub(crate) generation: u64,
+    /// Every file under the root.
+    pub(crate) workspace: Workspace,
+    /// Pages that are not UTF-8.
+    pub(crate) unread: Unread,
+    /// Whether the root has more files than were read.
+    pub(crate) truncated: bool,
+}
+
+/// How far a load is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Progress {
+    /// Pages read.
+    pub(crate) done: usize,
+    /// Pages to read.
+    pub(crate) total: usize,
+}
+
+/// Read every file under `root` into a new workspace, saying how far it is
+/// with `progress` after each batch.
+pub(crate) fn load(
+    root: &Path,
+    registry: Registry,
+    shallow: bool,
+    progress: &dyn Fn(Progress),
+) -> (Workspace, Unread, bool) {
+    let mut workspace = Workspace::new(registry, options(root));
+    let walked = walk::walk(root, workspace.registry(), shallow);
+    for dir in &walked.skipped {
+        let _ = workspace.exclude(dir);
+    }
+    let mut pages = Vec::new();
+    // Assets first, while there are no pages whose links they could change.
+    for found in walked.files {
+        match found {
+            Found::Page(name) => pages.push(name),
+            Found::Asset(name) => {
+                let _ = workspace.add_asset(&name);
+            }
+        }
+    }
+    let mut unread = Unread::new();
+    let total = pages.len();
+    progress(Progress { done: 0, total });
+    // About ten batches, so the client hears how far it is, each large
+    // enough that analysing in parallel pays.
+    let batch = (total / 10).max(256);
+    let mut done = 0;
+    for names in pages.chunks(batch) {
+        let mut texts: Vec<(String, Arc<str>)> = Vec::with_capacity(names.len());
+        for name in names {
+            match walk::read_page(&root.join(name), name) {
+                Read::Text(text) => texts.push((name.clone(), text)),
+                Read::NotUtf8(problem) => {
+                    let _ = workspace.add_asset(name);
+                    unread.insert(name.clone(), problem);
+                }
+                Read::Gone => {}
+            }
+        }
+        let _ = workspace.load(texts);
+        done += names.len();
+        progress(Progress { done, total });
+    }
+    (workspace, unread, walked.truncated)
+}
+
+/// The problems of file `name` of `folder`: the workspace's, or the one
+/// that says it could not be read.
+pub(crate) fn problems(folder: &Folder, name: &str) -> Vec<Problem> {
+    let mut problems = folder.workspace.problems(name);
+    if let Some(problem) = folder.unread.get(name) {
+        problems.push(problem.clone());
+    }
+    problems
+}
