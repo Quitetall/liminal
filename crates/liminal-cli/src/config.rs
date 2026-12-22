@@ -621,6 +621,7 @@ fn read_found(file: &Utf8Path) -> Result<Config> {
         use std::os::unix::fs::MetadataExt as _;
         let owned = |meta: &std::fs::Metadata| Owned {
             uid: meta.uid(),
+            gid: meta.gid(),
             mode: meta.mode(),
         };
         let link = std::fs::symlink_metadata(file).with_context(|| format!("read {file}"))?;
@@ -637,10 +638,10 @@ fn read_found(file: &Utf8Path) -> Result<Config> {
             regular: opened.is_file(),
             dir: owned(&holder),
         };
-        if let Some((why, fix)) = unsafe_because(user_id(), &found) {
+        if let Some((why, fix)) = unsafe_because(user(), &found) {
             let fix = match fix {
-                Fix::File => format!("; chmod o-w {file} makes it safe to find"),
-                Fix::Dir => format!("; chmod o-w {dir} makes it safe to find"),
+                Fix::File(who) => format!("; chmod {who}-w {file} makes it safe to find"),
+                Fix::Dir(who) => format!("; chmod {who}-w {dir} makes it safe to find"),
                 Fix::None => String::new(),
             };
             let help = format!(
@@ -667,7 +668,16 @@ fn read_found(file: &Utf8Path) -> Result<Config> {
 #[derive(Debug, Clone, Copy)]
 struct Owned {
     uid: u32,
+    gid: u32,
     mode: u32,
+}
+
+/// The user this process runs as, and their group when it is known.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy)]
+struct User {
+    uid: u32,
+    gid: Option<u32>,
 }
 
 /// What [`read_found`] learns about a [`FILE`] it found.
@@ -688,34 +698,48 @@ struct Found {
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fix {
-    File,
-    Dir,
+    /// `chmod WHO-w` on the file, where WHO is `o` or `g`.
+    File(&'static str),
+    /// `chmod WHO-w` on its directory.
+    Dir(&'static str),
     None,
 }
 
 /// Why a found [`FILE`] is not read, if it is not, when `me` is the user
 /// this process runs as: the user is not known; the name, a symbolic link
 /// or not, or the file it opens belongs to another user; the file is not a
-/// regular file; everyone may write to it; or its directory belongs to
-/// someone other than the user or root, or everyone may write to that. A
-/// file or directory its group may write to is read, as git reads one: on
-/// systems that give each user a group of their own, umask 002 makes
-/// every file so.
+/// regular file; everyone, or a group other than the user's own, may write
+/// to it; or its directory belongs to someone other than the user or root,
+/// or everyone or such a group may write to that. A file or directory
+/// that only the user's own group may write to is read: systems that give
+/// each user a group of their own (the group's id is the user's) use umask
+/// 002, which makes every file so.
 #[cfg(unix)]
-fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
+fn unsafe_because(me: Option<User>, found: &Found) -> Option<(String, Fix)> {
     let Some(me) = me else {
         return Some((
             "lim cannot tell which user it runs as".to_owned(),
             Fix::None,
         ));
     };
-    let written = |mode: u32| mode & 0o002 != 0;
-    let why = if found.link.uid != me {
+    // Who besides the owner may write: everyone, or a group that is not
+    // the user's own. A group of one's own (its id is the user's, and it
+    // is the user's group) is how umask 002 systems work, and is read.
+    let writers = |owned: &Owned| {
+        if owned.mode & 0o002 != 0 {
+            Some(("every user".to_owned(), "o"))
+        } else if owned.mode & 0o020 != 0 && !(me.gid == Some(owned.gid) && owned.gid == me.uid) {
+            Some((format!("its group (gid {})", owned.gid), "g"))
+        } else {
+            None
+        }
+    };
+    let why = if found.link.uid != me.uid {
         (
             format!("it belongs to another user (uid {})", found.link.uid),
             Fix::None,
         )
-    } else if found.file.uid != me {
+    } else if found.file.uid != me.uid {
         (
             format!(
                 "the file it names belongs to another user (uid {})",
@@ -725,15 +749,12 @@ fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
         )
     } else if !found.regular {
         ("it is not a regular file".to_owned(), Fix::None)
-    } else if written(found.file.mode) {
+    } else if let Some((who, chmod)) = writers(&found.file) {
         (
-            format!(
-                "every user may write to it (mode {:o})",
-                found.file.mode & 0o777
-            ),
-            Fix::File,
+            format!("{who} may write to it (mode {:o})", found.file.mode & 0o777),
+            Fix::File(chmod),
         )
-    } else if found.dir.uid != me && found.dir.uid != 0 {
+    } else if found.dir.uid != me.uid && found.dir.uid != 0 {
         (
             format!(
                 "its directory belongs to another user (uid {})",
@@ -741,13 +762,14 @@ fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
             ),
             Fix::None,
         )
-    } else if written(found.dir.mode) {
+    } else if let Some((who, chmod)) = writers(&found.dir) {
+        let who = who.replacen("its group", "the directory's group", 1);
         (
             format!(
-                "every user may write to its directory (mode {:o})",
+                "{who} may write to its directory (mode {:o})",
                 found.dir.mode & 0o777
             ),
-            Fix::Dir,
+            Fix::Dir(chmod),
         )
     } else {
         return None;
@@ -755,21 +777,25 @@ fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
     Some(why)
 }
 
-/// The id of the user this process runs as, without `unsafe`: on Linux,
-/// the owner of `/proc/self`; elsewhere, the owner of a file made for the
-/// purpose. `None` if neither tells, and then no found [`FILE`] is read.
+/// The user this process runs as, without `unsafe`: on Linux, the owner
+/// and group of `/proc/self`; elsewhere, the owner of a file made for the
+/// purpose, with the group unknown. `None` if neither tells, and then no
+/// found [`FILE`] is read.
 #[cfg(unix)]
-fn user_id() -> Option<u32> {
+fn user() -> Option<User> {
     use std::os::unix::fs::MetadataExt as _;
     if let Ok(meta) = std::fs::metadata("/proc/self") {
-        return Some(meta.uid());
+        return Some(User {
+            uid: meta.uid(),
+            gid: Some(meta.gid()),
+        });
     }
     let probe = std::env::temp_dir().join(format!("liminal-uid-{}", std::process::id()));
     let made = std::fs::File::create_new(&probe).ok()?;
     let uid = made.metadata().ok().map(|meta| meta.uid());
     drop(made);
     let _ = std::fs::remove_file(&probe);
-    uid
+    uid.map(|uid| User { uid, gid: None })
 }
 
 /// Fail with a [`Code::OutLeavesRoot`] problem, placed in `file`, unless
@@ -965,10 +991,12 @@ mod tests {
     fn a_found_file_is_judged_by_owner_and_mode() {
         let mine = Owned {
             uid: 1000,
+            gid: 1000,
             mode: 0o100_644,
         };
         let dir = Owned {
             uid: 1000,
+            gid: 1000,
             mode: 0o040_755,
         };
         let safe = Found {
@@ -977,7 +1005,13 @@ mod tests {
             regular: true,
             dir,
         };
-        let why = |me: Option<u32>, found: Found| unsafe_because(me, &found).map(|(why, _)| why);
+        let why = |me: Option<u32>, found: Found| {
+            let me = me.map(|uid| User {
+                uid,
+                gid: Some(uid),
+            });
+            unsafe_because(me, &found).map(|(why, _)| why)
+        };
         assert_eq!(why(Some(1000), safe), None);
         // A directory of root's is fine.
         let rooted = Found {
@@ -985,23 +1019,6 @@ mod tests {
             ..safe
         };
         assert_eq!(why(Some(1000), rooted), None);
-        // Group-writable, as umask 002 makes them, is read.
-        let grouped = Found {
-            file: Owned {
-                mode: 0o100_664,
-                ..mine
-            },
-            link: Owned {
-                mode: 0o100_664,
-                ..mine
-            },
-            dir: Owned {
-                mode: 0o040_775,
-                ..dir
-            },
-            ..safe
-        };
-        assert_eq!(why(Some(1000), grouped), None);
         // Not knowing the user refuses, rather than reading.
         assert_eq!(
             why(None, safe).as_deref(),
@@ -1062,10 +1079,86 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_group_of_ones_own_may_write() {
+        let mine = Owned {
+            uid: 1000,
+            gid: 1000,
+            mode: 0o100_644,
+        };
+        let dir = Owned {
+            uid: 1000,
+            gid: 1000,
+            mode: 0o040_755,
+        };
+        let safe = Found {
+            link: mine,
+            file: mine,
+            regular: true,
+            dir,
+        };
+        let why = |me: Option<u32>, found: Found| {
+            let me = me.map(|uid| User {
+                uid,
+                gid: Some(uid),
+            });
+            unsafe_because(me, &found).map(|(why, _)| why)
+        };
+        // Group-writable, as umask 002 makes them, is read.
+        let grouped = Found {
+            file: Owned {
+                mode: 0o100_664,
+                ..mine
+            },
+            link: Owned {
+                mode: 0o100_664,
+                ..mine
+            },
+            dir: Owned {
+                mode: 0o040_775,
+                ..dir
+            },
+            ..safe
+        };
+        assert_eq!(why(Some(1000), grouped), None);
+        // A shared group that may write is refused, as is any group when
+        // the user's own is not known.
+        let shared = Found {
+            file: Owned {
+                gid: 100,
+                mode: 0o100_664,
+                ..mine
+            },
+            ..safe
+        };
+        assert_eq!(
+            why(Some(1000), shared).as_deref(),
+            Some("its group (gid 100) may write to it (mode 664)")
+        );
+        let shared_dir = Found {
+            dir: Owned {
+                gid: 100,
+                mode: 0o040_775,
+                ..dir
+            },
+            ..safe
+        };
+        assert_eq!(
+            why(Some(1000), shared_dir).as_deref(),
+            Some("the directory's group (gid 100) may write to its directory (mode 775)")
+        );
+        let unknown = User {
+            uid: 1000,
+            gid: None,
+        };
+        assert!(unsafe_because(Some(unknown), &grouped).is_some());
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_user_is_known_on_linux() {
-        assert!(user_id().is_some());
+        assert!(user().is_some_and(|user| user.gid.is_some()));
     }
 
     #[test]
