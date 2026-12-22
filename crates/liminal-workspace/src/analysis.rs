@@ -367,6 +367,36 @@ impl FileAnalysis {
     }
 }
 
+/// The footnote definitions written in `text` outside code that are not
+/// among those `walked` found, which GFM leaves out of the page; none for
+/// another dialect.
+fn unused_footnotes(
+    dialect: &dyn Dialect,
+    text: &str,
+    walked: &crate::anchors::Walked,
+) -> Vec<FootnoteDefinition> {
+    if !dialect.id().starts_with("gfm") || !text.contains("[^") {
+        return Vec::new();
+    }
+    let mut skip: Vec<Range<usize>> = walked
+        .code_blocks
+        .iter()
+        .chain(&walked.opaque)
+        .cloned()
+        .collect();
+    skip.sort_by_key(|range| (range.start, range.end));
+    syntax::footnote_definitions(text, &skip)
+        .into_iter()
+        .filter(|(label, _, _)| !walked.footnotes.iter().any(|used| used.label == *label))
+        .map(|(label, range, text)| FootnoteDefinition {
+            label,
+            number: 0,
+            range,
+            text,
+        })
+        .collect()
+}
+
 /// Analyse the file `name` (relative to the workspace root,
 /// `/`-separated) whose text is `text`, read with `dialect`, whose regions
 /// in other dialects are read with the dialects of `registry`.
@@ -444,28 +474,9 @@ pub fn analyze(
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
-    let unused_footnotes = if dialect.id().starts_with("gfm") && text.contains("[^") {
-        let mut skip: Vec<Range<usize>> = walked
-            .code_blocks
-            .iter()
-            .chain(&walked.opaque)
-            .cloned()
-            .collect();
-        skip.sort_by_key(|range| (range.start, range.end));
-        syntax::footnote_definitions(&text, &skip)
-            .into_iter()
-            .filter(|(label, _, _)| !walked.footnotes.iter().any(|used| used.label == *label))
-            .map(|(label, range, text)| FootnoteDefinition {
-                label,
-                number: 0,
-                range,
-                text,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     let mut analysis = FileAnalysis {
+        // Before the walk's parts are moved in.
+        unused_footnotes: unused_footnotes(dialect, &text, &walked),
         name: name.to_owned(),
         dialect: dialect.id(),
         prose,
@@ -477,7 +488,6 @@ pub fn analyze(
         anchors: walked.anchors,
         headings: walked.headings,
         footnotes: walked.footnotes,
-        unused_footnotes,
         footnote_references: walked.footnote_references,
         code_blocks: walked.code_blocks,
         duplicate_ids: walked.duplicate_ids,
