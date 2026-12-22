@@ -113,7 +113,7 @@ class SandboxPreparationTests(unittest.TestCase):
             "--bind", str(self.destination / "cargo-home"), "/cargo-home",
             "--bind", str(self.destination / "rustup-home"), "/rustup-home",
             "--ro-bind", str(self.rust),
-            "/rustup-home/toolchains/1.97.1-x86_64-unknown-linux-gnu",
+            "/rustup-home/toolchains/1.100.1-x86_64-unknown-linux-gnu",
             "--bind", str(self.destination / "tmp"), "/tmp",
             "--bind", str(self.destination / "logs"), "/logs",
             "--setenv", "PATH", "/verus:/rust/bin:/usr/bin:/bin",

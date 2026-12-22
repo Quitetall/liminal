@@ -13,7 +13,7 @@ import tomllib
 
 
 TARGET = "x86_64-unknown-linux-gnu"
-VERSION = "1.97.1"
+VERSION = "1.100.1"
 PACKAGES = {
     "rustc": (f"rustc-{VERSION}-{TARGET}", "rustc"),
     "cargo": (f"cargo-{VERSION}-{TARGET}", "cargo"),

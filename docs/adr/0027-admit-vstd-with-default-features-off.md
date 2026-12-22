@@ -76,3 +76,13 @@ or the formal companion is retired. Any of these leads to a superseding ADR.
 - **Admit only `liminal-safety`'s use** — rejected because the bootstrap fixture
   pins the same crate, and leaving it unrecorded would repeat the gap ADR-0025
   found.
+
+## Notes
+
+- **2026-12-22:** Brian asked to move everything to the latest Rust toolchain.
+  The formal bootstrap fixture now pins `vstd` `=0.0.0-2026-12-20-0236`, the
+  crates.io release that matches Verus `0.2026.12.20.7c69201` on Rust 1.100.1,
+  through `verification/tool-pins.json`. `liminal-safety` still pins
+  `=0.0.0-2026-08-30-0159` and `vstd_admission` still checks that version, so
+  the two uses no longer share one version. Moving `liminal-safety` needs its
+  own amending ADR under this ADR's compliance terms.
