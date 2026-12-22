@@ -57,7 +57,7 @@ pub extern "C" fn rust_square(x: i64) -> i64 {
 
 ## Tessel: Collatz, and a call back into Rust
 
-[Tessel](../../dialects/tessel/src/lib.rs) is a small language made for
+[Tessel](https://github.com/Quitetall/liminal/tree/main/dialects/tessel) is a small language made for
 Liminal. Every value is a 64-bit integer.
 
 ```tessel
