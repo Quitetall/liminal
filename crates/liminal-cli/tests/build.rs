@@ -379,6 +379,24 @@ fn a_byte_order_mark_is_not_part_of_a_page() {
     assert!(!index.contains('\u{feff}'), "{index}");
 }
 
+/// A page whose lines end in a lone `\r`, as old Mac files do, is placed
+/// by those lines, as CommonMark reads them, and so is one with `\r\n`.
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let root = scratch("cr-src");
+    std::fs::write(root.join("cr.md"), "# Old\r\r\u{e9} [x](gone.md)\r").unwrap();
+    std::fs::write(root.join("crlf.md"), "# New\r\n\r\n\u{e9} [x](gone.md)\r\n").unwrap();
+    let out = scratch("cr-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        built.diagnostics,
+        [
+            format!("{}:3:3: broken local link to gone.md", root.join("cr.md")),
+            format!("{}:3:3: broken local link to gone.md", root.join("crlf.md")),
+        ]
+    );
+}
+
 /// Run `lim build DIR --out OUT` in `cwd`.
 fn lim_build(cwd: &Path, dir: &str, out: &str) {
     lim_build_with(cwd, dir, out, &[]);

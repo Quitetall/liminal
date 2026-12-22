@@ -18,6 +18,7 @@
 pub mod emit;
 pub mod html;
 pub mod limits;
+pub mod line_index;
 pub mod pipeline;
 pub mod schema;
 pub mod stream;

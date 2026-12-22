@@ -231,7 +231,7 @@ impl Source<'_> {
             let (resolved, embedded) = parts
                 .graph(&Part::whole())
                 .map_err(|error| StreamFailed::Input(failed(job, path, error)))?;
-            let mut places = piece.places();
+            let places = piece.places();
             let mut diagnostics: Vec<String> = piece
                 .diagnostics
                 .iter()
@@ -280,7 +280,7 @@ impl Source<'_> {
                         .iter()
                         .map(|loss| {
                             sink.count(label(loss));
-                            describe_loss(path, &mut places, target.id(), loss)
+                            describe_loss(path, &places, target.id(), loss)
                         })
                         .collect();
                     (text, resolving, lines)
@@ -323,7 +323,7 @@ fn failed(job: Job, path: &Utf8Path, error: PipelineError) -> anyhow::Error {
 }
 
 /// A loss as `lim convert` lists it.
-fn describe_loss(path: &Utf8Path, places: &mut Places<'_>, to: &str, loss: &Loss) -> String {
+fn describe_loss(path: &Utf8Path, places: &Places, to: &str, loss: &Loss) -> String {
     let at = match loss.range {
         Some(range) => {
             let place = places.of(usize::try_from(range.start).unwrap_or(usize::MAX));

@@ -2,41 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use camino::Utf8Path;
 use liminal_cir::view::NodeRef;
-
-use super::walk::Source;
-use crate::compile::Positions;
-
-/// `path:line:column` of byte offsets in the sources, under `root`. A
-/// leading byte order mark is not a column. A source is read once for a
-/// run of its offsets in order, not once per offset.
-pub(super) struct Places<'s> {
-    root: &'s Utf8Path,
-    sources: &'s [Source],
-    current: Option<(usize, Positions<'s>)>,
-}
-
-impl<'s> Places<'s> {
-    pub(super) fn new(root: &'s Utf8Path, sources: &'s [Source]) -> Self {
-        Self {
-            root,
-            sources,
-            current: None,
-        }
-    }
-
-    /// Where byte `at` of the source at index `page` is.
-    pub(super) fn of(&mut self, page: usize, at: usize) -> String {
-        let source = &self.sources[page];
-        let positions = match &mut self.current {
-            Some((current, positions)) if *current == page => positions,
-            current => &mut current.insert((page, Positions::new(&source.text))).1,
-        };
-        let (line, column) = positions.of(at);
-        format!("{}:{line}:{column}", self.root.join(&source.name))
-    }
-}
 
 /// Where each content node of `document` whose author's id is one of
 /// `duplicates` starts, with the id, in source order.

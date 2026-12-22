@@ -1,6 +1,7 @@
 //! Reading the directory: which files are pages and which are assets, and
 //! which page each source writes.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Component;
@@ -8,6 +9,7 @@ use std::path::Component;
 use anyhow::{Context, Result, bail};
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_dialect::Dialect;
+use liminal_dialect::line_index::LineIndex;
 
 use super::outputs::MARKER;
 use crate::glob::Glob;
@@ -24,6 +26,20 @@ pub(super) struct Source {
     /// primary schema is `prose@1`. Of sources that would share a page, a
     /// document keeps it.
     pub(super) document: bool,
+    /// The lines of `text`, indexed the first time they are needed.
+    pub(super) lines: OnceCell<LineIndex>,
+}
+
+impl Source {
+    /// The lines of the source's text.
+    pub(super) fn lines(&self) -> &LineIndex {
+        self.lines.get_or_init(|| LineIndex::new(&self.text))
+    }
+
+    /// `path:line:column` of byte `at` of the source, read from `root`.
+    pub(super) fn place(&self, root: &Utf8Path, at: usize) -> String {
+        crate::compile::place(&root.join(&self.name), self.lines(), at)
+    }
 }
 
 /// Give each page to one source. Of the sources that would write the

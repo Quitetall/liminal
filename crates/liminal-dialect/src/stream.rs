@@ -15,9 +15,11 @@
 
 use std::io::Read;
 
-/// A place in an input: a line and a column, both from 1. Lines end at
-/// `\n`; the column counts characters, and a leading byte order mark is not
-/// one. These are the lines and columns of diagnostics.
+use crate::line_index::{Encoding, LineCol, LineCounter, LineIndex};
+
+/// A place in an input: a line and a column, both from 1, as `lim` prints
+/// them. Lines and columns are counted as a [`LineIndex`] counts them, the
+/// column in characters. These are the lines and columns of diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Place {
     /// The line.
@@ -30,18 +32,28 @@ impl Place {
     /// The first character of an input.
     pub const START: Self = Self { line: 1, column: 1 };
 
-    /// The place after `bytes`, which start here.
-    fn after(mut self, bytes: &[u8]) -> Self {
-        for &byte in bytes {
-            if byte == b'\n' {
-                self.line += 1;
-                self.column = 1;
-            } else if byte & 0xC0 != 0x80 {
-                // Each byte that starts a character.
-                self.column += 1;
+    /// The place a [`LineCounter`] has counted to.
+    fn counted(counter: LineCounter) -> Self {
+        let (line, column) = counter.line_col();
+        Self {
+            line: line + 1,
+            column: column + 1,
+        }
+    }
+
+    /// The place `to` is at, in a text whose `from` is at this place.
+    fn moved(self, from: LineCol, to: LineCol) -> Self {
+        if to.line == from.line {
+            Self {
+                line: self.line,
+                column: self.column + (to.column - from.column) as u64,
+            }
+        } else {
+            Self {
+                line: self.line + (to.line - from.line) as u64,
+                column: to.column as u64 + 1,
             }
         }
-        self
     }
 }
 
@@ -116,41 +128,36 @@ impl Piece {
 
     /// Places of offsets into the piece's text.
     #[must_use]
-    pub fn places(&self) -> Places<'_> {
+    pub fn places(&self) -> Places {
+        let lines = LineIndex::of_part(&self.text);
         Places {
-            text: &self.text,
             start: self.start,
+            from: lines.line_col(self.start, Encoding::Utf32),
+            lines,
             origin: self.origin,
-            at: self.start,
-            place: self.origin,
         }
     }
 }
 
-/// The places of offsets into a piece's text. A lookup goes on from the
-/// previous one when the offset is not before it, so lookups in source
-/// order read the text once.
+/// The places of offsets into a piece's text.
 #[derive(Debug)]
-pub struct Places<'p> {
-    text: &'p str,
+pub struct Places {
+    lines: LineIndex,
+    /// Where the piece's own text starts, and its line and column in the
+    /// piece's text.
     start: usize,
+    from: LineCol,
+    /// The place of `start` in the whole input.
     origin: Place,
-    at: usize,
-    place: Place,
 }
 
-impl Places<'_> {
+impl Places {
     /// The place of byte offset `at` of the piece's text. An offset before
     /// the piece's own text is at its start; one past the end, at its end.
-    pub fn of(&mut self, at: usize) -> Place {
-        let at = at.min(self.text.len()).max(self.start);
-        if at < self.at {
-            self.at = self.start;
-            self.place = self.origin;
-        }
-        self.place = self.place.after(&self.text.as_bytes()[self.at..at]);
-        self.at = at;
-        self.place
+    #[must_use]
+    pub fn of(&self, at: usize) -> Place {
+        let to = self.lines.line_col(at.max(self.start), Encoding::Utf32);
+        self.origin.moved(self.from, to)
     }
 }
 
@@ -221,8 +228,8 @@ pub struct Input<R> {
     offset: u64,
     /// The cursor.
     at: usize,
-    /// The place of `text[at]`.
-    place: Place,
+    /// The line and column of `text[at]`.
+    counter: LineCounter,
     /// Whether the reader has nothing more.
     eof: bool,
     /// Whether nothing has been read yet.
@@ -237,7 +244,7 @@ impl<R> std::fmt::Debug for Input<R> {
             .field("text", &self.text.len())
             .field("offset", &self.offset)
             .field("at", &self.at)
-            .field("place", &self.place)
+            .field("place", &Place::counted(self.counter))
             .field("eof", &self.eof)
             .finish_non_exhaustive()
     }
@@ -259,7 +266,7 @@ impl<R: Read> Input<R> {
             text: String::new(),
             offset: 0,
             at: 0,
-            place: Place::START,
+            counter: LineCounter::START,
             eof: false,
             fresh: true,
             block: block.max(1),
@@ -287,7 +294,7 @@ impl<R: Read> Input<R> {
     /// The place of the cursor in the input.
     #[must_use]
     pub fn place(&self) -> Place {
-        self.place
+        Place::counted(self.counter)
     }
 
     /// Whether all of the input is in [`Input::text`].
@@ -299,7 +306,7 @@ impl<R: Read> Input<R> {
     /// Move the cursor forward to `to`, a character boundary of the text.
     pub fn advance(&mut self, to: usize) {
         let to = to.clamp(self.at, self.text.len());
-        self.place = self.place.after(&self.text.as_bytes()[self.at..to]);
+        self.counter.count(&self.text[self.at..to]);
         self.at = to;
     }
 
@@ -377,7 +384,11 @@ impl<R: Read> Input<R> {
         });
         match error {
             Some(byte) => Err(StreamError::NotUtf8 {
-                place: self.place.after(&self.text.as_bytes()[self.at..]),
+                place: {
+                    let mut counter = self.counter;
+                    counter.count(&self.text[self.at..]);
+                    Place::counted(counter)
+                },
                 byte,
             }),
             None => Ok(()),
@@ -501,7 +512,7 @@ mod tests {
     fn places_count_from_the_piece_origin() {
         let origin = Place { line: 7, column: 3 };
         let piece = Piece::new(100, "x[a\n\u{e9}b".to_owned(), 1, origin, Box::new(Nothing));
-        let mut places = piece.places();
+        let places = piece.places();
         assert_eq!(places.of(1), origin);
         assert_eq!(places.of(0), origin, "before the piece's own text");
         assert_eq!(places.of(3), Place { line: 7, column: 5 });

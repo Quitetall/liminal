@@ -84,8 +84,9 @@ text gets a byte order mark before it, so it reads back the same. A file in
 UTF-16, or with a byte that is not UTF-8, is refused with a message that
 says which, or where (`path:line:column`).
 
-Problems in a UTF-8 file are printed as `path:line:column: message`. Such a
-file is never rejected: an illegal chess move is reported and the rest of the
+Problems in a UTF-8 file are printed as `path:line:column: message`. Lines
+and columns count from 1; a line ends at `\n`, `\r\n` or a lone `\r`, as in
+CommonMark, and a column is a character. Such a file is never rejected: an illegal chess move is reported and the rest of the
 game is still read. A file whose extension no dialect claims is read as plain
 text: `lim compile` and `lim convert` say so in a diagnostic, and `lim build`
 reads it quietly, since a folder of documents holds many such files.

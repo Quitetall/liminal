@@ -70,7 +70,7 @@ use liminal_dialect::{Dialect, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId};
 
-use self::anchors::{Places, duplicate_places, html_ids};
+use self::anchors::{duplicate_places, html_ids};
 use self::frame::{Frame, site_styles};
 use self::links::{LinkOutcome, find_links, percent_decode};
 use self::outputs::{
@@ -255,6 +255,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                     text,
                     dialect,
                     document,
+                    lines: std::cell::OnceCell::new(),
                 });
             }
             Err(error) => {
@@ -386,9 +387,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     }
     workspace::add_relations(&mut graph, reserved::LINKS_TO, links_to);
     broken.sort();
-    let mut places = Places::new(root, &sources);
     for (page, at, destination, problem) in broken {
-        diagnostics.push(format!("{}: {problem}{destination}", places.of(page, at)));
+        let place = sources[page].place(root, at);
+        diagnostics.push(format!("{place}: {problem}{destination}"));
         in_file.insert(sources[page].name.clone());
     }
 
@@ -420,7 +421,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let mut outputs = Outputs::default();
     let mut ids = Vec::with_capacity(sources.len());
     let mut written_pages = Vec::new();
-    for (index, source) in sources.iter().enumerate() {
+    for source in &sources {
         let info = &pages[&source.name];
         let Some(document) = view.document_at(&source.name) else {
             bail!("{}: no document in the merged graph", source.name);
@@ -438,7 +439,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         for (at, id) in duplicate_places(document, &rendered.duplicate_ids) {
             diagnostics.push(format!(
                 "{}: id #{} is given to more than one element of {}",
-                places.of(index, at),
+                source.place(root, at),
                 liminal_dialect::html::shown_id(id),
                 source.page
             ));
@@ -498,7 +499,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         }
         diagnostics.push(format!(
             "{}: link fragment #{fragment} matches nothing in {}",
-            places.of(page, at),
+            sources[page].place(root, at),
             sources[target].page
         ));
         in_file.insert(sources[page].name.clone());

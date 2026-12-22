@@ -15,8 +15,10 @@ use liminal_dialect::emit::{self, Conversion, Emitter, Loss, LossWhat};
 use liminal_dialect::pipeline::{self, PipelineError};
 use liminal_dialect::{Part, Registry, in_source_order, whole_roots};
 
+use liminal_dialect::line_index::LineIndex;
+
 use crate::compile::{
-    Positions, choose_dialect, describe, dialect_named, dialects, fallback_diagnostic,
+    choose_dialect, describe, dialect_named, dialects, fallback_diagnostic, place,
 };
 
 /// The result of converting one file.
@@ -184,12 +186,12 @@ pub fn convert_with(
     let changes = conversion.take_changes();
     let (text, losses) = conversion.finish();
 
-    let mut positions = Positions::new(source);
+    let lines = LineIndex::new(source);
     let mut misread = Vec::with_capacity(own.len());
     let mut shown = Vec::with_capacity(own.len() + embedded.len());
     let mut ours = own.clone().into_iter().peekable();
     for diagnostic in in_source_order(own, embedded) {
-        let line = describe(path, &mut positions, &diagnostic);
+        let line = describe(path, &lines, &diagnostic);
         if ours.next_if(|ours| *ours == diagnostic).is_some() {
             misread.push(line.clone());
         }
@@ -207,11 +209,11 @@ pub fn convert_with(
     summary.extend(summarize(path, "changed", &changes));
     let losses = losses
         .iter()
-        .map(|loss| describe_loss(path, &mut positions, to, loss))
+        .map(|loss| describe_loss(path, &lines, to, loss))
         .collect::<Vec<_>>();
     let changes = changes
         .iter()
-        .map(|change| describe_loss(path, &mut positions, to, change))
+        .map(|change| describe_loss(path, &lines, to, change))
         .collect::<Vec<_>>();
     let lossy = !losses.is_empty() || !misread.is_empty();
     let converted = Converted {
@@ -239,13 +241,13 @@ pub(crate) fn label(loss: &Loss) -> String {
     }
 }
 
-fn describe_loss(path: &Utf8Path, positions: &mut Positions<'_>, to: &str, loss: &Loss) -> String {
+fn describe_loss(path: &Utf8Path, lines: &LineIndex, to: &str, loss: &Loss) -> String {
     let at = match loss.range {
-        Some(range) => {
-            let start = usize::try_from(range.start).unwrap_or(usize::MAX);
-            let (line, column) = positions.of(start);
-            format!("{path}:{line}:{column}")
-        }
+        Some(range) => place(
+            path,
+            lines,
+            usize::try_from(range.start).unwrap_or(usize::MAX),
+        ),
         None => path.to_string(),
     };
     match loss.what {

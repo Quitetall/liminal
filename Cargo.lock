@@ -500,6 +500,7 @@ dependencies = [
  "liminal-hir",
  "liminal-id",
  "liminal-revision",
+ "proptest",
  "thiserror",
  "uuid",
 ]

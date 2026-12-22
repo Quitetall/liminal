@@ -15,7 +15,7 @@ use liminal_id::{ContentHash, NodeId};
 
 use super::links::relative_url;
 use super::walk::Source;
-use crate::compile::{CONFLICTING, Positions, describe};
+use crate::compile::{CONFLICTING, describe};
 
 /// The text of a heading: its literals in order, a soft or hard line break
 /// as a space and raw inline HTML left out (the text between tags is
@@ -256,9 +256,8 @@ pub(super) fn resolve_page(
     } = pipeline::lower_parsed(registry, parsed, &source.name, &source.text, answered)
         .with_context(|| format!("lower {display}"))?;
     drop(parsed);
-    let mut positions = Positions::new(&source.text);
     for diagnostic in &found {
-        diagnostics.push(describe(&display, &mut positions, diagnostic));
+        diagnostics.push(describe(&display, source.lines(), diagnostic));
     }
     drop(found);
     if let Some(outcome) = effects {
@@ -328,6 +327,7 @@ mod tests {
                 dialect: registry.for_file_name(name).unwrap(),
                 page: page_path(name),
                 document: true,
+                lines: std::cell::OnceCell::new(),
             })
             .collect();
         let graph = resolve_page(
