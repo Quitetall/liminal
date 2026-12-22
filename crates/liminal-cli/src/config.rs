@@ -639,8 +639,8 @@ fn read_found(file: &Utf8Path) -> Result<Config> {
         };
         if let Some((why, fix)) = unsafe_because(user_id(), &found) {
             let fix = match fix {
-                Fix::File => format!("; chmod go-w {file} makes it safe to find"),
-                Fix::Dir => format!("; chmod go-w {dir} makes it safe to find"),
+                Fix::File => format!("; chmod o-w {file} makes it safe to find"),
+                Fix::Dir => format!("; chmod o-w {dir} makes it safe to find"),
                 Fix::None => String::new(),
             };
             let help = format!(
@@ -696,9 +696,11 @@ enum Fix {
 /// Why a found [`FILE`] is not read, if it is not, when `me` is the user
 /// this process runs as: the user is not known; the name, a symbolic link
 /// or not, or the file it opens belongs to another user; the file is not a
-/// regular file; its group or everyone may write to it; or its directory
-/// belongs to someone other than the user or root, or its group or
-/// everyone may write to that.
+/// regular file; everyone may write to it; or its directory belongs to
+/// someone other than the user or root, or everyone may write to that. A
+/// file or directory its group may write to is read, as git reads one: on
+/// systems that give each user a group of their own, umask 002 makes
+/// every file so.
 #[cfg(unix)]
 fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
     let Some(me) = me else {
@@ -707,7 +709,7 @@ fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
             Fix::None,
         ));
     };
-    let written = |mode: u32| mode & 0o022 != 0;
+    let written = |mode: u32| mode & 0o002 != 0;
     let why = if found.link.uid != me {
         (
             format!("it belongs to another user (uid {})", found.link.uid),
@@ -726,7 +728,7 @@ fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
     } else if written(found.file.mode) {
         (
             format!(
-                "other users may write to it (mode {:o})",
+                "every user may write to it (mode {:o})",
                 found.file.mode & 0o777
             ),
             Fix::File,
@@ -742,7 +744,7 @@ fn unsafe_because(me: Option<u32>, found: &Found) -> Option<(String, Fix)> {
     } else if written(found.dir.mode) {
         (
             format!(
-                "other users may write to its directory (mode {:o})",
+                "every user may write to its directory (mode {:o})",
                 found.dir.mode & 0o777
             ),
             Fix::Dir,
@@ -983,6 +985,23 @@ mod tests {
             ..safe
         };
         assert_eq!(why(Some(1000), rooted), None);
+        // Group-writable, as umask 002 makes them, is read.
+        let grouped = Found {
+            file: Owned {
+                mode: 0o100_664,
+                ..mine
+            },
+            link: Owned {
+                mode: 0o100_664,
+                ..mine
+            },
+            dir: Owned {
+                mode: 0o040_775,
+                ..dir
+            },
+            ..safe
+        };
+        assert_eq!(why(Some(1000), grouped), None);
         // Not knowing the user refuses, rather than reading.
         assert_eq!(
             why(None, safe).as_deref(),
@@ -1014,12 +1033,12 @@ mod tests {
             (
                 Found {
                     file: Owned {
-                        mode: 0o100_664,
+                        mode: 0o100_666,
                         ..mine
                     },
                     ..safe
                 },
-                "other users may write to it (mode 664)",
+                "every user may write to it (mode 666)",
             ),
             (
                 Found {
@@ -1036,7 +1055,7 @@ mod tests {
                     },
                     ..safe
                 },
-                "other users may write to its directory (mode 777)",
+                "every user may write to its directory (mode 777)",
             ),
         ] {
             assert_eq!(why(Some(1000), found).as_deref(), Some(says));

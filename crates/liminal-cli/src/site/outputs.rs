@@ -121,12 +121,20 @@ impl Outputs {
     }
 }
 
-/// Copy the bytes of `from` to a new file `to`, made with the default
-/// permissions, not those of `from`: a copied asset is never executable,
-/// whatever its source was. (`fs::copy` keeps the source's mode.)
+/// Copy the bytes of `from` to a new file `to`. On Unix it gets the read
+/// and write bits of `from`, less the umask, and never its execute or
+/// special bits: a copied asset is never executable, and never readable by
+/// more users than its source was. (`fs::copy` keeps the whole mode.)
 fn copy_plain(from: &Utf8Path, to: &Utf8Path) -> std::io::Result<()> {
     let mut source = fs::File::open(from)?;
-    let mut target = fs::File::create(to)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+        options.mode(source.metadata()?.mode() & 0o666);
+    }
+    let mut target = options.open(to)?;
     std::io::copy(&mut source, &mut target)?;
     Ok(())
 }

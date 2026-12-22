@@ -511,9 +511,9 @@ fn settings_others_may_write_are_refused() {
         );
         assert_eq!(
             stderr(&output),
-            "Liminal.toml: error[L0707]: not read, because other users may write to it \
+            "Liminal.toml: error[L0707]: not read, because every user may write to it \
              (mode 666)\n  help: check what it says, then pass --config Liminal.toml to read \
-             it anyway, or --no-config to read none; chmod go-w Liminal.toml makes it safe \
+             it anyway, or --no-config to read none; chmod o-w Liminal.toml makes it safe \
              to find\n",
             "{args:?}"
         );
@@ -682,14 +682,14 @@ fn a_found_file_and_its_directory_must_be_safe() {
         ],
     );
     let site = dir.join("site");
-    mode(&site, 0o775);
+    mode(&site, 0o777);
     let output = lim_in(&site, &["check"]);
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(
         stderr(&output),
-        "Liminal.toml: error[L0707]: not read, because other users may write to its directory \
-         (mode 775)\n  help: check what it says, then pass --config Liminal.toml to read it \
-         anyway, or --no-config to read none; chmod go-w . makes it safe to find\n"
+        "Liminal.toml: error[L0707]: not read, because every user may write to its directory \
+         (mode 777)\n  help: check what it says, then pass --config Liminal.toml to read it \
+         anyway, or --no-config to read none; chmod o-w . makes it safe to find\n"
     );
     mode(&site, 0o755);
 
@@ -700,13 +700,13 @@ fn a_found_file_and_its_directory_must_be_safe() {
     let output = lim_in(&dir, &["build", "site", "--out", "out"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(read(&dir.join("out/a.html")).contains("<title>A · Linked</title>"));
-    mode(&dir.join("shared/real.toml"), 0o664);
+    mode(&dir.join("shared/real.toml"), 0o666);
     let output = lim_in(&dir, &["check", "site"]);
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(
         stderr(&output).starts_with(
-            "site/Liminal.toml: error[L0707]: not read, because other users may write to it \
-             (mode 664)"
+            "site/Liminal.toml: error[L0707]: not read, because every user may write to it \
+             (mode 666)"
         ),
         "{}",
         stderr(&output)

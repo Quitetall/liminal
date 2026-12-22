@@ -1553,3 +1553,25 @@ fn copied_files_are_not_executable() {
         .mode();
     assert_eq!(mode & 0o7111, 0, "{mode:o}");
 }
+
+/// A copied file is never readable by more users than its source.
+#[cfg(unix)]
+#[test]
+fn copied_files_keep_their_privacy() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = scratch("private-copy");
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    std::fs::write(root.join("notes.dat"), "mine\n").unwrap();
+    std::fs::set_permissions(
+        root.join("notes.dat"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let out = scratch("private-copy-out");
+    build(&root, &out);
+    let mode = std::fs::metadata(out.join("notes.dat"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
+}

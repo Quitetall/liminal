@@ -71,8 +71,9 @@ fn files(title: &str) -> [(&'static str, String); 4] {
 }
 
 /// Write `text` to a new file at `path`, failing if there is one. On Unix
-/// only its owner may write to it, whatever the umask, so that `lim` will
-/// read the settings when it looks for them.
+/// it is made with mode 644 less the umask, so it never gives more than the
+/// umask allows and everyone else can never write to it, which `lim` needs
+/// to read the settings when it looks for them.
 fn write_new(path: &Utf8Path, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
     let mut options = fs::OpenOptions::new();
@@ -83,11 +84,6 @@ fn write_new(path: &Utf8Path, text: &str) -> std::io::Result<()> {
         options.mode(0o644);
     }
     let mut file = options.open(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        file.set_permissions(fs::Permissions::from_mode(0o644))?;
-    }
     file.write_all(text.as_bytes())
 }
 
@@ -123,17 +119,21 @@ pub fn init(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>> {
     if !there.is_empty() {
         return Err(Problems(there).into());
     }
-    // A directory made here is writable by its owner alone, as the
-    // directory of a Liminal.toml must be for `lim` to read it when it
-    // looks; one that was there is left as it is.
+    // A directory made here is made with mode 755 less the umask, so
+    // everyone else can never write to it, as the directory of a
+    // Liminal.toml must be for `lim` to read it when it looks; one that was
+    // there is left as it is.
     if !dir.exists() {
-        fs::create_dir_all(dir).with_context(|| format!("create {dir}"))?;
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt as _;
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o755))
-                .with_context(|| format!("create {dir}"))?;
+            use std::os::unix::fs::DirBuilderExt as _;
+            builder.mode(0o755);
         }
+        builder
+            .create(dir)
+            .with_context(|| format!("create {dir}"))?;
     }
     let mut written = Vec::with_capacity(files.len());
     for (name, text) in files {

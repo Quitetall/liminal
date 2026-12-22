@@ -706,19 +706,19 @@ from the current one is not read, and the command stops with exit status
 
 - it, or the file it links to, belongs to another user, or is not a
   regular file;
-- its group or everyone may write to it;
-- its directory belongs to someone other than you or root, or its group or
-  everyone may write to the directory;
+- everyone may write to it;
+- its directory belongs to someone other than you or root, or everyone may
+  write to the directory;
 - `lim` cannot tell which user it runs as (it asks `/proc/self` on Linux).
 
 The file is opened once, checked through that handle and read from it, so
 it cannot be swapped between the check and the read.
 
 ```text
-Liminal.toml: error[L0707]: not read, because other users may write to it (mode 666)
-  help: check what it says, then pass --config Liminal.toml to read it anyway, or --no-config to read none; chmod go-w Liminal.toml makes it safe to find
+Liminal.toml: error[L0707]: not read, because every user may write to it (mode 666)
+  help: check what it says, then pass --config Liminal.toml to read it anyway, or --no-config to read none; chmod o-w Liminal.toml makes it safe to find
 ```
 
 To fix it, make the file and its directory yours and writable by you alone
-(`chmod go-w Liminal.toml .`), or name it with `--config PATH` to read it
+(`chmod o-w Liminal.toml .`), or name it with `--config PATH` to read it
 without these checks, or pass `--no-config`.
