@@ -1082,7 +1082,9 @@ mod tests {
             Utf8PathBuf::from(format!(".liminal/receipts/{id}.json"))
         );
         let last = last_run_path(Utf8Path::new("."), "a.md", "1");
-        assert!(is_receipt(last.as_str().trim_start_matches("./")), "{last}");
+        // Names are `/`-separated, as a walk of the workspace gives them.
+        let name = last.as_str().replace('\\', "/");
+        assert!(is_receipt(name.trim_start_matches("./")), "{last}");
         assert_ne!(last, last_run_path(Utf8Path::new("."), "a.md", "2"));
     }
 
