@@ -904,14 +904,21 @@ pub fn insert_outputs(rendered: &mut Rendered, blocks: &[RunBlock]) {
         } else {
             None
         };
-        let mut text = String::from("\n");
+        // On a line of its own.
+        let after_line = rendered
+            .html
+            .get(..at)
+            .is_none_or(|before| before.ends_with('\n'));
+        let mut text = String::from(if after_line { "" } else { "\n" });
         if let Some(output) = output {
             budget -= output.len();
             text.push_str(&output);
+            text.push('\n');
             inserts.push((at, text));
         } else {
             // The rest of the page's blocks show nothing.
             text.push_str(PAST_BUDGET);
+            text.push('\n');
             inserts.push((at, text));
             break;
         }

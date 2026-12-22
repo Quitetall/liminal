@@ -297,9 +297,25 @@ fn evaluations_show_under_their_boards() {
     );
 }
 
+/// `html` without the output `lim compile` shows under code blocks marked
+/// `run`, which it reads from the workspace's kept output.
+fn without_kept_output(html: &str) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("<div class=\"liminal-run") {
+        out.push_str(&rest[..at]);
+        let end = rest[at..]
+            .find("</div>\n")
+            .map_or(rest.len(), |end| at + end + "</div>\n".len());
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Every example whose dialect has a schema renders from the graph with no
 /// kind left unrendered, and `lim compile --to html` writes exactly that
-/// HTML.
+/// HTML, with the kept output of blocks marked `run` added.
 #[test]
 fn examples_render_from_the_graph() {
     use liminal_dialect::pipeline;
@@ -339,7 +355,17 @@ fn examples_render_from_the_graph() {
         let source = std::fs::read_to_string(&path).unwrap();
         let page = pipeline::html(&registry, dialect, &name, &source).unwrap();
         assert!(page.unrendered.is_empty(), "{name}: {:?}", page.unrendered);
-        assert_eq!(page.html, text(&name, CompileTarget::Html), "{name}");
+        let compiled = text(&name, CompileTarget::Html);
+        if name == "notes/snippets/scripts.md" {
+            assert!(
+                compiled.contains(
+                    "</code></pre>\n<div class=\"liminal-run\">\n\
+                     <pre class=\"liminal-run-stdout\"><samp>2025 2\n2026 2\n</samp></pre>\n</div>\n<p>"
+                ),
+                "{compiled}"
+            );
+        }
+        assert_eq!(page.html, without_kept_output(&compiled), "{name}");
         rendered.push(name);
     }
     for name in [
