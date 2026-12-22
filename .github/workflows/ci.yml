@@ -126,3 +126,13 @@ jobs:
       - run: nvim --version | head -n 1
       - run: cargo build --locked -p liminal-cli --bin lim
       - run: LIM="$PWD/target/debug/lim" integrations/nvim/tests/run.sh
+
+  # The Zed extension is not in the workspace; Zed builds it to WebAssembly
+  # when it is installed, so a change that breaks it would show only there.
+  zed:
+    name: zed extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install && rustup target add wasm32-wasip2
+      - run: cargo build --locked --release --target wasm32-wasip2 --manifest-path integrations/zed/Cargo.toml
