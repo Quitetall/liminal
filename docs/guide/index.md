@@ -8,8 +8,8 @@ checks every link between them, and builds them into a static site.
 This guide is a directory of Markdown files too. `lim check` checks it,
 and `lim build` builds it into the pages you are reading.
 
-Liminal is pre-alpha. Version 0.1.0 is not released yet, and the JSON
-outputs will change.
+Liminal is pre-alpha. Version 0.2.0 is the first release. The JSON
+outputs and the problem codes may still change.
 
 ## Quickstart
 

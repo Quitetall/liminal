@@ -9,8 +9,8 @@ It reads Markdown (GitHub Flavored, strict CommonMark, or a superset with
 attributes, math and alerts), Org, plain text, CSV and JSON, chess games
 and positions (PGN and FEN), and Tessel programs. `lim dialects` lists them.
 
-**Status: pre-alpha.** Version 0.1.0 is not released yet, and the JSON
-outputs will change.
+**Status: pre-alpha.** Version 0.2.0 is the first release. The JSON
+outputs and the problem codes may still change.
 
 ## What it does today
 

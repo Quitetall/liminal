@@ -11,7 +11,7 @@ lim --version
 ```
 
 ```text
-lim 0.1.0
+lim 0.2.0
 ```
 
 You need Rust 1.100 or later; [rustup](https://rustup.rs) installs it.
