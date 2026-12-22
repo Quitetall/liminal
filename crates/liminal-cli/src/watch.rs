@@ -14,9 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::BuildOptions;
 use crate::glob::Glob;
 
-/// The marker a site written by `lim build` carries. `lim build` does not
-/// read a directory that has it, and neither does the watcher.
-const MARKER: &str = ".liminal-site";
+use crate::site::MARKER;
 
 /// How often the tree is polled unless [`Watcher::with_interval`] says
 /// otherwise.
@@ -58,7 +56,7 @@ impl Fingerprint {
             for entry in entries.flatten() {
                 let file_name = entry.file_name();
                 let file_name = file_name.to_string_lossy();
-                if file_name.starts_with('.') {
+                if crate::site::hidden(&file_name) {
                     continue;
                 }
                 let name = if dir.is_empty() {

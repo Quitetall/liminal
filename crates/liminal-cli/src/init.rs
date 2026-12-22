@@ -70,6 +70,27 @@ fn files(title: &str) -> [(&'static str, String); 4] {
     ]
 }
 
+/// Write `text` to a new file at `path`, failing if there is one. On Unix
+/// only its owner may write to it, whatever the umask, so that `lim` will
+/// read the settings when it looks for them.
+fn write_new(path: &Utf8Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o644);
+    }
+    let mut file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        file.set_permissions(fs::Permissions::from_mode(0o644))?;
+    }
+    file.write_all(text.as_bytes())
+}
+
 /// Write a new site into `dir`, creating it if need be: its settings, a
 /// welcome page that links to a second page, that page, and a `.gitignore`
 /// for the output directory. The site is titled after the directory. Returns
@@ -108,7 +129,7 @@ pub fn init(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
         }
-        fs::write(&path, text).with_context(|| format!("write {path}"))?;
+        write_new(&path, &text).with_context(|| format!("write {path}"))?;
         written.push(path);
     }
     Ok(written)

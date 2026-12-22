@@ -184,10 +184,18 @@ enum Cmd {
 /// What `lim build`, `lim check` and `lim serve` read, and how.
 #[derive(clap::Args)]
 struct SiteArgs {
-    /// The directory to read. If it, or a directory above it, holds a
-    /// Liminal.toml, the nearest such directory is read instead, with its
-    /// settings. Defaults to the current directory.
+    /// The directory to read, with the Liminal.toml in it if there is one.
+    /// Without it, the nearest directory at or above the current one that
+    /// holds a Liminal.toml, below the home directory; or else the current
+    /// directory.
     dir: Option<Utf8PathBuf>,
+    /// Read the settings from this file instead of looking for one. DIR,
+    /// if not given, is the file's directory.
+    #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
+    config: Option<Utf8PathBuf>,
+    /// Read no Liminal.toml.
+    #[arg(long)]
+    no_config: bool,
     /// Record the results in this receipts file (from an effect runner).
     #[arg(long)]
     receipts: Option<Utf8PathBuf>,
@@ -388,17 +396,23 @@ fn site_options(
     args: SiteArgs,
     out: Option<Utf8PathBuf>,
 ) -> Result<liminal_cli::BuildOptions, ExitCode> {
+    use liminal_cli::config::Settings;
     print::set_format(args.message_format.into());
-    let dir = args.dir.unwrap_or_else(|| Utf8PathBuf::from("."));
-    let (root, config) = match liminal_cli::config::open(&dir) {
+    let dir = args.dir.as_deref();
+    let settings = match (&args.config, args.no_config) {
+        (Some(file), _) => Settings::File(file, dir),
+        (None, true) => Settings::None(dir),
+        (None, false) => Settings::Find(dir),
+    };
+    let (root, config) = match liminal_cli::config::find(settings) {
         Ok(found) => found,
         Err(error) => {
             print::error(&error);
             return Err(ExitCode::from(1));
         }
     };
-    if let Some(file) = &config.file
-        && root != dir
+    if let (Some(file), None, None) = (&config.file, dir, &args.config)
+        && root != "."
     {
         note(format_args!("reading {root}, the directory of {file}"));
     }
@@ -697,10 +711,22 @@ fn run(args: Lim) -> ExitCode {
             port,
             host,
         } => {
-            let options = match site_options(site, out) {
+            let given = out.is_some();
+            let mut options = match site_options(site, out) {
                 Ok(options) => options,
                 Err(code) => return code,
             };
+            // An output directory from the settings is checked before
+            // anything listens; one that fails is not used.
+            if let (false, Some(file)) = (given, &options.config.file)
+                && !options.out.as_str().is_empty()
+                && let Err(problems) =
+                    liminal_cli::config::check_out(file, &options.root, &options.out)
+            {
+                problems.0.iter().for_each(print::problem);
+                note("serving from a temporary directory instead");
+                options.out = Utf8PathBuf::new();
+            }
             serve(options, &host, port)
         }
         Cmd::Init {

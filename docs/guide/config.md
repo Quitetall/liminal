@@ -6,20 +6,35 @@ as it always has. `lim init` writes one, with comments, to start from.
 
 ## Where it is found
 
-`lim build`, `lim check` and `lim serve` look for `Liminal.toml` in the
-directory they are given, or the current one, and then in each directory
-above it. The nearest directory that holds one is the root of the site: it
-is the directory read, paths in the file are relative to it, and `lim` says
-so when it is not the directory given:
+- With a directory given, as in `lim build DIR`, `lim check DIR` or
+  `lim serve DIR`, the root of the site is `DIR`, and only `DIR/Liminal.toml`
+  is read, if there is one. A `Liminal.toml` in a directory above `DIR` is
+  never read, so it can never widen the site to a parent directory.
+- With no directory given, `lim` looks in the current directory, then in
+  each directory above it, as cargo looks for `Cargo.toml`. The nearest
+  directory that holds a `Liminal.toml` is the root, and `lim` says so:
 
-```text
-$ cd notes/chess && lim build
-reading ../.., the directory of ../../Liminal.toml
-```
+  ```text
+  $ cd notes/chess && lim build
+  reading ../.., the directory of ../../Liminal.toml
+  ```
 
-Without a `Liminal.toml` anywhere above, the directory given is read, as
-before. The file itself is not part of the site: it is not copied or made a
-page.
+  The search stops below your home directory, whose own `Liminal.toml` it
+  does not read (unless you run `lim` there), and where the file system
+  changes, as at a mount point. With none found, the root is the current
+  directory.
+- `--config FILE` reads that file instead. The root is `DIR` if one is
+  given, else the file's directory. `--no-config` reads none; the root is
+  `DIR` or the current directory.
+
+Paths in the file are relative to the root. The file itself is not part of
+the site: it is not copied or made a page.
+
+On Unix, a `Liminal.toml` that is read without `--config` must belong to
+you, and its group and everyone else must not be able to write to it;
+otherwise it is not read and the command stops (`L0707`). Check what it
+says, then make it safe with `chmod go-w Liminal.toml`, or name it with
+`--config` to read it anyway. `lim init` writes it that way.
 
 ## The command line wins
 
@@ -37,10 +52,12 @@ The file is read once when a command starts. `lim build --watch` and
 ## Problems in the file
 
 A key the file should not have, or a value of the wrong type, is a problem
-at that key, with its line and column (codes `L0702` to `L0704`; see
+at that key, with its line and column (codes `L0702` to `L0704`, and
+`L0706` for an `out` outside the root; see
 [problems](problems.md#l07xx-settings)). The key is left out and the rest of
-the file is used. A file that is not TOML stops the command with `L0701`.
-These are errors: `lim check` exits 4 on them.
+the file is used. A file that is not TOML stops the command with `L0701`,
+and so does one that is not safe to read, with `L0707`. These are errors:
+`lim check` exits 4 on them.
 
 ## `[site]`
 
@@ -60,11 +77,11 @@ What is read, and how.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `out` | string | The directory the site is written to, relative to the root. `lim build` needs this or `--out`. `lim serve` writes to a temporary directory without either. |
+| `out` | string | The directory the site is written to, relative to the root. It must be inside the root: an absolute path, a drive, `..` or the root itself is a problem (`L0706`) and the key is left out. It is checked again, with symbolic links resolved, before anything is cleared or written. `lim build` needs this or `--out`. `lim serve` writes to a temporary directory without either, or if this fails the check. Only `--out` may name a directory outside the root. |
 | `markdown` | `"gfm"`, `"commonmark"` or `"gfmx"` | How `.md` and `.markdown` files are read: GitHub Flavored Markdown (the default), strict CommonMark, or the Markdown superset. `--markdown` wins. |
 | `exclude` | list of strings | Files and directories to leave out, as patterns (see *Building a directory* in the README). A pattern here that matches nothing is not a problem, since the file may be copied to trees that do not have what it names; one given with `--exclude` is a warning. |
-| `pages` | list of strings | Patterns of files to make pages of even though no dialect reads them; they are read as plain text. |
-| `copy` | list of strings | Patterns of files to copy as they are, even if a dialect reads them. |
+| `pages` | list of strings | Patterns of files to make pages of even though no dialect reads them, such as `"*.log"`; they are read as plain text. Without this, such files are copied as they are. |
+| `copy` | list of strings | Patterns of files to copy as they are, even if a dialect reads them, such as `"downloads/*"`. |
 
 ## `[style]`
 

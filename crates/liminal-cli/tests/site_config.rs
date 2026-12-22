@@ -28,9 +28,22 @@ fn scratch(name: &str, files: &[(&str, &str)]) -> PathBuf {
     for (file, text) in files {
         let path = dir.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
+        std::fs::write(&path, text).unwrap();
+        safe(&path);
     }
     dir
+}
+
+/// Make `path` writable by its owner alone, as a found `Liminal.toml` must
+/// be, whatever the umask.
+fn safe(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 fn read(path: &Path) -> String {
@@ -250,13 +263,14 @@ fn a_wrong_setting_is_a_problem_at_its_key() {
          help: the keys of [site] are title, base_url, lang, description, favicon\n\
          Liminal.toml:5:1: error[L0703]: `[build] exclude` must be a list of strings, not a \
          string\n  help: write it like exclude = [\"drafts\"]\n\
-         2 problems in 1 of 1 file\n"
+         2 problems in 1 of 2 files\n"
     );
     assert!(dir.join("out/index.html").is_file());
     let check = lim_in(&dir, &["check"]);
     assert_eq!(check.status.code(), Some(4), "{}", stderr(&check));
 
     std::fs::write(dir.join("Liminal.toml"), "[site\n").unwrap();
+    safe(&dir.join("Liminal.toml"));
     for command in ["build", "check"] {
         let output = lim_in(&dir, &[command, "--message-format", "json"]);
         assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
@@ -382,4 +396,232 @@ fn check_reports_a_collision_as_a_problem() {
     assert!(report.contains("\na.md:1:1: error[L0301]"), "{report}");
     let build = lim_in(&dir, &["build", "--out", "site"]);
     assert_eq!(build.status.code(), Some(1), "{}", stderr(&build));
+}
+
+/// With a directory given, its own `Liminal.toml` is read and none above
+/// it: settings in a parent never widen the site or change it.
+#[test]
+fn settings_above_the_directory_given_are_not_read() {
+    let dir = scratch(
+        "above",
+        &[
+            (
+                "Liminal.toml",
+                "[site]\ntitel = \"wrong\"\ntitle = \"Parent\"\n[build]\nexclude = [\"b.md\"]\n",
+            ),
+            ("child/a.md", "# A\n\n[b](b.md)\n"),
+            ("child/b.md", "# B\n"),
+        ],
+    );
+    let check = lim_in(&dir, &["check", "child", "--strict"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert_eq!(stderr(&check), "");
+    let check = lim_in(&dir.join("child"), &["check", "--strict"]);
+    assert_eq!(
+        check.status.code(),
+        Some(4),
+        "without DIR, the search finds it"
+    );
+    assert!(
+        stderr(&check).ends_with("2 problems in 2 of 2 files\n"),
+        "{}",
+        stderr(&check)
+    );
+    let build = lim_in(&dir.join("child"), &["build", ".", "--out", "../out"]);
+    assert_eq!(build.status.code(), Some(0), "{}", stderr(&build));
+    assert_eq!(stderr(&build), "");
+    assert!(
+        dir.join("out/b.html").is_file(),
+        "the parent's exclude is not used"
+    );
+    assert!(!read(&dir.join("out/a.html")).contains("Parent"));
+    assert!(!dir.join("out/child").exists(), "the site is not widened");
+    // DIR's own settings are read.
+    std::fs::write(
+        dir.join("child/Liminal.toml"),
+        "[site]\ntitle = \"Child\"\n",
+    )
+    .unwrap();
+    safe(&dir.join("child/Liminal.toml"));
+    let build = lim_in(&dir, &["build", "child", "--out", "out"]);
+    assert_eq!(build.status.code(), Some(0), "{}", stderr(&build));
+    assert_eq!(stderr(&build), "");
+    assert!(read(&dir.join("out/a.html")).contains("<title>A · Child</title>"));
+}
+
+/// Without a directory, the search for `Liminal.toml` goes up from the
+/// current directory, but not to the home directory.
+#[test]
+fn the_search_stops_below_home() {
+    let dir = scratch(
+        "home",
+        &[
+            ("home/Liminal.toml", "[site]\ntitel = \"x\"\n"),
+            ("home/notes/a.md", "# A\n"),
+        ],
+    );
+    let notes = dir.join("home/notes");
+    let check = |home: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_lim"))
+            .current_dir(&notes)
+            .env("HOME", home)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+    let at_home = check(&dir.join("home"));
+    assert_eq!(at_home.status.code(), Some(0), "{}", stderr(&at_home));
+    assert_eq!(stderr(&at_home), "");
+    let below_home = check(&dir);
+    assert_eq!(below_home.status.code(), Some(4), "{}", stderr(&below_home));
+    assert!(
+        stderr(&below_home).starts_with(
+            "reading .., the directory of ../Liminal.toml\n\
+             ../Liminal.toml:2:1: error[L0702]"
+        ),
+        "{}",
+        stderr(&below_home)
+    );
+}
+
+/// A `Liminal.toml` that others may write is not read unless named with
+/// `--config`; `--no-config` reads none.
+#[cfg(unix)]
+#[test]
+fn settings_others_may_write_are_refused() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = scratch(
+        "unsafe",
+        &[
+            ("Liminal.toml", "[build]\nout = \"out\"\n"),
+            ("a.md", "# A\n"),
+        ],
+    );
+    let file = dir.join("Liminal.toml");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).unwrap();
+    for args in [&["check"][..], &["check", "."], &["build"]] {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        assert_eq!(
+            stderr(&output),
+            "Liminal.toml: error[L0707]: not read, because other users may write to it \
+             (mode 666)\n  help: check what it says, then pass --config Liminal.toml to read \
+             it anyway, or --no-config to read none; chmod go-w Liminal.toml makes it safe \
+             to find\n",
+            "{args:?}"
+        );
+    }
+    assert_eq!(tree(&dir), ["Liminal.toml", "a.md"]);
+    let named = lim_in(&dir, &["build", "--config", "Liminal.toml"]);
+    assert_eq!(named.status.code(), Some(0), "{}", stderr(&named));
+    assert!(dir.join("out/a.html").is_file());
+    let none = lim_in(&dir, &["check", "--no-config"]);
+    assert_eq!(none.status.code(), Some(0), "{}", stderr(&none));
+    let both = lim_in(&dir, &["check", "--no-config", "--config", "Liminal.toml"]);
+    assert_eq!(both.status.code(), Some(2), "{}", stderr(&both));
+}
+
+/// `[build] out` names a directory inside the root; only `--out` may name
+/// one elsewhere.
+#[test]
+fn out_from_the_settings_stays_inside_the_root() {
+    for (out, why) in [
+        ("../elsewhere", "climbs out of the root with `..`"),
+        ("site/../../elsewhere", "climbs out of the root with `..`"),
+        ("/tmp/elsewhere", "is an absolute path"),
+        ("./", "names the root itself"),
+    ] {
+        let dir = scratch(
+            "out-leaves",
+            &[
+                ("Liminal.toml", &format!("[build]\nout = {out:?}\n")),
+                ("a.md", "# A\n"),
+            ],
+        );
+        let output = lim_in(&dir, &["build"]);
+        assert_eq!(output.status.code(), Some(2), "{out}: {}", stderr(&output));
+        assert!(
+            stderr(&output).starts_with(&format!(
+                "Liminal.toml:2:1: error[L0706]: `[build] out` {why}: {out}\n"
+            )),
+            "{out}: {}",
+            stderr(&output)
+        );
+        assert_eq!(tree(&dir), ["Liminal.toml", "a.md"], "{out}");
+        let check = lim_in(&dir, &["check"]);
+        assert_eq!(check.status.code(), Some(4), "{out}: {}", stderr(&check));
+        // `--out` may name a directory anywhere.
+        let given = lim_in(&dir, &["build", "--out", "../given"]);
+        assert_eq!(given.status.code(), Some(0), "{}", stderr(&given));
+        assert!(dir.join("../given/a.html").is_file());
+    }
+}
+
+/// A `[build] out` that a symbolic link leads out of the root is refused
+/// before anything is cleared or written; `lim serve` serves from a
+/// temporary directory instead.
+#[cfg(unix)]
+#[test]
+fn out_through_a_link_out_of_the_root_is_refused() {
+    let dir = scratch(
+        "out-link",
+        &[
+            ("site/Liminal.toml", "[build]\nout = \"public/html\"\n"),
+            ("site/a.md", "# A\n"),
+            ("outside/keep.txt", "mine\n"),
+        ],
+    );
+    let site = dir.join("site");
+    std::os::unix::fs::symlink(dir.join("outside"), site.join("public")).unwrap();
+    let output = lim_in(&site, &["build"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let report = stderr(&output);
+    assert!(
+        report.starts_with(
+            "Liminal.toml: error[L0706]: `[build] out` is public/html, which leads to "
+        ),
+        "{report}"
+    );
+    assert!(report.contains("not inside the root"), "{report}");
+    assert_eq!(tree(&dir.join("outside")), ["keep.txt"]);
+
+    let mut serve = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(&site)
+        .args(["serve", "--port", "0"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = Vec::new();
+    {
+        use std::io::BufRead as _;
+        let lines = std::io::BufReader::new(serve.stderr.take().unwrap()).lines();
+        for line in lines {
+            let line = line.unwrap();
+            let serving = line.starts_with("serving ");
+            if !line.starts_with("  ") {
+                said.push(line);
+            }
+            if serving {
+                break;
+            }
+        }
+    }
+    serve.kill().unwrap();
+    serve.wait().unwrap();
+    assert!(
+        said[0].starts_with("Liminal.toml: error[L0706]"),
+        "{said:?}"
+    );
+    assert_eq!(
+        said[1], "serving from a temporary directory instead",
+        "{said:?}"
+    );
+    assert!(said.last().unwrap().starts_with("serving "), "{said:?}");
+    assert!(!said.last().unwrap().contains("public"), "{said:?}");
+    assert_eq!(tree(&dir.join("outside")), ["keep.txt"]);
 }

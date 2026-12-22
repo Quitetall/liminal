@@ -117,6 +117,11 @@ codes! {
     NotUtf8 = "L0002", Warning, Some("save it as UTF-8 to have it rendered as a page");
     /// A file whose name is not UTF-8, left out.
     NameNotUtf8 = "L0003", Warning, Some("rename it to a UTF-8 name to have it read");
+    /// A file too large to read as a page, copied as it is.
+    TooLarge = "L0004", Warning, Some(
+        "split it into smaller files, or list it under [build] copy in Liminal.toml to copy \
+         it without this warning"
+    );
 
     /// Nesting deeper than a dialect reads, read as text.
     TooDeep = "L0100", Warning, Some("nest fewer levels; what is deeper is shown as text");
@@ -235,6 +240,14 @@ codes! {
     InitWouldOverwrite = "L0705", Error, Some(
         "run lim init in a new or empty directory, or move the file away first"
     );
+    /// A `[build] out` in `Liminal.toml` that leads out of the site's root.
+    OutLeavesRoot = "L0706", Error, Some(
+        "name a directory inside the root, such as out = \"site\"; to write the site \
+         elsewhere, pass --out"
+    );
+    /// A `Liminal.toml` found by looking for one that another user could
+    /// have written, and so is not read.
+    UnsafeConfig = "L0707", Error, None;
 }
 
 impl fmt::Display for Code {

@@ -88,6 +88,40 @@ pub(super) fn share_pages(sources: &mut [Source]) -> BTreeMap<String, String> {
 pub(super) struct Walked {
     pub(super) name: String,
     pub(super) path: Utf8PathBuf,
+    /// Its length in bytes, when it was found.
+    pub(super) len: u64,
+}
+
+/// Dot-files a site serves, which are read although other names that start
+/// with `.` are not: `.nojekyll` tells GitHub Pages to serve the site as it
+/// is, and `.well-known` holds files such as `security.txt`.
+const SERVED_DOT_NAMES: [&str; 2] = [".nojekyll", ".well-known"];
+
+/// Whether a file or directory named `file_name` is left out of a site:
+/// a dot-file or dot-directory, but for [`SERVED_DOT_NAMES`].
+pub(crate) fn hidden(file_name: &str) -> bool {
+    file_name.starts_with('.') && !SERVED_DOT_NAMES.contains(&file_name)
+}
+
+/// Names of files a web host reads from the site as they are. Each is
+/// copied, never made a page, wherever it is, though a dialect claims
+/// `.txt`.
+const SITE_FILES: [&str; 9] = [
+    "robots.txt",
+    "humans.txt",
+    "security.txt",
+    "ads.txt",
+    ".nojekyll",
+    "_headers",
+    "_redirects",
+    "CNAME",
+    "favicon.ico",
+];
+
+/// Whether the file `name`, a path from the root, is one of [`SITE_FILES`].
+pub(super) fn is_site_file(name: &str) -> bool {
+    let base = name.rsplit_once('/').map_or(name, |(_, base)| base);
+    SITE_FILES.contains(&base)
 }
 
 /// `path` made absolute against the current directory and folded
@@ -185,7 +219,7 @@ pub(super) fn walk(
                 diagnostics.push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
                 continue;
             };
-            if file_name.starts_with('.') || (dir.is_empty() && file_name == FILE) {
+            if hidden(&file_name) || (dir.is_empty() && file_name == FILE) {
                 continue;
             }
             let name = if dir.is_empty() {
@@ -214,9 +248,13 @@ pub(super) fn walk(
                     stack.push(name);
                 }
             } else if kind.is_file() {
+                let meta = entry
+                    .metadata()
+                    .with_context(|| format!("read {path}/{file_name}"))?;
                 files.push(Walked {
                     path: under(root, &name),
                     name,
+                    len: meta.len(),
                 });
             }
         }
@@ -225,27 +263,23 @@ pub(super) fn walk(
     Ok(files)
 }
 
-/// Extensions of text files a browser uses as they are: an image in
-/// `<img src="diagram.svg">`, a stylesheet or a script. Unless a dialect
-/// claims one, such a file is copied as an asset, not read as a text page,
-/// so the page that uses it gets the file.
-const WEB_ASSETS: [&str; 4] = ["svg", "css", "js", "mjs"];
-
-/// Whether the file `name` is a [`WEB_ASSETS`] file, by its extension in
-/// any case.
-pub(super) fn is_web_asset(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, extension)| {
-        !stem.is_empty()
-            && !stem.ends_with('/')
-            && WEB_ASSETS
-                .iter()
-                .any(|asset| extension.eq_ignore_ascii_case(asset))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn served_dot_names_and_site_files() {
+        assert!(hidden(".git"));
+        assert!(hidden(".DS_Store"));
+        assert!(!hidden(".nojekyll"));
+        assert!(!hidden(".well-known"));
+        assert!(!hidden("a.md"));
+        assert!(is_site_file("robots.txt"));
+        assert!(is_site_file(".well-known/security.txt"));
+        assert!(is_site_file("CNAME"));
+        assert!(!is_site_file("notes.txt"));
+        assert!(!is_site_file("cname"));
+    }
 
     #[test]
     fn the_output_may_not_hold_the_root() {

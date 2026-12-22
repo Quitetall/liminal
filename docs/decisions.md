@@ -3,11 +3,19 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
-- 2026-12-22: A site's settings live in `Liminal.toml`, found by walking up
-  from the directory given; the command line wins over them. It is read with
-  `toml` 1 (parsing only, no serde), whose spans place each problem at its
-  key; the unused `toml` 0.8 entry is gone. Keys for later work (`base_url`,
-  `lang`, `nav`, `scripts`, `classes`) are read and kept now.
+- 2026-12-22: `lim build` copies what no dialect claims as it is, and reads
+  only claimed files (or `[build] pages`) as pages, at most 8 MiB each. This
+  reverses PR #23, which made unclaimed UTF-8 files text pages: a tree of
+  large generated files ran out of memory.
+- 2026-12-22: A site's settings live in `Liminal.toml`; the command line wins
+  over them. A `Liminal.toml` is untrusted input, since a cloned repository
+  carries its own: with `DIR` given only `DIR/Liminal.toml` is read; without
+  it the search goes up from the current directory, stopping below home and
+  at a file system boundary; on Unix a file others may write is refused; and
+  `[build] out` must stay inside the root. It is read with `toml` 1 (parsing
+  only, no serde), whose spans place each problem at its key; the unused
+  `toml` 0.8 entry is gone. Keys for later work (`base_url`, `lang`, `nav`,
+  `scripts`, `classes`) are read and kept now.
 - 2026-12-22: Liminal is "a compiler for your own writing": plain files in the
   editor you use, checked as you type, built into sites, programs and other
   formats. Next: diagnostics with positions, an incremental workspace, `lim

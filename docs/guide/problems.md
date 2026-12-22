@@ -131,13 +131,14 @@ notes.unclaimed: warning[L0001]: no dialect claims this file; read as text@1
 ```
 
 To fix it, pass `--dialect NAME`, or rename the file to an extension a
-dialect claims. `lim build` reads such files as plain text without this
-problem, since a folder of documents holds many of them.
+dialect claims. `lim build` copies such files into the site as they are,
+without this problem, since a folder of documents holds many of them.
 
 ### L0002: a file that is not UTF-8 (warning)
 
-`lim build` found a file that a dialect claims but that is not UTF-8. It was
-copied into the site as it is, not rendered as a page.
+`lim build` found a file that a dialect claims, or that `[build] pages`
+names, but that is not UTF-8. It was copied into the site as it is, not
+rendered as a page.
 
 ```text
 $ lim build docs --out site
@@ -157,6 +158,20 @@ docs: warning[L0003]: skipped a file whose name is not UTF-8: caf�.md
 ```
 
 To fix it, rename the file.
+
+### L0004: a file too large to be a page (warning)
+
+`lim build` found a file that would be a page but is larger than 8 MiB. It
+was copied into the site as it is, not read, so that a tree of large
+generated files does not have to fit in memory.
+
+```text
+docs/dump.json: warning[L0004]: 12 MiB is more than the 8 MiB a page may be; copied as an asset, not rendered
+  help: split it into smaller files, or list it under [build] copy in Liminal.toml to copy it without this warning
+```
+
+To fix it, split the file, or name it in `[build] copy` to copy it without
+the warning.
 
 ## L01xx: parsing
 
@@ -655,3 +670,42 @@ index.md: error[L0705]: lim init would overwrite this file, so it wrote nothing
 
 To fix it, run `lim init` in a new or empty directory, or move the files it
 names away first.
+
+### L0706: a `[build] out` that leads out of the root (error)
+
+A `Liminal.toml` comes with the directory it is in, so a cloned repository
+may carry one. Its `[build] out` must name a directory inside the root: not
+an absolute path, a drive, `..`, or the root itself. Such a key is left
+out, and `lim build` then needs `--out`.
+
+```text
+Liminal.toml:5:1: error[L0706]: `[build] out` climbs out of the root with `..`: ../public
+  help: name a directory inside the root, such as out = "site"; to write the site elsewhere, pass --out
+```
+
+Before anything is cleared or written, the output directory is checked
+again with symbolic links resolved. If a link leads it out of the root,
+`lim build` stops with exit status 1, and `lim serve` serves from a
+temporary directory instead.
+
+```text
+Liminal.toml: error[L0706]: `[build] out` is public/html, which leads to /home/me/other/html, not inside the root /home/me/notes
+```
+
+To fix it, name a directory inside the root, or pass `--out` to write the
+site elsewhere: only a directory given on the command line may be outside.
+
+### L0707: a `Liminal.toml` another user could have written (error)
+
+On Unix, a `Liminal.toml` found in the directory given or by looking up
+from the current one is not read if it belongs to another user, or if its
+group or everyone may write to it. The command stops with exit status 1.
+
+```text
+Liminal.toml: error[L0707]: not read, because other users may write to it (mode 666)
+  help: check what it says, then pass --config Liminal.toml to read it anyway, or --no-config to read none; chmod go-w Liminal.toml makes it safe to find
+```
+
+To fix it, make the file yours and writable by you alone
+(`chmod go-w Liminal.toml`), or name it with `--config` to read it anyway,
+or pass `--no-config`.

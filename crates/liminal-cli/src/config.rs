@@ -2,12 +2,13 @@
 //! from. Every key is optional, and a site without the file builds as it
 //! always has. `docs/guide/config.md` describes each key.
 //!
-//! `lim build`, `lim check` and `lim serve` look for the file in the
-//! directory they are given, or the current one, and then in each
-//! directory above it; the nearest one found is the root of the site. A
-//! flag on the command line wins over the file: a flag with one value
-//! replaces the file's, and one that may be given more than once adds to
-//! the file's list.
+//! The file is untrusted input, since a cloned repository carries its own.
+//! [`find`] reads only the one in the directory given, or, given none, the
+//! nearest at or above the current directory and below the home directory,
+//! and on Unix refuses one that others may write. `[build] out` must stay
+//! inside the root ([`check_out`]). A flag on the command line wins over
+//! the file: a flag with one value replaces the file's, and one that may be
+//! given more than once adds to the file's list.
 //!
 //! A key the file should not have, or a value of the wrong type, is a
 //! problem at that key, and the key is left out; a file that is not TOML
@@ -348,7 +349,16 @@ impl Reader<'_> {
                 "`[build] out` is empty".to_owned(),
                 "name the directory the site is written to, such as out = \"site\"".to_owned(),
             ),
-            ("build", "out", Read::Text(text)) => config.build.out = Some(text.into()),
+            ("build", "out", Read::Text(text)) => match leaves_root(Utf8Path::new(&text)) {
+                Some(why) => {
+                    let says = format!("`[build] out` {why}: {text}");
+                    let problem = Problem::new(Code::OutLeavesRoot, says)
+                        .in_file(self.file)
+                        .at(at, &self.lines);
+                    self.config.problems.push(problem);
+                }
+                None => config.build.out = Some(text.into()),
+            },
             ("build", "exclude", Read::List(list)) => config.build.exclude = list,
             ("build", "pages", Read::List(list)) => config.build.pages = list,
             ("build", "copy", Read::List(list)) => config.build.copy = list,
@@ -479,34 +489,230 @@ fn up(dir: &Utf8Path, levels: usize) -> Utf8PathBuf {
     }
 }
 
-/// The root of the site that `dir` is in: the nearest directory at or above
-/// it that holds a [`FILE`], spelled from `dir`, with the settings read from
-/// it; or, if there is none or `dir` is not a directory, `dir` itself with
-/// no settings.
+/// Why `out`, a `[build] out`, would lead out of the root, if it would: it
+/// must be a relative path that names a directory below the root, without
+/// `..`.
+fn leaves_root(out: &Utf8Path) -> Option<&'static str> {
+    use camino::Utf8Component;
+    let mut below = false;
+    for part in out.components() {
+        match part {
+            Utf8Component::Prefix(_) => return Some("names a drive or a share"),
+            Utf8Component::RootDir => return Some("is an absolute path"),
+            Utf8Component::ParentDir => return Some("climbs out of the root with `..`"),
+            Utf8Component::CurDir => {}
+            Utf8Component::Normal(_) => below = true,
+        }
+    }
+    (!below).then_some("names the root itself")
+}
+
+/// Which settings to read, as the command line says.
+#[derive(Debug, Clone, Copy)]
+pub enum Settings<'a> {
+    /// Look for a [`FILE`]: in `dir` alone if one is given, else in the
+    /// current directory and the directories above it.
+    Find(Option<&'a Utf8Path>),
+    /// Read this file, with the root `dir` if one is given, else its
+    /// directory. It is read even if [`find`] would refuse it.
+    File(&'a Utf8Path, Option<&'a Utf8Path>),
+    /// Read none, with the root `dir`, or else the current directory.
+    None(Option<&'a Utf8Path>),
+}
+
+/// The root of a site and its settings, as `settings` asks.
+///
+/// With a directory given, the root is that directory and only the [`FILE`]
+/// in it is read: one above it never widens the site. Without one, the
+/// nearest [`FILE`] in the current directory or above it is read, and its
+/// directory is the root, spelled from the current directory (`..`). The
+/// search stops at the user's home directory, which it does not read, and
+/// where the file system changes, as at a mount point. With none found, the
+/// root is the current directory.
 ///
 /// # Errors
 ///
-/// Fails if `dir` cannot be made absolute, or the file found cannot be read
-/// or is not TOML.
-pub fn open(dir: &Utf8Path) -> Result<(Utf8PathBuf, Config)> {
-    let dir = if dir.as_str().is_empty() {
-        Utf8Path::new(".")
-    } else {
-        dir
+/// Fails if the file cannot be read or is not TOML, or, on Unix, with a
+/// [`Code::UnsafeConfig`] problem if a file found by looking belongs to
+/// another user or others may write to it.
+pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
+    let given = |dir: Option<&Utf8Path>| match dir {
+        Some(dir) if !dir.as_str().is_empty() => dir.to_owned(),
+        _ => Utf8PathBuf::from("."),
     };
-    if !dir.is_dir() {
-        return Ok((dir.to_owned(), Config::default()));
-    }
-    let absolute =
-        std::path::absolute(dir).with_context(|| format!("cannot make {dir} absolute"))?;
-    for (levels, ancestor) in absolute.ancestors().enumerate() {
-        if ancestor.join(FILE).is_file() {
-            let root = up(dir, levels);
-            let config = Config::read(&under(&root, FILE))?;
-            return Ok((root, config));
+    match settings {
+        Settings::None(dir) => Ok((given(dir), Config::default())),
+        Settings::File(file, dir) => {
+            let root = match (dir, file.parent()) {
+                (Some(_), _) => given(dir),
+                (None, Some(parent)) if !parent.as_str().is_empty() => parent.to_owned(),
+                (None, _) => Utf8PathBuf::from("."),
+            };
+            Ok((root, Config::read(file)?))
+        }
+        Settings::Find(Some(dir)) => {
+            let root = given(Some(dir));
+            let file = under(&root, FILE);
+            if !root.is_dir() || !file.is_file() {
+                return Ok((root, Config::default()));
+            }
+            safe_to_read(&file)?;
+            Ok((root, Config::read(&file)?))
+        }
+        Settings::Find(None) => {
+            let here = std::env::current_dir().context("read the current directory")?;
+            let home = home();
+            let device = device_of(&here);
+            for (levels, dir) in here.ancestors().enumerate() {
+                let stop = levels > 0
+                    && (home.as_deref() == Some(dir)
+                        || device.is_some() && device != device_of(dir));
+                if stop {
+                    break;
+                }
+                if dir.join(FILE).is_file() {
+                    let root = up(Utf8Path::new("."), levels);
+                    let file = under(&root, FILE);
+                    safe_to_read(&file)?;
+                    return Ok((root, Config::read(&file)?));
+                }
+            }
+            Ok((Utf8PathBuf::from("."), Config::default()))
         }
     }
-    Ok((dir.to_owned(), Config::default()))
+}
+
+/// The user's home directory, with symbolic links resolved.
+fn home() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    std::fs::canonicalize(home).ok()
+}
+
+/// The device `dir` is on, where the system says.
+fn device_of(dir: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(dir).ok().map(|meta| meta.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// Fail with a [`Code::UnsafeConfig`] problem if another user could have
+/// written `file`: on Unix, if it belongs to another user, or its group or
+/// everyone may write to it.
+fn safe_to_read(file: &Utf8Path) -> Result<(), Problems> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let Ok(meta) = std::fs::metadata(file) else {
+            return Ok(());
+        };
+        let why = if let Some(me) = user_id()
+            && meta.uid() != me
+        {
+            Some(format!("it belongs to another user (uid {})", meta.uid()))
+        } else if meta.mode() & 0o022 != 0 {
+            Some(format!(
+                "other users may write to it (mode {:o})",
+                meta.mode() & 0o777
+            ))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            let help = format!(
+                "check what it says, then pass --config {file} to read it anyway, or \
+                 --no-config to read none; chmod go-w {file} makes it safe to find"
+            );
+            let problem = Problem::new(Code::UnsafeConfig, format!("not read, because {why}"))
+                .in_file(file)
+                .with_help(help);
+            return Err(Problems(vec![problem]));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
+}
+
+/// The id of the user this process runs as: on Linux, the owner of
+/// `/proc/self`; elsewhere, the owner of a file made for the purpose.
+#[cfg(unix)]
+fn user_id() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt as _;
+    if let Ok(meta) = std::fs::metadata("/proc/self") {
+        return Some(meta.uid());
+    }
+    let probe = std::env::temp_dir().join(format!("liminal-uid-{}", std::process::id()));
+    let made = std::fs::File::create_new(&probe).ok()?;
+    let uid = made.metadata().ok().map(|meta| meta.uid());
+    drop(made);
+    let _ = std::fs::remove_file(&probe);
+    uid
+}
+
+/// Fail with a [`Code::OutLeavesRoot`] problem, placed in `file`, unless
+/// `out`, the `[build] out` of the settings joined to `root`, is a
+/// directory inside the root once symbolic links are resolved: the deepest
+/// part of it that exists, resolved, is inside the resolved root, and is
+/// not the root.
+///
+/// # Errors
+///
+/// As above, or if the root cannot be resolved.
+pub fn check_out(file: &Utf8Path, root: &Utf8Path, out: &Utf8Path) -> Result<(), Problems> {
+    let refuse = |why: String| {
+        Problems(vec![
+            Problem::new(Code::OutLeavesRoot, format!("`[build] out` {why}")).in_file(file),
+        ])
+    };
+    let Ok(real_root) = std::fs::canonicalize(root) else {
+        return Err(refuse(format!(
+            "cannot be checked: {root} cannot be resolved"
+        )));
+    };
+    let mut rest = Vec::new();
+    let mut deepest = out;
+    let real = loop {
+        let probe = if deepest.as_str().is_empty() {
+            Utf8Path::new(".")
+        } else {
+            deepest
+        };
+        if let Ok(real) = std::fs::canonicalize(probe) {
+            break real;
+        }
+        if std::fs::symlink_metadata(probe).is_ok() {
+            return Err(refuse(format!(
+                "is {out}, and {probe} is a symbolic link that leads nowhere"
+            )));
+        }
+        match (deepest.file_name(), deepest.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name.to_owned());
+                deepest = parent;
+            }
+            _ => {
+                return Err(refuse(format!(
+                    "cannot be checked: {out} cannot be resolved"
+                )));
+            }
+        }
+    };
+    let real = rest.iter().rev().fold(real, |path, part| path.join(part));
+    if real.starts_with(&real_root) && real != real_root {
+        return Ok(());
+    }
+    Err(refuse(format!(
+        "is {out}, which leads to {}, not inside the root {}",
+        real.display(),
+        real_root.display()
+    )))
 }
 
 #[cfg(test)]

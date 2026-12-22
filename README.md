@@ -197,13 +197,16 @@ lim check [DIR] [--markdown ...] [--exclude GLOB]... [--style CSS]... [--no-defa
 If any of these files is there already it writes nothing, names them and
 exits 1. It prints what it wrote and the command to run next.
 
-`DIR` defaults to the current directory. If `DIR`, or a directory above
-it, holds a `Liminal.toml`, the nearest such directory is the one read,
-with the settings in that file; `lim` says so when it is not `DIR`. Without
-one, nothing changes. The settings name the site, its output directory,
-its Markdown, what to leave out and more; a flag given on the command line
-wins over them. [docs/guide/config.md](docs/guide/config.md) lists them.
-`lim build` needs `--out SITE` or `out` under `[build]`.
+Settings come from a `Liminal.toml`: the one in `DIR` if `DIR` is given,
+and never one above it; without `DIR`, the nearest one in the current
+directory or above it, below the home directory, whose directory is then
+the one read (`lim` says so). Without one, nothing changes. The settings
+name the site, its output directory, its Markdown, what to leave out and
+more; a flag given on the command line wins over them. `--config FILE`
+names the file and `--no-config` reads none. On Unix a `Liminal.toml` that
+others may write to is not read. [docs/guide/config.md](docs/guide/config.md)
+lists the settings and these rules. `lim build` needs `--out SITE` or `out`
+under `[build]`, which must be inside the root.
 
 `lim check` reads, resolves and renders the site as `lim build` does, so it
 finds the same problems, but writes nothing. It exits 4 if it found an
@@ -212,13 +215,19 @@ that does not parse, and with `--strict` if it found a warning too.
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
 
-- Files are visited in sorted path order. Dot-files and dot-directories,
-  directories named `target` and `SITE` itself are skipped, and symbolic
-  links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset, and so is an image, stylesheet or script that no dialect claims
-  (`.svg`, `.css`, `.js`, `.mjs`), so `![diagram](diagram.svg)` shows the
-  image. A UTF-8 file no dialect claims, such as a `.toml` or `.yaml`
-  file, is a page of plain text, and is not a problem.
+- Files are visited in sorted path order. Dot-files and dot-directories
+  (but `.nojekyll` and `.well-known`), directories named `target`, `SITE`
+  itself and the root's `Liminal.toml` are skipped, and symbolic links are
+  not followed. A file a dialect claims (see `lim dialects`) is a page. Any
+  other file, such as an image, a stylesheet, an `.html`, `.yaml` or `.S`
+  file, `CNAME` or `LICENSE`, is copied as it is, so
+  `![diagram](diagram.svg)` shows the image; it is not read. The files a
+  web host reads are always copied: `robots.txt`, `humans.txt`,
+  `security.txt`, `ads.txt`, `.nojekyll`, `_headers`, `_redirects`,
+  `CNAME` and `favicon.ico`. A file that would be a page but is not UTF-8
+  (`L0002`) or is larger than 8 MiB (`L0004`) is copied with a warning.
+  `[build] pages` and `[build] copy` in the settings make pages of other
+  files, read as plain text, or copy claimed ones.
   Markdown files are read as GitHub Flavored Markdown, with
   `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
   as the Markdown superset.
@@ -230,7 +239,10 @@ that does not parse, and with `--strict` if it found a warning too.
   `--exclude` that matches nothing is a warning, so a mistyped one is
   noticed; one in `[build] exclude` is not, since the settings serve every
   tree they are copied to.
-- Each page is written to `SITE/<path>.html` (the extension replaced).
+- Each page is written to `SITE/<path>.html` (the extension replaced), and
+  each copied file to `SITE/<path>`, so `LICENSE` and `LICENSE.md` give
+  `LICENSE` and `LICENSE.html`. A copied file and a page that would be
+  written to one path, such as `a.html` and `a.md`, stop the build.
   Files that would write the same page, such as `report.md` beside
   `report.json`, each get one: a document (Markdown, Org or text a dialect
   claims) keeps `report.html`, the first by name if there are several, and
@@ -330,7 +342,10 @@ under `[build]` in the settings, the site is written to a new directory in the s
 only by you, which is not removed when the server is interrupted. Pages
 reload themselves after each build: the server adds a small script to each
 HTML page it sends, which asks `/__lim/version` once a second for the build
-count. The files in `SITE` are not changed.
+count. The files in `SITE` are not changed. Until a build has written
+`SITE` and its `.liminal-site` marker, the server answers 503. An `out`
+from the settings is checked before the server listens; if it leads out of
+the root, the site is served from a temporary directory instead.
 
 The server is for looking at a site on your own machine, not for
 publishing one. It listens on 127.0.0.1 unless `--host` says otherwise,
@@ -371,7 +386,7 @@ CI. It makes the command exit 4 when it printed an error or a warning
 and warnings include an illegal chess move, a ragged CSV row or
 anything else that was not read exactly as written, a problem in an embedded
 block, a file that no dialect claims (in `lim compile` and `lim convert`,
-which were given that file; `lim build` reads such a file as plain text
+which were given that file; `lim build` copies such a file as it is
 without a problem), receipts that could not be used, or, in
 `lim build`, a broken link or a `#fragment` that matches nothing. Lines that
 `lim convert` prints for loss it was told to accept with `--accept-loss` are

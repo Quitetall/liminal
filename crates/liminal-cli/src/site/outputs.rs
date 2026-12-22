@@ -5,14 +5,15 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use anyhow::{Context, Result};
-use camino::Utf8Path;
+use camino::{Utf8Path, Utf8PathBuf};
 use liminal_dialect::{Code, Problem};
 
 use crate::report::Problems;
 
 /// The file that marks a directory as one `lim build` wrote, and so one it
-/// may clear.
-pub(super) const MARKER: &str = ".liminal-site";
+/// may clear. `lim build` and the watcher do not read a directory that has
+/// it, and `lim serve` serves only one that has it.
+pub(crate) const MARKER: &str = ".liminal-site";
 
 const MARKER_TEXT: &str = "This directory was written by lim build. \
 Every build replaces its contents.\n";
@@ -23,17 +24,31 @@ pub(super) const GRAPH_JSON: &str = "graph.json";
 /// The source [`Outputs`] names for the merged graph.
 pub(super) const MERGED_GRAPH: &str = "the merged graph";
 
-/// The site's files, by output path: their bytes and the source each came
-/// from, to name every source when two or more write the same file.
+/// What a file of the site holds.
+pub(super) enum Content {
+    /// These bytes.
+    Bytes(Vec<u8>),
+    /// A copy of this file, which is not read until it is written.
+    Copy(Utf8PathBuf),
+}
+
+impl From<Vec<u8>> for Content {
+    fn from(bytes: Vec<u8>) -> Self {
+        Content::Bytes(bytes)
+    }
+}
+
+/// The site's files, by output path: what each holds and the source it
+/// came from, to name every source when two or more write the same file.
 #[derive(Default)]
 pub(super) struct Outputs {
-    pub(super) files: BTreeMap<String, (Vec<u8>, String)>,
+    files: BTreeMap<String, (Content, String)>,
     /// Output paths more than one source would write, with every source.
     collisions: BTreeMap<String, Vec<String>>,
 }
 
 impl Outputs {
-    pub(super) fn add(&mut self, path: String, bytes: Vec<u8>, from: &str) {
+    pub(super) fn add(&mut self, path: String, content: Content, from: &str) {
         if let Some((_, first)) = self.files.get(&path) {
             let first = first.clone();
             self.collisions
@@ -42,7 +57,7 @@ impl Outputs {
                 .push(from.to_owned());
             return;
         }
-        self.files.insert(path, (bytes, from.to_owned()));
+        self.files.insert(path, (content, from.to_owned()));
     }
 
     /// Fail, with a problem for every collision, if two sources write one
@@ -86,12 +101,19 @@ impl Outputs {
     pub(super) fn write(&self, out: &Utf8Path) -> Result<()> {
         fs::write(out.join(MARKER), MARKER_TEXT)
             .with_context(|| format!("write {out}/{MARKER}"))?;
-        for (path, (bytes, _)) in &self.files {
+        for (path, (content, _)) in &self.files {
             let target = out.join(path);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
             }
-            fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
+            match content {
+                Content::Bytes(bytes) => {
+                    fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
+                }
+                Content::Copy(from) => {
+                    fs::copy(from, &target).with_context(|| format!("copy {from} to {target}"))?;
+                }
+            }
         }
         Ok(())
     }
