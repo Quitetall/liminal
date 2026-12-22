@@ -452,6 +452,7 @@ dependencies = [
  "liminal-org",
  "liminal-plaintext",
  "liminal-prose",
+ "liminal-scratch",
  "liminal-tessel",
  "proptest",
  "serde_json",
@@ -595,6 +596,7 @@ dependencies = [
 name = "liminal-scratch"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "camino",
 ]
 

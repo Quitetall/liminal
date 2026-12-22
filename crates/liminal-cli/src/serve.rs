@@ -401,25 +401,10 @@ pub struct TempSite {
 impl TempSite {
     /// Creates the directory.
     pub fn new() -> io::Result<Self> {
-        let base = std::env::temp_dir();
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos());
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        for attempt in 0..100u32 {
-            let path = base.join(format!(
-                "lim-serve-{}-{nanos:x}-{attempt}",
-                std::process::id()
-            ));
-            match builder.create(&path) {
-                Ok(()) => return Ok(Self { path }),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Err(io::Error::from(io::ErrorKind::AlreadyExists))
+        // A random name, made exclusively and private: another user cannot
+        // have made it first (see `liminal_scratch::private_dir`).
+        let path = liminal_scratch::private_dir(&std::env::temp_dir(), "lim-serve-")?;
+        Ok(Self { path })
     }
 
     /// The directory.
@@ -432,5 +417,29 @@ impl TempSite {
 impl Drop for TempSite {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_temp_site_is_new_private_and_removed() {
+        let a = TempSite::new().expect("a");
+        let b = TempSite::new().expect("b");
+        assert_ne!(a.path(), b.path());
+        assert!(a.path().is_dir());
+        let name = a.path().file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        assert!(name.starts_with("lim-serve-"), "{name}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(a.path()).expect("meta").permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        let path = a.path().to_owned();
+        drop(a);
+        assert!(!path.exists());
     }
 }
