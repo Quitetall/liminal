@@ -13,6 +13,7 @@ use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, NodeId};
 
+use crate::element::{Element, QueryBlock};
 use crate::index::{Item, PositionIndex};
 use crate::syntax;
 use crate::target::{has_scheme, is_org_search, percent_decode};
@@ -42,6 +43,11 @@ pub struct Body {
     /// the index of the link in [`FileAnalysis::links`], in order: a site
     /// builder writes the destination a link resolves to there.
     pub hrefs: Vec<(Range<usize>, usize)>,
+    /// Where each `lim-query` block whose query parses is written in
+    /// [`Body::html`], as a code block, with its index in
+    /// [`FileAnalysis::query_blocks`], in order: a site builder writes the
+    /// query's results there.
+    pub queries: Vec<(Range<usize>, usize)>,
 }
 
 /// A node shared across pages that the page holds, such as a chess
@@ -112,6 +118,12 @@ pub struct FileAnalysis {
     /// The classes the author gave the page's nodes (`{.name}` in gfmx),
     /// each once, in order of first use.
     pub classes: Vec<String>,
+    /// What a query can find on the page: every heading, every GFM task
+    /// list item and every node an author gave an id, class or attribute,
+    /// by where each starts.
+    pub elements: Vec<Element>,
+    /// The `lim-query` blocks, in source order.
+    pub query_blocks: Vec<QueryBlock>,
     /// The byte range of each code block, in source order.
     pub code_blocks: Vec<Range<usize>>,
     /// Ids given to more than one element of the page, each with the range
@@ -422,8 +434,9 @@ fn unused_footnotes(
 }
 
 /// The body of a page as rendered, with each link's `href` tied to the
-/// link of `links` it was written from.
-fn body(rendered: Rendered, links: &[Link]) -> Arc<Body> {
+/// link of `links` it was written from, and each query block of `blocks`
+/// rendered to the block.
+fn body(rendered: Rendered, links: &[Link], blocks: &[QueryBlock]) -> Arc<Body> {
     let at: std::collections::HashMap<(usize, usize), usize> = links
         .iter()
         .enumerate()
@@ -434,9 +447,19 @@ fn body(rendered: Rendered, links: &[Link]) -> Arc<Body> {
         .into_iter()
         .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
         .collect();
+    let mut queries: Vec<(Range<usize>, usize)> = rendered
+        .marked
+        .into_iter()
+        .filter_map(|(html, source)| {
+            let at = blocks.iter().position(|block| block.range == source)?;
+            Some((html, at))
+        })
+        .collect();
+    queries.sort_by_key(|(html, _)| html.start);
     Arc::new(Body {
         html: rendered.html,
         hrefs,
+        queries,
     })
 }
 
@@ -491,12 +514,14 @@ fn analyze_untimed(
             Ok(view) => {
                 if let Some(document) = view.document_at(name) {
                     walked = crate::anchors::walk(registry, &text, document);
+                    query_problems(name, &walked.query_blocks, &lines, &mut problems);
                     if let Some(site) = options.body {
                         rendered = Some(render_body(
                             registry,
                             name,
                             document,
                             site,
+                            &walked.query_blocks,
                             &lines,
                             &mut problems,
                         ));
@@ -515,7 +540,7 @@ fn analyze_untimed(
     }
     let org = dialect.id().split('@').next() == Some("org");
     let (found_links, definitions) = find_links(&text, org, &walked);
-    let body = rendered.map(|rendered| body(rendered, &found_links));
+    let body = rendered.map(|rendered| body(rendered, &found_links, &walked.query_blocks));
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
@@ -538,6 +563,8 @@ fn analyze_untimed(
         code_blocks: walked.code_blocks,
         duplicate_ids: walked.duplicate_ids,
         classes: walked.classes,
+        elements: walked.elements,
+        query_blocks: walked.query_blocks,
         title: walked.title,
         summary: walked.summary,
         front: walked.front,
@@ -562,19 +589,66 @@ fn analyze_untimed(
     analysis
 }
 
-/// The page of `document`, rendered for a site with `site`, its warnings
-/// added to `problems` in the file `name`, whose lines are `lines`.
+/// The problem of each query block of `blocks` whose query does not parse,
+/// in the file `name`, whose lines are `lines`, added to `problems`.
+fn query_problems(
+    name: &str,
+    blocks: &[QueryBlock],
+    lines: &LineIndex,
+    problems: &mut Vec<Problem>,
+) {
+    for block in blocks {
+        let Err(error) = &block.query else {
+            continue;
+        };
+        // At the bytes of the query it is about, when the query's text can
+        // be found in the file; else at the block's first line.
+        let range = if let Some(start) = block.text_start {
+            start + error.at.start..start + error.at.end
+        } else {
+            let line = lines.line_col(block.range.start, Encoding::Utf8).line;
+            lines
+                .line(line)
+                .map_or(block.range.clone(), |range| block.range.start..range.end)
+        };
+        problems.push(
+            Problem::new(
+                Code::MalformedQuery,
+                format!(
+                    "the query of this lim-query block does not parse: {}; the block is shown \
+                     as code",
+                    error.message
+                ),
+            )
+            .in_file(name)
+            .at(range, lines)
+            .with_help(error.hint.clone()),
+        );
+    }
+}
+
+/// The page of `document`, rendered for a site with `site`, noting where
+/// each query block of `blocks` whose query parses is written, its
+/// warnings added to `problems` in the file `name`, whose lines are
+/// `lines`.
 fn render_body(
     registry: &Registry,
     name: &str,
     document: NodeRef<'_>,
     site: SiteOptions,
+    blocks: &[QueryBlock],
     lines: &LineIndex,
     problems: &mut Vec<Problem>,
 ) -> Rendered {
+    let marks = blocks
+        .iter()
+        .filter(|block| block.query.is_ok())
+        .map(|block| block.range.clone())
+        .collect();
     let mut page = Page::new(registry, Links::Verbatim)
         .with_heading_ids()
-        .with_site(site);
+        .with_site(site)
+        .with_marks(marks);
     render_into(document, &mut page);
     let rendered = page.finish();
     for (range, code, why) in &rendered.warnings {

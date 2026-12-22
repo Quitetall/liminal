@@ -429,10 +429,13 @@ fn classes_attributes_and_values_complete_in_gfmx_attribute_blocks() {
     let mut client = Client::new(&[
         (
             "Liminal.toml",
-            "[build]\nmarkdown = \"gfmx\"\n\n[classes.task]\nattributes = { due = \"date\", status = [\"open\", \"done\"] }\n\n[classes.aside]\n",
+            "[build]\nmarkdown = \"gfmx\"\n\n[classes.task]\nattributes = { due = \"date\", status = [\"open\", \"done\"], urgent = \"bool\" }\nrequired = [\"status\"]\n\n[classes.aside]\n",
         ),
         ("a.md", "# A {.note}\n\n[Text]{.warning}\n"),
-        ("b.md", "# B {.}\n\n# C {.task s}\n\n# D {.task status=}\n"),
+        (
+            "b.md",
+            "# B {.}\n\n# C {.task s}\n\n# D {.task status=}\n\n# E {.task status=open urgent=}\n",
+        ),
     ]);
     client.wait_loaded();
     // Classes declared and used.
@@ -445,13 +448,24 @@ fn classes_attributes_and_values_complete_in_gfmx_attribute_blocks() {
     assert_eq!(task["detail"], "declared in Liminal.toml");
     // The attributes the block's classes declare.
     let answer = client.request("textDocument/completion", client.at("b.md", 2, 12));
-    assert_eq!(labels(&answer), ["due", "status"]);
-    let status = answer["items"]
-        .as_array()
-        .and_then(|items| items.iter().find(|item| item["label"] == "status"))
-        .expect("status");
-    assert_eq!(status["textEdit"]["newText"], "status=");
-    // And an attribute's allowed values.
+    assert_eq!(labels(&answer), ["due", "status", "urgent"]);
+    let detail = |label: &str| {
+        answer["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|item| item["label"] == label))
+            .expect(label)
+            .clone()
+    };
+    assert_eq!(detail("status")["textEdit"]["newText"], "status=");
+    assert_eq!(
+        detail("status")["detail"],
+        "one of its values, required by .task"
+    );
+    assert_eq!(detail("due")["detail"], "a date, YYYY-MM-DD, of .task");
+    // And an attribute's allowed values: those of a list, or true and
+    // false.
     let answer = client.request("textDocument/completion", client.at("b.md", 4, 18));
     assert_eq!(labels(&answer), ["open", "done"]);
+    let answer = client.request("textDocument/completion", client.at("b.md", 6, 30));
+    assert_eq!(labels(&answer), ["true", "false"]);
 }

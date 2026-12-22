@@ -150,6 +150,12 @@ pub struct Rendered {
     /// has no provenance), the problem's code, and why. A site builder
     /// reports each.
     pub warnings: Vec<(std::ops::Range<usize>, crate::Code, String)>,
+    /// Each node asked for with [`Page::with_marks`] that was rendered: the
+    /// bytes of [`Rendered::html`] it was written to, from its first tag
+    /// (a line ending before it is not part of it), and the bytes of the
+    /// source it was read from. A site builder that writes something else
+    /// in a node's place, such as a query's results, finds it there.
+    pub marked: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 
 /// HTML being written for one document.
@@ -168,6 +174,12 @@ pub struct Page<'a> {
     site: SiteOptions,
     hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
     warnings: Vec<(std::ops::Range<usize>, crate::Code, String)>,
+    /// The source ranges of the nodes whose HTML to note, sorted.
+    marks: Vec<std::ops::Range<usize>>,
+    /// Whether a marked node is being rendered: nodes inside it are not
+    /// marked again.
+    marking: bool,
+    marked: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -545,7 +557,21 @@ impl<'a> Page<'a> {
             site: SiteOptions::default(),
             hrefs: Vec::new(),
             warnings: Vec::new(),
+            marks: Vec::new(),
+            marking: false,
+            marked: Vec::new(),
         }
+    }
+
+    /// This page, noting where the HTML of each node read from one of the
+    /// source ranges `sources` is written (see [`Rendered::marked`]). Of
+    /// nodes read from the same range, the outermost is noted.
+    #[must_use]
+    pub fn with_marks(mut self, mut sources: Vec<std::ops::Range<usize>>) -> Self {
+        sources.sort_by_key(|range| (range.start, range.end));
+        sources.dedup();
+        self.marks = sources;
+        self
     }
 
     /// This page, with ids for its headings (see [`Page::heading_id`]).
@@ -624,6 +650,17 @@ impl<'a> Page<'a> {
             self.unrendered.insert(node.kind().to_owned());
             return;
         }
+        let mark = (!self.marks.is_empty() && !self.marking)
+            .then(|| source_range(node))
+            .filter(|source| {
+                self.marks
+                    .binary_search_by_key(&(source.start, source.end), |range| {
+                        (range.start, range.end)
+                    })
+                    .is_ok()
+            });
+        let start = self.out.len();
+        self.marking |= mark.is_some();
         self.depth += 1;
         if let Some(schema) = self.registry.schema_for_kind(node.kind()) {
             schema.html.node(node, self);
@@ -632,6 +669,11 @@ impl<'a> Page<'a> {
             self.children(node);
         }
         self.depth -= 1;
+        if let Some(source) = mark {
+            self.marking = false;
+            let lead = self.out[start..].len() - self.out[start..].trim_start_matches('\n').len();
+            self.marked.push((start + lead..self.out.len(), source));
+        }
     }
 
     /// Render the content children of `node`.
@@ -750,6 +792,7 @@ impl<'a> Page<'a> {
             duplicate_ids: self.duplicate_ids,
             hrefs: self.hrefs,
             warnings: self.warnings,
+            marked: self.marked,
         }
     }
 }

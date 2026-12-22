@@ -47,9 +47,9 @@ pub struct Config {
     pub scripts: ScriptsConfig,
     /// `[nav]`: the order navigation lists pages in.
     pub nav: NavConfig,
-    /// `[classes]`: a table of any shape, read and kept for a later
-    /// version, as JSON values.
-    pub classes: BTreeMap<String, serde_json::Value>,
+    /// `[classes]`: what each class an author gives nodes declares of
+    /// their attributes, by class name.
+    pub classes: BTreeMap<String, ClassDecl>,
     /// The problems found in reading the file: keys it should not have, and
     /// values of the wrong type or not allowed.
     pub problems: Vec<Problem>,
@@ -155,6 +155,129 @@ pub struct NavConfig {
     pub order: Vec<String>,
 }
 
+/// `[classes.NAME]`: what the nodes an author gives the class `NAME`
+/// (`{.NAME}` in the Markdown superset) say in their attributes.
+///
+/// ```toml
+/// [classes.task]
+/// attributes = { status = ["open", "done"], due = "date", estimate = "number" }
+/// required = ["status"]
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClassDecl {
+    /// The type of each attribute it declares, by key. A node's other
+    /// attributes are not checked.
+    pub attributes: BTreeMap<String, AttributeType>,
+    /// The attributes every node of the class has, in the order written.
+    pub required: Vec<String>,
+}
+
+/// The type `[classes]` declares for an attribute's value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttributeType {
+    /// `"string"`: any text.
+    String,
+    /// `"date"`: a calendar date written `YYYY-MM-DD`.
+    Date,
+    /// `"number"`: a decimal number, such as `3`, `-1.5` or `2e3`.
+    Number,
+    /// `"bool"`: `true` or `false`.
+    Bool,
+    /// A list of the values allowed, such as `["open", "done"]`.
+    OneOf(Vec<String>),
+}
+
+impl AttributeType {
+    /// Whether `value` is of this type.
+    #[must_use]
+    pub fn allows(&self, value: &str) -> bool {
+        match self {
+            Self::String => true,
+            Self::Date => is_date(value),
+            Self::Number => is_number(value),
+            Self::Bool => matches!(value, "true" | "false"),
+            Self::OneOf(values) => values.iter().any(|allowed| allowed == value),
+        }
+    }
+
+    /// The type as `[classes]` writes it, such as `"date"` or `["open",
+    /// "done"]`.
+    #[must_use]
+    pub fn written(&self) -> String {
+        match self {
+            Self::String => "\"string\"".to_owned(),
+            Self::Date => "\"date\"".to_owned(),
+            Self::Number => "\"number\"".to_owned(),
+            Self::Bool => "\"bool\"".to_owned(),
+            Self::OneOf(values) => {
+                let quoted: Vec<String> = values.iter().map(|value| format!("{value:?}")).collect();
+                format!("[{}]", quoted.join(", "))
+            }
+        }
+    }
+}
+
+/// Whether `text` is a calendar date written `YYYY-MM-DD`, such as
+/// `2026-02-28`: a month from 1 to 12 and a day that month has.
+#[must_use]
+pub fn is_date(text: &str) -> bool {
+    let b = text.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let number = |range: Range<usize>| {
+        b[range].iter().try_fold(0_u32, |n, &c| {
+            c.is_ascii_digit().then(|| n * 10 + u32::from(c - b'0'))
+        })
+    };
+    let (Some(year), Some(month), Some(day)) = (number(0..4), number(5..7), number(8..10)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+/// Whether `text` is a decimal number: an optional sign, digits with an
+/// optional fraction (`3`, `-1.5`, `.5`, `2.`), and an optional exponent
+/// (`2e3`). Not `inf` or `NaN`.
+#[must_use]
+pub fn is_number(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut i = usize::from(matches!(b.first(), Some(b'+' | b'-')));
+    let digits = |i: &mut usize| {
+        let start = *i;
+        while *i < b.len() && b[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i - start
+    };
+    let mut count = digits(&mut i);
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        count += digits(&mut i);
+    }
+    if count == 0 {
+        return false;
+    }
+    if matches!(b.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(b.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        if digits(&mut i) == 0 {
+            return false;
+        }
+    }
+    i == b.len()
+}
+
 /// What a key holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -245,34 +368,6 @@ fn what(value: &DeValue<'_>) -> &'static str {
         DeValue::Datetime(_) => "a date",
         DeValue::Array(_) => "a list",
         DeValue::Table(_) => "a table",
-    }
-}
-
-/// A TOML value as JSON. A date is its text; an integer or float that JSON
-/// cannot hold is its text too.
-fn json(value: &DeValue<'_>) -> serde_json::Value {
-    use serde_json::Value;
-    match value {
-        DeValue::String(text) => Value::String(text.to_string()),
-        DeValue::Integer(integer) => i64::from_str_radix(integer.as_str(), integer.radix())
-            .map_or_else(|_| Value::String(integer.to_string()), Value::from),
-        DeValue::Float(float) => float
-            .as_str()
-            .parse::<f64>()
-            .ok()
-            .and_then(serde_json::Number::from_f64)
-            .map_or_else(|| Value::String(float.as_str().to_owned()), Value::Number),
-        DeValue::Boolean(flag) => Value::Bool(*flag),
-        DeValue::Datetime(datetime) => Value::String(datetime.to_string()),
-        DeValue::Array(items) => {
-            Value::Array(items.iter().map(|item| json(item.get_ref())).collect())
-        }
-        DeValue::Table(table) => Value::Object(
-            table
-                .iter()
-                .map(|(key, value)| (key.get_ref().to_string(), json(value.get_ref())))
-                .collect(),
-        ),
     }
 }
 
@@ -470,10 +565,13 @@ impl Reader<'_> {
             return;
         };
         if section == "classes" {
-            self.config.classes = table
-                .iter()
-                .map(|(key, value)| (key.get_ref().to_string(), json(value.get_ref())))
-                .collect();
+            for (name, value) in table {
+                if let Some(class) = self.class(name, value) {
+                    self.config
+                        .classes
+                        .insert(name.get_ref().to_string(), class);
+                }
+            }
             return;
         }
         for (key, value) in table {
@@ -493,6 +591,150 @@ impl Reader<'_> {
                 self.keep(section, name, key.span(), read);
             }
         }
+    }
+}
+
+impl Reader<'_> {
+    /// What `[classes.NAME]` declares, with a problem at each key it should
+    /// not have or value of the wrong type; `None` if it is not a table.
+    fn class(
+        &mut self,
+        name: &Spanned<std::borrow::Cow<'_, str>>,
+        value: &Spanned<DeValue<'_>>,
+    ) -> Option<ClassDecl> {
+        let class = name.get_ref();
+        let DeValue::Table(table) = value.get_ref() else {
+            let says = format!(
+                "`[classes] {class}` must be a table, not {}",
+                what(value.get_ref())
+            );
+            let help = format!(
+                "write [classes.{class}] on a line of its own, with attributes = {{ … }} and \
+                 required = [ … ] below it"
+            );
+            self.problem(Code::ConfigType, name.span(), says, help);
+            return None;
+        };
+        let mut declared = ClassDecl::default();
+        for (key, value) in table {
+            match key.get_ref().as_ref() {
+                "attributes" => declared.attributes = self.class_attributes(class, value),
+                "required" => {
+                    let entry = ("required", Kind::List, "required = [\"status\"]");
+                    if let Some(Read::List(list)) =
+                        self.read(&format!("classes.{class}"), entry, key.span(), value)
+                    {
+                        declared.required = list;
+                    }
+                }
+                other => {
+                    let says = format!("`{other}` is not a key of [classes.{class}]");
+                    let help = format!("the keys of [classes.{class}] are attributes and required");
+                    self.problem(Code::UnknownConfigKey, key.span(), says, help);
+                }
+            }
+        }
+        Some(declared)
+    }
+
+    /// The types `[classes.CLASS] attributes` declares, by key, with a
+    /// problem at each value that is not one.
+    fn class_attributes(
+        &mut self,
+        class: &str,
+        value: &Spanned<DeValue<'_>>,
+    ) -> BTreeMap<String, AttributeType> {
+        let mut types = BTreeMap::new();
+        let example = "attributes = { status = [\"open\", \"done\"], due = \"date\" }";
+        let DeValue::Table(table) = value.get_ref() else {
+            let says = format!(
+                "`[classes.{class}] attributes` must be a table, not {}",
+                what(value.get_ref())
+            );
+            self.problem(
+                Code::ConfigType,
+                value.span(),
+                says,
+                format!("write it like {example}"),
+            );
+            return types;
+        };
+        let wanted = "\"string\", \"date\", \"number\", \"bool\" or a list of the values allowed";
+        for (key, value) in table {
+            let name = key.get_ref();
+            let found = match value.get_ref() {
+                DeValue::String(text) => match text.as_ref() {
+                    "string" => Some(AttributeType::String),
+                    "date" => Some(AttributeType::Date),
+                    "number" => Some(AttributeType::Number),
+                    "bool" => Some(AttributeType::Bool),
+                    other => {
+                        let says = format!(
+                            "`[classes.{class}] attributes.{name}` must be {wanted}, not {other:?}"
+                        );
+                        self.problem(
+                            Code::ConfigValue,
+                            value.span(),
+                            says,
+                            format!("write it like {example}"),
+                        );
+                        None
+                    }
+                },
+                DeValue::Array(items) => {
+                    let mut allowed = Vec::with_capacity(items.len());
+                    for item in &**items {
+                        match item.get_ref() {
+                            DeValue::String(text) => allowed.push(text.to_string()),
+                            other => {
+                                let says = format!(
+                                    "`[classes.{class}] attributes.{name}` must list strings, \
+                                     not {}",
+                                    what(other)
+                                );
+                                self.problem(
+                                    Code::ConfigType,
+                                    item.span(),
+                                    says,
+                                    format!("write it like {example}"),
+                                );
+                            }
+                        }
+                    }
+                    if allowed.is_empty() {
+                        let says = format!("`[classes.{class}] attributes.{name}` allows no value");
+                        self.problem(
+                            Code::ConfigValue,
+                            value.span(),
+                            says,
+                            "list the values allowed, such as [\"open\", \"done\"], or write \
+                             \"string\" to allow any"
+                                .to_owned(),
+                        );
+                        None
+                    } else {
+                        Some(AttributeType::OneOf(allowed))
+                    }
+                }
+                other => {
+                    let says = format!(
+                        "`[classes.{class}] attributes.{name}` must be {wanted}, not {}",
+                        what(other)
+                    );
+                    self.problem(
+                        Code::ConfigType,
+                        value.span(),
+                        says,
+                        format!("write it like {example}"),
+                    );
+                    None
+                }
+            };
+            if let Some(found) = found {
+                types.insert(name.to_string(), found);
+            }
+        }
+        types
     }
 }
 
@@ -1098,7 +1340,9 @@ mod tests {
              [style]\ncss = [\"a.css\", \"b.css\"]\ndefault = false\n\
              [scripts]\nenabled = true\n\
              [nav]\norder = [\"index.md\"]\n\
-             [classes.decision]\nfields = [\"status\"]\nlevel = 2\n",
+             [classes.decision]\nattributes = { status = [\"open\", \"done\"], due = \"date\" }\n\
+             required = [\"status\"]\n\
+             [classes.aside]\n",
         );
         assert_eq!(said(&config), Vec::<String>::new());
         assert_eq!(config.site.title.as_deref(), Some("T"));
@@ -1122,8 +1366,83 @@ mod tests {
         assert_eq!(config.nav.order, ["index.md"]);
         assert_eq!(
             config.classes["decision"],
-            serde_json::json!({"fields": ["status"], "level": 2})
+            ClassDecl {
+                attributes: BTreeMap::from([
+                    ("due".to_owned(), AttributeType::Date),
+                    (
+                        "status".to_owned(),
+                        AttributeType::OneOf(vec!["open".to_owned(), "done".to_owned()])
+                    ),
+                ]),
+                required: vec!["status".to_owned()],
+            }
         );
+        assert_eq!(config.classes["aside"], ClassDecl::default());
+    }
+
+    #[test]
+    fn a_class_declaration_is_checked() {
+        let config = parse(
+            "[classes]\nnote = 3\n[classes.task]\nfields = [\"x\"]\nrequired = \"status\"\n\
+             attributes = { due = \"datetime\", size = 4, state = [\"a\", 1], none = [], ok = \"bool\" }\n",
+        );
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:2:1: error[L0703]: `[classes] note` must be a table, not an integer",
+                "Liminal.toml:4:1: error[L0702]: `fields` is not a key of [classes.task]",
+                "Liminal.toml:5:1: error[L0703]: `[classes.task] required` must be a list of \
+                 strings, not a string",
+                "Liminal.toml:6:22: error[L0704]: `[classes.task] attributes.due` must be \
+                 \"string\", \"date\", \"number\", \"bool\" or a list of the values allowed, \
+                 not \"datetime\"",
+                "Liminal.toml:6:41: error[L0703]: `[classes.task] attributes.size` must be \
+                 \"string\", \"date\", \"number\", \"bool\" or a list of the values allowed, \
+                 not an integer",
+                "Liminal.toml:6:58: error[L0703]: `[classes.task] attributes.state` must list \
+                 strings, not an integer",
+                "Liminal.toml:6:69: error[L0704]: `[classes.task] attributes.none` allows no value",
+            ]
+        );
+        assert_eq!(
+            config.classes["task"].attributes,
+            BTreeMap::from([
+                ("ok".to_owned(), AttributeType::Bool),
+                (
+                    "state".to_owned(),
+                    AttributeType::OneOf(vec!["a".to_owned()])
+                ),
+            ])
+        );
+        assert!(!config.classes.contains_key("note"));
+    }
+
+    #[test]
+    fn attribute_types_allow_their_values() {
+        for date in ["2026-12-22", "2024-02-29", "0001-01-01"] {
+            assert!(AttributeType::Date.allows(date), "{date}");
+        }
+        for not in [
+            "2026-2-1",
+            "2026-13-01",
+            "2023-02-29",
+            "2026-04-31",
+            "tomorrow",
+            "2026-12-22T1",
+        ] {
+            assert!(!AttributeType::Date.allows(not), "{not}");
+        }
+        for number in ["3", "-1.5", ".5", "2.", "+7", "2e3", "1E-2"] {
+            assert!(AttributeType::Number.allows(number), "{number}");
+        }
+        for not in ["", ".", "-", "1e", "inf", "NaN", "1,5", "0x1"] {
+            assert!(!AttributeType::Number.allows(not), "{not}");
+        }
+        assert!(AttributeType::Bool.allows("true") && !AttributeType::Bool.allows("yes"));
+        let one = AttributeType::OneOf(vec!["open".to_owned(), "done".to_owned()]);
+        assert!(one.allows("done") && !one.allows("Done"));
+        assert_eq!(one.written(), "[\"open\", \"done\"]");
+        assert_eq!(AttributeType::Date.written(), "\"date\"");
     }
 
     #[test]

@@ -1,26 +1,92 @@
-//! `workspace/executeCommand`: the preview, and the commands to come.
+//! `workspace/executeCommand`: the preview, queries, and the command to
+//! come.
 
 use serde_json::json;
 
 use crate::harness::Client;
 
 #[test]
-fn query_and_run_are_not_available_yet() {
+fn a_query_finds_elements_across_the_workspace() {
+    let mut client = Client::new(&[
+        ("Liminal.toml", "[build]\nmarkdown = \"gfmx\"\n"),
+        (
+            "a.md",
+            "# A\n\n## Fix login {.task status=open}\n\n- [ ] Write tests {#tests}\n",
+        ),
+        ("b.md", "# B {.task status=done}\n"),
+    ]);
+    client.wait_loaded();
+    let found = client.request(
+        "workspace/executeCommand",
+        json!({ "command": "liminal.query", "arguments": [{ "query": "class:task attr.status=open" }] }),
+    );
+    assert_eq!(
+        found,
+        json!([{
+            "uri": client.uri("a.md"),
+            "range": { "start": { "line": 2, "character": 0 }, "end": { "line": 2, "character": 32 } },
+            "kind": "heading",
+            "id": "fix-login",
+            "text": "Fix login",
+            "classes": ["task"],
+            "attributes": { "status": "open" },
+        }])
+    );
+    let found = client.request(
+        "workspace/executeCommand",
+        json!({ "command": "liminal.query", "arguments": ["kind:task,heading sort:-path limit:2"] }),
+    );
+    let texts: Vec<&str> = found
+        .as_array()
+        .expect("matches")
+        .iter()
+        .filter_map(|found| found["text"].as_str())
+        .collect();
+    assert_eq!(texts, ["B", "A"]);
+    let found = client.request(
+        "workspace/executeCommand",
+        json!({ "command": "liminal.query", "arguments": [{ "query": "kind:task attr.done=false" }] }),
+    );
+    assert_eq!(found[0]["attributes"], json!({ "done": "false" }));
+    assert_eq!(found[0]["id"], "tests");
+    // A query that does not parse is an error that says where and why.
+    let error = client
+        .try_request(
+            "workspace/executeCommand",
+            json!({ "command": "liminal.query", "arguments": [{ "query": "class:task kind:nope" }] }),
+        )
+        .expect_err("malformed");
+    assert_eq!(error.code, -32602);
+    assert_eq!(
+        error.message,
+        "the query does not parse at column 17: `nope` is not a kind; the kinds are heading, \
+         task, list-item, paragraph, div, span, code, link, table"
+    );
+    let error = client
+        .try_request(
+            "workspace/executeCommand",
+            json!({ "command": "liminal.query", "arguments": [] }),
+        )
+        .expect_err("no query");
+    assert_eq!(error.code, -32602);
+    client.shutdown();
+}
+
+#[test]
+fn run_is_not_available_yet() {
     let mut client = Client::new(&[("a.md", "# A\n")]);
-    for command in ["liminal.query", "liminal.run"] {
-        let error = client
-            .try_request(
-                "workspace/executeCommand",
-                json!({ "command": command, "arguments": [] }),
-            )
-            .expect_err(command);
-        assert_eq!(error.code, -32803);
-        assert!(
-            error.message.contains("not available yet"),
-            "{}",
-            error.message
-        );
-    }
+    let error = client
+        .try_request(
+            "workspace/executeCommand",
+            json!({ "command": "liminal.run", "arguments": [] }),
+        )
+        .expect_err("liminal.run");
+    assert_eq!(error.code, -32803);
+    assert!(
+        error.message.contains("not available yet"),
+        "{}",
+        error.message
+    );
     let error = client
         .try_request(
             "workspace/executeCommand",

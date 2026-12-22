@@ -33,6 +33,38 @@ fn a_broken_link_is_a_diagnostic_with_its_code_help_and_guide() {
 }
 
 #[test]
+fn declared_classes_and_query_blocks_are_checked() {
+    let mut client = Client::new(&[
+        (
+            "Liminal.toml",
+            "[build]\nmarkdown = \"gfmx\"\n\n[classes.task]\nattributes = { due = \"date\" }\nrequired = [\"due\"]\n",
+        ),
+        (
+            "a.md",
+            "# A\n\n## Fix {.task due=soon}\n\n```lim-query\nclass:task limit:none\n```\n",
+        ),
+    ]);
+    client.wait_loaded();
+    let problems = client.problems("a.md");
+    let codes: Vec<&str> = problems
+        .iter()
+        .filter_map(|problem| problem["code"].as_str())
+        .collect();
+    assert_eq!(codes, ["L0801", "L0804"], "{problems:#?}");
+    assert_eq!(problems[0]["severity"], 2);
+    assert_eq!(
+        problems[0]["range"]["start"],
+        json!({ "line": 2, "character": 14 })
+    );
+    assert_eq!(problems[1]["severity"], 1);
+    assert_eq!(
+        problems[1]["range"]["start"],
+        json!({ "line": 5, "character": 17 })
+    );
+    client.shutdown();
+}
+
+#[test]
 fn a_fragment_that_matches_nothing_is_a_diagnostic() {
     let mut client = Client::new(&[
         ("a.md", "# A\n\n[x](b.md#nowhere) [y](b.md#there) [z](#a)\n"),

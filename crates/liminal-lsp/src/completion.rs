@@ -2,7 +2,7 @@
 //! gfmx attribute block (`{.class key=value}`) of classes, attribute names
 //! and their values.
 
-use liminal_workspace::config::Config;
+use liminal_workspace::config::{AttributeType, Config};
 use liminal_workspace::{AnchorKind, Encoding, Target, Workspace};
 use lsp_types::{CompletionItem, CompletionItemKind, CompletionList, CompletionTextEdit, TextEdit};
 use serde_json::Value;
@@ -267,19 +267,14 @@ fn footnotes(
 
 /// The attributes `[classes]` in `Liminal.toml` declares for `class`
 /// (`[classes.task] attributes = { due = "date" }`), by name.
-fn declared(config: &Config, class: &str) -> Vec<(String, Value)> {
-    let attributes = config
-        .classes
-        .get(class)
-        .and_then(|declared| declared.get("attributes"))
-        .and_then(Value::as_object);
-    let Some(attributes) = attributes else {
-        return Vec::new();
-    };
-    attributes
-        .iter()
-        .map(|(name, kind)| (name.clone(), kind.clone()))
-        .collect()
+fn declared<'c>(config: &'c Config, class: &str) -> Vec<(&'c str, &'c AttributeType)> {
+    config.classes.get(class).map_or_else(Vec::new, |declared| {
+        declared
+            .attributes
+            .iter()
+            .map(|(name, kind)| (name.as_str(), kind))
+            .collect()
+    })
 }
 
 /// The classes known: those `[classes]` declares, and those the pages use.
@@ -321,18 +316,29 @@ fn keys(config: &Config, written: &[String], range: lsp_types::Range) -> Vec<Com
             if items.iter().any(|item| item.label == name) {
                 continue;
             }
-            let detail = match &kind {
-                Value::String(kind) => format!("{kind}, of .{class}"),
-                Value::Array(_) => format!("one of its values, of .{class}"),
-                _ => format!("of .{class}"),
+            let required = config
+                .classes
+                .get(class)
+                .is_some_and(|declared| declared.required.iter().any(|key| key == name));
+            let what = match kind {
+                AttributeType::String => "text",
+                AttributeType::Date => "a date, YYYY-MM-DD",
+                AttributeType::Number => "a number",
+                AttributeType::Bool => "true or false",
+                AttributeType::OneOf(_) => "one of its values",
+            };
+            let detail = if required {
+                format!("{what}, required by .{class}")
+            } else {
+                format!("{what}, of .{class}")
             };
             items.push(item(
-                name.clone(),
+                name.to_owned(),
                 CompletionItemKind::PROPERTY,
                 Some(detail),
                 format!("{name}="),
                 range,
-                name,
+                name.to_owned(),
             ));
         }
     }
@@ -340,7 +346,7 @@ fn keys(config: &Config, written: &[String], range: lsp_types::Range) -> Vec<Com
 }
 
 /// The values the classes `written` allow for the attribute `key`: those
-/// of a list of strings.
+/// of a list of values, or `true` and `false`.
 fn values(
     config: &Config,
     written: &[String],
@@ -350,13 +356,15 @@ fn values(
     let mut items: Vec<CompletionItem> = Vec::new();
     for class in written {
         for (name, kind) in declared(config, class) {
-            let Value::Array(allowed) = kind else {
-                continue;
+            let allowed: Vec<&str> = match kind {
+                AttributeType::OneOf(allowed) => allowed.iter().map(String::as_str).collect(),
+                AttributeType::Bool => vec!["true", "false"],
+                _ => continue,
             };
             if name != key {
                 continue;
             }
-            for (index, value) in allowed.iter().filter_map(Value::as_str).enumerate() {
+            for (index, value) in allowed.into_iter().enumerate() {
                 if !items.iter().any(|item| item.label == value) {
                     items.push(item(
                         value.to_owned(),
