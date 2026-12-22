@@ -2162,3 +2162,32 @@ fn raw_html_links_and_ids_are_checked_as_markdown_ones_are() {
     let html = String::from_utf8(compiled.output).unwrap();
     assert!(html.contains("<a href=\"sub/page.md#intro\">"), "{html}");
 }
+
+/// A link in raw HTML that is not written as it is spelled, as in a quote,
+/// whose `>`s the HTML leaves out, is reported where it is spelled and
+/// still points at the site's page.
+#[test]
+fn raw_html_links_in_a_quote_are_found_where_they_are_spelled() {
+    let root = scratch("raw-html-quoted-src");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(
+        root.join("index.md"),
+        "# Home\n\n> <div>\n> <a href=\"sub/page.md\">p</a> <a href=\"gone.md\">g</a>\n> </div>\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("sub/page.md"), "# Page\n").unwrap();
+    let out = scratch("raw-html-quoted-out");
+    let built = build(&root, &out);
+    let index = root.join("index.md");
+    assert_eq!(
+        said(&built),
+        [format!(
+            "{index}:4:40: error[L0301]: broken local link to gone.md"
+        )]
+    );
+    let home = read(&out, "index.html");
+    assert!(
+        home.contains("<a href=\"sub/page.html\">p</a> <a href=\"gone.md\">g</a>"),
+        "{home}"
+    );
+}

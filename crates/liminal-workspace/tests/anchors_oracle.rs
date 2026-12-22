@@ -237,6 +237,10 @@ fn anchors_are_the_ids_of_the_rendered_html_of_tricky_pages() {
         // Footnotes referenced more than once, and one with a heading in
         // it.
         "Text[^a] and[^a] and[^b].\n\n[^a]: One.\n[^b]: # Inside\n\n    more\n",
+        // A footnote referred to first from a definition nothing refers
+        // to, which the page leaves out: the first reference it shows is
+        // its second.
+        "Text[^b].\n\n[^x]: u[^a]\n[^b]: B[^a]\n[^a]: A\n",
         // Footnote labels that need encoding.
         "Text[^caf\u{e9} \"x\"] and[^it's].\n\n[^caf\u{e9} \"x\"]: A.\n[^it's]: B.\n",
         // Raw HTML ids and names, in blocks and inline, in a quote, in a

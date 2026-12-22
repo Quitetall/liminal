@@ -40,6 +40,10 @@ pub(crate) struct Walked {
     /// whether it is a URL in raw HTML (see [`raw_html`]) rather than a
     /// link node.
     pub(crate) links: Vec<(Range<usize>, String, bool, bool)>,
+    /// For a URL in raw HTML that is not written as it is spelled: the
+    /// place the renderer notes it at (see `Page::note_href`), and the
+    /// range of `links` it is spelled at.
+    pub(crate) html_hrefs: Vec<(Range<usize>, Range<usize>)>,
     pub(crate) headings: Vec<Heading>,
     pub(crate) anchors: Vec<Anchor>,
     pub(crate) footnotes: Vec<FootnoteDefinition>,
@@ -388,11 +392,13 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
     found
 }
 
-/// The ids footnotes give: each definition's `fn-LABEL`, and each
-/// reference's `fnref-LABEL` or `fnref-LABEL-N`, at the reference. A
-/// definition no reference on the page points at (one referred to only
-/// from a definition the page leaves out) gives no `fnref-` id: its back
-/// link points at a reference the page does not show.
+/// The ids footnotes give: each definition's `fn-LABEL`, at the
+/// definition, and each reference's `fnref-LABEL` or `fnref-LABEL-N`, at
+/// the reference. Only a reference the page shows gives one. GFM numbers
+/// a footnote's references in the order they are read, those in a
+/// definition the page leaves out (one nothing refers to) too, so the
+/// first reference shown may be the second: a definition's back links
+/// can point at references the page does not show.
 fn footnote_anchors(
     definitions: &[FootnoteDefinition],
     references: &[FootnoteReference],
@@ -415,33 +421,15 @@ fn footnote_anchors(
         }
     }
     for definition in definitions {
-        let count = references
-            .iter()
-            .filter(|reference| reference.label == definition.label)
-            .count();
-        let mut ids = Vec::new();
-        liminal_prose::footnotes::ids(
-            &definition.label,
-            i64::try_from(count.max(1)).unwrap_or(1),
-            &mut ids,
-        );
-        for id in ids {
-            if count == 0 && !id.starts_with("fn-") {
-                continue;
-            }
-            if given.insert(id.clone()) {
-                anchors.push(Anchor {
-                    kind: if id.starts_with("fn-") {
-                        AnchorKind::Footnote
-                    } else {
-                        AnchorKind::FootnoteReference
-                    },
-                    id,
-                    range: definition.range.clone(),
-                    id_range: None,
-                    heading: None,
-                });
-            }
+        let id = format!("fn-{}", encode_uri(&definition.label));
+        if given.insert(id.clone()) {
+            anchors.push(Anchor {
+                id,
+                kind: AnchorKind::Footnote,
+                range: definition.range.clone(),
+                id_range: None,
+                heading: None,
+            });
         }
     }
 }
@@ -449,11 +437,12 @@ fn footnote_anchors(
 /// The ids and links of the raw HTML of `node`, as the page writes it
 /// (GFM's tag filter applied; see [`liminal_dialect::raw_html`]).
 ///
-/// An id is at the place its value is spelled when it can be found. A link
-/// is at the place of its value counted from the start of the node, as the
-/// renderer notes it (see `Page::note_href`): where the HTML is written as
-/// it is in the source, as it is outside lists and quotes, that is where
-/// it is spelled.
+/// An id or a link is at the place its value is spelled when it can be
+/// found, else at the node. The renderer notes a link at the place of its
+/// value counted from the start of the node (see `Page::note_href`): where
+/// the HTML is written as it is in the source, as it is outside lists and
+/// quotes, that is where it is spelled; where not, as when the tag filter
+/// or a NUL lengthens it, `html_hrefs` ties the one to the other.
 fn in_raw_html(text: &str, node: NodeRef<'_>, range: &Range<usize>, found: &mut Walked) {
     let literal = node.own_literal().unwrap_or("");
     let written = if node.bool_attr("tagfilter") == Some(true) {
@@ -471,11 +460,30 @@ fn in_raw_html(text: &str, node: NodeRef<'_>, range: &Range<usize>, found: &mut 
     // The last id given, and the element it was given to: an `a` may give
     // its id as both `id` and `name`.
     let mut last: Option<(usize, String)> = None;
+    // Where `value`, the next attribute value, is spelled in the source.
+    let mut find = |value: &str| {
+        source
+            .get(from..)
+            .and_then(|rest| rest.find(value))
+            .map(|at| {
+                from += at + value.len();
+                range.start + from - value.len()..range.start + from
+            })
+    };
     for attribute in raw_html::attributes(&written) {
         let spelled = attribute.value.clone();
         if attribute.is_link() {
+            let noted = range.start + spelled.start..range.start + spelled.end;
+            let place = if same {
+                noted.clone()
+            } else if let Some(place) = find(&written[spelled.clone()]) {
+                found.html_hrefs.push((noted, place.clone()));
+                place
+            } else {
+                range.clone()
+            };
             found.links.push((
-                range.start + spelled.start..range.start + spelled.end,
+                place,
                 raw_html::value(&written[spelled]).into_owned(),
                 attribute.is_embedded(),
                 true,
@@ -494,14 +502,7 @@ fn in_raw_html(text: &str, node: NodeRef<'_>, range: &Range<usize>, found: &mut 
         let id_range = if same {
             Some(range.start + spelled.start..range.start + spelled.end)
         } else {
-            let value = &written[spelled.clone()];
-            source
-                .get(from..)
-                .and_then(|rest| rest.find(value))
-                .map(|at| {
-                    from += at + value.len();
-                    range.start + from - value.len()..range.start + from
-                })
+            find(&written[spelled.clone()])
         };
         found.anchors.push(Anchor {
             id,

@@ -480,18 +480,33 @@ fn unused_footnotes(
 }
 
 /// The body of a page as rendered, with each link's `href` tied to the
-/// link of `links` it was written from, and each query block of `blocks`
-/// rendered to the block.
-fn body(rendered: Rendered, links: &[Link], blocks: &[QueryBlock]) -> Arc<Body> {
+/// link of `links` it was written from (through `html_hrefs` for raw HTML
+/// not written as spelled), and each query block of `blocks` rendered to
+/// the block.
+fn body(
+    rendered: Rendered,
+    links: &[Link],
+    html_hrefs: &[(Range<usize>, Range<usize>)],
+    blocks: &[QueryBlock],
+) -> Arc<Body> {
     let at: std::collections::HashMap<(usize, usize), usize> = links
         .iter()
         .enumerate()
         .map(|(at, link)| ((link.range.start, link.range.end), at))
         .collect();
+    let spelled: std::collections::HashMap<(usize, usize), &Range<usize>> = html_hrefs
+        .iter()
+        .map(|(noted, place)| ((noted.start, noted.end), place))
+        .collect();
     let hrefs = rendered
         .hrefs
         .into_iter()
-        .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
+        .filter_map(|(html, source)| {
+            let source = spelled
+                .get(&(source.start, source.end))
+                .map_or(source, |place| (*place).clone());
+            Some((html, *at.get(&(source.start, source.end))?))
+        })
         .collect();
     let mut queries: Vec<(Range<usize>, usize)> = rendered
         .marked
@@ -596,7 +611,14 @@ fn analyze_untimed(
     }
     let org = dialect.id().split('@').next() == Some("org");
     let (found_links, definitions) = find_links(&text, org, &walked);
-    let body = rendered.map(|rendered| body(rendered, &found_links, &walked.query_blocks));
+    let body = rendered.map(|rendered| {
+        body(
+            rendered,
+            &found_links,
+            &walked.html_hrefs,
+            &walked.query_blocks,
+        )
+    });
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
