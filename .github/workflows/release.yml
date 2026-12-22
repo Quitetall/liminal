@@ -43,10 +43,20 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
           name="lim-${version}-${{ matrix.target }}"
-          mkdir "dist" "dist/${name}"
+          mkdir "dist" "dist/${name}" "dist/${name}/completions"
           exe=lim
           if [ "${{ runner.os }}" = "Windows" ]; then exe=lim.exe; fi
-          cp "target/${{ matrix.target }}/release/${exe}" "dist/${name}/"
+          lim="target/${{ matrix.target }}/release/${exe}"
+          cp "${lim}" "dist/${name}/"
+          # The manual pages (lim.1, and lim-COMMAND.1 for each command)
+          # and the shell completions, written by the lim just built.
+          "${lim}" man --quiet --out "dist/${name}/man"
+          "${lim}" completions bash > "dist/${name}/completions/lim.bash"
+          "${lim}" completions zsh > "dist/${name}/completions/_lim"
+          "${lim}" completions fish > "dist/${name}/completions/lim.fish"
+          "${lim}" completions elvish > "dist/${name}/completions/lim.elv"
+          "${lim}" completions powershell > "dist/${name}/completions/_lim.ps1"
+          test -s "dist/${name}/man/lim.1"
           cp README.md THIRD_PARTY_NOTICES.md "dist/${name}/"
           cp LICENSE "dist/${name}/"
           cp -R LICENSES "dist/${name}/LICENSES"
