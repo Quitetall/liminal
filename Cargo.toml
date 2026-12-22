@@ -25,6 +25,8 @@ camino = { version = "1", features = ["serde1"] }          # UTF-8 paths
 uuid = { version = "1", features = ["v5", "v7", "serde"] } # node and relation ids
 blake3 = "1"                                               # content hashes
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4.6"                                      # lim completions
+clap_mangen = "0.3"                                        # lim man: the manual page
 toml = { version = "1", default-features = false, features = ["std", "parse"] } # Liminal.toml
 proptest = "1"
 lsp-server = "0.10"                                        # lim lsp: JSON-RPC transport

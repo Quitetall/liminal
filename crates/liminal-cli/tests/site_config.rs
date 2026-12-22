@@ -14,8 +14,25 @@ fn lim_in(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// Standard error, without the line that ends a build or check that did
+/// its work (`built 2 pages in 0.01 s → site/`, `checked 2 files: no
+/// problems, in 0.01 s`), whose time differs from run to run. `cli.rs`
+/// tests that line.
 fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    let body = text.strip_suffix('\n').unwrap_or(&text);
+    let (before, last) = body.rsplit_once('\n').unwrap_or(("", body));
+    let done = (last.starts_with("built ") || last.starts_with("checked "))
+        && (last.contains(" s → ") || last.ends_with(" s"));
+    if done {
+        if before.is_empty() {
+            String::new()
+        } else {
+            format!("{before}\n")
+        }
+    } else {
+        text
+    }
 }
 
 /// A fresh scratch directory holding `files`.
@@ -80,7 +97,7 @@ fn init_writes_a_site_that_checks_and_builds() {
         stderr(&output),
         "wrote my-notes/Liminal.toml\nwrote my-notes/index.md\n\
          wrote my-notes/notes/first-note.md\nwrote my-notes/.gitignore\n\
-         next: lim serve my-notes, then open the address it prints\n"
+         next: `cd my-notes`, run `lim serve`, then open the address it prints\n"
     );
     let site = dir.join("my-notes");
     assert_eq!(
@@ -290,7 +307,7 @@ fn build_needs_somewhere_to_write() {
     let output = lim_in(&dir, &["build"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("give --out SITE"),
+        stderr(&output).contains("give -o SITE"),
         "{}",
         stderr(&output)
     );

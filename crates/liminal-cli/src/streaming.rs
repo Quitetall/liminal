@@ -9,33 +9,43 @@ use std::process::ExitCode;
 use camino::Utf8Path;
 use liminal_cli::{CompileTarget, StreamDone, StreamFailed, StreamOptions};
 
-use crate::Output;
+use crate::output::Output;
 use crate::print::{fail, note, unwritten};
 
-/// `lim compile`, if it streams; `None` if the file is read whole instead.
+/// `lim compile`, if it streams, to standard output or to `output`; `None`
+/// if the file is read whole instead.
 pub(crate) fn compile(
     workspace: &Utf8Path,
     file: &Utf8Path,
     target: CompileTarget,
     dialect: Option<&str>,
     receipts: Option<&Utf8Path>,
+    output: Option<&Output>,
     strict: bool,
 ) -> Option<ExitCode> {
     if receipts.is_some() {
         return None;
     }
-    let mut out = Counted::stdout();
     let options = StreamOptions::default();
+    let mut notes = |message: &liminal_cli::report::Message| crate::print::message(message);
+    let Some(output) = output else {
+        let mut out = Counted::stdout();
+        let done = liminal_cli::compile_stream(
+            workspace, file, target, dialect, options, &mut out, &mut notes,
+        )?;
+        return Some(out.exit(file, done, strict));
+    };
+    let mut temporary = Temporary::beside(output);
     let done = liminal_cli::compile_stream(
         workspace,
         file,
         target,
         dialect,
         options,
-        &mut out,
-        &mut |message| crate::print::message(message),
+        &mut temporary,
+        &mut notes,
     )?;
-    Some(out.exit(file, done, strict))
+    Some(kept(done, temporary, output, strict))
 }
 
 /// `lim convert`, if it streams, to standard output or to `output`; `None`
@@ -79,6 +89,18 @@ pub(crate) fn convert(
         &mut temporary,
         &mut notes,
     )?;
+    Some(kept(done, temporary, output, strict))
+}
+
+/// The exit status of a streamed command that wrote to `temporary`, as
+/// [`exit`], with the file renamed onto `output` if the command did its
+/// work, and removed if not.
+fn kept(
+    done: Result<StreamDone, StreamFailed>,
+    temporary: Temporary,
+    output: &Output,
+    strict: bool,
+) -> ExitCode {
     let done = match done {
         Ok(done) if !done.refused => temporary.keep(output).map(|()| done),
         done => {
@@ -86,9 +108,9 @@ pub(crate) fn convert(
             done
         }
     };
-    Some(exit(done, strict, |error| {
+    exit(done, strict, |error| {
         fail(format_args!("{}: {error}", output.given));
-    }))
+    })
 }
 
 /// The exit status of a streamed command: 3 if it was refused, 1 if it

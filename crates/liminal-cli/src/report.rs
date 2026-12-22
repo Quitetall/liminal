@@ -16,8 +16,8 @@
 
 use std::fmt;
 
-use liminal_dialect::Problem;
 use liminal_dialect::line_index::LineCol;
+use liminal_dialect::{Problem, Severity};
 use serde_json::json;
 
 /// How `lim` writes problems and the other lines of standard error.
@@ -71,10 +71,43 @@ pub fn render(problem: &Problem, format: MessageFormat) -> String {
 /// `Display`), then, if it has help, `  help: …` on the next line.
 #[must_use]
 pub fn human(problem: &Problem) -> String {
-    match &problem.help {
-        Some(help) => format!("{problem}\n  help: {help}"),
-        None => problem.to_string(),
+    coloured(problem, false)
+}
+
+/// `problem` as [`human`] writes it, and with `colour` in the colours of
+/// a terminal: the severity and code red for an error, yellow for a
+/// warning and cyan for a note, and `help:` dim. The text is the same
+/// either way, but for the escape codes.
+#[must_use]
+pub fn coloured(problem: &Problem, colour: bool) -> String {
+    use std::fmt::Write as _;
+    let paint = |style: &str, text: &str| {
+        if colour {
+            format!("\x1b[{style}m{text}\x1b[0m")
+        } else {
+            text.to_owned()
+        }
+    };
+    let mut out = String::new();
+    if let Some(file) = &problem.file {
+        let _ = write!(out, "{file}");
+        if let Some(span) = &problem.span {
+            let (line, column) = span.start.one_based();
+            let _ = write!(out, ":{line}:{column}");
+        }
+        out.push_str(": ");
     }
+    let style = match problem.severity {
+        Severity::Error => "1;31",
+        Severity::Warning => "1;33",
+        Severity::Note => "1;36",
+    };
+    let label = format!("{}[{}]", problem.severity, problem.code);
+    let _ = write!(out, "{}: {}", paint(style, &label), problem.message);
+    if let Some(help) = &problem.help {
+        let _ = write!(out, "\n  {} {help}", paint("2", "help:"));
+    }
+    out
 }
 
 /// `problem` as one line of JSON:
@@ -163,6 +196,23 @@ mod tests {
             human(&plain),
             "docs/a.md:3:1: error[L0301]: broken local link to gone.md"
         );
+        assert_eq!(human(&plain), plain.to_string());
+    }
+
+    #[test]
+    fn colour_marks_the_severity_and_code_and_the_help() {
+        assert_eq!(
+            coloured(&broken(), true),
+            "docs/a.md:3:1: \x1b[1;31merror[L0301]\x1b[0m: broken local link to gone.md\n  \
+             \x1b[2mhelp:\x1b[0m add gone.md"
+        );
+        let mut warning = Problem::new(Code::ExcludeUnused, "x");
+        warning.help = None;
+        assert_eq!(
+            coloured(&warning, true),
+            "\x1b[1;33mwarning[L0404]\x1b[0m: x"
+        );
+        assert_eq!(coloured(&broken(), false), human(&broken()));
     }
 
     #[test]
