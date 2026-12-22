@@ -295,23 +295,21 @@ pub fn scratch_base() -> Result<std::path::PathBuf, String> {
 }
 
 /// The first directory, from the top, of `base`, a canonical path, and
-/// those that hold it, that a user other than this one can make a file in:
-/// one that is not a directory, that is owned by a user other than root
-/// and this one, or that its group or everyone may write to. The sticky
-/// bit does not help: it keeps others from removing files, not from making
-/// new ones. This user is the owner of `/proc/self` where there is one,
-/// and else the owner of `base`.
+/// those that hold it, that a user other than `me` can make a file in: one
+/// that is not a directory, that is owned by a user other than root and
+/// `me`, or that its group or everyone may write to. The sticky bit does
+/// not help: it keeps others from removing files, not from making new
+/// ones.
 ///
 /// # Errors
 ///
 /// If a directory cannot be looked at: it is then not known to be safe.
 #[cfg(unix)]
-pub fn others_can_write(base: &std::path::Path) -> std::io::Result<Option<std::path::PathBuf>> {
+pub fn others_can_write(
+    base: &std::path::Path,
+    me: u32,
+) -> std::io::Result<Option<std::path::PathBuf>> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let me = match std::fs::metadata("/proc/self") {
-        Ok(meta) => meta.uid(),
-        Err(_) => std::fs::metadata(base)?.uid(),
-    };
     let mut above: Vec<&std::path::Path> = base.ancestors().collect();
     above.reverse();
     for place in above {
@@ -335,10 +333,11 @@ impl Scratch {
     /// made by this call and by no one else: its name is unpredictable, and
     /// making it fails if anything is already there, so no one can have put
     /// a directory or a link in its place. The base is made canonical
-    /// first, and on Unix it is refused, before anything is made in it, if
-    /// another user can write to it or to a directory above it (see
-    /// [`others_can_write`]), or if that cannot be told. Only its owner may
-    /// use the new directory.
+    /// first, and the directory is made there. On Unix its owner, this
+    /// process's user, is then read from it, and it is removed and refused
+    /// if another user can write to the base or to a directory above it
+    /// (see [`others_can_write`]), or if that cannot be told. Nothing runs
+    /// in it before that. Only its owner may use it.
     ///
     /// # Errors
     ///
@@ -352,30 +351,35 @@ impl Scratch {
                 chosen.display()
             )
         })?;
+        let dir = liminal_scratch::private_dir(&base, &format!("{prefix}-")).map_err(|e| {
+            format!(
+                "could not make a new directory under {}: {e}; {PRIVATE}",
+                base.display()
+            )
+        })?;
         #[cfg(unix)]
-        match others_can_write(&base) {
-            Ok(None) => {}
-            Ok(Some(shared)) => {
-                return Err(format!(
+        {
+            use std::os::unix::fs::MetadataExt;
+            let checked = std::fs::symlink_metadata(&dir)
+                .and_then(|made| others_can_write(&base, made.uid()));
+            let refused = match checked {
+                Ok(None) => None,
+                Ok(Some(shared)) => Some(format!(
                     "{} can be written by other users, so a lean-toolchain or \
                      rust-toolchain.toml put there could choose the compiler lim runs; \
                      {PRIVATE}",
                     shared.display()
-                ));
-            }
-            Err(error) => {
-                return Err(format!(
+                )),
+                Err(error) => Some(format!(
                     "cannot tell whether other users can write to {}: {error}; {PRIVATE}",
                     base.display()
-                ));
+                )),
+            };
+            if let Some(why) = refused {
+                let _ = std::fs::remove_dir(&dir);
+                return Err(why);
             }
         }
-        let dir = liminal_scratch::private_dir(&base, &format!("{prefix}-")).map_err(|e| {
-            format!(
-                "could not make a new directory under {}: {e}",
-                base.display()
-            )
-        })?;
         match Utf8PathBuf::from_path_buf(dir) {
             Ok(dir) => Ok(Self(dir)),
             Err(dir) => {
@@ -494,11 +498,13 @@ mod tests {
 
     #[test]
     fn a_place_that_cannot_be_looked_at_is_not_called_safe() {
+        use std::os::unix::fs::MetadataExt;
         let base = Scratch::named("lim-missing").expect("scratch");
+        let me = std::fs::metadata(base.path()).expect("made").uid();
         let missing = base.path().join("missing").into_std_path_buf();
-        assert!(others_can_write(&missing).is_err());
+        assert!(others_can_write(&missing, me).is_err());
         assert_eq!(
-            others_can_write(base.path().as_std_path()).expect("safe"),
+            others_can_write(base.path().as_std_path(), me).expect("safe"),
             None
         );
         let shared = base.path().join("shared");
@@ -509,8 +515,36 @@ mod tests {
         )
         .expect("mode");
         assert_eq!(
-            others_can_write(shared.as_std_path()).expect("looked at"),
+            others_can_write(shared.as_std_path(), me).expect("looked at"),
             Some(shared.into_std_path_buf())
+        );
+    }
+
+    #[test]
+    fn a_place_another_user_owns_is_shared() {
+        use std::os::unix::fs::MetadataExt;
+        let base = Scratch::named("lim-owner").expect("scratch");
+        let me = std::fs::metadata(base.path()).expect("made").uid();
+        if me == 0 {
+            // Root owns everything above, and root is always trusted.
+            return;
+        }
+        // Checked for another user, the first directory this user owns,
+        // at the latest the base itself, is not to be trusted.
+        let other = if me == 4242 { 4243 } else { 4242 };
+        let first_mine = base
+            .path()
+            .as_std_path()
+            .ancestors()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .find(|place| std::fs::metadata(place).is_ok_and(|meta| meta.uid() == me))
+            .expect("this user's")
+            .to_owned();
+        assert_eq!(
+            others_can_write(base.path().as_std_path(), other).expect("looked at"),
+            Some(first_mine)
         );
     }
 
