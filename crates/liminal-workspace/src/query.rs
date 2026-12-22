@@ -961,10 +961,10 @@ mod tests {
     #[test]
     fn errors_say_where_and_what_to_write() {
         assert_eq!(
-            error("class:task clas:x"),
+            error("class:task colour:x"),
             (
-                "clas".into(),
-                "`clas` is not a field".into(),
+                "colour".into(),
+                "`colour` is not a field".into(),
                 format!(
                     "the fields are {FIELDS}; to look for text with a colon, put it in double \
                      quotes"
@@ -1038,7 +1038,7 @@ mod tests {
         assert_eq!(compare("2026-12-01", "2027-01-01"), Ordering::Less);
         assert!(contains_folded("Fix the LOGIN page", "login"));
         assert!(contains_folded("Ärger im Büro", "ärger"));
-        assert!(!contains_folded("abc", "abd"));
+        assert!(!contains_folded("abc", "abx"));
     }
 
     #[test]
