@@ -1,0 +1,2 @@
+.repeat(MAX_TEX_BYTES);
+        assert!(render(&fits, true).starts_with(

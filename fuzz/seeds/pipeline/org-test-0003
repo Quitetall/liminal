@@ -1,0 +1,6 @@
+;
+    let html = html_as(&registry, &Org, source);
+    assert_eq!(
+        hrefs(&html),
+        [
+            

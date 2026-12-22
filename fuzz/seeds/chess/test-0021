@@ -1,0 +1,9 @@
+rnbqkbnr/pppppppp/9/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+{start} x KQkq - 0 1
+{start} w KQkq
+# comment
+{start} w KQkq - 0 0
+{start} w KQkq - 99999999999999999999 1
+xx/yy w - - 0 1
+{start} b KQkq - 0 1 trailing
+8/8/8/8/8/8/8/8 w - - 0 1

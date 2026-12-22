@@ -1,0 +1,4 @@
+[Event "x"]
+[Result "*"]
+
+1. e4 { a comment long enough that the canonical writer has to wrap it onto the next line } *

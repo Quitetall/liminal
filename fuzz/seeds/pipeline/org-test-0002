@@ -1,0 +1,10 @@
+)])
+        .collect()
+}
+
+/// Org's file link to a relative path, with no search, is read as that
+/// path; other targets are read as written.
+#[test]
+fn a_relative_file_link_reads_as_its_path() {
+    let registry = registry();
+    let source = 

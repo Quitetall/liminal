@@ -41,4 +41,6 @@ extend-exclude = [
   "dialects/commonmark/tests/data/spec-*.json",
   # The GFM 0.29 spec and extension examples, copied verbatim from cmark-gfm.
   "dialects/commonmark/tests/data/gfm-*.json",
+  # Fuzz seeds: those examples and test data again, one input a file.
+  "fuzz/seeds/**",
 ]

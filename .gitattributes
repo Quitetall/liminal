@@ -4,3 +4,5 @@
 examples/** text=auto eol=lf
 crates/** text=auto eol=lf
 dialects/** text=auto eol=lf
+# Fuzz seeds are inputs byte for byte: carriage returns and all.
+fuzz/seeds/** -text

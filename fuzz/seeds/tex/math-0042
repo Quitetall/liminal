@@ -1,0 +1,8 @@
+#,
+    ];
+
+    fn assert_no_markup(tex: &str, out: &str) {
+        // Text such as `onerror=` may show, escaped; no tag or attribute
+        // may be made of it.
+        let lower = out.to_ascii_lowercase();
+        for needle in [

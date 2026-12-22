@@ -1,0 +1,3 @@
+#+BEGIN_SRC rust
+  fn f() {}
+#+END_SRC

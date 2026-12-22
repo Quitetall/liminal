@@ -1,0 +1,2 @@
+);
+            assert!(out.len() < 2 * tex.len() + 200, 

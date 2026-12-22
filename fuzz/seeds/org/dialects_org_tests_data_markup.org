@@ -1,0 +1,21 @@
+* Markup and escapes :text:
+
+*bold*, /italic/, _underline_, +strike-through+, =verbatim= and ~code~.
+Markup can nest: *bold /and italic/* and spans
+lines like /this
+one/. Not inside words: snake_case_name, a*b*c, 2+2+2.
+
+Escapes: \star{}not bold\star{}, \x{5B}\x{5B}not a link\x{5D}\x{5D}, \vert{} and \colon{}.
+A line break\\
+and a link [[https://example.com/a b?c=d][with /markup/ in it]], and a
+bare one: [[https://example.com]].
+
+#+BEGIN_EXAMPLE
+  ,* not a heading
+  ,#+END_EXAMPLE is not the end
+#+END_EXAMPLE
+
+#+begin_src python
+def f():
+    return 1
+#+end_src

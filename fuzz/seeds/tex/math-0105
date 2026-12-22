@@ -1,0 +1,4 @@
+.repeat(MAX_TEX_BYTES + 1);
+        assert_eq!(
+            refusal(&render(&long, true)),
+            Some(

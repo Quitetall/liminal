@@ -1,0 +1,18 @@
+
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn tex_never_writes_markup() {
+        for tex in HOSTILE {
+            for display in [false, true] {
+                let mut out = String::new();
+                math_span(tex, display, &mut out);
+                assert_no_markup(tex, &out);
+            }
+        }
+        // Each is escaped once: in the text, the operator and the
+        // annotation.
+        let text = render(r
