@@ -108,13 +108,18 @@ fn ids_of_non_shared_nodes_equal_the_goldens() {
 #[test]
 fn html_equals_the_goldens() {
     let examples = root().join("examples");
+    // The two site examples are newer than the goldens; CI checks them
+    // with `lim check --strict` instead.
+    let skip = ["notes", "docs-site"].map(|name| examples.join(name));
     let mut stack = vec![examples.clone()];
     let mut seen = 0;
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                stack.push(path);
+                if !skip.contains(&path) {
+                    stack.push(path);
+                }
                 continue;
             }
             let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");

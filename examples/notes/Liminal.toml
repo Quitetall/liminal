@@ -1,0 +1,30 @@
+# The settings of this notebook. `lim serve` previews it while you write,
+# `lim check --strict` finds broken links, and `lim build` writes the
+# site to site/.
+
+[site]
+title = "Notebook"
+description = "Notes on projects, reading, chess and the garden."
+lang = "en"
+
+[build]
+out = "site"
+# The Markdown superset: attributes such as {.task status=open}, math,
+# alerts and definition lists.
+markdown = "gfmx"
+
+[style]
+css = ["theme.css"]
+
+# The order of the sidebar: the front page first, then the folders.
+[nav]
+order = [
+  "index.md",
+  "inbox.md",
+  "projects",
+  "daily",
+  "reading",
+  "chess",
+  "garden",
+  "snippets",
+]

@@ -1,0 +1,21 @@
+/* Shows the status of a task or decision heading beside it, such as
+   `### Ship the beta {.task status=open due=2027-01-15}`. */
+.task[data-status]::after,
+.decision[data-status]::after {
+  content: attr(data-status);
+  margin-left: 0.6em;
+  padding: 0.1em 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.7em;
+  font-weight: normal;
+  vertical-align: middle;
+}
+.task[data-status="done"],
+.decision[data-status="superseded"] {
+  color: var(--muted);
+}
+.task[data-status="open"]::after { border-color: var(--note); color: var(--note); }
+.task[data-status="waiting"]::after { border-color: var(--warning); color: var(--warning); }
+.decision[data-status="accepted"]::after { border-color: var(--tip); color: var(--tip); }
