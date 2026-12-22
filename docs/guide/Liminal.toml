@@ -7,3 +7,20 @@ title = "Liminal"
 base_url = "https://quitetall.github.io/liminal/"
 lang = "en"
 description = "The user guide of Liminal, a compiler for your own writing."
+
+# Reading order: start, then writing, then publishing, then reference.
+[nav]
+order = [
+  "index.md",
+  "install.md",
+  "writing.md",
+  "linking.md",
+  "sites.md",
+  "editors.md",
+  "dialects.md",
+  "programs.md",
+  "github-differences.md",
+  "config.md",
+  "problems.md",
+  "reference.md",
+]
