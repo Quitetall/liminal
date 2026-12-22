@@ -84,7 +84,7 @@ pub fn resolve(site: &Path, target: &str) -> Resolved {
     }
     if real.is_dir() {
         if !trailing && !segments.is_empty() {
-            return Resolved::Redirect(format!("/{}/", segments.join("/")));
+            return Resolved::Redirect(location(&segments));
         }
         let Ok(index) = std::fs::canonicalize(real.join("index.html")) else {
             return Resolved::NotFound;
@@ -98,6 +98,28 @@ pub fn resolve(site: &Path, target: &str) -> Resolved {
         return Resolved::NotFound;
     }
     Resolved::File(real)
+}
+
+/// The path `/SEGMENTS/` for a `Location` header: each byte
+/// percent-encoded but those a URL path holds as they are, so that a name
+/// with a line break, a space or a character of several bytes can neither
+/// end the header nor change what it says.
+fn location(segments: &[&str]) -> String {
+    let mut out = String::from("/");
+    for segment in segments {
+        for byte in segment.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=@".contains(&byte) {
+                out.push(char::from(byte));
+            } else {
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                out.push('%');
+                out.push(char::from(HEX[usize::from(byte >> 4)]));
+                out.push(char::from(HEX[usize::from(byte & 0xF)]));
+            }
+        }
+        out.push('/');
+    }
+    out
 }
 
 /// Decodes `%XX` escapes. `None` for a malformed escape or bytes that are

@@ -797,3 +797,16 @@ fn drafts_and_scripts_follow_the_flags() {
     let page = read(&dir.join("bare/index.html"));
     assert!(!page.contains("<script"), "{page}");
 }
+
+/// `--exclude .git` names a directory that is left out anyway, as every
+/// name starting with a dot is: it matched something, so no L0404.
+#[test]
+fn excluding_a_dot_directory_is_not_a_pattern_that_matched_nothing() {
+    let dir = scratch(
+        "exclude-dot",
+        &[("a.md", "# A\n"), (".git/HEAD", "ref: refs/heads/main\n")],
+    );
+    let output = lim_in(&dir, &["check", "--exclude", ".git", "--strict"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("L0404"), "{}", stderr(&output));
+}

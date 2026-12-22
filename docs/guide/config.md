@@ -115,6 +115,18 @@ The stylesheets of every page.
 |---|---|---|
 | `order` | list of strings | Paths from the root, of source files such as `"install.md"` or of directories such as `"reference"`, in the order navigation lists them: before the other pages and directories beside them. See [Sites](sites.md#navigation-order). |
 
+## `[links]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `ignore` | list of strings | Links not to check, as patterns of their path as written, before any `#` or `?`: links into a deployed site or another one, which `lim` cannot see. A pattern without a `/` matches the last part, such as `"*.html"`; one with a `/` matches the whole path, such as `"/docs/**"` or `"../reference/**"`, where `**` matches any number of directories. A leading `/` is optional. |
+
+```toml
+[links]
+# The book's old editions link into the deployed site.
+ignore = ["first-edition/*.html", "/copilot/**"]
+```
+
 ## `[classes]`
 
 Declares classes, the `.name` an attribute block gives a node in the

@@ -144,7 +144,9 @@ a.md:3:1: error[L0401]: id #b is given to more than one element of a.html
 | [`L0401`](problems.md#l0401-a-duplicate-id-in-a-page-error) | error | One id is given to two elements of a page |
 
 `lim check` exits 4 on any error. Run it in CI to keep links from
-breaking. `lim build` reports the same problems, and still writes the
+breaking. Links that `lim` cannot check, such as links into a deployed
+site, can be left unchecked with `[links] ignore` (see
+[Settings](config.md#links)). `lim build` reports the same problems, and still writes the
 site.
 
 ### Links to directories
@@ -153,24 +155,35 @@ site.
 [notes](notes/)
 ```
 
+A link to a directory goes to its page: the page of `notes/index.md`, or
+else of `notes/README.md`, as GitHub shows a directory's README. A
+directory with neither has no page, so a link to it is broken:
+
 ```text
 index.md:1:1: error[L0301]: broken local link to notes/
+  help: notes is a directory with no index or README page; link to a file in it
 ```
-
-GitHub shows a listing of a directory. A static site has none, so a link
-to a directory is broken. Link to a page in it instead, such as
-`notes/index.md` or `notes/README.md`.
 
 ### Links to `.html`
 
 ```markdown
-[setup](setup.html)
+[setup](setup.html#steps)
 ```
 
-If `setup.html` is not a file in the directory, this link is broken, even
-when `setup.md` builds a page of that name. Link to `setup.md`, and `lim`
-writes `setup.html` for you. A link to an `.html` file that is in the
-directory works: the file is copied as it is.
+A link to `setup.html` finds the page that `setup.md` writes, so links
+written for the built site work too, and their `#fragment` is checked
+against `setup.md`. A link to an `.html` file that is in the directory
+finds that file, which is copied as it is. Only a name that is neither is
+broken.
+
+### Links with a line number
+
+```markdown
+[the parser](src/parse.rs:42)
+```
+
+A `:LINE` or `:LINE:COLUMN` after a path, as editors and compilers print
+places, is read as a link to the file, so it is checked like any other.
 
 ### Org heading links
 

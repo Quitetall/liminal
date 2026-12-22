@@ -1,0 +1,12 @@
+o notes.org
+* TODO Heading :tag:
+[[file:a.md][a]] [[*Heading]]
+#+TITLE: Notes
+c notes.org 9 9 0 0
+reversed range
+c notes.org 0 900 7 4
+東京
+r d notes.org 1 9
+r p notes.org 0 3
+f notes.org
+r s notes.org 0 0

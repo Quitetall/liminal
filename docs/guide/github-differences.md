@@ -45,7 +45,7 @@ links that work on GitHub are broken there. `lim check` reports each one.
 
 | Link | GitHub | `lim build` |
 |---|---|---|
-| `[notes](notes/)` | Shows the directory | Broken (`L0301`): link to a page in it |
+| `[notes](notes/)` | Shows the directory | Its `index.md` or `README.md` page; broken (`L0301`) if it has neither |
 | `[a](/docs/a.md)` | From the repository's root | From the directory being built |
 | `[a](../../other/a.md)`, out of the directory | Shows the file | Reported (`L0303`): the site does not have the file |
 
@@ -65,6 +65,15 @@ changed between 0.29 and 0.31.2, `lim` follows 0.31.2:
 
 A vertical tab or form feed in text renders as U+FFFD, as it does in
 CommonMark.
+
+Two cases that no example of either specification covers render
+differently on GitHub. In both, `lim` agrees with markdown-it, another
+CommonMark 0.31.2 parser, and GitHub with cmark, the reference one:
+
+| Markdown | GitHub | `lim` |
+|---|---|---|
+| A line of `----` right after a link reference definition | The text `----` | A thematic break (`<hr />`): the line cannot underline a heading, since the definition is not text |
+| A fenced code block indented by a tab in a list item (`* a`, a blank line, then the fence and code each after a tab) | One space before each line of code | No space before the code |
 
 ## How this was checked
 

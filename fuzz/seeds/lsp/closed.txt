@@ -1,0 +1,7 @@
+r d sub/b.md 2 9
+o new/page.md
+[back](../a.md#part) [x](../sub/b.md#nope)
+r a new/page.md 0 30
+r c new/page.md 0 16
+x new/page.md
+r h new/page.md 0 2

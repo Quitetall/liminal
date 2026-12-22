@@ -137,9 +137,16 @@ codes! {
     /// A problem in a FEN or EPD record.
     Fen = "L0111", Error, None;
     /// A problem in a JSON file.
-    Json = "L0120", Error, None;
+    Json = "L0120", Error, Some(
+        "fix the JSON at this place; a file that is not plain JSON, such as JSON with \
+         comments, can be left out with --exclude or [build] exclude"
+    );
     /// A problem in a CSV file.
-    Csv = "L0121", Error, None;
+    Csv = "L0121", Error, Some(
+        "give each row as many cells as the header has, and close each quoted field; a \
+         file that is not plain CSV, such as one with comment lines, can be left out with \
+         --exclude or [build] exclude"
+    );
     /// Org text read in a way other than it may have been meant.
     Org = "L0130", Warning, None;
     /// Tessel that does not parse.

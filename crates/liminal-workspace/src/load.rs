@@ -378,6 +378,13 @@ impl Loaded {
                 receipts: options.receipts.clone(),
                 bodies: options.bodies,
                 classes: config.classes.clone(),
+                ignore_links: config
+                    .links
+                    .ignore
+                    .iter()
+                    .map(String::as_str)
+                    .map(Glob::new)
+                    .collect(),
             },
         );
         if options.markdown != Markdown::Gfm {
@@ -517,6 +524,7 @@ impl Loaded {
         )?;
         self.walk_problems = found.problems;
         self.truncated = found.truncated;
+        self.workspace.set_unread(found.truncated);
         let mut seen = HashSet::with_capacity(found.files.len());
         let mut to_read = Vec::new();
         let mut assets = Vec::new();

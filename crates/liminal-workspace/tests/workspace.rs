@@ -250,6 +250,62 @@ fn an_unmatched_fragment_is_a_problem() {
     );
 }
 
+/// A fragment that matches nothing says what it was likely meant to be:
+/// an id that differs only in case or in `.`s (GitHub drops them from
+/// heading ids), or a `{#id}` that GFM does not read.
+#[test]
+fn an_unmatched_fragment_names_what_was_likely_meant() {
+    let workspace = workspace(&[
+        (
+            "a.md",
+            "[P](b.md#Part) [v](b.md#version-0.1.0) [o](c.md#options) [n](b.md#nope)\n",
+        ),
+        ("b.md", "# B\n\n## Part\n\n## Version 0.1.0\n"),
+        ("c.md", "# C\n\n## Options {#options}\n"),
+    ]);
+    let helps: Vec<String> = workspace
+        .problems("a.md")
+        .iter()
+        .map(|problem| problem.help.clone().unwrap_or_default())
+        .collect();
+    assert_eq!(helps.len(), 4, "{helps:?}");
+    assert!(helps[0].starts_with("did you mean #part?"), "{helps:?}");
+    assert!(
+        helps[1].starts_with("did you mean #version-010?"),
+        "{helps:?}"
+    );
+    assert!(
+        helps[2].starts_with("c.md writes {#options}, which only the Markdown superset reads"),
+        "{helps:?}"
+    );
+    assert!(!helps[3].contains("did you mean"), "{helps:?}");
+}
+
+/// Links whose path, as written, matches a `[links] ignore` pattern are
+/// not checked: links into a deployed site or another one.
+#[test]
+fn ignored_links_are_not_checked() {
+    let workspace = workspace_with(
+        WorkspaceOptions {
+            root: Some(Utf8PathBuf::from("book")),
+            ignore_links: ["*.html", "/copilot/**", "../reference/**"]
+                .into_iter()
+                .map(liminal_workspace::glob::Glob::new)
+                .collect(),
+            ..WorkspaceOptions::default()
+        },
+        &[(
+            "a.md",
+            "[a](../appendix-00.html) [b](/copilot/how-tos/x) [c](../reference/items/unions.html#u) \
+             [d](/codespaces/x) [e](gone.md)\n",
+        )],
+    );
+    let said = said(&workspace);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("/codespaces/x"), "{said:?}");
+    assert!(said[1].contains("gone.md"), "{said:?}");
+}
+
 /// The site builder's tests of Org links and of ids in the superset, with
 /// the same problems.
 #[test]
