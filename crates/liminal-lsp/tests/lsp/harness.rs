@@ -201,6 +201,16 @@ impl Client {
         }
     }
 
+    /// Sends a request without waiting for its answer.
+    pub(crate) fn send_request(&mut self, method: &str, params: Value) {
+        self.next_id += 1;
+        let id = RequestId::from(self.next_id);
+        self.connection()
+            .sender
+            .send(Request::new(id, method.to_owned(), params).into())
+            .expect("the server is listening");
+    }
+
     /// Sends a request and waits for its answer, which must not be an
     /// error.
     pub(crate) fn request(&mut self, method: &str, params: Value) -> Value {

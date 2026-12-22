@@ -254,6 +254,25 @@ impl RunBlock {
     pub fn code(&self) -> Option<&str> {
         self.request.as_ref()?.input.get("code")?.as_str()
     }
+
+    /// Why its last run could not start, if its receipt says so.
+    #[must_use]
+    pub fn not_run_because(&self) -> Option<&str> {
+        match &self.state {
+            RunState::Ran(receipt) | RunState::Stale(receipt)
+                if receipt.status == Status::Failed =>
+            {
+                Some(
+                    receipt
+                        .output
+                        .get("reason")?
+                        .as_str()
+                        .unwrap_or("it did not start"),
+                )
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The request to run `code`, written in `language`, the block `block` of
