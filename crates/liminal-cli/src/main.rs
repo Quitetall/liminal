@@ -134,8 +134,9 @@ const RUN_ABOUT: &str = "\
 Run the code blocks a page marks `run`, and keep their output.
 
 A block is marked by `run` after its language, as in ```python run. Each
-block runs in the page's directory, with a clean environment, an empty
-standard input and a time limit (`[run]` in Liminal.toml). Its output is
+block runs in the page's directory, with a clean environment (--env
+adds to it), an empty standard input and a time limit (`[run]` in
+Liminal.toml). Its output is
 kept under .liminal/receipts at the site's root, where `lim build`, `lim
 serve`, `lim compile` and editors show it under the block. Nothing else in
 lim runs a block.
@@ -145,7 +146,8 @@ Runs sh, bash, python, c, rust, lean and tessel blocks.";
 const RUN_EXAMPLES: &str = "\
 Examples:
   lim run notes/stats.md
-  lim run notes/stats.md --block tally";
+  lim run notes/stats.md --block tally
+  lim run notes/stats.md --env PYTHONPATH";
 
 const BUILD_ABOUT: &str = "\"
 Build a directory into a site of linked HTML pages.
@@ -442,6 +444,10 @@ enum Cmd {
         /// the nearest Liminal.toml]
         #[arg(long, value_name = "DIR")]
         root: Option<Utf8PathBuf>,
+        /// Pass this environment variable on to the blocks too, besides
+        /// PATH, HOME, the locale and a few more (may be repeated)
+        #[arg(long, value_name = "NAME", value_parser = run::env_name)]
+        env: Vec<String>,
     },
     #[command(
         about = "List the dialects lim reads, and their file extensions",
@@ -1269,7 +1275,17 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
         ),
         Cmd::Lsp => liminal_lsp::run_stdio(liminal_cli::dialects),
         Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
-        Cmd::Run { file, blocks, root } => run::run(&run::Args { file, blocks, root }),
+        Cmd::Run {
+            file,
+            blocks,
+            root,
+            env,
+        } => run::run(&run::Args {
+            file,
+            blocks,
+            root,
+            env,
+        }),
         Cmd::Effects { cmd } => match effects(cmd) {
             Ok(json) => {
                 use std::io::Write as _;

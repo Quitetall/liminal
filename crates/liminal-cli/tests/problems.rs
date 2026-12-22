@@ -178,6 +178,10 @@ fn every_code_is_produced() {
             ("code.md", b"`a`/`b`\n"),
             ("start.fen", START.as_bytes()),
             ("ruby.md", b"```ruby run\nputs 1\n```\n"),
+            (
+                "twice.md",
+                b"```sh run {#t}\ntrue\n```\n\n```sh run {#t}\nfalse\n```\n",
+            ),
             ("stale.md", b"```sh run\necho 1\n```\n"),
         ],
     );
@@ -254,6 +258,7 @@ fn every_code_is_produced() {
     );
     run(&["compile", "stale.md"], 0, &["L0605"]);
     run(&["compile", "ruby.md"], 0, &["L0606"]);
+    run(&["compile", "twice.md"], 0, &["L0607"]);
 
     // A site.
     let site = scratch(

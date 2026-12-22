@@ -158,9 +158,6 @@ pub struct RunConfig {
     /// The most bytes of each of a block's standard output and standard
     /// error that are kept.
     pub max_output: Option<u64>,
-    /// The names of environment variables a block sees besides the few it
-    /// always does (see `docs/guide/run.md`).
-    pub env: Vec<String>,
 }
 
 /// The longest `[run] timeout`, in seconds: a day.
@@ -378,7 +375,6 @@ const SECTIONS: &[(&str, &[Key])] = &[
         &[
             ("timeout", Kind::Count, "timeout = 30"),
             ("max_output", Kind::Count, "max_output = 65536"),
-            ("env", Kind::List, "env = [\"PYTHONPATH\"]"),
         ],
     ),
 ];
@@ -538,16 +534,6 @@ impl Reader<'_> {
                 "give the bytes of output kept, such as max_output = 65536".to_owned(),
             ),
             ("max_output", Read::Count(bytes)) => run.max_output = Some(bytes),
-            ("env", Read::List(list)) => match list.iter().find(|name| !env_name(name)) {
-                Some(bad) => self.problem(
-                    Code::ConfigValue,
-                    at,
-                    format!("`[run] env` lists {bad:?}, which is not a variable's name"),
-                    "list names of letters, digits and _, such as env = [\"PYTHONPATH\"]"
-                        .to_owned(),
-                ),
-                None => run.env = list,
-            },
             _ => {}
         }
     }
@@ -969,14 +955,6 @@ fn is_http_url(text: &str) -> bool {
             .strip_prefix(scheme)
             .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
     }) && !text.contains(|c: char| c.is_whitespace() || c.is_control())
-}
-
-/// Whether `name` may name an environment variable for `[run] env`:
-/// letters, digits and `_`, not starting with a digit.
-fn env_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with(|c: char| c.is_ascii_digit())
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// What `[build] out` says when it leads into a dot directory.
@@ -1477,17 +1455,18 @@ mod tests {
 
     #[test]
     fn run_limits_are_read_and_checked() {
-        let config = parse("[run]\ntimeout = 5\nmax_output = 0x400\nenv = [\"PYTHONPATH\"]\n");
+        let config = parse("[run]\ntimeout = 5\nmax_output = 0x400\n");
         assert_eq!(
             config.run,
             RunConfig {
                 timeout: Some(5),
                 max_output: Some(1024),
-                env: vec!["PYTHONPATH".to_owned()],
             }
         );
+        // The settings of a repository cannot widen what a block sees of
+        // the environment: only `lim run --env` can.
         let config =
-            parse("[run]\ntimeout = 0\nmax_output = 99999999999999999999999\nenv = [\"A=B\"]\n");
+            parse("[run]\ntimeout = 0\nmax_output = 99999999999999999999999\nenv = [\"TOKEN\"]\n");
         assert_eq!(config.run, RunConfig::default());
         assert_eq!(
             said(&config),
@@ -1495,8 +1474,7 @@ mod tests {
                 "Liminal.toml:2:11: error[L0704]: `[run] timeout` must be above 0, not 0",
                 "Liminal.toml:3:1: error[L0704]: `[run] max_output` must be at most 1048576 \
                  bytes, not 18446744073709551615",
-                "Liminal.toml:4:1: error[L0704]: `[run] env` lists \"A=B\", which is not a \
-                 variable's name",
+                "Liminal.toml:4:1: error[L0702]: `env` is not a key of [run]",
             ]
         );
         let config = parse("[run]\ntimeout = \"long\"\n");

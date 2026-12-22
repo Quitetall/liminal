@@ -605,7 +605,7 @@ counted for the file, or for the site.
 
 Code blocks marked `run` (see [Running code blocks](run.md)) have problems
 here too, each at the block's first line. L0601 and L0602 cover them as
-well, and L0605 and L0606 are theirs alone.
+well, and L0605, L0606 and L0607 are theirs alone.
 
 ### L0601: requests with no receipt (warning)
 
@@ -703,6 +703,20 @@ notes.md:3:1: warning[L0606]: `ruby` blocks cannot be run, so this one is shown 
 
 To fix it, take `run` out of the info string, or write the block in a
 language `lim run` runs.
+
+### L0607: two code blocks marked `run` with one name (warning)
+
+Two blocks marked `run` on one page have the same name: the same id, or
+an id of digits alone that is also another block's place. `lim run
+--block` refuses the name, and neither block's old output is shown when
+its code changes.
+
+```text
+notes.md:9:1: warning[L0607]: another block marked run, at line 3, is named `tally` too
+  help: give each block marked run an id of its own, such as {#tally}; an id of digits alone may be another block's place
+```
+
+To fix it, give each block an id of its own.
 
 ## L07xx: settings
 

@@ -4,7 +4,7 @@
 //! server show it. Nothing else in `lim` runs a block.
 //!
 //! A block runs in the directory of its page, with a clean environment
-//! that passes on only [`PASSED`] and the names `[run] env` lists, its
+//! that passes on only [`PASSED`] and the names given with `--env`, its
 //! standard input empty, by one deadline for compiling and running
 //! together, keeping at most `[run] max_output` bytes of each of its
 //! standard output and standard error (see `liminal_cli::process`). Its
@@ -37,14 +37,29 @@ pub(crate) const DEFAULT_TIMEOUT: u64 = 30;
 /// are kept when `[run] max_output` does not say.
 pub(crate) const DEFAULT_MAX_OUTPUT: u64 = 64 << 10;
 
-/// The environment variables a block sees, if `lim` has them, besides
-/// those whose names start `LC_` and those `[run] env` lists. Every other
+/// The environment variables a block and its compiler see, if `lim` has
+/// them, besides those whose names start `LC_` and those given with
+/// `--env`: what a program needs to find its tools, its home and its
+/// language, and where rustup and elan keep the toolchains. Every other
 /// variable, such as a token for a cloud service, is left out.
 pub(crate) const PASSED: &[&str] = &[
-    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR",
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TMPDIR",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "CARGO_HOME",
+    "ELAN_HOME",
+    "SDKROOT",
 ];
 
-/// What Windows programs need to start, passed on there besides [`PASSED`].
+/// What Windows programs and compilers need, passed on there besides
+/// [`PASSED`].
 #[cfg(windows)]
 const PASSED_ON_WINDOWS: &[&str] = &[
     "SYSTEMROOT",
@@ -57,6 +72,9 @@ const PASSED_ON_WINDOWS: &[&str] = &[
     "COMSPEC",
     "APPDATA",
     "LOCALAPPDATA",
+    "INCLUDE",
+    "LIB",
+    "LIBPATH",
 ];
 
 /// How many files of what blocks were last run for are looked through
@@ -71,6 +89,23 @@ pub(crate) struct Args {
     pub(crate) blocks: Vec<String>,
     /// The workspace root, where receipts are kept.
     pub(crate) root: Option<Utf8PathBuf>,
+    /// The names of more environment variables to pass on.
+    pub(crate) env: Vec<String>,
+}
+
+/// Whether `name` may name an environment variable for `--env`: letters,
+/// digits and `_`, not starting with a digit.
+pub(crate) fn env_name(name: &str) -> Result<String, String> {
+    let fits = !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if fits {
+        Ok(name.to_owned())
+    } else {
+        Err(format!(
+            "{name:?} is not the name of a variable: use letters, digits and _"
+        ))
+    }
 }
 
 /// The limits a block runs under.
@@ -82,13 +117,13 @@ struct Limits {
 }
 
 impl Limits {
-    fn of(config: &Config) -> Self {
+    fn of(config: &Config, env: &[String]) -> Self {
         let run = &config.run;
         Self {
             timeout: Duration::from_secs(run.timeout.unwrap_or(DEFAULT_TIMEOUT)),
             max_output: usize::try_from(run.max_output.unwrap_or(DEFAULT_MAX_OUTPUT))
                 .unwrap_or(usize::MAX),
-            env: run.env.clone(),
+            env: env.to_vec(),
         }
     }
 
@@ -191,14 +226,20 @@ pub(crate) fn run(args: &Args) -> ExitCode {
     let Some(page) = workspace.file(&name) else {
         return ExitCode::from(1);
     };
-    let chosen = match chosen(&page.run_blocks, &args.blocks) {
+    let chosen = match chosen(&page.run_blocks, &args.blocks, &page.lines) {
         Ok(chosen) => chosen,
         Err((message, status)) => {
             fail(format_args!("{file}: {message}"));
             return ExitCode::from(status);
         }
     };
-    let limits = Limits::of(&config);
+    let limits = Limits::of(&config, &args.env);
+    if !limits.env.is_empty() {
+        note(format_args!(
+            "passing on {} from the environment",
+            limits.env.join(", ")
+        ));
+    }
     let dir = match file.parent() {
         Some(parent) if !parent.as_str().is_empty() => parent.to_owned(),
         _ => Utf8PathBuf::from("."),
@@ -282,7 +323,11 @@ fn read_page(file: &Utf8Path) -> Result<String, String> {
 
 /// The blocks of `blocks` that `names` asks for, all if it names none; or
 /// what is wrong, with the exit status.
-fn chosen<'b>(blocks: &'b [RunBlock], names: &[String]) -> Result<Vec<&'b RunBlock>, (String, u8)> {
+fn chosen<'b>(
+    blocks: &'b [RunBlock],
+    names: &[String],
+    lines: &liminal_workspace::LineIndex,
+) -> Result<Vec<&'b RunBlock>, (String, u8)> {
     if blocks.is_empty() {
         return Err((
             "no code block is marked run; write `run` after a block's language, as in \
@@ -303,6 +348,23 @@ fn chosen<'b>(blocks: &'b [RunBlock], names: &[String]) -> Result<Vec<&'b RunBlo
             ),
             2,
         ));
+    }
+    // A name two blocks have cannot say which to run.
+    for name in names {
+        let at: Vec<String> = blocks
+            .iter()
+            .filter(|block| block.name == *name)
+            .map(|block| (lines.line_col(block.range.start, Encoding::Utf8).line + 1).to_string())
+            .collect();
+        if at.len() > 1 {
+            return Err((
+                format!(
+                    "blocks at lines {} are all named {name:?}; give each an id of its own",
+                    at.join(", ")
+                ),
+                2,
+            ));
+        }
     }
     Ok(blocks
         .iter()
@@ -430,9 +492,9 @@ fn tessel_to_c(code: &str) -> Result<String, String> {
 
 /// The compiler of a block in `language`, whose code is at `source`, and
 /// its arguments, to make the program `program`; `None` for a language
-/// that is not compiled. A compiler runs in the scratch directory with the
-/// environment `lim` has, since it is the writer's own tool and may need
-/// it; the program it makes runs as any block does.
+/// that is not compiled. A compiler runs in the scratch directory, with
+/// the environment a block has: what it reads of the environment can end
+/// up in the program, as Rust's `option_env!` does.
 fn compiler(
     language: Language,
     source: &Utf8Path,
@@ -504,6 +566,7 @@ fn execute(
     if let Some((compiler, args)) = &compiler {
         let mut command = Command::new(compiler);
         command.args(args).current_dir(scratch.path());
+        limits.environment(&mut command);
         let ran = match step(&mut command, deadline, limits, compiler) {
             Ok(ran) => ran,
             Err(reason) => return not_run(&request, output, reason, compiler),
@@ -640,7 +703,13 @@ fn keep(
     for dir in [&liminal, &store, &blocks] {
         real_dir(dir)?;
     }
-    let before = RunReceipts::open(root).last_run(file, &block.name);
+    // A block whose name another has keeps no last run: it could be
+    // either's.
+    let before = if block.shared {
+        None
+    } else {
+        RunReceipts::open(root).last_run(file, &block.name)
+    };
     let receipts = Receipts {
         version: CONTRACT_VERSION,
         receipts: vec![receipt.clone()],
@@ -655,8 +724,9 @@ fn keep(
     };
     let mut bytes = serde_json::to_vec_pretty(&last).map_err(|error| error.to_string())?;
     bytes.push(b'\n');
-    let place = runs::last_run_path(root, file, &block.name);
-    write_regular(&place, &bytes)?;
+    if !block.shared {
+        write_regular(&runs::last_run_path(root, file, &block.name), &bytes)?;
+    }
     if let Some(before) = before
         && before != receipt.request
         && !current.contains(before.as_str())

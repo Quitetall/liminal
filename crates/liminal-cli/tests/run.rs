@@ -216,12 +216,75 @@ fn a_block_runs_with_a_clean_environment() {
     let env = [("LIM_TEST_TOKEN", "secret"), ("LIM_TEST_KEPT", "yes")];
     let output = lim_with(&root, &["run", "a.md"], &env);
     assert_eq!(text(&output.stdout), "token=unset kept=unset home=set\n");
+    // Only the command line passes more on, and says so; a repository's
+    // settings cannot.
     write(
         &root,
-        &[("Liminal.toml", "[run]\nenv = [\"LIM_TEST_KEPT\"]\n")],
+        &[("Liminal.toml", "[run]\nenv = [\"LIM_TEST_TOKEN\"]\n")],
     );
-    let output = lim_with(&root, &["run", "a.md"], &env);
+    let output = lim_with(&root, &["run", "a.md", "--env", "LIM_TEST_KEPT"], &env);
     assert_eq!(text(&output.stdout), "token=unset kept=yes home=set\n");
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("error[L0702]: `env` is not a key of [run]"),
+        "{said}"
+    );
+    assert!(said.contains("passing on LIM_TEST_KEPT"), "{said}");
+    let output = lim(&root, &["run", "a.md", "--env", "A=B"]);
+    assert_eq!(output.status.code(), Some(2));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_compiler_sees_the_clean_environment_too() {
+    if Command::new("rustc").arg("--version").output().is_err() {
+        return;
+    }
+    let root = scratch("compiler-env");
+    write(
+        &root,
+        &[(
+            "a.md",
+            "```rust run\nfn main() { println!(\"{:?}\", option_env!(\"LIM_TEST_TOKEN\")); }\n```\n",
+        )],
+    );
+    let output = lim_with(&root, &["run", "a.md"], &[("LIM_TEST_TOKEN", "secret")]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "None\n");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_name_two_blocks_have_is_refused() {
+    let root = scratch("names");
+    write(
+        &root,
+        &[(
+            "a.md",
+            "```sh run {#t}\necho a\n```\n\n```sh run {#t}\necho b\n```\n\n\
+             ```sh run {#4}\necho c\n```\n\n```sh run\necho d\n```\n",
+        )],
+    );
+    let output = lim(&root, &["run", "a.md", "--block", "t"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        text(&output.stderr).contains("blocks at lines 1, 5 are all named \"t\""),
+        "{}",
+        text(&output.stderr)
+    );
+    // An id of digits alone is the fourth block's place.
+    let output = lim(&root, &["run", "a.md", "--block", "4"]);
+    assert_eq!(output.status.code(), Some(2));
+    let checked = lim(&root, &["check"]);
+    let said = text(&checked.stderr);
+    assert!(said.contains("a.md:5:1: warning[L0607]"), "{said}");
+    assert!(said.contains("a.md:13:1: warning[L0607]"), "{said}");
+    // Run all at once, they run; none keeps a last run that could be the
+    // other's.
+    let output = lim(&root, &["run", "a.md"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "a\nb\nc\nd\n");
+    assert!(!run::last_run_path(&root, "a.md", "t").exists());
     std::fs::remove_dir_all(&root).unwrap();
 }
 

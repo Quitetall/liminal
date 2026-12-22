@@ -247,6 +247,11 @@ codes! {
         "lim run runs sh, bash, python, c, rust, lean and tessel blocks; take `run` out of \
          the info string to show the block as code alone"
     );
+    /// Two code blocks marked `run` on one page with one name.
+    SharedRunName = "L0607", Warning, Some(
+        "give each block marked run an id of its own, such as {#tally}; an id of digits \
+         alone may be another block's place"
+    );
 
     /// A `Liminal.toml` that is not TOML.
     ConfigSyntax = "L0701", Error, Some(

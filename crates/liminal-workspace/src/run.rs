@@ -236,6 +236,10 @@ pub struct RunBlock {
     pub request: Option<Request>,
     /// What is known of its output.
     pub state: RunState,
+    /// Whether another block marked `run` on the page has its name, as
+    /// when two have one id, or an id of digits alone is a block's place.
+    /// Such a block's last run is not looked up, nor kept.
+    pub shared: bool,
 }
 
 impl RunBlock {
@@ -623,7 +627,26 @@ pub fn blocks(document: NodeRef<'_>, file: &str, receipts: &RunReceipts) -> Vec<
             language,
             request,
             state,
+            shared: false,
         });
+    }
+    let mut named: HashMap<&str, usize> = HashMap::new();
+    for block in &found {
+        *named.entry(block.name.as_str()).or_default() += 1;
+    }
+    let shared: Vec<bool> = found
+        .iter()
+        .map(|block| {
+            named
+                .get(block.name.as_str())
+                .is_some_and(|count| *count > 1)
+        })
+        .collect();
+    for (block, shared) in found.iter_mut().zip(shared) {
+        block.shared = shared;
+        if shared && matches!(block.state, RunState::Stale(_)) {
+            block.state = RunState::NotRun;
+        }
     }
     // A block's last output that is another block's output as it is now
     // is that block's, not this one's: as when a block was put before
@@ -647,13 +670,34 @@ pub fn blocks(document: NodeRef<'_>, file: &str, receipts: &RunReceipts) -> Vec<
 }
 
 /// The problems of `blocks`, the blocks of the page `file`, whose lines are
-/// `lines`, each at its block's first line: a block `lim run` cannot run;
+/// `lines`, each at its block's first line: a block named as one before
+/// it; a block `lim run` cannot run;
 /// one whose receipt says it could not be run; one whose code changed
 /// since it was run; and, when the receipts directory is there
 /// (`present`), one not run yet.
 #[must_use]
 pub fn problems(file: &str, blocks: &[RunBlock], lines: &LineIndex, present: bool) -> Vec<Problem> {
     let mut found = Vec::new();
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    for block in blocks {
+        let line = lines.line_col(block.range.start, Encoding::Utf8).line;
+        let before = *first.entry(block.name.as_str()).or_insert(line);
+        if block.shared && before != line {
+            let says = format!(
+                "another block marked run, at line {}, is named `{}` too",
+                before + 1,
+                block.name
+            );
+            let range = lines.line(line).map_or(block.range.clone(), |line| {
+                block.range.start..line.end.max(block.range.start)
+            });
+            found.push(
+                Problem::new(Code::SharedRunName, says)
+                    .in_file(file)
+                    .at(range, lines),
+            );
+        }
+    }
     for block in blocks {
         let line = lines.line_col(block.range.start, Encoding::Utf8).line;
         let range = lines.line(line).map_or(block.range.clone(), |line| {
@@ -1077,6 +1121,7 @@ mod tests {
             language: "sh".to_owned(),
             request: Some(request.clone()),
             state,
+            shared: false,
         };
         let ran = |output: Value| {
             output_html(&block(RunState::Ran(Arc::new(receipt(
@@ -1133,6 +1178,7 @@ mod tests {
                 Status::Ok,
                 json!({ "stdout": "hi\n", "exit": 0 }),
             ))),
+            shared: false,
         };
         let html = "<pre>x</pre>\n<a href=\"b\">b</a>\n";
         let mut rendered = Rendered {
@@ -1166,6 +1212,7 @@ mod tests {
                     language: "sh".to_owned(),
                     request: Some(request.clone()),
                     state: RunState::Ran(Arc::new(receipt(&request, Status::Ok, output))),
+                    shared: false,
                 }
             })
             .collect();
@@ -1207,6 +1254,7 @@ mod tests {
                 language: "sh".to_owned(),
                 request: None,
                 state: RunState::Ran(Arc::clone(&shared)),
+                shared: false,
             })
             .collect();
         let mut html = String::new();
