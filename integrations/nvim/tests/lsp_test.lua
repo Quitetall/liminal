@@ -1,5 +1,6 @@
 -- Drives `lim lsp` through Neovim's own client: diagnostics, go to
--- definition, rename across files and :LimQuery. Run by tests/run.sh.
+-- definition, rename across files, :LimQuery and :LimRun. Run by
+-- tests/run.sh.
 local failures = 0
 
 local function check(ok, what)
@@ -22,6 +23,7 @@ vim.fn.mkdir(root, 'p')
 write(root .. '/Liminal.toml', '')
 write(root .. '/a.md', '# A\n\nSee [the real part](b.md#real) and [nothing](c.md).\n')
 write(root .. '/b.md', '# B\n\n## Real\n\nText.\n\n- [ ] Write it\n- [x] Read it\n')
+write(root .. '/r.md', '# R\n\n```sh run {#hello}\necho kept\n```\n')
 
 local function main()
   require('liminal').setup({ cmd = { vim.env.LIM or 'lim', 'lsp' } })
@@ -124,6 +126,46 @@ local function main()
     'a malformed query is an error'
   )
 
+  -- :LimRun runs a block and keeps its output, which a hover shows.
+  vim.cmd.edit(root .. '/r.md')
+  local c = vim.api.nvim_get_current_buf()
+  vim.wait(5000, function()
+    return #vim.lsp.get_clients({ bufnr = c, name = 'liminal' }) > 0
+  end, 20)
+  local function hover()
+    vim.api.nvim_win_set_cursor(0, { 4, 1 })
+    local at = vim.lsp.util.make_position_params(0, encoding)
+    local text = ''
+    for _, answer in pairs(vim.lsp.buf_request_sync(c, 'textDocument/hover', at, 5000) or {}) do
+      if answer.result then
+        text = text .. answer.result.contents.value
+      end
+    end
+    return text
+  end
+  check(hover():find('Not run yet', 1, true) ~= nil, 'a block not run says so')
+  said = nil
+  vim.notify = function(message, level)
+    if message:find('liminal: ran', 1, true) or (level or 0) >= vim.log.levels.WARN then
+      said = { message = message, level = level }
+    end
+  end
+  vim.cmd('LimRun hello')
+  vim.wait(20000, function()
+    return said ~= nil
+  end, 20)
+  vim.notify = notify
+  check(
+    said ~= nil and said.message:find('ran 1 block', 1, true) ~= nil,
+    ':LimRun runs the block (got ' .. vim.inspect(said) .. ')'
+  )
+  check(vim.fn.isdirectory(root .. '/.liminal/receipts') == 1, 'its output is kept at the root')
+  check(
+    vim.wait(5000, function()
+      return hover():find('kept', 1, true) ~= nil
+    end, 50),
+    'a hover shows the output'
+  )
 end
 
 local ok, err = pcall(main)

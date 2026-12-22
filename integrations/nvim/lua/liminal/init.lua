@@ -141,6 +141,34 @@ function M.query(query)
   end)
 end
 
+--- Runs the buffer's code blocks marked `run`, or the one named `block`,
+--- with `lim run`, writing the buffer first if it changed. The output is
+--- kept, and shown when hovering over a block.
+---@param block? string a block's id, or its place among the blocks marked run
+function M.run(block)
+  if vim.bo.modified then
+    vim.cmd('silent update')
+  end
+  local argument = { uri = vim.uri_from_bufnr(0) }
+  if block and block ~= '' then
+    argument.block = block
+  end
+  vim.notify('liminal: running ' .. (argument.block or 'the blocks marked run'))
+  execute('liminal.run', { argument }, function(result)
+    local said = 'ran'
+    for _, message in ipairs((result or {}).messages or {}) do
+      if message.type == 'note' and type(message.message) == 'string' then
+        said = message.message
+      end
+    end
+    if (result or {}).status == 0 then
+      vim.notify('liminal: ' .. said)
+    else
+      vim.notify('liminal: a block failed; ' .. said, vim.log.levels.WARN)
+    end
+  end)
+end
+
 --- Sets the plugin up. Calling it is optional: the server and commands are
 --- available without it.
 ---@param opts? liminal.Options
