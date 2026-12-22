@@ -4,7 +4,8 @@
 //! server show it. Nothing else in `lim` runs a block.
 //!
 //! A block runs in the directory of its page, with a clean environment
-//! that passes on only [`PASSED`] and the names given with `--env`, its
+//! that passes on only `liminal_cli::process::PASSED` and the names given
+//! with `--env`, its
 //! standard input empty, by one deadline for compiling and running
 //! together, keeping at most `[run] max_output` bytes of each of its
 //! standard output and standard error (see `liminal_cli::process`). Its
@@ -36,46 +37,6 @@ pub(crate) const DEFAULT_TIMEOUT: u64 = 30;
 /// How many bytes of each of a block's standard output and standard error
 /// are kept when `[run] max_output` does not say.
 pub(crate) const DEFAULT_MAX_OUTPUT: u64 = 64 << 10;
-
-/// The environment variables a block and its compiler see, if `lim` has
-/// them, besides those whose names start `LC_` and those given with
-/// `--env`: what a program needs to find its tools, its home and its
-/// language, and where rustup and elan keep the toolchains. Every other
-/// variable, such as a token for a cloud service, is left out.
-pub(crate) const PASSED: &[&str] = &[
-    "PATH",
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "LANG",
-    "LANGUAGE",
-    "TZ",
-    "TMPDIR",
-    "RUSTUP_HOME",
-    "RUSTUP_TOOLCHAIN",
-    "CARGO_HOME",
-    "ELAN_HOME",
-    "SDKROOT",
-];
-
-/// What Windows programs and compilers need, passed on there besides
-/// [`PASSED`].
-#[cfg(windows)]
-const PASSED_ON_WINDOWS: &[&str] = &[
-    "SYSTEMROOT",
-    "SYSTEMDRIVE",
-    "WINDIR",
-    "TEMP",
-    "TMP",
-    "USERPROFILE",
-    "PATHEXT",
-    "COMSPEC",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "INCLUDE",
-    "LIB",
-    "LIBPATH",
-];
 
 /// How many files of what blocks were last run for are looked through
 /// before a receipt no block uses is removed; past this, it is kept.
@@ -129,26 +90,7 @@ impl Limits {
 
     /// Give `command` the environment a block sees, and nothing else.
     fn environment(&self, command: &mut Command) {
-        command.env_clear();
-        #[cfg(windows)]
-        let windows = PASSED_ON_WINDOWS.iter().copied();
-        #[cfg(not(windows))]
-        let windows = std::iter::empty::<&str>();
-        let named = PASSED
-            .iter()
-            .copied()
-            .chain(windows)
-            .chain(self.env.iter().map(String::as_str));
-        for name in named {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
-            }
-        }
-        for (name, value) in std::env::vars_os() {
-            if name.to_str().is_some_and(|name| name.starts_with("LC_")) {
-                command.env(name, value);
-            }
-        }
+        process::clean_environment(command, &self.env);
     }
 }
 

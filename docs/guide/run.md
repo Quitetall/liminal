@@ -147,13 +147,19 @@ settings.
 
 **Running a block runs its code as you, with your files.** There is no
 sandbox. Run only pages you trust, as you would run only programs you
-trust.
+trust. A Lean block runs in its page's folder too, so elan uses, and may
+download, the toolchain a `lean-toolchain` file there names.
 
 What `lim` does make sure of:
 
 - A block runs only when you run `lim run`, or the Run command of your
   editor. `lim build`, `lim serve`, `lim check`, `lim compile`, `lim
   query`, `lim fmt` and the language server only read kept output.
+- Nothing runs before a block to find its tools: `lim` looks for `lean`
+  in the folders of `PATH`, and then in `~/.elan/bin`. When `lim make`
+  asks a compiler its version, the compiler runs in an empty scratch
+  directory with the clean environment, so it reads no `lean-toolchain`
+  or `rust-toolchain.toml` of the folder you are in.
 - The page's text never reaches a shell, except as the code of a `sh` or
   `bash` block. The code goes to a file in a private scratch directory,
   and the file's name goes on the command line.

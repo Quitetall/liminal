@@ -18,6 +18,72 @@ use std::time::{Duration, Instant};
 
 use camino::{Utf8Path, Utf8PathBuf};
 
+/// The environment variables a block of `lim run`, its compiler, and a
+/// tool asked its version see, if `lim` has them, besides those whose
+/// names start `LC_` and those given with `lim run --env`: what a program needs to find its tools, its home and its
+/// language, and where rustup and elan keep the toolchains. Every other
+/// variable, such as a token for a cloud service, is left out.
+pub const PASSED: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TMPDIR",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "CARGO_HOME",
+    "ELAN_HOME",
+    "SDKROOT",
+];
+
+/// What Windows programs and compilers need, passed on there besides
+/// [`PASSED`].
+#[cfg(windows)]
+pub const PASSED_ON_WINDOWS: &[&str] = &[
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "PATHEXT",
+    "COMSPEC",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "INCLUDE",
+    "LIB",
+    "LIBPATH",
+];
+
+/// Give `command` a clean environment: only the variables of [`PASSED`]
+/// (and on Windows `PASSED_ON_WINDOWS`), those whose names start `LC_`,
+/// and those named in `more`, as `lim` has them.
+pub fn clean_environment(command: &mut Command, more: &[String]) {
+    command.env_clear();
+    #[cfg(windows)]
+    let windows = PASSED_ON_WINDOWS.iter().copied();
+    #[cfg(not(windows))]
+    let windows = std::iter::empty::<&str>();
+    let named = PASSED
+        .iter()
+        .copied()
+        .chain(windows)
+        .chain(more.iter().map(String::as_str));
+    for name in named {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    for (name, value) in std::env::vars_os() {
+        if name.to_str().is_some_and(|name| name.starts_with("LC_")) {
+            command.env(name, value);
+        }
+    }
+}
+
 /// How long, after the program exits, its output may take to be read.
 const DRAIN: Duration = Duration::from_secs(2);
 
@@ -217,10 +283,18 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The first line `program --version` prints, if it runs and succeeds
 /// within a short while.
+///
+/// It runs as a block of `lim run` does, with the clean environment of
+/// [`clean_environment`], and in a new, empty scratch directory: a
+/// toolchain manager such as elan or rustup then reads no
+/// `lean-toolchain` or `rust-toolchain.toml` of the directory `lim` was
+/// started in, which could name a toolchain to download and run.
 #[must_use]
 pub fn probe(program: &str) -> Option<String> {
+    let scratch = Scratch::named("lim-probe").ok()?;
     let mut command = Command::new(program);
-    command.arg("--version");
+    command.arg("--version").current_dir(scratch.path());
+    clean_environment(&mut command, &[]);
     let ran = run(&mut command, Instant::now() + VERSION_TIMEOUT, 4096).ok()?;
     ran.success().then(|| {
         String::from_utf8_lossy(&ran.stdout)
@@ -231,7 +305,35 @@ pub fn probe(program: &str) -> Option<String> {
     })
 }
 
-/// `lean`: `$LEAN`, or `lean` on PATH, or elan's.
+/// The file named `name` that a program may be run from in the first
+/// directory of `path`, a list of directories as `PATH` holds them, that
+/// has one. Only absolute directories are looked in: a relative one, such
+/// as `.`, would be the directory `lim` happens to be in.
+fn on_path(path: &std::ffi::OsStr, name: &str) -> Option<std::path::PathBuf> {
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|candidate| runnable(candidate))
+}
+
+/// Whether `path` is a file that may be run.
+fn runnable(path: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
+}
+
+/// `lean`: `$LEAN`, or else the `lean` found on `PATH`, or else elan's in
+/// the home directory. Nothing is run to find it.
 #[must_use]
 pub fn lean_program() -> String {
     if let Ok(lean) = std::env::var("LEAN")
@@ -239,15 +341,21 @@ pub fn lean_program() -> String {
     {
         return lean;
     }
-    if probe("lean").is_none()
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        let elan = std::path::Path::new(&home).join(".elan/bin/lean");
-        if elan.is_file() {
-            return elan.to_string_lossy().into_owned();
-        }
-    }
-    "lean".to_owned()
+    let name = if cfg!(windows) { "lean.exe" } else { "lean" };
+    let found = std::env::var_os("PATH")
+        .and_then(|path| on_path(&path, name))
+        .or_else(|| {
+            let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+            let elan = std::path::Path::new(&home)
+                .join(".elan")
+                .join("bin")
+                .join(name);
+            runnable(&elan).then_some(elan)
+        });
+    found.map_or_else(
+        || "lean".to_owned(),
+        |path| path.to_string_lossy().into_owned(),
+    )
 }
 
 /// The program to run for a tool: the environment variable `var`, or else
@@ -263,6 +371,36 @@ pub fn tool(var: &str, default: &str) -> String {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_is_found_on_the_path_without_running_anything() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = Scratch::named("lim-on-path").expect("scratch");
+        let dir = |name: &str| {
+            let dir = base.path().join(name);
+            std::fs::create_dir(&dir).expect("dir");
+            dir
+        };
+        let (plain, runs, later) = (dir("plain"), dir("runs"), dir("later"));
+        std::fs::write(plain.join("lean"), "not a program").expect("plain");
+        for at in [&runs, &later] {
+            let file = at.join("lean");
+            std::fs::write(&file, "#!/bin/sh\n").expect("file");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        }
+        let path = |dirs: &[&str]| std::env::join_paths(dirs).expect("path");
+        // A file that cannot be run, and a relative directory, are passed
+        // over; the first that holds a program wins.
+        assert_eq!(
+            on_path(
+                &path(&[".", plain.as_str(), runs.as_str(), later.as_str()]),
+                "lean"
+            ),
+            Some(runs.join("lean").into_std_path_buf())
+        );
+        assert_eq!(on_path(&path(&[plain.as_str()]), "lean"), None);
+        assert_eq!(on_path(&path(&["runs"]), "lean"), None);
+    }
 
     fn sh(script: &str, timeout: Duration, cap: usize) -> Ran {
         let mut command = Command::new("/bin/sh");
