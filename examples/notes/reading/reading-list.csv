@@ -1,10 +1,10 @@
-title,author,published,status,finished,note
-Walden,Henry David Thoreau,1854,reading,,Second time through
-Chess Fundamentals,José Raúl Capablanca,1921,reading,,One chapter a week
-My System,Aron Nimzowitsch,1925,next,,
-The Natural History of Selborne,Gilbert White,1789,next,,Letters about one village over twenty years
-Middlemarch,George Eliot,1871,finished,2026-05-30,"Long, and worth it"
-Three Men in a Boat,Jerome K. Jerome,1889,finished,2026-08-14,Read on the train
-North and South,Elizabeth Gaskell,1855,finished,2025-11-09,
-The Wind in the Willows,Kenneth Grahame,1908,finished,2025-12-27,Aloud
-Moby-Dick,Herman Melville,1851,stopped,,"Stopped at chapter 42, ""The Whiteness of the Whale"""
+title,author,status,finished,note
+Walden,Henry David Thoreau,reading,,Second time
+Chess Fundamentals,José Raúl Capablanca,reading,,One chapter a week
+My System,Aron Nimzowitsch,next,,
+The Natural History of Selborne,Gilbert White,next,,Letters from one village
+Middlemarch,George Eliot,finished,2026-05-30,"Long, and worth it"
+Three Men in a Boat,Jerome K. Jerome,finished,2026-08-14,Read on the train
+North and South,Elizabeth Gaskell,finished,2025-11-09,
+The Wind in the Willows,Kenneth Grahame,finished,2025-12-27,Aloud
+Moby-Dick,Herman Melville,stopped,,"Chapter 42, ""The Whiteness of the Whale"""

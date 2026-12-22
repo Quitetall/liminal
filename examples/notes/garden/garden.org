@@ -1,11 +1,11 @@
 * Garden plan for 2027                                            :garden:
 Four raised beds, the cold frame and the rain barrel. This file started in
 Emacs and stayed in Org; Liminal reads it beside the Markdown notes. The
-week it was built is in [[file:../daily/2026-12-19.md][Saturday's note]].
+cold frame went up on [[file:../daily/2026-12-19.md][Saturday]].
 
 ** DONE Build the cold frame                                       :winter:
-From the old kitchen window and four boards from the skip on Alder Row.
-It faces south against the shed wall.
+Done on 19 December, from the old kitchen window and four boards from the
+skip on Alder Row. It faces south against the shed wall.
 
 ** TODO Order seeds                                                :spring:
 The catalogue sells out of the good beans by February.
@@ -26,7 +26,7 @@ Each bed moves one step a year, so nothing grows where its family grew
 last year.
 
 #+BEGIN_EXAMPLE
-bed 1: beans  -> bed 2: brassicas -> bed 3: roots -> bed 4: potatoes
+bed 1: beans -> bed 2: brassicas -> bed 3: roots -> bed 4: potatoes
 #+END_EXAMPLE
 
 ** A line to keep

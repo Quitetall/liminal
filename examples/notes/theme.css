@@ -12,6 +12,9 @@
   font-weight: normal;
   vertical-align: middle;
 }
+.task[data-status][data-due]::after {
+  content: attr(data-status) ", due " attr(data-due);
+}
 .task[data-status="done"],
 .decision[data-status="superseded"] {
   color: var(--muted);
