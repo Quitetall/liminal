@@ -53,10 +53,15 @@ file as it is instead: see [Sites](sites.md#what-is-read).
 ### What Org leaves out
 
 Org is a subset. Tables, drawers, footnotes and timestamps are read as
-text. So are `#+` lines other than the begin lines of source, example and
-quote blocks, with a warning (`L0130`): `#+TITLE` does not name the page
-yet. Org heading links, such as `[[*Heading]]`, are left as written, with
-a note.
+text. So are `#+` lines other than `#+TITLE:` and the begin lines of
+source, example and quote blocks, with a warning (`L0130`). A `#+TITLE:`
+line outside lists and quotes names the page and is not shown; Markdown
+has no place for it, so converting to Markdown drops it, as a loss. Org
+heading links, such as `[[*Heading]]`, are left as written, with a note.
+
+A heading's `TODO` or `DONE` keyword and its `:tags:` are shown on the
+page, as small labels before and after its text; its id is made from the
+text alone.
 
 ## Embedding one dialect in another
 

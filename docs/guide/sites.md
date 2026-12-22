@@ -80,8 +80,12 @@ may name any directory.
 Each page has the same frame:
 
 - **Title.** The page's title, then the site's: `Setup · My notes`. The
-  page's title is the `title` of its front matter, else its first
-  heading, else its path. The site's is `title` under `[site]`.
+  page's title is the `title` of its front matter or an Org file's
+  `#+TITLE:` line, else its first heading. A page of data says its own:
+  a chess game's `Event` tag (or its players, `Ann – Bo`), or the
+  `title` of a JSON object. Else it is the file's name as words:
+  `reading-list.csv` is *Reading list*. The site's is `title` under
+  `[site]`.
 - **Bar at the top.** Breadcrumbs: a link to the index, named for the
   site, then each directory above the page. A directory links to its
   `index` page, else its `README` page, else the index page the site
@@ -102,9 +106,12 @@ underlined, wide tables scroll, and images load lazily. A page of data,
 such as a CSV table or a chess game, or of plain text, is headed with its
 title. Code is
 highlighted, with a *Copy* button, and math is MathML, as
-[Writing](writing.md#code-blocks) describes. Each page starts with a
-*Skip to content* link for keyboard readers, and prints without its
-frame.
+[Writing](writing.md#code-blocks) describes. Short code with a hyphen or
+slash, such as `--shelf`, and a short table cell such as a date, are kept
+on one line on a narrow screen. A task's box reads as open or done in
+either colour scheme, and an Org heading's `TODO` or `DONE` and its tags
+are shown as small labels. Each page starts with a *Skip to content*
+link for keyboard readers, and prints without its frame.
 
 The head of each page holds what search engines and link previews read:
 `lang` from `[site] lang` (else `en`), a description, Open Graph tags, the
@@ -176,7 +183,8 @@ Every page has a search box. It searches the titles, headings and text of
 every page, on the reader's machine, with no server and nothing fetched
 from elsewhere: the site writes its words to `search-index.json`, which
 the box loads the first time it is used. Results link to the section that
-matched. Press `/` to jump to the box.
+matched. Press `/` to jump to the box. A `lim-query` block is not
+searched: the items it finds are found on their own pages.
 
 The index is compact: one entry per section, with the start of its text
 and the other words in it once each. For this guide, 95 KB of Markdown,
@@ -209,7 +217,10 @@ Besides the pages and copied files, `lim build` writes:
 The names of the stylesheet and script hold a hash of their bytes, so a
 browser never keeps an old copy after an upgrade. GitHub Pages and most
 hosts show `404.html` for a missing page on their own. It links from the
-root of the site, so set `base_url` for it to work at any depth.
+root of the site, so set `base_url` for it to work at any depth. A
+`404.md` of your own is written to `404.html` and nowhere else: it is not
+in the sidebar, the previous and next links, the sitemap, the feed or the
+search index.
 
 ## Your own head and footer
 
