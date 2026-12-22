@@ -55,9 +55,9 @@ pub(super) struct SiteParts {
     /// Stylesheets after the default one: site paths, or URLs as given.
     pub(super) styles: Vec<String>,
     /// The text of `[site] head`, if it names a file.
-    pub(super) head: Option<String>,
+    pub(super) head: Option<Partial>,
     /// The text of `[site] footer`, if it names a file.
-    pub(super) footer: Option<String>,
+    pub(super) footer: Option<Partial>,
     /// The icon: a site path or a URL. `None` asks the browser for none.
     pub(super) favicon: Option<String>,
     /// The index pages the site writes, by directory (`""` is the root):
@@ -71,6 +71,40 @@ pub(super) struct SiteParts {
     /// Whether the site writes `search-index.json` and pages carry the
     /// built-in script.
     pub(super) scripts: bool,
+}
+
+/// The text of a partial, `[site] head` or `[site] footer`, which goes
+/// into every page: its links are written from the root of the site, and
+/// each page writes them relative to itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Partial {
+    /// The text, as written.
+    pub(super) text: String,
+    /// Each URL of a tag that names a file of the site: where its path is
+    /// written in [`Partial::text`], and the site path to write there,
+    /// relative to each page. What follows the path, a `?query` or a
+    /// `#fragment`, is kept as written.
+    pub(super) links: Vec<(std::ops::Range<usize>, String)>,
+}
+
+impl Partial {
+    /// Write the text on the page at `page`, each link relative to it.
+    fn write(&self, out: &mut String, page: &str) {
+        let mut at = 0;
+        for (range, to) in &self.links {
+            out.push_str(&self.text[at..range.start]);
+            let mut url = page_url(page, to);
+            if url.is_empty() {
+                url.push_str("./");
+            }
+            escape_html(&url, out);
+            at = range.end;
+        }
+        out.push_str(&self.text[at..]);
+        if !self.text.ends_with('\n') {
+            out.push('\n');
+        }
+    }
 }
 
 /// The directory part of a site path, `""` for the root.
@@ -453,10 +487,7 @@ impl<'p> Frame<'p> {
             out.push_str("\" defer></script>\n");
         }
         if let Some(head) = &self.site.head {
-            out.push_str(head);
-            if !head.ends_with('\n') {
-                out.push('\n');
-            }
+            head.write(out, path);
         }
     }
 
@@ -485,10 +516,7 @@ impl<'p> Frame<'p> {
         out.push_str("</div>\n</div>\n</div>\n");
         if let Some(footer) = &self.site.footer {
             out.push_str("<footer class=\"liminal-footer\">\n");
-            out.push_str(footer);
-            if !footer.ends_with('\n') {
-                out.push('\n');
-            }
+            footer.write(out, page);
             out.push_str("</footer>\n");
         }
         out.push_str("</body>\n</html>\n");

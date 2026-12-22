@@ -738,10 +738,15 @@ impl SiteBuilder {
                 }
             }
         }
+        let partial = |text: String| partial_links(workspace, text);
         let parts = SiteParts {
             styles,
-            head: self.partial("head", site.head.as_deref(), diagnostics),
-            footer: self.partial("footer", site.footer.as_deref(), diagnostics),
+            head: self
+                .partial("head", site.head.as_deref(), diagnostics)
+                .map(partial),
+            footer: self
+                .partial("footer", site.footer.as_deref(), diagnostics)
+                .map(partial),
             favicon: self.favicon(&assets, diagnostics),
             generated,
             not_found: !written.contains(NOT_FOUND) && !assets.contains(NOT_FOUND),
@@ -1094,10 +1099,68 @@ fn search_index(
     files::search_index(kept.values().map(|entry| entry.entry.as_str()))
 }
 
+/// The partial whose text is `text`, with each URL in its tags that names
+/// a path in the site, written from its root (`notes/a.md`, `/theme.css`,
+/// `../x.png` is not one), noted to be written relative to each page. A
+/// path to a source with a page names the page. A URL with a scheme or
+/// that starts with `//`, `#` or `?` is kept as written.
+fn partial_links(workspace: &Workspace, text: String) -> frame::Partial {
+    let mut links = Vec::new();
+    for attribute in liminal_dialect::raw_html::attributes(&text) {
+        if !attribute.is_link() {
+            continue;
+        }
+        let written = &text[attribute.value.clone()];
+        let path_length = written.find(['?', '#']).unwrap_or(written.len());
+        let path = liminal_dialect::raw_html::value(&written[..path_length]);
+        if path.is_empty() || path.starts_with("//") || links::has_scheme(&path) {
+            continue;
+        }
+        let Some(decoded) = liminal_workspace::percent_decode(&path) else {
+            continue;
+        };
+        let Some(mut to) = from_root(&decoded) else {
+            continue;
+        };
+        if let Some(page) = workspace.page_of(&to) {
+            page.clone_into(&mut to);
+        }
+        let start = attribute.value.start;
+        links.push((start..start + path_length, to));
+    }
+    frame::Partial { text, links }
+}
+
+/// `path`, written from the root of the site, as a site path: without a
+/// leading `/`, `.` or `..` (`None` if one climbs out of the root). A
+/// directory keeps its trailing `/`.
+fn from_root(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let last = segments.len() - 1;
+    for (at, segment) in segments.into_iter().enumerate() {
+        match segment {
+            "." => {}
+            "" if at < last => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(segment),
+        }
+    }
+    let mut site = parts.join("/");
+    if path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..") || path == "." {
+        if !site.is_empty() && !site.ends_with('/') {
+            site.push('/');
+        }
+    }
+    Some(site)
+}
+
 /// A page's body without its `lim-query` blocks, for the search index: a
 /// block's query is not what the page shows, and the items it finds are
 /// found on their own pages.
-fn without_queries(body: &liminal_workspace::Body) -> Cow<'_, str> {
+fn without_queries(body: &Body) -> Cow<'_, str> {
     if body.queries.is_empty() {
         return Cow::Borrowed(&body.html);
     }

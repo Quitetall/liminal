@@ -1846,6 +1846,75 @@ fn partials_are_only_files_the_site_may_show() {
     assert!(!out.join("parts/foot.html").exists());
 }
 
+/// The links in a head or footer partial are written from the root of the
+/// site, and each page writes them relative to itself: a source names its
+/// page. A URL elsewhere, a fragment alone, and a path that climbs out of
+/// the root are kept as written, as is a tag in a comment.
+#[test]
+fn partial_links_are_relative_to_each_page() {
+    let root = scratch("partial-links-src");
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    std::fs::create_dir_all(root.join("guide/deep")).unwrap();
+    std::fs::write(
+        root.join("parts/head.html"),
+        "<link rel=\"stylesheet\" href=\"theme.css\">\n<link rel=\"icon\" href=\"/icon.svg?v=2\">\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("parts/foot.html"),
+        "<p><a href=\"changelog.md#latest\">Changes</a> <a href='./guide/'>Guide</a> \
+         <a href=\"/\">Home</a> <a href=\"https://e.com/x.md\">Out</a> <a href=\"#top\">Top</a> \
+         <a href=\"../up.md\">Up</a> <img src=\"img/logo%20one.png\" alt=\"\"> \
+         <!-- <a href=\"changelog.md\"> --></p>",
+    )
+    .unwrap();
+    std::fs::write(root.join("theme.css"), "p {}\n").unwrap();
+    std::fs::write(root.join("icon.svg"), "<svg/>").unwrap();
+    std::fs::write(root.join("changelog.md"), "# Changes\n\n## Latest\n").unwrap();
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    std::fs::write(root.join("guide/deep/b.md"), "# B\n").unwrap();
+    let config = settings(
+        &root,
+        "[site]\nhead = \"parts/head.html\"\nfooter = \"parts/foot.html\"\n",
+    );
+    let out = scratch("partial-links-out");
+    let built = build_site(&BuildOptions {
+        config,
+        markdown: Markdown::Gfm,
+        ..options(&root, &out)
+    })
+    .unwrap();
+    assert_eq!(said(&built), Vec::<String>::new());
+    let footer = |up: &str, guide: &str, home: &str| {
+        format!(
+            "<p><a href=\"{up}changelog.html#latest\">Changes</a> <a href='{guide}'>Guide</a> \
+             <a href=\"{home}\">Home</a> <a href=\"https://e.com/x.md\">Out</a> \
+             <a href=\"#top\">Top</a> <a href=\"../up.md\">Up</a> \
+             <img src=\"{up}img/logo%20one.png\" alt=\"\"> <!-- <a href=\"changelog.md\"> --></p>"
+        )
+    };
+    let a = read(&out, "a.html");
+    assert!(
+        a.contains("<link rel=\"stylesheet\" href=\"theme.css\">"),
+        "{a}"
+    );
+    assert!(
+        a.contains("<link rel=\"icon\" href=\"icon.svg?v=2\">"),
+        "{a}"
+    );
+    assert!(a.contains(&footer("", "guide/", "./")), "{a}");
+    let b = read(&out, "guide/deep/b.html");
+    assert!(
+        b.contains("<link rel=\"stylesheet\" href=\"../../theme.css\">"),
+        "{b}"
+    );
+    assert!(
+        b.contains("<link rel=\"icon\" href=\"../../icon.svg?v=2\">"),
+        "{b}"
+    );
+    assert!(b.contains(&footer("../../", "../", "../../")), "{b}");
+}
+
 /// A date in front matter that is not a date is a warning in its file,
 /// and the feed holds no markup from it.
 #[test]

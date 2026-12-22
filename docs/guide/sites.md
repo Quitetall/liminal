@@ -229,6 +229,15 @@ starts with `.`, such as `.env` or `.git/config`, is refused (`L0704`),
 and so is a symbolic link that leads out of the root or to such a file,
 or a path that names no file (`L0409`).
 
+Write the links in a head or footer from the root of the site, as they
+would be on the index page: `<link rel="stylesheet" href="theme.css">`,
+`<a href="changelog/index.md">`. Each page writes them relative to itself,
+so they work on pages in subdirectories too, and a link to a source, such
+as `changelog/index.md`, points at its page. The `href`, `src` and
+`poster` of each tag are rewritten so; a URL with a scheme, or one that
+starts with `//`, `#` or `?`, is kept as written. These links are not
+checked.
+
 `favicon` is a file the site copies, or a URL. Without it, a
 `favicon.ico` at the root is used if there is one.
 
