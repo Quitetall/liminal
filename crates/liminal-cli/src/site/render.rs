@@ -129,11 +129,11 @@ impl Shared {
     }
 
     /// The pages other than `name` that hold a node `name` holds.
-    pub(super) fn partners(&self, file: &FileAnalysis) -> BTreeSet<String> {
+    pub(super) fn partners(&self, name: &str) -> BTreeSet<String> {
         let mut partners = BTreeSet::new();
-        for node in &file.shared {
-            if let Some((_, _, pages)) = self.nodes.get(&node.id) {
-                partners.extend(pages.iter().filter(|page| **page != file.name).cloned());
+        for (_, _, pages) in self.nodes.values() {
+            if pages.contains(name) {
+                partners.extend(pages.iter().filter(|page| *page != name).cloned());
             }
         }
         partners

@@ -404,13 +404,14 @@ impl SiteBuilder {
         let shared = Shared::of(workspace);
         let mut index = !what.titles_changed.is_empty();
         for name in &what.files {
-            if let Some(file) = workspace.file(name) {
-                let before = self.shared.partners(file);
-                let after = shared.partners(file);
-                index |= before != after || !file.shared.is_empty();
-                names.extend(before);
-                names.extend(after);
-            }
+            let before = self.shared.partners(name);
+            let after = shared.partners(name);
+            index |= before != after
+                || workspace
+                    .file(name)
+                    .is_some_and(|file| file.shared.iter().any(|node| node.top));
+            names.extend(before);
+            names.extend(after);
         }
         for name in &what.titles_changed {
             let Some(page) = workspace.page_of(name) else {
@@ -433,8 +434,8 @@ impl SiteBuilder {
                         names.insert(target.clone());
                     }
                 }
-                names.extend(shared.partners(file));
             }
+            names.extend(shared.partners(name));
         }
         let assets = what
             .files
