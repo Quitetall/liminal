@@ -7,7 +7,7 @@
 //! form no cycle and nest no deeper than [`MAX_DEPTH`]. Everything after that
 //! is a lookup.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use liminal_graph::PayloadRef;
 use liminal_hir::{HirItemKind, HirValue, reserved};
@@ -44,9 +44,22 @@ pub enum ViewError {
 
 /// What a view knows about one node, decoded from its payload.
 struct NodeData {
-    kind: String,
-    attributes: BTreeMap<String, HirValue>,
-    literal: Option<String>,
+    /// Index of the node's kind in [`GraphView::node_kinds`].
+    kind: u32,
+    /// The attributes, sorted by name. A slice, not a map: most nodes have
+    /// none, and the rest one or two.
+    attributes: Box<[(Box<str>, HirValue)]>,
+    literal: Option<Box<str>>,
+}
+
+impl NodeData {
+    fn attr(&self, name: &str) -> Option<&HirValue> {
+        let attributes = &self.attributes;
+        attributes
+            .binary_search_by(|(have, _)| (**have).cmp(name))
+            .ok()
+            .map(|at| &attributes[at].1)
+    }
 }
 
 /// A compressed list per node: the entries of node `i` are
@@ -56,18 +69,41 @@ struct Lists<T> {
     items: Vec<T>,
 }
 
-impl<T> Lists<T> {
-    fn from_vecs(lists: Vec<Vec<T>>) -> Self {
-        let mut start = Vec::with_capacity(lists.len() + 1);
-        let mut items = Vec::new();
-        start.push(0);
-        for list in lists {
-            items.extend(list);
-            start.push(u32::try_from(items.len()).unwrap_or(u32::MAX));
+impl<T: Copy + Default> Lists<T> {
+    /// The lists of `count` nodes from `(node, item)` entries, each list in
+    /// the order of its entries. `entries` is walked twice, to count and
+    /// then to fill, so no list is allocated on its own.
+    fn from_entries<I>(count: usize, entries: impl Fn() -> I) -> Self
+    where
+        I: Iterator<Item = (u32, T)>,
+    {
+        let mut start = vec![0_u32; count + 1];
+        for (node, _) in entries() {
+            start[node as usize + 1] += 1;
+        }
+        for node in 0..count {
+            start[node + 1] += start[node];
+        }
+        let mut next = start[..count].to_vec();
+        let mut items = vec![T::default(); start[count] as usize];
+        for (node, item) in entries() {
+            let at = &mut next[node as usize];
+            items[*at as usize] = item;
+            *at += 1;
         }
         Self { start, items }
     }
 
+    /// Sort each list with `compare`, which is stable.
+    fn sort_each_by(&mut self, mut compare: impl FnMut(&T, &T) -> std::cmp::Ordering) {
+        for node in 0..self.start.len().saturating_sub(1) {
+            let range = self.start[node] as usize..self.start[node + 1] as usize;
+            self.items[range].sort_by(&mut compare);
+        }
+    }
+}
+
+impl<T> Lists<T> {
     fn of(&self, index: u32) -> &[T] {
         let index = index as usize;
         &self.items[self.start[index] as usize..self.start[index + 1] as usize]
@@ -75,7 +111,7 @@ impl<T> Lists<T> {
 }
 
 /// A child or parent entry: the other node and the contains index.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Edge {
     node: u32,
     index: u32,
@@ -85,7 +121,9 @@ struct Edge {
 pub struct GraphView<'g> {
     graph: &'g DerivedGraph,
     data: Vec<NodeData>,
-    index: HashMap<NodeId, u32>,
+    /// Node index by id, when the graph's nodes are not sorted by id; when
+    /// they are, a node is found by binary search.
+    index: Option<HashMap<NodeId, u32>>,
     children: Lists<Edge>,
     parents: Lists<Edge>,
     out: Lists<u32>,
@@ -96,6 +134,8 @@ pub struct GraphView<'g> {
     relation_ends: Vec<(u32, u32)>,
     kind_names: Vec<String>,
     kind_codes: HashMap<String, u32>,
+    /// The kind names of nodes, by [`NodeData::kind`].
+    node_kinds: Vec<String>,
     documents: Vec<u32>,
 }
 
@@ -126,19 +166,58 @@ fn node_kind(kind: &HirItemKind) -> &str {
     }
 }
 
-fn decode_node(id: NodeId, payload: &PayloadRef) -> Result<NodeData, ViewError> {
+/// The index of the node `id` in `graph`: from `index` if there is one,
+/// else by binary search, the nodes being sorted by id. Of nodes with one
+/// id, the first.
+fn locate(graph: &DerivedGraph, index: Option<&HashMap<NodeId, u32>>, id: NodeId) -> Option<u32> {
+    if let Some(index) = index {
+        return index.get(&id).copied();
+    }
+    let at = graph.nodes.partition_point(|node| node.id < id);
+    (graph.nodes.get(at)?.id == id).then(|| index_u32(at))
+}
+
+/// Kind names, each held once, by code.
+#[derive(Default)]
+struct Interner {
+    names: Vec<String>,
+    codes: HashMap<String, u32>,
+}
+
+impl Interner {
+    fn intern(&mut self, name: &str) -> u32 {
+        if let Some(&code) = self.codes.get(name) {
+            return code;
+        }
+        let code = index_u32(self.names.len());
+        self.names.push(name.to_owned());
+        self.codes.insert(name.to_owned(), code);
+        code
+    }
+}
+
+fn decode_node(
+    id: NodeId,
+    payload: &PayloadRef,
+    kinds: &mut Interner,
+) -> Result<NodeData, ViewError> {
     let PayloadRef::Text(text) = payload else {
         return Err(ViewError::Payload(id, "payload is not text".to_owned()));
     };
     let payload: DerivedPayloadV1 =
         serde_json::from_str(text).map_err(|error| ViewError::Payload(id, error.to_string()))?;
-    let literal = match &payload.kind {
-        HirItemKind::Literal { value } => Some(value.clone()),
+    let kind = kinds.intern(node_kind(&payload.kind));
+    let literal = match payload.kind {
+        HirItemKind::Literal { value } => Some(value.into_boxed_str()),
         _ => None,
     };
     Ok(NodeData {
-        kind: node_kind(&payload.kind).to_owned(),
-        attributes: payload.attributes,
+        kind,
+        attributes: payload
+            .attributes
+            .into_iter()
+            .map(|(name, value)| (name.into_boxed_str(), value))
+            .collect(),
         literal,
     })
 }
@@ -150,55 +229,46 @@ impl<'g> GraphView<'g> {
     #[allow(clippy::too_many_lines)]
     pub fn new(graph: &'g DerivedGraph) -> Result<Self, ViewError> {
         let count = graph.nodes.len();
-        let mut index = HashMap::with_capacity(count);
+        let sorted = graph.nodes.is_sorted_by_key(|node| node.id);
+        let mut index = (!sorted).then(|| HashMap::with_capacity(count));
+        let mut node_kinds = Interner::default();
         let mut data = Vec::with_capacity(count);
         for (position, node) in graph.nodes.iter().enumerate() {
-            index.entry(node.id).or_insert(index_u32(position));
-            data.push(decode_node(node.id, &node.payload)?);
+            if let Some(index) = &mut index {
+                index.entry(node.id).or_insert(index_u32(position));
+            }
+            data.push(decode_node(node.id, &node.payload, &mut node_kinds)?);
         }
+        let find = |id: NodeId| locate(graph, index.as_ref(), id);
 
         let contains = kind_id(reserved::CONTAINS);
         let reference = kind_id("reference");
         let links_to = kind_id(reserved::LINKS_TO);
-        let mut kind_names = Vec::new();
-        let mut kind_codes = HashMap::new();
-        let mut intern = |name: &str| -> u32 {
-            if let Some(&code) = kind_codes.get(name) {
-                return code;
-            }
-            let code = index_u32(kind_names.len());
-            kind_names.push(name.to_owned());
-            kind_codes.insert(name.to_owned(), code);
-            code
-        };
-        let contains_code = intern(reserved::CONTAINS);
+        let mut kinds = Interner::default();
+        let contains_code = kinds.intern(reserved::CONTAINS);
 
-        let mut children: Vec<Vec<(u32, NodeId, u32)>> = vec![Vec::new(); count];
-        let mut parents: Vec<Vec<Edge>> = vec![Vec::new(); count];
         let mut relation_kind = Vec::with_capacity(graph.relations.len());
         let mut relation_ends = Vec::with_capacity(graph.relations.len());
+        // The contains index of each `contains` relation, by relation index.
+        let mut positions = Vec::with_capacity(graph.relations.len());
         for relation in &graph.relations {
-            let source = index.get(&relation.source).copied();
-            let target = index.get(&relation.target.node()).copied();
+            let source = find(relation.source);
+            let target = find(relation.target.node());
             let (Some(source), Some(target)) = (source, target) else {
                 return Err(ViewError::Dangling(relation.id));
             };
+            let mut position = 0;
             let code = if relation.kind == contains {
-                let position = match &relation.payload {
+                position = match &relation.payload {
                     PayloadRef::Text(text) => text.parse::<u32>().ok(),
                     _ => None,
                 }
                 .ok_or(ViewError::ContainsIndex(relation.id))?;
-                children[source as usize].push((position, relation.target.node(), target));
-                parents[target as usize].push(Edge {
-                    node: source,
-                    index: position,
-                });
                 contains_code
             } else if relation.kind == reference {
-                intern("reference")
+                kinds.intern("reference")
             } else if relation.kind == links_to {
-                intern(reserved::LINKS_TO)
+                kinds.intern(reserved::LINKS_TO)
             } else {
                 let PayloadRef::Text(text) = &relation.payload else {
                     return Err(ViewError::RelationPayload(
@@ -209,49 +279,67 @@ impl<'g> GraphView<'g> {
                 let payload: DerivedPayloadV1 = serde_json::from_str(text)
                     .map_err(|error| ViewError::RelationPayload(relation.id, error.to_string()))?;
                 match &payload.kind {
-                    HirItemKind::RelationConstruction { kind, .. } => intern(kind),
-                    other => intern(node_kind(other)),
+                    HirItemKind::RelationConstruction { kind, .. } => kinds.intern(kind),
+                    other => kinds.intern(node_kind(other)),
                 }
             };
             relation_kind.push(code);
             relation_ends.push((source, target));
+            positions.push(position);
         }
+        let Interner {
+            names: kind_names,
+            codes: kind_codes,
+        } = kinds;
+        let contained = || {
+            relation_ends
+                .iter()
+                .zip(&relation_kind)
+                .zip(&positions)
+                .filter(|&((_, &code), _)| code == contains_code)
+                .map(|((&ends, _), &position)| (ends, position))
+        };
 
-        let children = Lists::from_vecs(
-            children
-                .into_iter()
-                .map(|mut list| {
-                    list.sort_by_key(|&(position, id, _)| (position, id));
-                    list.into_iter()
-                        .map(|(position, _, node)| Edge {
-                            node,
-                            index: position,
-                        })
-                        .collect()
-                })
-                .collect(),
-        );
+        let mut children = Lists::from_entries(count, || {
+            contained().map(|((source, target), position)| {
+                (
+                    source,
+                    Edge {
+                        node: target,
+                        index: position,
+                    },
+                )
+            })
+        });
+        children.sort_each_by(|a, b| {
+            (a.index, graph.nodes[a.node as usize].id)
+                .cmp(&(b.index, graph.nodes[b.node as usize].id))
+        });
         let path_of = |node: u32| -> &str {
-            match data[node as usize].attributes.get(reserved::PATH) {
+            match data[node as usize].attr(reserved::PATH) {
                 Some(HirValue::String(path)) => path,
                 _ => "",
             }
         };
-        let parents = Lists::from_vecs(
-            parents
-                .into_iter()
-                .map(|mut list| {
-                    list.sort_by(|a, b| {
-                        (path_of(a.node), graph.nodes[a.node as usize].id, a.index).cmp(&(
-                            path_of(b.node),
-                            graph.nodes[b.node as usize].id,
-                            b.index,
-                        ))
-                    });
-                    list
-                })
-                .collect(),
-        );
+        let mut parents = Lists::from_entries(count, || {
+            contained().map(|((source, target), position)| {
+                (
+                    target,
+                    Edge {
+                        node: source,
+                        index: position,
+                    },
+                )
+            })
+        });
+        drop(positions);
+        parents.sort_each_by(|a, b| {
+            (path_of(a.node), graph.nodes[a.node as usize].id, a.index).cmp(&(
+                path_of(b.node),
+                graph.nodes[b.node as usize].id,
+                b.index,
+            ))
+        });
 
         // Kahn's algorithm over `contains`: depth and cycles, without recursion.
         let mut waiting: Vec<u32> = (0..count)
@@ -283,28 +371,39 @@ impl<'g> GraphView<'g> {
         {
             return Err(ViewError::Cycle(graph.nodes[node].id));
         }
+        drop((waiting, depth, ready));
 
         // Order key of a relation's source: its index under its first parent.
         let first_index = |node: u32| parents.of(node).first().map_or(0, |edge| edge.index);
-        let mut out: Vec<Vec<u32>> = vec![Vec::new(); count];
-        let mut incoming: Vec<Vec<u32>> = vec![Vec::new(); count];
-        for (position, &(source, target)) in relation_ends.iter().enumerate() {
-            if relation_kind[position] != contains_code {
-                out[source as usize].push(index_u32(position));
-                incoming[target as usize].push(index_u32(position));
-            }
-        }
-        let order = |list: &mut Vec<u32>| {
-            list.sort_by_key(|&relation| {
+        let others = || {
+            relation_ends
+                .iter()
+                .zip(&relation_kind)
+                .enumerate()
+                .filter(|&(_, (_, &code))| code != contains_code)
+                .map(|(position, (&ends, _))| (ends, index_u32(position)))
+        };
+        let order = |a: &u32, b: &u32| {
+            let key = |relation: u32| {
                 let (source, _) = relation_ends[relation as usize];
                 (first_index(source), graph.relations[relation as usize].id)
-            });
+            };
+            key(*a).cmp(&key(*b))
         };
-        out.iter_mut().for_each(order);
-        incoming.iter_mut().for_each(order);
+        let mut out = Lists::from_entries(count, || {
+            others().map(|((source, _), relation)| (source, relation))
+        });
+        out.sort_each_by(order);
+        let mut incoming = Lists::from_entries(count, || {
+            others().map(|((_, target), relation)| (target, relation))
+        });
+        incoming.sort_each_by(order);
 
+        let Interner {
+            names: node_kinds, ..
+        } = node_kinds;
         let mut documents: Vec<u32> = (0..count)
-            .filter(|&node| data[node].kind == reserved::DOCUMENT)
+            .filter(|&node| node_kinds[data[node].kind as usize] == reserved::DOCUMENT)
             .map(index_u32)
             .collect();
         documents.sort_by(|&a, &b| {
@@ -317,12 +416,13 @@ impl<'g> GraphView<'g> {
             index,
             children,
             parents,
-            out: Lists::from_vecs(out),
-            incoming: Lists::from_vecs(incoming),
+            out,
+            incoming,
             relation_kind,
             relation_ends,
             kind_names,
             kind_codes,
+            node_kinds,
             documents,
         })
     }
@@ -334,9 +434,8 @@ impl<'g> GraphView<'g> {
 
     /// The node with this id.
     pub fn node(&self, id: NodeId) -> Option<NodeRef<'_>> {
-        self.index
-            .get(&id)
-            .map(|&index| NodeRef { view: self, index })
+        let index = locate(self.graph, self.index.as_ref(), id)?;
+        Some(NodeRef { view: self, index })
     }
 
     /// Every node, in the graph's order (by id).
@@ -416,7 +515,7 @@ impl<'v> NodeRef<'v> {
 
     /// The node's kind name, such as `paragraph` or `literal`.
     pub fn kind(self) -> &'v str {
-        &self.data().kind
+        &self.view.node_kinds[self.data().kind as usize]
     }
 
     /// Whether the node is of kind `kind`.
@@ -424,14 +523,19 @@ impl<'v> NodeRef<'v> {
         self.kind() == kind
     }
 
-    /// The node's attributes.
-    pub fn attributes(self) -> &'v BTreeMap<String, HirValue> {
-        &self.data().attributes
+    /// The node's attributes, sorted by name.
+    pub fn attributes(
+        self,
+    ) -> impl DoubleEndedIterator<Item = (&'v str, &'v HirValue)> + ExactSizeIterator + 'v {
+        self.data()
+            .attributes
+            .iter()
+            .map(|(name, value)| (&**name, value))
     }
 
     /// One attribute.
     pub fn attr(self, name: &str) -> Option<&'v HirValue> {
-        self.data().attributes.get(name)
+        self.data().attr(name)
     }
 
     /// A string attribute.
@@ -560,7 +664,7 @@ impl<'v> NodeRef<'v> {
     }
 
     /// Where the node came from.
-    pub fn provenance(self) -> Option<&'v SourceProvenance> {
+    pub fn provenance(self) -> Option<SourceProvenance> {
         self.view
             .graph
             .provenance

@@ -1,0 +1,107 @@
+# Hand-written: not generated from verification/assurance templates, and not
+# part of the assurance catalog. Builds `lim` for three targets on a `v*` tag
+# and creates a DRAFT GitHub release for the owner to review and publish.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup target add "${{ matrix.target }}"
+      - name: Build
+        run: cargo build --release --locked -p liminal-cli --target "${{ matrix.target }}"
+      - name: Package
+        id: package
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+          name="lim-${version}-${{ matrix.target }}"
+          mkdir "dist" "dist/${name}"
+          exe=lim
+          if [ "${{ runner.os }}" = "Windows" ]; then exe=lim.exe; fi
+          cp "target/${{ matrix.target }}/release/${exe}" "dist/${name}/"
+          cp README.md THIRD_PARTY_NOTICES.md "dist/${name}/"
+          cp LICENSE "dist/${name}/"
+          cp -R LICENSES "dist/${name}/LICENSES"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            archive="${name}.zip"
+            powershell -NoProfile -Command "Compress-Archive -Path '${name}' -DestinationPath '${archive}'"
+          else
+            archive="${name}.tar.gz"
+            tar -czf "${archive}" "${name}"
+          fi
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${archive}" > "${archive}.sha256"
+          else
+            shasum -a 256 "${archive}" > "${archive}.sha256"
+          fi
+          echo "archive=${archive}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lim-${{ matrix.target }}
+          path: |
+            dist/${{ steps.package.outputs.archive }}
+            dist/${{ steps.package.outputs.archive }}.sha256
+          if-no-files-found: error
+
+  release:
+    name: draft release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Combine checksums
+        run: |
+          cd dist
+          cat ./*.sha256 > SHA256SUMS
+          rm ./*.sha256
+          cat SHA256SUMS
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "not a tag run (${GITHUB_REF}); artifacts are built but no release is created"
+            exit 0
+          fi
+          gh release create "${TAG}" dist/* \
+            --draft \
+            --verify-tag \
+            --title "lim ${TAG#v}" \
+            --notes-file CHANGELOG.md

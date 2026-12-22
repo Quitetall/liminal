@@ -14,14 +14,17 @@
 //!    strict CommonMark, or, with [`Markdown::Gfmx`], as the Markdown
 //!    superset.
 //!    Any other file is an asset, copied as it is, with a note when a
-//!    dialect claims its extension.
+//!    dialect claims its extension, and so is an SVG image, stylesheet or
+//!    script (`.svg`, `.css`, `.js`, `.mjs`) that no dialect claims.
 //! 3. Every page is lowered and resolved against the basis of its own
 //!    source, and the per-page graphs are merged at the workspace basis of
 //!    every source. A shared node, such as a chess position, is one node
 //!    with a `contains` parent in each page that reaches it.
 //! 4. A link to another page becomes a `liminal.links-to` relation to that
 //!    page's document node. A link to a missing file is a diagnostic, and
-//!    so is a `#fragment` that matches no `id` of the page it names.
+//!    so is a `#fragment` that matches no `id` of the page it names. A link
+//!    that leaves the directory and comes back in through its name finds
+//!    its page; one that stays outside is a diagnostic of its own.
 //! 5. Each page is rendered with its links pointing at the target pages'
 //!    `.html` (percent-encoded), with backlinks and the shared nodes it has
 //!    in common with other pages (at most 20 pages per node; the index has
@@ -36,9 +39,16 @@
 //!    and every node shared across files. With [`BuildOptions::graph`],
 //!    `graph.json` holds the merged graph as compact debug JSON; no page
 //!    refers to it.
+//! 6. Every page is framed alike: the default stylesheet (unless
+//!    [`BuildOptions::default_style`] is off) and the stylesheets of
+//!    [`BuildOptions::styles`], a bar of breadcrumbs to the index and the
+//!    page's directories, and a sidebar of the pages and subdirectories of
+//!    the page's own directory.
 //!
-//! The output depends only on the directory's relative paths and contents:
-//! no time stamps, and no ordering that depends on hashing.
+//! The output depends only on the directory's relative paths and contents,
+//! and on its own name and its parents' names for a link that climbs out of
+//! it and back in (`../../docs/a.md`): no time stamps, and no ordering that
+//! depends on hashing.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -95,6 +105,11 @@ pub struct BuildOptions {
     /// Files and directories not to read, as patterns (see the README,
     /// Building a directory). A pattern that matches nothing is reported.
     pub exclude: Vec<String>,
+    /// Stylesheets every page links after the default one: a path from
+    /// the directory read to a `.css` file in it, or a URL.
+    pub styles: Vec<String>,
+    /// Whether every page carries the default stylesheet.
+    pub default_style: bool,
 }
 
 /// The result of building a site.
@@ -441,6 +456,9 @@ enum Local {
     File(String),
     /// A local path that cannot name a file of the site.
     Outside,
+    /// A local path that leaves the directory being built and does not come
+    /// back into it.
+    Beyond,
 }
 
 /// Whether `destination`, written in an Org file, is Org's search for a
@@ -457,7 +475,13 @@ fn is_org_search(source: &Source, destination: &str) -> bool {
 
 /// Resolve `destination`, written on the page at `from` (a root-relative
 /// name), to a root-relative file name. A leading `/` means the root.
-fn local_target(from: &str, destination: &str) -> Local {
+///
+/// `root` is the directory being built, as [`lexical`] gives it, so a
+/// path that climbs out of it and back in through its own name, such as
+/// `../../docs/a.md` from `notes/b.md` when the root is `…/docs`, names
+/// `a.md`, as it does on GitHub. A path that stays outside is
+/// [`Local::Beyond`].
+fn local_target(root: &[String], from: &str, destination: &str) -> Local {
     if has_scheme(destination) || destination.starts_with("//") {
         return Local::Elsewhere;
     }
@@ -469,7 +493,7 @@ fn local_target(from: &str, destination: &str) -> Local {
     let Some(path) = percent_decode(path) else {
         return Local::Outside;
     };
-    let mut parts: Vec<&str> = Vec::new();
+    let mut parts: Vec<&str> = root.iter().map(String::as_str).collect();
     let rest = if let Some(rest) = path.strip_prefix('/') {
         rest
     } else {
@@ -483,16 +507,19 @@ fn local_target(from: &str, destination: &str) -> Local {
             "" | "." => {}
             ".." => {
                 if parts.pop().is_none() {
-                    return Local::Outside;
+                    return Local::Beyond;
                 }
             }
             other => parts.push(other),
         }
     }
-    if parts.is_empty() {
+    if parts.len() < root.len() || parts[..root.len()] != *root {
+        return Local::Beyond;
+    }
+    if parts.len() == root.len() {
         return Local::Outside;
     }
-    Local::File(parts.join("/"))
+    Local::File(parts[root.len()..].join("/"))
 }
 
 /// The URL of `target` relative to the page at `from`, both site-relative
@@ -647,13 +674,215 @@ fn shared_item(
     out.push_str("</li>\n");
 }
 
-/// The start of a page, up to and including `<main>`.
-fn frame_start(out: &mut String, page: &str, title: &str) {
-    out.push_str("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>");
-    escape_html(title, out);
-    out.push_str("</title>\n</head>\n<body>\n<nav class=\"liminal-nav\"><a href=\"");
-    escape_html(&encode_path(&relative_url(page, "index.html")), out);
-    out.push_str("\">Index</a></nav>\n<main>\n");
+/// The stylesheet every page carries in a `<style>` element, unless
+/// [`BuildOptions::default_style`] is off.
+const DEFAULT_STYLE: &str = include_str!("site.css");
+
+/// How many pages of its own directory a page's sidebar lists; the index
+/// lists them all.
+const SIDEBAR_PAGES: usize = 100;
+
+/// What every page's frame is written from: the stylesheets and the pages
+/// by directory, for the breadcrumbs and the sidebar.
+struct Frame<'p> {
+    default_style: bool,
+    /// Stylesheets after the default one: site paths, or URLs as given.
+    styles: Vec<String>,
+    /// Output paths of the pages in each directory (`""` is the root),
+    /// sorted, with the generated index in the root if it is written.
+    by_dir: BTreeMap<&'p str, Vec<&'p str>>,
+    /// Every directory that holds a page, at any depth, with its parents.
+    dirs: BTreeSet<&'p str>,
+    titles: BTreeMap<&'p str, &'p str>,
+}
+
+/// The directory part of a site path, `""` for the root.
+fn dir_of(page: &str) -> &str {
+    page.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+impl<'p> Frame<'p> {
+    fn new(
+        options: &BuildOptions,
+        styles: Vec<String>,
+        pages: &'p BTreeMap<String, PageInfo>,
+        generated_index: bool,
+    ) -> Self {
+        let mut by_dir: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut dirs = BTreeSet::new();
+        let mut titles = BTreeMap::new();
+        for info in pages.values() {
+            by_dir
+                .entry(dir_of(&info.page))
+                .or_default()
+                .push(&info.page);
+            titles.insert(info.page.as_str(), info.title.as_str());
+            let mut dir = dir_of(&info.page);
+            while !dir.is_empty() && dirs.insert(dir) {
+                dir = dir_of(dir);
+            }
+        }
+        if generated_index {
+            by_dir.entry("").or_default().push("index.html");
+            titles.insert("index.html", "Index");
+        }
+        for list in by_dir.values_mut() {
+            list.sort_unstable();
+        }
+        Frame {
+            default_style: options.default_style,
+            styles,
+            by_dir,
+            dirs,
+            titles,
+        }
+    }
+
+    /// The page a directory opens on: its `index.html`, else the page of its
+    /// README, if there is one.
+    fn landing(&self, dir: &str) -> Option<&'p str> {
+        let pages = self.by_dir.get(dir)?;
+        let named = |file: &str| {
+            pages.iter().copied().find(|page| {
+                page.rsplit('/')
+                    .next()
+                    .is_some_and(|f| f.eq_ignore_ascii_case(file))
+            })
+        };
+        named("index.html").or_else(|| named("README.html"))
+    }
+
+    /// The start of a page, up to and including `<main>`.
+    fn start(&self, out: &mut String, page: &str, title: &str) {
+        out.push_str(
+            "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
+             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>",
+        );
+        escape_html(title, out);
+        out.push_str("</title>\n");
+        if self.default_style {
+            out.push_str("<style>\n");
+            out.push_str(DEFAULT_STYLE);
+            out.push_str("</style>\n");
+        }
+        for style in &self.styles {
+            out.push_str("<link rel=\"stylesheet\" href=\"");
+            if has_scheme(style) {
+                escape_html(style, out);
+            } else {
+                escape_html(&encode_path(&relative_url(page, style)), out);
+            }
+            out.push_str("\">\n");
+        }
+        out.push_str("</head>\n<body>\n");
+        self.breadcrumbs(out, page);
+        out.push_str("<div class=\"liminal-layout\">\n");
+        self.sidebar(out, page);
+        out.push_str("<div class=\"liminal-content\">\n<main>\n");
+    }
+
+    /// Close what [`Frame::start`] opened, after `</main>` and the page's
+    /// own sections.
+    fn end(out: &mut String) {
+        out.push_str("</div>\n</div>\n</body>\n</html>\n");
+    }
+
+    fn link(out: &mut String, from: &str, to: &str, text: &str) {
+        out.push_str("<a href=\"");
+        escape_html(&encode_path(&relative_url(from, to)), out);
+        if from == to {
+            out.push_str("\" aria-current=\"page");
+        }
+        out.push_str("\">");
+        escape_html(text, out);
+        out.push_str("</a>");
+    }
+
+    /// `Index › guide › setup`: the index, then each directory of `page`,
+    /// linked to its landing page if it has one.
+    fn breadcrumbs(&self, out: &mut String, page: &str) {
+        out.push_str("<nav class=\"liminal-nav\">");
+        Self::link(out, page, "index.html", "Index");
+        let dir = dir_of(page);
+        if !dir.is_empty() {
+            let mut at = 0;
+            for part in dir.split('/') {
+                at += part.len();
+                let prefix = &dir[..at];
+                at += 1;
+                out.push_str("<span aria-hidden=\"true\">›</span>");
+                match self.landing(prefix) {
+                    Some(landing) if landing != page => Self::link(out, page, landing, part),
+                    _ => escape_html(part, out),
+                }
+            }
+        }
+        out.push_str("</nav>\n");
+    }
+
+    /// The pages of `page`'s own directory, then its subdirectories.
+    fn sidebar(&self, out: &mut String, page: &str) {
+        let dir = dir_of(page);
+        out.push_str("<aside class=\"liminal-pages\">\n<h2>");
+        escape_html(if dir.is_empty() { "Pages" } else { dir }, out);
+        out.push_str("</h2>\n<ul>\n");
+        let pages = self.by_dir.get(dir).map_or(&[][..], Vec::as_slice);
+        for &other in pages.iter().take(SIDEBAR_PAGES) {
+            out.push_str("<li>");
+            let title = self.titles.get(other).copied().unwrap_or(other);
+            Self::link(out, page, other, title);
+            out.push_str("</li>\n");
+        }
+        if pages.len() > SIDEBAR_PAGES {
+            out.push_str("<li>");
+            let more = format!("{} more", pages.len() - SIDEBAR_PAGES);
+            Self::link(out, page, "index.html", &more);
+            out.push_str("</li>\n");
+        }
+        let children = self
+            .dirs
+            .iter()
+            .copied()
+            .filter(|child| dir_of(child) == dir && *child != dir);
+        for child in children {
+            let name = child.rsplit('/').next().unwrap_or(child);
+            out.push_str("<li class=\"liminal-dir\">");
+            if let Some(landing) = self.landing(child) {
+                Self::link(out, page, landing, &format!("{name}/"));
+            } else {
+                escape_html(name, out);
+                out.push('/');
+            }
+            out.push_str("</li>\n");
+        }
+        out.push_str("</ul>\n</aside>\n");
+    }
+}
+
+/// The stylesheets of [`BuildOptions::styles`] as pages link them: a URL as
+/// it is, a path as a site path, which must name a file the site copies.
+fn site_styles(
+    options: &BuildOptions,
+    assets: &BTreeSet<&str>,
+    diagnostics: &mut Vec<String>,
+) -> Vec<String> {
+    let mut styles = Vec::new();
+    for style in &options.styles {
+        if has_scheme(style) || style.starts_with("//") {
+            styles.push(style.clone());
+            continue;
+        }
+        let path = style.trim_start_matches("./").replace('\\', "/");
+        if assets.contains(path.as_str()) {
+            styles.push(path);
+        } else {
+            diagnostics.push(format!(
+                "{}: --style {style} names no file the site copies; give a path from {} to a .css file in it, or a URL",
+                options.root, options.root
+            ));
+        }
+    }
+    styles
 }
 
 /// The site index: every page, then every node shared across files.
@@ -883,19 +1112,22 @@ fn resolve_page(
         asked.extend(requests.iter().map(|request| request.id.clone()));
     }
     let answered = requests.as_deref().zip(receipts);
-    let lowered = pipeline::lower(
-        registry,
-        source.dialect,
-        &source.name,
-        &source.text,
-        answered,
-    )
-    .with_context(|| format!("lower {display}"))?;
+    // The syntax tree is lowered once and dropped before the page is
+    // resolved, so a long file's tree and graph are not held together.
+    let pipeline::Lowered {
+        parsed,
+        hir,
+        diagnostics: found,
+        effects,
+    } = pipeline::lower_parsed(registry, parsed, &source.name, &source.text, answered)
+        .with_context(|| format!("lower {display}"))?;
+    drop(parsed);
     let mut positions = Positions::new(&source.text);
-    for diagnostic in &lowered.diagnostics {
+    for diagnostic in &found {
         diagnostics.push(describe(&display, &mut positions, diagnostic));
     }
-    if let Some(outcome) = lowered.effects {
+    drop(found);
+    if let Some(outcome) = effects {
         for (count, what) in [
             (outcome.missing, "requests with no receipt yet"),
             (outcome.failed, "receipts that report a failure"),
@@ -910,14 +1142,14 @@ fn resolve_page(
         source.name.as_str(),
         ContentHash::of(source.text.as_bytes()),
     )]);
-    let resolved = pipeline::resolve(source.dialect, &source.name, &lowered.hir, &basis)
+    let resolved = pipeline::resolve(source.dialect, &source.name, &hir, &basis)
         .with_context(|| format!("resolve {display}"))?;
     // An author's id given twice is reported where the page is rendered,
     // with the place of each element that has it.
     let shared = |subject: Option<liminal_hir::HirId>| {
         subject
             .and_then(|id| {
-                let items = &lowered.hir.items;
+                let items = &hir.items;
                 items
                     .binary_search_by_key(&id, |item| item.id)
                     .ok()
@@ -955,6 +1187,8 @@ enum LinkOutcome {
         page: usize,
         at: usize,
         destination: String,
+        /// Whether the path leaves the directory being built.
+        beyond: bool,
     },
     /// An Org heading link or other search, left as written (see
     /// [`is_org_search`]).
@@ -1061,6 +1295,7 @@ fn find_links(
     sources: &[Source],
     by_name: &BTreeMap<&str, usize>,
     assets: &BTreeSet<&str>,
+    root: &[String],
 ) -> Vec<LinkOutcome> {
     let mut found = Vec::new();
     for node in view.nodes() {
@@ -1094,7 +1329,7 @@ fn find_links(
             .split_once('#')
             .map(|(_, fragment)| fragment)
             .filter(|fragment| !needs_no_match(fragment));
-        match local_target(&sources[page].name, destination) {
+        match local_target(root, &sources[page].name, destination) {
             Local::Elsewhere => {
                 if destination.starts_with('#')
                     && let Some(fragment) = fragment
@@ -1118,7 +1353,7 @@ fn find_links(
                     });
                 }
                 let target = liminal_cir::document_node_id(SourceId::from_name(&name));
-                let provenance = node.provenance().or_else(|| document.provenance()).cloned();
+                let provenance = node.provenance().or_else(|| document.provenance());
                 if let Some(provenance) = provenance {
                     found.push(LinkOutcome::To {
                         link: node.id(),
@@ -1127,14 +1362,35 @@ fn find_links(
                     });
                 }
             }
-            Local::File(_) | Local::Outside => found.push(LinkOutcome::Broken {
-                page,
-                at,
-                destination: destination.to_owned(),
-            }),
+            local @ (Local::File(_) | Local::Outside | Local::Beyond) => {
+                found.push(LinkOutcome::Broken {
+                    page,
+                    at,
+                    destination: destination.to_owned(),
+                    beyond: local == Local::Beyond,
+                });
+            }
         }
     }
     found
+}
+
+/// Extensions of text files a browser uses as they are: an image in
+/// `<img src="diagram.svg">`, a stylesheet or a script. Unless a dialect
+/// claims one, such a file is copied as an asset, not read as a text page,
+/// so the page that uses it gets the file.
+const WEB_ASSETS: [&str; 4] = ["svg", "css", "js", "mjs"];
+
+/// Whether the file `name` is a [`WEB_ASSETS`] file, by its extension in
+/// any case.
+fn is_web_asset(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty()
+            && !stem.ends_with('/')
+            && WEB_ASSETS
+                .iter()
+                .any(|asset| extension.eq_ignore_ascii_case(asset))
+    })
 }
 
 /// Build the site described by `options`.
@@ -1181,6 +1437,10 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let mut in_file = BTreeSet::new();
     for file in walked {
         let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
+        if is_web_asset(&file.name) && registry.for_file_name(&file.name).is_none() {
+            asset_files.push((file.name, bytes));
+            continue;
+        }
         match String::from_utf8(bytes) {
             Ok(text) => {
                 let Some((mut dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name)
@@ -1231,7 +1491,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             ContentHash::of(source.text.as_bytes()),
         )
     }));
-    let mut graphs = Vec::with_capacity(sources.len());
+    // Each page's graph is folded into the merge as soon as it is made, so
+    // the pages' graphs are not all held beside the merged one.
+    let mut pages_merged = workspace::Merger::default();
     let mut asked = BTreeSet::new();
     for source in &sources {
         let before = diagnostics.len();
@@ -1246,7 +1508,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         if diagnostics.len() > before {
             in_file.insert(source.name.clone());
         }
-        graphs.push(graph);
+        pages_merged.add(graph);
     }
     if let Some(receipts) = &receipts {
         let unasked = receipts
@@ -1261,7 +1523,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         }
     }
 
-    let merged = workspace::merge(basis, graphs);
+    let merged = pages_merged.finish(basis);
     let mut graph = merged.graph;
     for conflict in merged.conflicts {
         let MergeConflict::SharedPayloadDiffers { node, kept_source } = conflict;
@@ -1283,7 +1545,14 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     let assets: BTreeSet<&str> = asset_files.iter().map(|(name, _)| name.as_str()).collect();
     let links = {
         let view = GraphView::new(&graph).context("view the merged graph")?;
-        find_links(&registry, &view, &sources, &by_name, &assets)
+        find_links(
+            &registry,
+            &view,
+            &sources,
+            &by_name,
+            &assets,
+            &lexical(root)?,
+        )
     };
     let mut broken = Vec::new();
     let mut fragments = Vec::new();
@@ -1299,7 +1568,17 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                 page,
                 at,
                 destination,
-            } => broken.push((page, at, destination, "broken local link to ")),
+                beyond,
+            } => broken.push((
+                page,
+                at,
+                destination,
+                if beyond {
+                    "local link leaves the directory being built: "
+                } else {
+                    "broken local link to "
+                },
+            )),
             LinkOutcome::Search {
                 page,
                 at,
@@ -1327,6 +1606,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
     }
 
     let view = GraphView::new(&graph).context("view the merged graph")?;
+    let before_styles = diagnostics.len();
     let mut pages = BTreeMap::new();
     for source in &sources {
         let document = view.document_at(&source.name);
@@ -1345,11 +1625,14 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         );
     }
 
+    let has_index = sources.iter().any(|source| source.page == "index.html");
+    let styles = site_styles(options, &assets, &mut diagnostics);
+    in_no_file += diagnostics.len() - before_styles;
+    let frame = Frame::new(options, styles, &pages, !has_index);
     let counts = shared_counts(&view);
     let mut outputs = Outputs::default();
     let mut ids = Vec::with_capacity(sources.len());
     let mut written_pages = Vec::new();
-    let mut has_index = false;
     for (index, source) in sources.iter().enumerate() {
         let info = &pages[&source.name];
         let Some(document) = view.document_at(&source.name) else {
@@ -1375,7 +1658,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         }
         let body = rendered.html;
         let mut html = String::new();
-        frame_start(&mut html, &source.page, &info.title);
+        frame.start(&mut html, &source.page, &info.title);
         html.push_str(&body);
         if !body.is_empty() && !body.ends_with('\n') {
             html.push('\n');
@@ -1384,19 +1667,18 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         page_sections(&mut html, document, info, &counts, &pages);
         if source.page == "index.html" {
             index_section(&mut html, &view, &pages);
-            has_index = true;
         }
-        html.push_str("</body>\n</html>\n");
+        Frame::end(&mut html);
         ids.push(html_ids(&html));
         outputs.add(source.page.clone(), html.into_bytes(), &source.name);
         written_pages.push(Utf8PathBuf::from(&source.page));
     }
     if !has_index {
         let mut html = String::new();
-        frame_start(&mut html, "index.html", "Index");
+        frame.start(&mut html, "index.html", "Index");
         html.push_str("<h1>Index</h1>\n</main>\n");
         index_section(&mut html, &view, &pages);
-        html.push_str("</body>\n</html>\n");
+        Frame::end(&mut html);
         outputs.add("index.html".to_owned(), html.into_bytes(), "the site index");
     }
     let mut written_assets = Vec::new();
@@ -1494,7 +1776,7 @@ mod tests {
             "?q=1",
         ] {
             assert_eq!(
-                local_target("a.md", destination),
+                local_target(&[], "a.md", destination),
                 Local::Elsewhere,
                 "{destination}"
             );
@@ -1503,24 +1785,32 @@ mod tests {
 
     #[test]
     fn local_paths_resolve_against_the_page_directory() {
+        let root = ["/", "repo", "docs"].map(str::to_owned);
+        let at = |from: &str, destination: &str| local_target(&root, from, destination);
         let file = |s: &str| Local::File(s.to_owned());
-        assert_eq!(local_target("notes/a.md", "b.md"), file("notes/b.md"));
-        assert_eq!(
-            local_target("notes/a.md", "../index.md#x"),
-            file("index.md")
-        );
-        assert_eq!(
-            local_target("notes/a.md", "/games/g.pgn?x"),
-            file("games/g.pgn")
-        );
-        assert_eq!(
-            local_target("notes/a.md", "./c%20d.md"),
-            file("notes/c d.md")
-        );
-        assert_eq!(local_target("a.md", "x/../y.md"), file("y.md"));
-        assert_eq!(local_target("notes/a.md", "../../up.md"), Local::Outside);
-        assert_eq!(local_target("a.md", "/"), Local::Outside);
-        assert_eq!(local_target("a.md", "%ff.md"), Local::Outside);
+        assert_eq!(at("notes/a.md", "b.md"), file("notes/b.md"));
+        assert_eq!(at("notes/a.md", "../index.md#x"), file("index.md"));
+        assert_eq!(at("notes/a.md", "/games/g.pgn?x"), file("games/g.pgn"));
+        assert_eq!(at("notes/a.md", "./c%20d.md"), file("notes/c d.md"));
+        assert_eq!(at("a.md", "x/../y.md"), file("y.md"));
+        assert_eq!(at("a.md", "/"), Local::Outside);
+        assert_eq!(at("a.md", "%ff.md"), Local::Outside);
+    }
+
+    /// A path out of the root comes back in through the root's own name,
+    /// as it does on GitHub; any other path out of it is beyond the site.
+    #[test]
+    fn local_paths_may_climb_out_of_the_root_and_back() {
+        let root = ["/", "repo", "docs"].map(str::to_owned);
+        let at = |from: &str, destination: &str| local_target(&root, from, destination);
+        let file = |s: &str| Local::File(s.to_owned());
+        assert_eq!(at("notes/a.md", "../../docs/b.md"), file("b.md"));
+        assert_eq!(at("a.md", "../docs/notes/c.md#x"), file("notes/c.md"));
+        assert_eq!(at("a.md", "../docs"), Local::Outside);
+        assert_eq!(at("notes/a.md", "../../up.md"), Local::Beyond);
+        assert_eq!(at("a.md", "../other/docs/b.md"), Local::Beyond);
+        assert_eq!(at("a.md", "../../../../../b.md"), Local::Beyond);
+        assert_eq!(local_target(&[], "a.md", "../b.md"), Local::Beyond);
     }
 
     #[test]

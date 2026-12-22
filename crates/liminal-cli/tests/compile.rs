@@ -719,6 +719,8 @@ fn a_second_receipt_for_a_request_is_reported() {
             assert_eq!(compiled.diagnostics, expected, "{target:?}");
         }
         let built = build_site(&BuildOptions {
+            styles: Vec::new(),
+            default_style: true,
             root: dir.join("src"),
             out: dir.join("site"),
             graph: false,

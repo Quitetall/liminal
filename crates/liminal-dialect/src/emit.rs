@@ -245,7 +245,7 @@ pub fn coverage_loss(registry: &Registry, document: NodeRef<'_>, coverage: &Cove
                     {
                         continue;
                     }
-                    losses.push(Loss::of(node, LossWhat::Attribute(name.clone())));
+                    losses.push(Loss::of(node, LossWhat::Attribute(name.to_owned())));
                 }
             }
         }

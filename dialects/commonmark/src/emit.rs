@@ -780,14 +780,14 @@ fn author_attributes(node: NodeRef<'_>) -> (Attributes, Vec<String>) {
                     if reads_back_as(&one) {
                         kept.id = Some(id.clone());
                     } else {
-                        dropped.push(name.clone());
+                        dropped.push(name.to_owned());
                     }
                 }
-                _ => dropped.push(name.clone()),
+                _ => dropped.push(name.to_owned()),
             }
         } else if name == author::CLASS {
             let HirValue::List(items) = value else {
-                dropped.push(name.clone());
+                dropped.push(name.to_owned());
                 continue;
             };
             for item in items {
@@ -804,7 +804,7 @@ fn author_attributes(node: NodeRef<'_>) -> (Attributes, Vec<String>) {
                         }
                     }
                     HirValue::String(_) => {}
-                    _ => dropped.push(name.clone()),
+                    _ => dropped.push(name.to_owned()),
                 }
             }
         } else if let Some(key) = name.strip_prefix(author::PREFIX) {
@@ -812,7 +812,7 @@ fn author_attributes(node: NodeRef<'_>) -> (Attributes, Vec<String>) {
                 HirValue::String(text) if key_ok(key) => {
                     kept.pairs.push((key.to_owned(), text.clone()));
                 }
-                _ => dropped.push(name.clone()),
+                _ => dropped.push(name.to_owned()),
             }
         }
     }

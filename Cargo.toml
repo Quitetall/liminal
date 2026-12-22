@@ -9,7 +9,7 @@ resolver = "3"
 members = ["crates/*", "dialects/*", "conformance", "benches", "conformance/spikes/*"]
 
 [workspace.package]
-version = "0.0.0"                                       # pre-publication; the first publish is a deliberate bump (ADR-0002)
+version = "0.1.0"                                       # owner chose 0.1.0 for the first release on 2026-12-22 (ADR-0002: publishing is a deliberate bump)
 edition = "2024"
 rust-version = "1.100"                                  # tracks rust-toolchain.toml; NOT an MSRV promise pre-publish (ADR-0002)
 license = "Apache-2.0"                                  # ADR-0001

@@ -123,6 +123,52 @@ enum Cmd {
         /// May be given more than once.
         #[arg(long, value_name = "GLOB")]
         exclude: Vec<String>,
+        /// Link this stylesheet from every page, after the default one: a
+        /// path from DIR to a `.css` file in it, or a URL. May be given
+        /// more than once.
+        #[arg(long = "style", value_name = "CSS")]
+        styles: Vec<String>,
+        /// Leave the default stylesheet out of the pages.
+        #[arg(long)]
+        no_default_style: bool,
+        /// After building, keep watching DIR and build again whenever a
+        /// file under it is added, removed or changed, until interrupted.
+        #[arg(long, conflicts_with = "strict")]
+        watch: bool,
+    },
+    /// Build a directory as `lim build --watch` does, and serve the site
+    /// over HTTP on this machine while it is rebuilt. Served pages reload
+    /// themselves after each build.
+    Serve {
+        /// The directory to read.
+        dir: Utf8PathBuf,
+        /// The directory to write the site to. Without it, a new directory
+        /// in the system's temporary directory.
+        #[arg(long)]
+        out: Option<Utf8PathBuf>,
+        /// The port to listen on. If it is taken, the next free one of the
+        /// 19 after it is used.
+        #[arg(long, default_value_t = 8000)]
+        port: u16,
+        /// The address to listen on.
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Record the results in this receipts file (from an effect runner).
+        #[arg(long)]
+        receipts: Option<Utf8PathBuf>,
+        /// Read `.md` and `.markdown` files as this Markdown.
+        #[arg(long, value_enum, default_value = "gfm")]
+        markdown: Markdown,
+        /// Leave out the files and directories this pattern matches, as in
+        /// `lim build`.
+        #[arg(long, value_name = "GLOB")]
+        exclude: Vec<String>,
+        /// Link this stylesheet from every page, as in `lim build`.
+        #[arg(long = "style", value_name = "CSS")]
+        styles: Vec<String>,
+        /// Leave the default stylesheet out of the pages.
+        #[arg(long)]
+        no_default_style: bool,
     },
     /// Build the program a document asks for from its code blocks: C, Rust,
     /// Lean 4 and Tessel, linked into one executable. A Markdown document
@@ -196,6 +242,16 @@ enum Markdown {
     /// The Markdown superset (`gfmx@1`): GFM with attributes, fenced divs,
     /// bracketed spans, definition lists, math and alerts.
     Gfmx,
+}
+
+impl From<Markdown> for liminal_cli::Markdown {
+    fn from(markdown: Markdown) -> Self {
+        match markdown {
+            Markdown::Commonmark => Self::CommonMark,
+            Markdown::Gfm => Self::Gfm,
+            Markdown::Gfmx => Self::Gfmx,
+        }
+    }
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -291,6 +347,114 @@ fn strictly(status: ExitCode, strict: bool, problems: &[String]) -> ExitCode {
     } else {
         status
     }
+}
+
+/// Builds once, then again after each change under the root, printing
+/// each build's problems, or its error, as `lim build` does, and a line
+/// that says it was built. With `site`, raises the site's build counter
+/// after each build. Runs until the process is interrupted: it never
+/// returns.
+fn watch_and_build(
+    options: &liminal_cli::BuildOptions,
+    site: Option<&liminal_cli::serve::Site>,
+) -> ExitCode {
+    let mut watcher = liminal_cli::watch::Watcher::new(options);
+    loop {
+        match liminal_cli::build_site(options) {
+            Ok(built) => {
+                for diagnostic in &built.diagnostics {
+                    note(diagnostic);
+                }
+                if let Some(summary) = built.summary() {
+                    note(summary);
+                }
+                note(format_args!(
+                    "built {} ({} pages, {} files copied); watching {} for changes",
+                    options.out,
+                    built.pages.len(),
+                    built.assets.len(),
+                    options.root
+                ));
+            }
+            Err(error) => {
+                note(format_args!("{error:#}"));
+                note(format_args!("watching {} for changes", options.root));
+            }
+        }
+        if let Some(site) = site {
+            site.version
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        watcher.wait(None);
+    }
+}
+
+/// `lim serve`: listens, then builds and serves until interrupted. The
+/// site goes to `out`, or a new temporary directory; `options.out` is
+/// replaced by it.
+fn serve(
+    mut options: liminal_cli::BuildOptions,
+    out: Option<Utf8PathBuf>,
+    host: &str,
+    port: u16,
+) -> ExitCode {
+    // Removed if this returns early; an interrupt leaves it in the
+    // temporary directory, for the system to clear.
+    let mut temp = None;
+    let out = if let Some(out) = out {
+        out
+    } else {
+        let made = match liminal_cli::serve::TempSite::new() {
+            Ok(made) => made,
+            Err(error) => {
+                note(format_args!("cannot create a temporary directory: {error}"));
+                return ExitCode::from(1);
+            }
+        };
+        let Ok(path) = Utf8PathBuf::from_path_buf(made.path().to_owned()) else {
+            note("the temporary directory's name is not UTF-8; give --out");
+            return ExitCode::from(1);
+        };
+        temp = Some(made);
+        path
+    };
+    let listener = match liminal_cli::serve::bind(host, port, true) {
+        Ok(listener) => listener,
+        Err(error) => {
+            note(format_args!("cannot listen on {host}:{port}: {error}"));
+            return ExitCode::from(1);
+        }
+    };
+    let address = match listener.local_addr() {
+        Ok(address) => address,
+        Err(error) => {
+            note(format_args!("cannot listen on {host}:{port}: {error}"));
+            return ExitCode::from(1);
+        }
+    };
+    let site = liminal_cli::serve::Site {
+        root: out.clone().into_std_path_buf(),
+        version: std::sync::Arc::default(),
+        live_reload: true,
+    };
+    let served = site.clone();
+    if let Err(error) = std::thread::Builder::new()
+        .name("lim-listen".to_owned())
+        .spawn(move || {
+            if let Err(error) = liminal_cli::serve::serve(&listener, &served) {
+                note(format_args!("stopped serving: {error}"));
+            }
+        })
+    {
+        note(format_args!("cannot start the server: {error}"));
+        return ExitCode::from(1);
+    }
+    note(format_args!(
+        "serving {out} at http://{address}/ (Ctrl-C to stop)"
+    ));
+    options.out = out;
+    let _temp = temp;
+    watch_and_build(&options, Some(&site))
 }
 
 fn main() -> ExitCode {
@@ -453,19 +617,23 @@ fn run(args: Lim) -> ExitCode {
             markdown,
             strict,
             exclude,
+            styles,
+            no_default_style,
+            watch,
         } => {
             let options = liminal_cli::BuildOptions {
                 root: dir,
                 out,
                 graph,
                 receipts,
-                markdown: match markdown {
-                    Markdown::Commonmark => liminal_cli::Markdown::CommonMark,
-                    Markdown::Gfm => liminal_cli::Markdown::Gfm,
-                    Markdown::Gfmx => liminal_cli::Markdown::Gfmx,
-                },
+                markdown: markdown.into(),
                 exclude,
+                styles,
+                default_style: !no_default_style,
             };
+            if watch {
+                return watch_and_build(&options, None);
+            }
             match liminal_cli::build_site(&options) {
                 Ok(built) => {
                     for diagnostic in &built.diagnostics {
@@ -482,6 +650,31 @@ fn run(args: Lim) -> ExitCode {
                 }
             }
         }
+        Cmd::Serve {
+            dir,
+            out,
+            port,
+            host,
+            receipts,
+            markdown,
+            exclude,
+            styles,
+            no_default_style,
+        } => serve(
+            liminal_cli::BuildOptions {
+                root: dir,
+                out: Utf8PathBuf::new(),
+                graph: false,
+                receipts,
+                markdown: markdown.into(),
+                exclude,
+                styles,
+                default_style: !no_default_style,
+            },
+            out,
+            &host,
+            port,
+        ),
         Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
         Cmd::Effects { cmd } => match effects(cmd) {
             Ok(json) => {
