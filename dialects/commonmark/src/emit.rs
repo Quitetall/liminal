@@ -1012,6 +1012,18 @@ struct Writer<'e, 'a> {
     task_box: Option<&'static str>,
 }
 
+/// What the block just written in [`Writer::blocks`] would take in, in a
+/// tight list item, of what is written right after it.
+#[derive(Clone, Copy, Default)]
+struct Takes<'v> {
+    /// A GFM table, or raw HTML CommonMark writes for one or for
+    /// footnotes, which reads the lines after it ([`Writer::absorbs`]).
+    absorber: Option<NodeRef<'v>>,
+    /// A list that ends in a paragraph, which reads a line of text after
+    /// it as a lazy continuation.
+    lazy: Option<NodeRef<'v>>,
+}
+
 /// A link reference definition no link uses (the emitter writes every
 /// link inline): in `gfmx@1`, written between two definition lists so
 /// that the second does not join the first, and in every flavour before
@@ -1074,7 +1086,7 @@ impl Writer<'_, '_> {
         let mut previous_list = None;
         let mut previous_open = false;
         let mut previous_paragraph = false;
-        let mut previous_absorbs = None;
+        let mut takes = Takes::default();
         let mut previous_unclosed = None;
         let mut previous_definitions = false;
         for index in 0..groups.len() {
@@ -1107,30 +1119,16 @@ impl Writer<'_, '_> {
                     "this HTML block has no end, so what is written after it reads back inside it",
                 );
             }
-            if !out.is_empty() && !tight && !previous_open {
-                out.push(String::new());
-            } else if let Some(absorber) = previous_absorbs
-                && !(self.flavor.gfm() && starts_block(&lines[0]))
+            if (!out.is_empty() && !tight && !previous_open)
+                || (tight
+                    && self.tight_blank(
+                        &out,
+                        takes,
+                        &lines[0],
+                        nodes[group.start],
+                        group.len() == 1,
+                    ))
             {
-                self.emission.lose(
-                    absorber,
-                    "a blank line is written after this in its tight list item, \
-                     so that what follows is not read into it, which makes the list loose",
-                );
-                out.push(String::new());
-            } else if tight
-                && self.flavor.ext()
-                && out.last().is_some_and(|line| !line.is_empty())
-                && (lines[0].starts_with('{')
-                    || (group.len() == 1 && nodes[group.start].is(DEFINITION_LIST)))
-            {
-                // An attribute line, or a definition list's term, right
-                // after a line of text would be read into its paragraph.
-                self.emission.lose(
-                    nodes[group.start],
-                    "a blank line is written before this in its tight list item, \
-                     so that the line before does not take it in, which makes the list loose",
-                );
                 out.push(String::new());
             }
             let definitions =
@@ -1143,7 +1141,10 @@ impl Writer<'_, '_> {
             let node = nodes[group.start];
             previous_open = group.len() == 1 && self.ends_open(node);
             previous_paragraph = is_inline(node) || node.is(PARAGRAPH);
-            previous_absorbs = (tight && group.len() == 1 && self.absorbs(node)).then_some(node);
+            takes = Takes {
+                absorber: (tight && group.len() == 1 && self.absorbs(node)).then_some(node),
+                lazy: (tight && is_list(&group) && self.ends_in_paragraph(node)).then_some(node),
+            };
             previous_unclosed =
                 (group.len() == 1 && node.is(HTML_BLOCK) && self.ends_open(node)).then_some(node);
         }
@@ -1189,6 +1190,69 @@ impl Writer<'_, '_> {
                 TABLE | TABLE_ROW | TABLE_CELL | FOOTNOTES | FOOTNOTE_DEFINITION
             )
         }
+    }
+
+    /// Whether a blank line must go before `first`, the first line written
+    /// for `next` (a block, or a run of inline nodes, `single` when one
+    /// node), after `out` in a tight list item, so that what was written
+    /// before does not take it in. The loss is reported: the blank line
+    /// makes the list loose.
+    fn tight_blank(
+        &mut self,
+        out: &[String],
+        takes: Takes<'_>,
+        first: &str,
+        next: NodeRef<'_>,
+        single: bool,
+    ) -> bool {
+        let lost = if let Some(absorber) = takes.absorber
+            && !(self.flavor.gfm() && starts_block(first))
+        {
+            Some((
+                absorber,
+                "a blank line is written after this in its tight list item, so that what \
+                 follows is not read into it, which makes the list loose",
+            ))
+        } else if let Some(list) = takes.lazy
+            && (is_inline(next) || next.is(PARAGRAPH))
+        {
+            // A line of text right after a list that ends in a paragraph is
+            // read into that paragraph.
+            Some((
+                list,
+                "a blank line is written after this list in its tight list item, so that the \
+                 paragraph after it is not read into its last one, which makes the list loose",
+            ))
+        } else if self.flavor.ext()
+            && out.last().is_some_and(|line| !line.is_empty())
+            && (first.starts_with('{') || (single && next.is(DEFINITION_LIST)))
+        {
+            // An attribute line, or a definition list's term, right after
+            // a line of text would be read into its paragraph.
+            Some((
+                next,
+                "a blank line is written before this in its tight list item, so that the line \
+                 before does not take it in, which makes the list loose",
+            ))
+        } else {
+            None
+        };
+        lost.inspect(|(node, note)| self.emission.lose(*node, *note))
+            .is_some()
+    }
+
+    /// Whether the last block `node` ends with is a paragraph, which takes
+    /// in a line of text written after it as a lazy continuation.
+    fn ends_in_paragraph(&self, node: NodeRef<'_>) -> bool {
+        if is_inline(node) || node.is(PARAGRAPH) {
+            return true;
+        }
+        (node.is(LIST) || node.is(ITEM) || node.is(BLOCK_QUOTE))
+            && self
+                .emission
+                .content_children(node)
+                .last()
+                .is_some_and(|last| self.ends_in_paragraph(*last))
     }
 
     /// Whether `node` ends inside an HTML block that only its container's

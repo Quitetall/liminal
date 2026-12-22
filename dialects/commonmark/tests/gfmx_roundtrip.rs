@@ -194,6 +194,32 @@ fn a_block_indented_after_definitions_stays_after_them() {
     }
 }
 
+/// In a tight item, text after a list that ends in a paragraph would be
+/// read into that paragraph: the blank line written between them is
+/// reported (found by fuzzing, from an attribute line that attaches to
+/// nothing). Like the other blank lines written in a tight item, it makes
+/// the list loose, so a second write, of a loose list, differs; only a
+/// lossless write is owed a fixed point. A list that ends in a closed
+/// block takes nothing in.
+#[test]
+fn text_after_a_list_ending_in_a_paragraph_is_reported() {
+    let registry = registry();
+    let markdown = "- b\n  - c\n  {.a}\n";
+    let (once, losses) = emit(&registry, markdown);
+    assert_eq!(once, "- b\n  - c\n\n  \\{.a}\n");
+    assert!(
+        notes(&losses)
+            .iter()
+            .any(|note| note.contains("is not read into its last one")),
+        "{:?}",
+        notes(&losses)
+    );
+    let fenced = "- a\n  - b\n    ```\n    code\n    ```\n  c\n";
+    let found = problems(&registry, fenced, false);
+    assert!(found.is_empty(), "{fenced:?}: {found:#?}");
+    assert_eq!(emit(&registry, fenced).0, fenced);
+}
+
 // Graphs lowered from hand-built trees, for the emitter's text.
 
 fn node(kind: Kind, children: Vec<Node>) -> Node {
