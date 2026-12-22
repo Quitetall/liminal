@@ -248,7 +248,7 @@ impl Server {
         let Some(folder) = self.folder(spot.folder) else {
             return Ok(Value::Null);
         };
-        let workspace = &folder.workspace;
+        let workspace = &folder.loaded.workspace;
         let Some(file) = workspace.file(&spot.name) else {
             return Ok(Value::Null);
         };

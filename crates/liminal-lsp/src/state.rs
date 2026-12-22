@@ -1,19 +1,22 @@
 //! What the server holds: a [`Folder`] for each workspace root, with its
-//! workspace, and the open [`Document`]s.
+//! files as `lim build` reads them, and the open [`Document`]s.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use liminal_dialect::{Problem, Registry};
-use liminal_workspace::config::{self, Settings};
-use liminal_workspace::{Changed, Markdown, Workspace, WorkspaceOptions};
+use liminal_workspace::config::{self, Config, Settings};
+use liminal_workspace::{LoadOptions, Loaded};
 use lsp_types::{Diagnostic, Uri};
 
 use crate::convert;
-use crate::walk::{self, Found, Read, Unread};
+
+/// The most files a root is read for. A root with more, such as a home
+/// directory opened by mistake, is read only in part.
+pub(crate) const MAX_FILES: usize = 50_000;
 
 /// A buffer the client has open: its text stands in for the file's.
 #[derive(Debug)]
@@ -26,6 +29,9 @@ pub(crate) struct Document {
     pub(crate) text: String,
     /// Whether the text changed since the workspace last read it.
     pub(crate) pending: bool,
+    /// The analysis of this buffer being made on another thread, if one
+    /// is: its ticket.
+    pub(crate) analysing: Option<u64>,
 }
 
 /// A workspace root and what is known of the files under it.
@@ -36,8 +42,9 @@ pub(crate) struct Folder {
     pub(crate) canonical: Option<PathBuf>,
     /// The root with symbolic links resolved.
     pub(crate) real_root: PathBuf,
-    /// Every file under the root.
-    pub(crate) workspace: Workspace,
+    /// Every file under the root, read as `lim build` reads it, with the
+    /// settings of its `Liminal.toml`.
+    pub(crate) loaded: Loaded,
     /// Whether only the root's own files are read, not its directories': a
     /// folder made for a file opened outside every root.
     pub(crate) shallow: bool,
@@ -46,8 +53,6 @@ pub(crate) struct Folder {
     /// Which load the folder waits for: a load that ends after another
     /// started is dropped.
     pub(crate) generation: u64,
-    /// Pages that could not be read as text, with their problems.
-    pub(crate) unread: Unread,
     /// Files changed on disk while loading, to read again once loaded.
     pub(crate) dirty: BTreeSet<String>,
     /// The diagnostics last published for each file.
@@ -63,150 +68,160 @@ impl std::fmt::Debug for Folder {
     }
 }
 
-/// The options of a workspace rooted at `root`.
-pub(crate) fn options(root: &Path) -> WorkspaceOptions {
-    WorkspaceOptions {
-        root: Utf8PathBuf::from_path_buf(root.to_owned()).ok(),
-        ..WorkspaceOptions::default()
-    }
+/// Whether `name` is a clean name relative to a root: `/`-separated
+/// components, none empty, `.` or `..`, and no backslash (nor, on Windows,
+/// a `:` that could name a drive). Only such names are made into URIs or
+/// paths to write.
+pub(crate) fn is_clean_name(name: &str) -> bool {
+    #[cfg(windows)]
+    const UNCLEAN: &[char] = &['\\', '\0', ':'];
+    #[cfg(not(windows))]
+    const UNCLEAN: &[char] = &['\\', '\0'];
+    !name.is_empty()
+        && !name.contains(UNCLEAN)
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// Where the root of a folder is, as [`discover`] finds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Discovered {
     /// The root: the directory of a trusted `Liminal.toml`, or else the
     /// folder itself.
     pub(crate) root: PathBuf,
-    /// Whether a trusted `Liminal.toml` marks the root.
-    pub(crate) marked: bool,
+    /// The settings of the `Liminal.toml`; the defaults without one.
+    pub(crate) config: Config,
     /// Why a `Liminal.toml` found was refused, to tell the user.
     pub(crate) refused: Option<String>,
 }
 
+impl Discovered {
+    /// Whether a trusted `Liminal.toml` marks the root.
+    pub(crate) fn marked(&self) -> bool {
+        self.config.file.is_some()
+    }
+}
+
 /// The root for the folder `dir`: the nearest directory at or above it
-/// holding a `Liminal.toml`, looked for as `lim build` looks: not in the
-/// user's home directory or above it, nor across a file system boundary,
-/// and a symbolic link is none. The file found must pass `lim build`'s
-/// checks of who may have written it (`config::find`, which fails closed);
-/// a refused one marks nothing, and the root is the folder itself.
-///
-/// To be replaced by a shared search in `liminal-workspace` that starts
-/// from a given directory, when there is one: `config::find` searches only
-/// from the current directory.
+/// holding a `Liminal.toml`, looked for as `lim build` looks
+/// ([`Settings::FindAbove`]): not in the user's home directory or above
+/// it, nor across a file system boundary, and a symbolic link is none. The
+/// file found must pass `lim build`'s checks of who may have written it,
+/// which fail closed; a refused one marks nothing, and the root is the
+/// folder itself.
 pub(crate) fn discover(dir: &Path) -> Discovered {
     let unmarked = |refused: Option<String>| Discovered {
         root: dir.to_owned(),
-        marked: false,
+        config: Config::default(),
         refused,
     };
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .and_then(|home| fs::canonicalize(home).ok());
-    let Ok(start) = fs::canonicalize(dir) else {
+    let Some(utf8) = Utf8Path::from_path(dir) else {
         return unmarked(None);
     };
-    let device = device_of(&start);
-    for (levels, at) in start.ancestors().enumerate() {
-        let stop = levels > 0
-            && (home.as_deref() == Some(at) || device.is_some() && device != device_of(at));
-        if stop {
-            break;
-        }
-        let file = at.join(config::FILE);
-        if !fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file()) {
-            continue;
-        }
-        let checked = match camino::Utf8Path::from_path(at) {
-            Some(utf8) => config::find(Settings::Find(Some(utf8)))
-                .map(|_| ())
-                .map_err(|error| format!("{error:#}")),
-            None => Err("its path is not UTF-8".to_owned()),
-        };
-        if let Err(error) = checked {
-            return unmarked(Some(format!(
-                "{} is not used: {error}. Files are read from {} alone.",
-                file.display(),
-                dir.display()
-            )));
-        }
-        // The folder as the client spells it, `levels` up, if that is the
-        // directory checked; else the checked directory itself.
-        let root = dir
-            .ancestors()
-            .nth(levels)
-            .filter(|lexical| fs::canonicalize(lexical).is_ok_and(|real| real == at))
-            .map_or_else(|| at.to_owned(), Path::to_owned);
-        return Discovered {
-            root,
-            marked: true,
+    match config::find(Settings::FindAbove(utf8)) {
+        Ok((root, config)) if config.file.is_some() => Discovered {
+            root: root.into_std_path_buf(),
+            config,
             refused: None,
-        };
-    }
-    unmarked(None)
-}
-
-/// The device `dir` is on, where the system says.
-fn device_of(dir: &Path) -> Option<u64> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        fs::metadata(dir).ok().map(|meta| meta.dev())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-        None
+        },
+        Ok(_) => unmarked(None),
+        Err(error) => unmarked(Some(format!(
+            "A {} at or above {} is not used: {error:#}. Files are read from {} alone.",
+            config::FILE,
+            dir.display(),
+            dir.display()
+        ))),
     }
 }
 
-/// The Markdown the `Liminal.toml` in `root` says to read `.md` files as,
-/// read with `lim build`'s checks; GFM when there is none, or it cannot be
-/// read or trusted.
-pub(crate) fn markdown(root: &Path) -> Markdown {
-    let Some(root) = camino::Utf8Path::from_path(root) else {
-        return Markdown::Gfm;
+/// How the folder `root` with the settings `config` is read: as `lim
+/// build` reads it, with the dialects `registry`, but going on past what
+/// cannot be read, and with at most [`MAX_FILES`] files.
+fn load_options(
+    root: &Path,
+    config: &Config,
+    registry: &Arc<Registry>,
+    shallow: bool,
+) -> LoadOptions {
+    // As `lim build` names it: the settings' output directory, from the
+    // root.
+    let out = match (Utf8Path::from_path(root), &config.build.out) {
+        (Some(root), Some(out)) => config::normal(&config::under(root, out)),
+        _ => Utf8PathBuf::new(),
     };
-    match config::find(Settings::Find(Some(root))) {
-        Ok((_, settings)) => settings.build.markdown.unwrap_or_default(),
-        Err(error) => {
-            crate::transport::log(format_args!("lim lsp: {root}/{}: {error:#}", config::FILE));
-            Markdown::Gfm
-        }
+    LoadOptions {
+        markdown: config.build.markdown.unwrap_or_default(),
+        out,
+        registry: Some(Arc::clone(registry)),
+        shallow,
+        max_files: Some(MAX_FILES),
+        keep_going: true,
+        ..LoadOptions::default()
     }
 }
 
-/// A new workspace rooted at `root`, reading Markdown as `markdown`.
-pub(crate) fn workspace(registry: Registry, root: &Path, markdown: Markdown) -> Workspace {
-    let mut workspace = Workspace::new(registry, options(root));
-    if markdown != Markdown::Gfm {
-        workspace.read_as(Markdown::Gfm.dialect().id(), markdown.dialect());
-    }
-    workspace
+/// An empty directory for the folder `root`, read by nothing yet; one
+/// whose path is not UTF-8 is read as an empty directory.
+pub(crate) fn unread(
+    root: &Path,
+    config: &Config,
+    registry: &Arc<Registry>,
+    shallow: bool,
+) -> Loaded {
+    let options = load_options(root, config, registry, shallow);
+    let path = Utf8Path::from_path(root).unwrap_or(Utf8Path::new(""));
+    Loaded::new(path, config, &options)
 }
 
-/// What syncing files from disk changed.
-#[derive(Debug, Default)]
-pub(crate) struct Synced {
-    /// What the workspace says changed.
-    pub(crate) changed: Changed,
-    /// Files whose problems changed outside the workspace: pages that are
-    /// not UTF-8, or no longer.
-    pub(crate) unread: BTreeSet<String>,
+/// Read every file under `root`, saying how far it is with `progress`.
+///
+/// # Errors
+///
+/// Says why, if the root cannot be read, is not UTF-8, or if its output
+/// directory holds it.
+pub(crate) fn load(
+    root: &Path,
+    config: &Config,
+    registry: &Arc<Registry>,
+    shallow: bool,
+    progress: &dyn Fn(Progress),
+) -> Result<Loaded, String> {
+    let options = load_options(root, config, registry, shallow);
+    let Some(path) = Utf8Path::from_path(root) else {
+        return Err(format!("{} is not a UTF-8 path", root.display()));
+    };
+    let progress = |done, total| progress(Progress { done, total });
+    liminal_workspace::load_with(
+        path,
+        config,
+        &options,
+        liminal_workspace::Reading {
+            progress: &progress,
+            ..liminal_workspace::Reading::default()
+        },
+    )
+    .map_err(|error| format!("{error:#}"))
 }
 
 impl Folder {
-    /// A folder for `root`, empty until loaded.
-    pub(crate) fn new(root: PathBuf, registry: Registry, shallow: bool) -> Self {
+    /// A folder for `root` with the settings `config`, empty until loaded.
+    pub(crate) fn new(
+        root: PathBuf,
+        config: &Config,
+        registry: &Arc<Registry>,
+        shallow: bool,
+    ) -> Self {
         let real_root = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
         let canonical = Some(real_root.clone()).filter(|c| *c != root);
         Self {
             real_root,
-            workspace: workspace(registry, &root, markdown(&root)),
+            loaded: unread(&root, config, registry, shallow),
             root,
             canonical,
             shallow,
             loading: false,
             generation: 0,
-            unread: Unread::new(),
             dirty: BTreeSet::new(),
             published: HashMap::new(),
         }
@@ -239,9 +254,9 @@ impl Folder {
     }
 
     /// The URI of the file `name`, if it is a clean name (see
-    /// [`walk::is_clean_name`]).
+    /// [`is_clean_name`]).
     pub(crate) fn uri_of(&self, name: &str) -> Option<Uri> {
-        if !walk::is_clean_name(name) {
+        if !is_clean_name(name) {
             return None;
         }
         convert::path_to_uri(&self.path_of(name))
@@ -252,7 +267,7 @@ impl Folder {
     /// joined with the name. A symbolic link anywhere on the way, the file
     /// itself included, makes it not.
     pub(crate) fn inside(&self, name: &str) -> bool {
-        if !walk::is_clean_name(name) {
+        if !is_clean_name(name) {
             return false;
         }
         let mut parts: Vec<&str> = name.split('/').collect();
@@ -275,128 +290,47 @@ impl Folder {
         }
     }
 
-    /// Read the file or directory `name` again from disk, unless `open`
-    /// says a buffer stands in for it: a page is read again, an asset
-    /// added, and what is gone removed.
-    pub(crate) fn sync(&mut self, name: &str, open: &dyn Fn(&str) -> bool) -> Synced {
-        let mut synced = Synced::default();
-        if walk::ignored(name) || !walk::is_clean_name(name) {
-            return synced;
-        }
-        let path = self.path_of(name);
-        // A symbolic link, or a path through one, is as good as absent:
-        // nothing outside the root is read.
-        let meta = fs::symlink_metadata(&path)
-            .ok()
-            .filter(|_| self.inside(name));
-        match meta {
-            Some(meta) if meta.is_dir() => {
-                if self.shallow {
-                    return synced;
-                }
-                let walked = walk::walk(&path, self.workspace.registry(), false);
-                let mut seen = BTreeSet::new();
-                for found in walked.files {
-                    let (under, page) = match found {
-                        Found::Page(under) => (under, true),
-                        Found::Asset(under) => (under, false),
-                    };
-                    let full = format!("{name}/{under}");
-                    self.sync_file(&full, page, open, &mut synced);
-                    seen.insert(full);
-                }
-                let gone: Vec<String> = self
-                    .workspace
-                    .files_under(name)
-                    .into_iter()
-                    .filter(|file| !seen.contains(*file))
-                    .map(str::to_owned)
-                    .collect();
-                for file in gone {
-                    self.forget(&file, open, &mut synced);
-                }
-            }
-            Some(meta) if meta.is_file() => {
-                let page =
-                    meta.len() <= walk::MAX_PAGE && walk::is_page(self.workspace.registry(), name);
-                self.sync_file(name, page, open, &mut synced);
-            }
-            _ => {
-                let under: Vec<String> = self
-                    .workspace
-                    .files_under(name)
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect();
-                for file in under {
-                    self.forget(&file, open, &mut synced);
-                }
-                self.forget(name, open, &mut synced);
-            }
-        }
-        synced
-    }
-
-    fn sync_file(
+    /// Read the files and directories `names` again from disk, but for
+    /// those `open` says a buffer stands in for: the root is walked again,
+    /// as `lim build` walks it, and the files named read again. What
+    /// changed is returned.
+    ///
+    /// # Errors
+    ///
+    /// Says why, if the root cannot be read.
+    pub(crate) fn sync(
         &mut self,
-        name: &str,
-        page: bool,
+        names: &BTreeSet<String>,
         open: &dyn Fn(&str) -> bool,
-        synced: &mut Synced,
-    ) {
-        if open(name) {
-            return;
+    ) -> Result<liminal_workspace::Changed, String> {
+        let names: BTreeSet<String> = names
+            .iter()
+            .filter(|name| self.loaded.may_hold(name))
+            .cloned()
+            .collect();
+        if names.is_empty() {
+            return Ok(liminal_workspace::Changed::default());
         }
-        if !page {
-            if self.workspace.file(name).is_some() || !self.workspace.contains(name) {
-                synced.changed.merge(self.workspace.add_asset(name));
-            }
-            if self.unread.remove(name).is_some() {
-                synced.unread.insert(name.to_owned());
-            }
-            return;
-        }
-        match walk::read_page(&self.path_of(name), name) {
-            Read::Text(text) => {
-                synced.changed.merge(self.workspace.update(name, text));
-                if self.unread.remove(name).is_some() {
-                    synced.unread.insert(name.to_owned());
-                }
-            }
-            Read::NotUtf8(problem) => {
-                synced.changed.merge(self.workspace.add_asset(name));
-                self.unread.insert(name.to_owned(), problem);
-                synced.unread.insert(name.to_owned());
-            }
-            Read::Gone => self.forget(name, open, synced),
-        }
-    }
-
-    fn forget(&mut self, name: &str, open: &dyn Fn(&str) -> bool, synced: &mut Synced) {
-        if open(name) {
-            return;
-        }
-        if self.workspace.contains(name) {
-            synced.changed.merge(self.workspace.remove(name));
-        }
-        if self.unread.remove(name).is_some() {
-            synced.unread.insert(name.to_owned());
-        }
+        self.loaded
+            .refresh_with(
+                &names,
+                liminal_workspace::Reading {
+                    held: open,
+                    ..liminal_workspace::Reading::default()
+                },
+            )
+            .map_err(|error| format!("{error:#}"))
     }
 }
 
 /// What a load read.
-pub(crate) struct Loaded {
+pub(crate) struct Finished {
     /// The folder's index.
     pub(crate) folder: usize,
     /// The folder's generation when the load started.
     pub(crate) generation: u64,
-    /// Every file under the root.
-    pub(crate) workspace: Workspace,
-    /// Pages that are not UTF-8.
-    pub(crate) unread: Unread,
-    /// Whether the root has more files than were read.
-    pub(crate) truncated: bool,
+    /// Every file under the root, or why it could not be read.
+    pub(crate) loaded: Result<Loaded, String>,
 }
 
 /// How far a load is.
@@ -408,60 +342,15 @@ pub(crate) struct Progress {
     pub(crate) total: usize,
 }
 
-/// Read every file under `root` into a new workspace, saying how far it is
-/// with `progress` after each batch.
-pub(crate) fn load(
-    root: &Path,
-    registry: Registry,
-    shallow: bool,
-    progress: &dyn Fn(Progress),
-) -> (Workspace, Unread, bool) {
-    let mut workspace = workspace(registry, root, markdown(root));
-    let walked = walk::walk(root, workspace.registry(), shallow);
-    for dir in &walked.skipped {
-        let _ = workspace.exclude(dir);
-    }
-    let mut pages = Vec::new();
-    // Assets first, while there are no pages whose links they could change.
-    for found in walked.files {
-        match found {
-            Found::Page(name) => pages.push(name),
-            Found::Asset(name) => {
-                let _ = workspace.add_asset(&name);
-            }
-        }
-    }
-    let mut unread = Unread::new();
-    let total = pages.len();
-    progress(Progress { done: 0, total });
-    // About ten batches, so the client hears how far it is, each large
-    // enough that analysing in parallel pays.
-    let batch = (total / 10).max(256);
-    let mut done = 0;
-    for names in pages.chunks(batch) {
-        let mut texts: Vec<(String, Arc<str>)> = Vec::with_capacity(names.len());
-        for name in names {
-            match walk::read_page(&root.join(name), name) {
-                Read::Text(text) => texts.push((name.clone(), text)),
-                Read::NotUtf8(problem) => {
-                    let _ = workspace.add_asset(name);
-                    unread.insert(name.clone(), problem);
-                }
-                Read::Gone => {}
-            }
-        }
-        let _ = workspace.load(texts);
-        done += names.len();
-        progress(Progress { done, total });
-    }
-    (workspace, unread, walked.truncated)
-}
-
-/// The problems of file `name` of `folder`: the workspace's, or the one
-/// that says it could not be read.
+/// The problems of file `name` of `folder`: the workspace's, or, for a
+/// file that is not a page, the one that says why it is read as an asset.
+/// A buffer open in its place is a page.
 pub(crate) fn problems(folder: &Folder, name: &str) -> Vec<Problem> {
-    let mut problems = folder.workspace.problems(name);
-    if let Some(problem) = folder.unread.get(name) {
+    let workspace = &folder.loaded.workspace;
+    let mut problems = workspace.problems(name);
+    if workspace.file(name).is_none()
+        && let Some(problem) = folder.loaded.file_problem(name)
+    {
         problems.push(problem.clone());
     }
     problems
@@ -473,10 +362,14 @@ mod tests {
 
     use super::*;
 
-    fn registry() -> Registry {
+    fn registry() -> Arc<Registry> {
         let mut registry = Registry::new();
         registry.register(&liminal_commonmark::Gfm);
-        registry
+        Arc::new(registry)
+    }
+
+    fn names(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
     }
 
     #[test]
@@ -491,11 +384,11 @@ mod tests {
         fs::write(root.join("sub/page.md"), "# Page\n").expect("write");
         symlink(out.join("secret.md"), root.join("link.md")).expect("link");
         symlink(out, root.join("dir")).expect("link");
-        let mut folder = Folder::new(root.to_owned(), registry(), false);
+        let mut folder = Folder::new(root.to_owned(), &Config::default(), &registry(), false);
         let closed = |_: &str| false;
         for name in ["real.md", "sub/page.md"] {
-            let _ = folder.sync(name, &closed);
-            assert!(folder.workspace.file(name).is_some(), "{name}");
+            let _ = folder.sync(&names(&[name]), &closed).expect("sync");
+            assert!(folder.loaded.workspace.file(name).is_some(), "{name}");
             assert!(folder.inside(name), "{name}");
         }
         for name in [
@@ -506,8 +399,8 @@ mod tests {
             "sub/../real.md",
             "a\\b.md",
         ] {
-            let _ = folder.sync(name, &closed);
-            assert!(!folder.workspace.contains(name), "{name}");
+            let _ = folder.sync(&names(&[name]), &closed).expect("sync");
+            assert!(!folder.loaded.workspace.contains(name), "{name}");
             assert!(!folder.inside(name), "{name}");
         }
         // A name not yet on disk is inside when its nearest directory is.
@@ -517,8 +410,14 @@ mod tests {
         // A file that turns into a link is forgotten.
         fs::remove_file(root.join("real.md")).expect("remove");
         symlink(out.join("secret.md"), root.join("real.md")).expect("link");
-        let _ = folder.sync("real.md", &closed);
-        assert!(!folder.workspace.contains("real.md"));
+        let _ = folder.sync(&names(&["real.md"]), &closed).expect("sync");
+        assert!(!folder.loaded.workspace.contains("real.md"));
+        // An open buffer stands in for a file that is gone.
+        let _ = folder.loaded.workspace.update("sub/page.md", "# Open\n");
+        fs::remove_file(root.join("sub/page.md")).expect("remove");
+        let open = |name: &str| name == "sub/page.md";
+        let _ = folder.sync(&names(&["sub/page.md"]), &open).expect("sync");
+        assert!(folder.loaded.workspace.file("sub/page.md").is_some());
     }
 
     #[test]
@@ -529,13 +428,19 @@ mod tests {
         fs::create_dir_all(root.join("site/notes/deep")).expect("dirs");
         fs::write(root.join("site/Liminal.toml"), "").expect("write");
         let found = discover(&root.join("site/notes/deep"));
-        assert_eq!((found.root, found.marked), (root.join("site"), true));
+        assert_eq!(
+            (found.root.clone(), found.marked()),
+            (root.join("site"), true)
+        );
         assert_eq!(discover(&root.join("site")).root, root.join("site"));
         // Opened through a symbolic link into the site: the root is the
         // site as checked, not the directory above the link.
         symlink(root.join("site/notes"), root.join("notes-link")).expect("link");
         let found = discover(&root.join("notes-link"));
-        assert_eq!((found.root, found.marked), (root.join("site"), true));
+        assert_eq!(
+            (found.root.clone(), found.marked()),
+            (root.join("site"), true)
+        );
         // A Liminal.toml that is a symbolic link marks nothing.
         fs::create_dir(root.join("other")).expect("dir");
         symlink(
@@ -545,7 +450,7 @@ mod tests {
         .expect("link");
         let found = discover(&root.join("other"));
         assert_eq!(
-            (found.root.clone(), found.marked),
+            (found.root.clone(), found.marked()),
             (root.join("other"), false)
         );
         // One that anyone may write is refused, and the folder is its own
@@ -553,21 +458,32 @@ mod tests {
         let file = root.join("site/Liminal.toml");
         fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).expect("mode");
         let found = discover(&root.join("site/notes"));
-        assert_eq!((found.root, found.marked), (root.join("site/notes"), false));
+        assert_eq!(
+            (found.root.clone(), found.marked()),
+            (root.join("site/notes"), false)
+        );
         assert!(
             found
                 .refused
                 .is_some_and(|why| why.contains("Liminal.toml"))
         );
         let found = discover(&root.join("site"));
-        assert_eq!((found.root, found.marked), (root.join("site"), false));
+        assert_eq!(
+            (found.root.clone(), found.marked()),
+            (root.join("site"), false)
+        );
         assert!(found.refused.is_some());
     }
 
     #[test]
     fn only_clean_names_have_uris() {
         let root_dir = liminal_scratch::ScratchDir::new("lsp-state-uri").expect("root");
-        let folder = Folder::new(root_dir.as_std_path().to_owned(), registry(), false);
+        let folder = Folder::new(
+            root_dir.as_std_path().to_owned(),
+            &Config::default(),
+            &registry(),
+            false,
+        );
         assert!(folder.uri_of("a/b.md").is_some());
         for name in ["../a.md", "a/../b.md", "a\\b.md", "./a.md", "", "a//b.md"] {
             assert!(folder.uri_of(name).is_none(), "{name:?}");

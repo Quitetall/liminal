@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::fuzzy;
 use crate::server::{Answer, Server, to_json};
-use crate::{convert, walk};
+use crate::{convert, state};
 
 /// How many replacements are offered for a broken link.
 const SUGGESTIONS: usize = 3;
@@ -71,7 +71,7 @@ fn missing(link: &Link, path: &str) -> Missing {
     if liminal_workspace::percent_decode(&destination[..end]).is_none() {
         return Missing::Unreadable;
     }
-    if walk::is_clean_name(path) {
+    if state::is_clean_name(path) {
         Missing::File(path.to_owned())
     } else {
         Missing::Other
@@ -161,7 +161,7 @@ impl Server {
         let Some(folder) = self.folder(index) else {
             return Ok(Value::Null);
         };
-        let workspace = &folder.workspace;
+        let workspace = &folder.loaded.workspace;
         let Some(file) = workspace.file(&name) else {
             return Ok(Value::Null);
         };
@@ -305,7 +305,7 @@ impl Server {
             return;
         };
         let written = &file.text[path_range.clone()];
-        let candidates = folder.workspace.path_completions(name);
+        let candidates = folder.loaded.workspace.path_completions(name);
         let closest = fuzzy::closest(
             written,
             candidates.iter().map(|c| c.path.as_str()),
