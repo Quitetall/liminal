@@ -485,7 +485,9 @@ inside it, which the build skips.
 
 TeX in `$…$`, `$$…$$` or a `math` code block that does not parse, or that
 defines a macro, is too long or nests too deeply, is shown on the page as
-it is written, in a `code` element, instead of as math.
+it is written, in a `code` element, instead of as math. `lim build` and
+`lim check` report it, and so does `lim compile`, though it writes all TeX
+as it is written.
 
 ```text
 notes/a.md:4:1: warning[L0408]: TeX not rendered as math: parsing error: unbalanced group found, expected it to be closed with `}`

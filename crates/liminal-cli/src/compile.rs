@@ -464,9 +464,18 @@ pub fn compile_streamed(
             (parsed.outline(), found)
         } else {
             let size = pipeline::PART_SIZE;
-            let (rendered, found) =
+            let (rendered, mut found) =
                 pipeline::html_by_parts(&registry, chosen, &name, source, &*parsed, size)
                     .with_context(|| format!("render {path}"))?;
+            // What the page could not show as it is meant, such as TeX that
+            // is not math, in order with what was found in embedded regions.
+            found.extend(
+                rendered
+                    .warnings
+                    .into_iter()
+                    .map(|(range, code, why)| liminal_dialect::Diagnostic::new(code, range, why)),
+            );
+            found.sort_by_key(|diagnostic| diagnostic.range.start);
             (rendered.html, found)
         };
         diagnostics.extend(
@@ -505,6 +514,12 @@ pub fn compile_streamed(
         }
         let rendered = pipeline::html_of(&registry, chosen, &name, source, hir)
             .with_context(|| format!("render {path}"))?;
+        diagnostics.extend(
+            rendered
+                .warnings
+                .into_iter()
+                .map(|(range, code, why)| Problem::new(code, why).in_file(path).at(range, lines())),
+        );
         return Ok(done(Output::Bytes(rendered.html.into_bytes()), diagnostics));
     }
     if let Some(outcome) = effects {

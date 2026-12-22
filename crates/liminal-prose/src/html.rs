@@ -436,6 +436,20 @@ fn footnote_definition(node: NodeRef<'_>, page: &mut Page<'_>) {
     page.out.push_str("</li>\n");
 }
 
+/// Warn, as a site page does when it renders math, if `tex` would not be
+/// rendered as math: `lim compile` writes TeX as it is written, and still
+/// says what a site would show as code.
+fn check_tex(node: NodeRef<'_>, tex: &str, display: bool, page: &mut Page<'_>) {
+    let mut scratch = String::new();
+    if let Some(why) = crate::math::mathml(tex, display, &mut scratch) {
+        page.warn(
+            node,
+            Code::MathNotRendered,
+            format!("TeX not rendered as math: {why}"),
+        );
+    }
+}
+
 /// The links back from a footnote's definition to its references (see
 /// [`footnotes::backrefs`]), their `↩` asking for text on a site page.
 fn backrefs(page: &mut Page<'_>, label: &str, number: i64, references: i64) {
@@ -634,6 +648,9 @@ fn code_block(node: NodeRef<'_>, page: &mut Page<'_>) {
         cr(page);
         return;
     }
+    if language == Some("math") {
+        check_tex(node, code, true, page);
+    }
     let caption = info_title(info).filter(|_| site.code_captions);
     if let Some(caption) = caption {
         page.out
@@ -828,6 +845,7 @@ impl HtmlBackend for ProseHtml {
                     }
                 } else {
                     math_html(tex, display, &mut page.out);
+                    check_tex(node, tex, display, page);
                 }
             }
             _ => page.children(node),

@@ -1,7 +1,7 @@
 //! `lim build` renders pages for the web: highlighted code, file captions,
 //! MathML, heading anchors, tables that scroll and lazy images, with the
 //! highlighting colours in the default stylesheet. `lim compile` writes
-//! none of it.
+//! none of it, but reports TeX that a site would not render.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -193,4 +193,30 @@ fn compile_output_is_unchanged() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), COMPILED);
+    // TeX that a site would not render as math is reported as `lim build`
+    // and `lim check` report it, though `lim compile` writes all TeX as it
+    // is written.
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!(
+            "{file}:17:80: warning[L0408]: TeX not rendered as math: parsing error: expected a \
+             token\n  help: fix the TeX; if it is not meant as math, write it in a code span or \
+             escape its `$`\n"
+        )
+    );
+    // A long file, written in parts, says so too, at the place in the file.
+    let long = dir.join("long.md");
+    let filler = "A line of text.\n\n".repeat(20_000);
+    std::fs::write(&long, format!("{filler}Broken $x^$ math.\n")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(repo())
+        .args(["compile", long.as_str(), "--dialect", "gfmx"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.starts_with(&format!("{long}:40001:8: warning[L0408]")),
+        "{stderr}"
+    );
 }
