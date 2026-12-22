@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use liminal_cli::BuildOptions;
-use liminal_cli::report::shown;
+use liminal_cli::report::{shown, slashed};
 use liminal_dialect::line_index::{Encoding, LineIndex};
 use liminal_dialect::{Code, Problem};
 use liminal_workspace::{Match, Query, QueryError};
@@ -65,7 +65,9 @@ pub(crate) fn query(
         QueryFormat::Paths
     });
     let root = &options.root;
-    let path = |found: &Match<'_>| liminal_cli::config::under(root, &found.file.name).to_string();
+    let path = |found: &Match<'_>| {
+        slashed(liminal_cli::config::under(root, &found.file.name).as_str()).into_owned()
+    };
     let written = print::result(|out| match format {
         QueryFormat::Paths => {
             let mut seen = BTreeSet::new();

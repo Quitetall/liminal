@@ -92,9 +92,13 @@ pub(crate) fn fmt(args: &Fmt, started: Instant) -> ExitCode {
     }
     let printed = print::result(|out| {
         use std::io::Write as _;
-        listed
-            .iter()
-            .try_for_each(|file| writeln!(out, "{}", liminal_cli::report::shown(file, false)))
+        listed.iter().try_for_each(|file| {
+            writeln!(
+                out,
+                "{}",
+                liminal_cli::report::shown(&liminal_cli::report::slashed(file), false)
+            )
+        })
     });
     let mut parts = Vec::new();
     if args.check {

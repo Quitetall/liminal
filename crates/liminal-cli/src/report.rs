@@ -97,7 +97,7 @@ pub fn coloured(problem: &Problem, colour: bool) -> String {
     };
     let mut out = String::new();
     if let Some(file) = &problem.file {
-        let _ = write!(out, "{}", shown(file.as_str(), false));
+        let _ = write!(out, "{}", shown(&slashed(file.as_str()), false));
         if let Some(span) = &problem.span {
             let (line, column) = span.start.one_based();
             let _ = write!(out, ":{line}:{column}");
@@ -120,6 +120,33 @@ pub fn coloured(problem: &Problem, colour: bool) -> String {
         let _ = write!(out, "\n  {} {}", paint("2", "help:"), shown(help, false));
     }
     out
+}
+
+/// `path` as `lim` shows it: with `/` between its parts on every system,
+/// so that a path reads the same in problems, JSON, query results and the
+/// lines that say what was written. On Windows, where `\` only ever
+/// separates parts, each `\` becomes `/` and a `\\?\` prefix is left out;
+/// elsewhere `path` is shown as it is, since `\` can be part of a name.
+#[must_use]
+pub fn slashed(path: &str) -> Cow<'_, str> {
+    if cfg!(windows) {
+        windows_slashed(path)
+    } else {
+        Cow::Borrowed(path)
+    }
+}
+
+/// [`slashed`] on Windows.
+fn windows_slashed(path: &str) -> Cow<'_, str> {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return Cow::Owned(format!("//{}", rest.replace('\\', "/")));
+    }
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    if path.contains('\\') {
+        Cow::Owned(path.replace('\\', "/"))
+    } else {
+        Cow::Borrowed(path)
+    }
 }
 
 /// `text` safe to write to a terminal: each control character (but a
@@ -169,7 +196,7 @@ pub fn json(problem: &Problem) -> String {
     let start = span.map(|span| span.start.one_based());
     json!({
         "type": "problem",
-        "file": problem.file.as_ref().map(|file| file.as_str()),
+        "file": problem.file.as_ref().map(|file| slashed(file.as_str())),
         "line": start.map(|(line, _)| line),
         "column": start.map(|(_, column)| column),
         "range": span.map(|span| json!({
@@ -219,6 +246,27 @@ mod tests {
             .in_file("docs/a.md")
             .at(5..17, &lines)
             .with_help("add gone.md")
+    }
+
+    #[test]
+    fn windows_paths_are_shown_with_slashes() {
+        assert_eq!(windows_slashed(r"..\sub/plan.md"), "../sub/plan.md");
+        assert_eq!(
+            windows_slashed(r"my-notes\notes/first-note.md"),
+            "my-notes/notes/first-note.md"
+        );
+        assert_eq!(windows_slashed(r"\\?\C:\Users\me\a.md"), "C:/Users/me/a.md");
+        assert_eq!(
+            windows_slashed(r"\\?\UNC\server\share\a.md"),
+            "//server/share/a.md"
+        );
+        assert!(matches!(
+            windows_slashed("docs/a.md"),
+            Cow::Borrowed("docs/a.md")
+        ));
+        if !cfg!(windows) {
+            assert_eq!(slashed(r"odd\name.md"), r"odd\name.md");
+        }
     }
 
     #[test]
