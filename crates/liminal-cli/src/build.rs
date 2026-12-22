@@ -9,7 +9,7 @@
 //!    holding the marker of an earlier build are skipped. Symbolic links
 //!    inside the directory are not followed.
 //! 2. A UTF-8 file is a page, read by the dialect that claims its extension
-//!    or else by the fallback dialect; Markdown (`.md`, `.markdown`) is read
+//!    or else, without a diagnostic, by the fallback dialect; Markdown (`.md`, `.markdown`) is read
 //!    as GitHub Flavored Markdown or, with [`Markdown::CommonMark`], as
 //!    strict CommonMark, or, with [`Markdown::Gfmx`], as the Markdown
 //!    superset.
@@ -1194,14 +1194,10 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
                         Markdown::Gfmx => dialect = &liminal_commonmark::Gfmx,
                     }
                 }
-                if fell_back {
-                    diagnostics.push(format!(
-                        "{}: no dialect claims this file; read as {}",
-                        file.path,
-                        dialect.id()
-                    ));
-                    in_file.insert(file.name.clone());
-                }
+                // A file no dialect claims, such as a `.toml` beside the
+                // documents, is a page of plain text and not a problem: a
+                // folder of documents holds such files, and `--strict` would
+                // otherwise fail on almost every real one.
                 let document = !fell_back
                     && registry
                         .primary_schema(dialect)
