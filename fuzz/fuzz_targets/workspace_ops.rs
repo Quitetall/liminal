@@ -108,12 +108,9 @@ fuzz_target!(|data: &[u8]| {
                 let texts = texts(&workspace);
                 liminal_fuzz::check_edits(&texts, &rename.edits);
                 let extension = |name: &str| name.rsplit_once('.').map(|(_, e)| e.to_owned());
-                // Known: a new name with `?`, `#` or `%` is written into a
-                // link as it is (`fuzz_found.rs` in `liminal-cli`'s tests).
                 let follow = excluded.is_empty()
                     && texts.contains_key(&from)
-                    && extension(&from) == extension(&to)
-                    && !to.contains(['?', '#', '%']);
+                    && extension(&from) == extension(&to);
                 let before = links_to(&workspace, &from);
                 let page = texts.get(&from).cloned();
                 for (file, edits) in &rename.edits {

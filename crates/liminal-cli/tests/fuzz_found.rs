@@ -1,9 +1,6 @@
-//! Bugs the fuzz targets (`fuzz/`) found in code being changed elsewhere
-//! when they were found, each pinned by a test that fails until it is
-//! fixed: ignored, with the bug named. The shrunk inputs are in
-//! `fuzz/regressions/`. Run them with
-//! `cargo test -p liminal-cli --test fuzz_found -- --ignored`, and drop the
-//! `#[ignore]` with the fix.
+//! Bugs the fuzz targets (`fuzz/`) found, each kept as a regression test.
+//! The shrunk inputs are in `fuzz/regressions/`. A bug found in code that
+//! cannot be fixed at once is pinned here with `#[ignore]`, naming it.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -28,7 +25,6 @@ fn ids(html: &str) -> BTreeSet<String> {
 /// link to `#fnref-e`, as cmark-gfm does.) Found by the `analyze` target;
 /// `fuzz/regressions/analyze/footnote-reference-in-unreferenced-definition`.
 #[test]
-#[ignore = "liminal-workspace: anchors of footnote references the page does not render"]
 fn a_footnote_reference_the_page_does_not_render_is_no_anchor() {
     let text = "[^n]:[^e]\n[^e]:";
     let options = AnalyzeOptions {
@@ -49,7 +45,6 @@ fn a_footnote_reference_the_page_does_not_render_is_no_anchor() {
 /// encoded). Found by the `workspace_ops` target;
 /// `fuzz/regressions/workspace_ops/move-to-name-with-question-mark`.
 #[test]
-#[ignore = "liminal-workspace: a rename writes `?`, `#` and `%` of a new name unencoded"]
 fn a_move_to_a_name_with_a_query_mark_keeps_its_links() {
     for new in ["c?.md", "c#.md", "c%41.md"] {
         let mut workspace =

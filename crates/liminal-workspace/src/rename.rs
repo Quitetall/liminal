@@ -158,21 +158,27 @@ fn spell_fragment(id: &str, like: &str) -> String {
     if has_escape(like) {
         encode_uri(id)
     } else {
-        raw_destination(id)
+        raw_destination(id, false)
     }
 }
 
-/// `path` as a raw Markdown destination writes it: white space, controls,
-/// `<`, `>` and `%` percent-encoded, parentheses and backslashes escaped.
-fn raw_destination(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for c in path.chars() {
+/// `text` as a raw Markdown destination writes it: white space, controls,
+/// `<`, `>` and `%` percent-encoded, and in a `path` also `?` and `#`,
+/// which would start a query or a fragment; parentheses and backslashes
+/// escaped.
+fn raw_destination(text: &str, path: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
         match c {
             '(' | ')' | '\\' => {
                 out.push('\\');
                 out.push(c);
             }
-            c if c.is_whitespace() || c.is_control() || matches!(c, '<' | '>') => {
+            c if c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '<' | '>' | '%')
+                || path && matches!(c, '?' | '#') =>
+            {
                 let mut bytes = [0; 4];
                 for byte in c.encode_utf8(&mut bytes).bytes() {
                     let _ = write!(out, "%{byte:02X}");
@@ -204,6 +210,10 @@ fn spell_path(path: &str, like: &str, pointy: bool, org: bool) -> String {
     if pointy {
         let mut out = String::with_capacity(path.len());
         for c in path.chars() {
+            if matches!(c, '%' | '?' | '#') {
+                let _ = write!(out, "%{:02X}", u32::from(c));
+                continue;
+            }
             if matches!(c, '<' | '>' | '\\') {
                 out.push('\\');
             }
@@ -211,7 +221,7 @@ fn spell_path(path: &str, like: &str, pointy: bool, org: bool) -> String {
         }
         return out;
     }
-    raw_destination(path)
+    raw_destination(path, true)
 }
 
 /// Whether an id can be written as one: not empty, and no white space or

@@ -337,8 +337,10 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
 }
 
 /// The ids footnotes give: each definition's `fn-LABEL`, and each
-/// reference's `fnref-LABEL` or `fnref-LABEL-N`, at the reference, or at
-/// the definition when no reference was found for it.
+/// reference's `fnref-LABEL` or `fnref-LABEL-N`, at the reference. A
+/// definition no reference on the page points at (one referred to only
+/// from a definition the page leaves out) gives no `fnref-` id: its back
+/// link points at a reference the page does not show.
 fn footnote_anchors(
     definitions: &[FootnoteDefinition],
     references: &[FootnoteReference],
@@ -372,6 +374,9 @@ fn footnote_anchors(
             &mut ids,
         );
         for id in ids {
+            if count == 0 && !id.starts_with("fn-") {
+                continue;
+            }
             if given.insert(id.clone()) {
                 anchors.push(Anchor {
                     kind: if id.starts_with("fn-") {
