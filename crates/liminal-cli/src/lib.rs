@@ -7,8 +7,10 @@ mod effects;
 mod format;
 mod glob;
 mod program;
+pub mod serve;
 mod source;
 mod stream;
+pub mod watch;
 
 pub use build::{BuildOptions, Built, Markdown, build_site};
 pub use compile::{
