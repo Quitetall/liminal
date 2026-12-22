@@ -466,6 +466,15 @@ pub fn under(root: &Utf8Path, name: impl AsRef<Utf8Path>) -> Utf8PathBuf {
     }
 }
 
+/// `path` built again from its parts, so that it names the same entry
+/// wherever it is used: `site/` and `site/.` become `site`. A trailing `/`
+/// or `/.` would make a check of the entry itself follow it when it is a
+/// symbolic link, and the writes after the check go through it.
+#[must_use]
+pub fn normal(path: &Utf8Path) -> Utf8PathBuf {
+    path.components().map(|part| part.as_str()).collect()
+}
+
 /// `dir` with its last `levels` parts taken off, as written: `docs/notes`
 /// up one is `docs`, and `.` up one is `..`.
 fn up(dir: &Utf8Path, levels: usize) -> Utf8PathBuf {

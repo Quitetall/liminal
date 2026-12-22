@@ -428,11 +428,14 @@ fn site_options(
     {
         note(format_args!("reading {root}, the directory of {file}"));
     }
+    // Built again from its parts, so that `site/` checks and writes the
+    // same entry as `site`.
     let out = out
         .or_else(|| {
             let out = config.build.out.as_ref()?;
             Some(liminal_cli::config::under(&root, out))
         })
+        .map(|out| liminal_cli::config::normal(&out))
         .unwrap_or_default();
     Ok(liminal_cli::BuildOptions {
         out,

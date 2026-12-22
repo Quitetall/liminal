@@ -255,3 +255,43 @@ fn a_rebuild_never_writes_through_a_symbolic_link() {
     assert!(error.to_string().contains("symbolic link"), "{error}");
     std::fs::remove_file(&out).unwrap();
 }
+
+/// An output directory given as a symbolic link is refused however it is
+/// written, `link/` and `link/.` too, by the program and the library, and
+/// nothing is written through it.
+#[cfg(unix)]
+#[test]
+fn an_output_directory_that_is_a_link_is_refused_however_written() {
+    use std::os::unix::fs::symlink;
+    let root = scratch("out-link");
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    // One link to a directory that holds a file, one to an empty one.
+    let full = scratch("out-link-full");
+    std::fs::write(full.join("keep.txt"), "keep").unwrap();
+    let empty = scratch("out-link-empty");
+    let work = scratch("out-link-work");
+    symlink(&full, work.join("full")).unwrap();
+    symlink(&empty, work.join("empty")).unwrap();
+    for (link, outside) in [("full", &full), ("empty", &empty)] {
+        let before = tree(outside.as_std_path());
+        for out in ["/", "/.", "//", "/./"].map(|end| format!("{link}{end}")) {
+            let run = std::process::Command::new(env!("CARGO_BIN_EXE_lim"))
+                .current_dir(&work)
+                .args(["build", root.as_str(), "--out", &out])
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&run.stderr);
+            assert!(!run.status.success(), "--out {out}: {said}");
+            assert!(said.contains("symbolic link"), "--out {out}: {said}");
+            assert_eq!(tree(outside.as_std_path()), before, "--out {out}");
+
+            let error = build_site(&options(&root, &work.join(&out))).unwrap_err();
+            assert!(
+                error.to_string().contains("symbolic link"),
+                "{out}: {error}"
+            );
+            assert!(SiteBuilder::new(&options(&root, &work.join(&out))).is_err());
+            assert_eq!(tree(outside.as_std_path()), before, "{out}");
+        }
+    }
+}

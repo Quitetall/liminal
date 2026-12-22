@@ -310,6 +310,11 @@ impl SiteBuilder {
     ///
     /// As [`build_site`].
     pub fn new(options: &BuildOptions) -> Result<(Self, Built)> {
+        // Checked and written by one name: `site/` is `site`.
+        let options = &BuildOptions {
+            out: crate::config::normal(&options.out),
+            ..options.clone()
+        };
         check_output(options)?;
         let loaded =
             liminal_workspace::load(&options.root, &options.config, &options.load_options()?)?;
