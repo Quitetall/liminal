@@ -423,8 +423,8 @@ mod tests {
             [("xmpp:mailto:a@b.c".to_owned(), false)]
         );
         assert_eq!(links("xmpp:a@b.c/"), []);
-        assert!(links("a@b.c-").is_empty());
-        assert!(links("@a.b.c@. x").is_empty());
+        assert_eq!(links("a@b.c-"), [] as [(String, bool); 0]);
+        assert_eq!(links("@a.b.c@. x"), [] as [(String, bool); 0]);
         // Quirks of cmark-gfm's loop: a failed address hides a protocol
         // in the text it read, and an address that runs into another `@`
         // keeps its dots and protocol.

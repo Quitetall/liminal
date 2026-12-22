@@ -138,9 +138,12 @@ fn the_check_finds_a_live_tag() {
     let source = "<script>alert(1)</script>\n\na <style>b</style>\n";
     // The block, and each of the two inline tags.
     assert_eq!(live_tags(&registry, &CommonMark, source).len(), 3);
-    assert!(live_tags(&registry, &Gfm, source).is_empty());
+    assert_eq!(live_tags(&registry, &Gfm, source), [] as [String; 0]);
     // Inline HTML is checked as one tag, as cmark-gfm does.
-    assert!(live_tags(&registry, &Gfm, "a <!-- <script> --> b\n").is_empty());
+    assert_eq!(
+        live_tags(&registry, &Gfm, "a <!-- <script> --> b\n"),
+        [] as [String; 0]
+    );
     // An HTML block is checked whole, comments included.
     assert_eq!(
         live_tags(&registry, &CommonMark, "<!-- <script> -->\n").len(),

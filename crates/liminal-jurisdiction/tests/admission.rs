@@ -207,7 +207,10 @@ fn authority_from_another_store_cannot_prepare_or_mutate() {
 
     assert!(driver.prepare(authorized).is_err());
     assert_eq!(second.head().unwrap(), before);
-    assert!(second.scan_aux(ILRP_INTENT).unwrap().is_empty());
+    assert_eq!(
+        second.scan_aux(ILRP_INTENT).unwrap(),
+        [] as [(String, serde_json::Value); 0]
+    );
     assert_eq!(
         first
             .node_at(first.head().unwrap(), node)
@@ -236,7 +239,10 @@ fn authority_becomes_stale_without_persisting_an_intent() {
 
     assert!(driver.prepare(authorized).is_err());
     assert_eq!(owner.head().unwrap(), after_concurrent_write);
-    assert!(owner.scan_aux(ILRP_INTENT).unwrap().is_empty());
+    assert_eq!(
+        owner.scan_aux(ILRP_INTENT).unwrap(),
+        [] as [(String, serde_json::Value); 0]
+    );
     assert!(
         owner
             .node_at(after_concurrent_write, unrelated)
@@ -402,7 +408,10 @@ fn automatic_admission_refuses_missing_prestate_bytes_even_with_inverse() {
         "inverse existence cannot replace captured prestate bytes"
     );
     assert_eq!(owner.head().unwrap(), before);
-    assert!(owner.scan_aux(ILRP_INTENT).unwrap().is_empty());
+    assert_eq!(
+        owner.scan_aux(ILRP_INTENT).unwrap(),
+        [] as [(String, serde_json::Value); 0]
+    );
 }
 
 #[test]

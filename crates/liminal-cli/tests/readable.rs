@@ -49,7 +49,7 @@ fn readable_org_is_written_and_its_changes_are_listed() {
 
     let exact = lim_in(&dir, &["convert", "a.md", "--to", "org"]);
     assert!(!exact.status.success(), "{}", stderr(&exact));
-    assert!(exact.stdout.is_empty());
+    assert_eq!(exact.stdout, [] as [u8; 0]);
 
     let readable = lim_in(&dir, &["convert", "a.md", "--to", "org", "--readable"]);
     assert!(readable.status.success(), "{}", stderr(&readable));
@@ -69,7 +69,7 @@ fn a_loss_still_refuses_a_readable_conversion() {
     std::fs::write(dir.join("t.md"), "| a |\n|---|\n| b |\n\n`a`/`b`\n").unwrap();
     let refused = lim_in(&dir, &["convert", "t.md", "--to", "org", "--readable"]);
     assert!(!refused.status.success());
-    assert!(refused.stdout.is_empty());
+    assert_eq!(refused.stdout, [] as [u8; 0]);
     let err = stderr(&refused);
     assert!(
         err.contains("t.md:1:1: table is not carried by org@0.1"),
@@ -102,7 +102,7 @@ fn a_target_without_a_readable_form_is_named() {
         &["convert", "a.md", "--to", "commonmark", "--readable"],
     );
     assert_eq!(convert.status.code(), Some(1));
-    assert!(convert.stdout.is_empty());
+    assert_eq!(convert.stdout, [] as [u8; 0]);
     assert_eq!(
         stderr(&convert),
         "commonmark@0.31.2 has no readable form; --readable is for org@0.1\n"
@@ -124,7 +124,7 @@ fn compile_needs_canonical_for_readable() {
     std::fs::write(dir.join("a.org"), "a\n").unwrap();
     let output = lim_in(&dir, &["compile", "a.org", "--readable"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(
         stderr(&output),
         "lim compile: --readable needs --to canonical\n"
@@ -145,7 +145,7 @@ fn compile_writes_readable_canonical_org() {
         stdout(&exact),
         "* \\x{54}ODO x\n\n\\star{} y and \\x{5B}[z]]\n"
     );
-    assert!(exact.stderr.is_empty());
+    assert_eq!(exact.stderr, [] as [u8; 0]);
 
     let readable = lim_in(
         &dir,

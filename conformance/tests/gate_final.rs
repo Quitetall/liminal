@@ -534,7 +534,9 @@ fn no_chimeric_basis_at_gate() {
                 BasisPerspective::ClientScoped { client } => {
                     assert!(buffer_clients.iter().all(|actual| *actual == client));
                 }
-                BasisPerspective::DurableOnly => assert!(buffer_clients.is_empty()),
+                BasisPerspective::DurableOnly => {
+                    assert_eq!(buffer_clients, [] as [ClientId; 0]);
+                }
                 BasisPerspective::Published { .. } | BasisPerspective::Federated { .. } => {
                     unreachable!("bounded gate only uses concrete Phase -1 perspectives")
                 }

@@ -1699,7 +1699,14 @@ pub fn baseline_open(live: &Utf8Path) -> Result<DormantBaseline> {
 /// still rewrites a fresh binary in `target/` when `build.build-dir` sits on
 /// another filesystem, since it then copies where it would hard-link, so
 /// `verify_crash_replay` also runs one replay per process at a time.
-const DORMANT_PREBUILDS: [&[&str]; 2] = [
+///
+/// First, `cargo fetch --locked` downloads every package the copy's own
+/// `Cargo.lock` names, for every platform. Tests later read the copy's
+/// metadata with `--offline` (vstd admission), and a build downloads only
+/// what it compiles: once the live lockfile moves past a version the pin
+/// still names (`bit-set 0.8.0`, a dev-dependency), nothing else fetches it.
+const DORMANT_PREBUILDS: [&[&str]; 3] = [
+    &["fetch", "--locked"],
     &[
         "build",
         "-q",
@@ -1719,7 +1726,7 @@ const DORMANT_PREBUILDS: [&[&str]; 2] = [
 ];
 
 /// `haq baseline prepare`: open, and so build and verify, the baseline copy,
-/// then build P's binaries in it with P's toolchain into the copy's own
+/// then fetch its packages and build P's binaries in it with P's toolchain into the copy's own
 /// `target/`, the one untracked path its verification admits.
 pub fn baseline_prepare(live: &Utf8Path) -> Result<()> {
     let baseline = baseline_open(live)?;
@@ -2183,7 +2190,6 @@ pub fn baseline_pin(
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
     use std::time::{Duration, SystemTime};
 
     use super::*;

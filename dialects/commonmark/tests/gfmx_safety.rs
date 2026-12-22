@@ -164,8 +164,14 @@ fn problems(registry: &Registry, source: &str) -> Vec<String> {
 #[test]
 fn the_checks_find_what_they_look_for() {
     let registry = registry();
-    assert!(!unsafe_parts(&registry, &CommonMark, "<script>x</script>\n").is_empty());
-    assert!(unsafe_parts(&registry, &Gfmx, "<script>x</script>\n").is_empty());
+    assert_ne!(
+        unsafe_parts(&registry, &CommonMark, "<script>x</script>\n"),
+        [] as [String; 0]
+    );
+    assert_eq!(
+        unsafe_parts(&registry, &Gfmx, "<script>x</script>\n"),
+        [] as [String; 0]
+    );
 }
 
 #[test]

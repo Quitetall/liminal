@@ -261,7 +261,7 @@ fn an_epd_record_renders_as_four_fields_and_its_operations() {
         page.contains(&format!("<code>{START} b KQkq - bm e5;</code>")),
         "{page}"
     );
-    assert!(messages(&parse_fen(&text)).is_empty());
+    assert_eq!(messages(&parse_fen(&text)), [] as [String; 0]);
 }
 
 // 4. Canonical PGN does not wrap inside comments (finding 80).

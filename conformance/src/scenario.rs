@@ -22,7 +22,7 @@ mod tests {
             scripts.len()
         );
         for s in &scripts {
-            assert!(!s.scenario.id.is_empty());
+            assert_ne!(s.scenario.id, "");
         }
     }
 }

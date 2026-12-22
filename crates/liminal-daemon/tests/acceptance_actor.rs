@@ -47,21 +47,13 @@ fn acceptance_without_valid_actor_has_no_acceptance_effects() {
         );
         assert_eq!(runner.workspace().store().head().unwrap(), head);
         assert_eq!(std::fs::read(root.join("notes.md")).unwrap(), bytes);
-        assert!(
-            runner
-                .workspace()
-                .store()
-                .scan_aux(ILRP_INTENT)
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            runner.workspace().store().scan_aux(ILRP_INTENT).unwrap(),
+            [] as [(String, serde_json::Value); 0]
         );
-        assert!(
-            runner
-                .workspace()
-                .store()
-                .scan_aux(JUR_REPAIR)
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            runner.workspace().store().scan_aux(JUR_REPAIR).unwrap(),
+            [] as [(String, serde_json::Value); 0]
         );
     }
 }
