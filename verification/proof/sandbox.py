@@ -142,7 +142,7 @@ def prepare_sandbox(
         "--bind", str(destination / "cargo-home"), "/cargo-home",
         "--bind", str(destination / "rustup-home"), "/rustup-home",
         "--ro-bind", str(rust),
-        "/rustup-home/toolchains/1.97.1-x86_64-unknown-linux-gnu",
+        "/rustup-home/toolchains/1.100.1-x86_64-unknown-linux-gnu",
         "--bind", str(destination / "tmp"), "/tmp",
         "--bind", str(destination / "logs"), "/logs",
         "--setenv", "PATH", "/verus:/rust/bin:/usr/bin:/bin",

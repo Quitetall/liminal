@@ -13,9 +13,9 @@
     "crates/liminal-jurisdiction/src/ilrp.rs": "287105c022110e555005f0b90db49c5961e8100985c2bc70c409abc03ff4c567"
   },
   "tool_sha256": {
-    "verus": "0b7a8b2c97a4c281820a1a856c1dd53ed417f2071871ae79205d1db73a3e677b",
-    "cargo-verus": "3ae8d9777c9168773b0feae36f2041206ad1a52af7edf448e93327ae37c3998c",
-    "rust_verify": "2da3596d6498daf7be457fb686ed48f91750118c7d95753c210b9e9172b90ca9",
+    "verus": "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8",
+    "cargo-verus": "0c1b4a23ad31bd3b19dafb9b65bc0a140d9e0b09dc2377c1fdcbcfcb6c39d3a4",
+    "rust_verify": "e2c9adb90db2b5c5421601a7ce015fa1a7dffbbbc40c7aed49871772de52e18e",
     "z3": "e583c4186a45e72411fa2cb2048401eed03f0f8e5f24694676a8f6271a50b765"
   }
 }

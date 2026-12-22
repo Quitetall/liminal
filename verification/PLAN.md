@@ -222,6 +222,12 @@ Initial Verus pin: `0.2026.08.30.b432e82`, source commit
 `b432e82fed7e05090fd53b5e5fc39020f725aabe`, Rust `1.97.1`.
 Linux archive SHA-256:
 `067f5f72a457fe66b77c0c10b180f2a919a9c7481a8baa024ffc716aa931a41b`.
+Note (2026-12-22): at the owner's request to move to the latest Rust, the
+bootstrap pin in `verification/tool-pins.json` moved to Verus
+`0.2026.12.20.7c69201` (source commit
+`7c69201dc9760da87be2306d74fc2f281a4fbf50`), Rust `1.100.1`, Linux archive
+SHA-256 `eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365`.
+The pin file is the current authority; the values above record the initial pin.
 Pin the matching libraries, solver and exact flags before evidence is emitted.
 Use full `cargo verus verify` / verified builds; `focus`, skipped verification,
 function filtering and development caches do not qualify the core.

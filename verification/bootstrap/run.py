@@ -162,8 +162,8 @@ def _combined(record):
 def _require_verus_positive(record):
     _expect_exit(record, 0)
     output = _combined(record)
-    if not re.search(r"\b2045 verified,\s*0 errors\b", output):
-        raise BootstrapFailure(f"{record['label']}: missing vstd 2045 verified, 0 errors")
+    if not re.search(r"\b2408 verified,\s*0 errors\b", output):
+        raise BootstrapFailure(f"{record['label']}: missing vstd 2408 verified, 0 errors")
     if not re.search(r"\b1 verified,\s*0 errors\b", output):
         raise BootstrapFailure(f"{record['label']}: missing root 1 verified, 0 errors")
 
@@ -306,7 +306,7 @@ def _load_and_validate(script_dir: Path, options: Options, environ):
             rust_source = source_paths[relative].read_text()
             if not re.search(r"(?m)^\s*fn\s+admit_revision\b", rust_source):
                 raise BootstrapFailure(f"{relative}: admit_revision helper must be private")
-        if pins["rust"]["channel"] != "1.97.1":
+        if pins["rust"]["channel"] != "1.100.1":
             raise BootstrapFailure("unexpected Rust channel pin")
         return pins, manifest_path, tool_paths, source_paths, tool_hashes, source_hashes
     except (KeyError, TypeError, tomllib.TOMLDecodeError) as exc:
@@ -367,7 +367,7 @@ def _run_bootstrap(
             tools=initial_tool_hashes,
             sources=initial_source_hashes,
             environment={
-                "RUSTUP_TOOLCHAIN": "1.97.1",
+                "RUSTUP_TOOLCHAIN": "1.100.1",
                 "PATH": str(options.verus_root.resolve()) + os.pathsep + environ.get("PATH", ""),
             },
         )
@@ -404,7 +404,7 @@ def _run_bootstrap(
         result["execution_sources"] = execution_source_hashes
         child_env = {
             "PATH": result["environment"]["PATH"],
-            "RUSTUP_TOOLCHAIN": "1.97.1",
+            "RUSTUP_TOOLCHAIN": "1.100.1",
         }
         cargo = shutil.which("cargo", path=child_env["PATH"])
         rustc = shutil.which("rustc", path=child_env["PATH"])
@@ -426,13 +426,13 @@ def _run_bootstrap(
 
         cargo_version = invoke("cargo-version", [cargo, "--version"], work)
         _expect_exit(cargo_version, 0)
-        if not re.search(r"^cargo 1\.97\.1(?:\s|$)", cargo_version["stdout"]):
-            raise BootstrapFailure("cargo version is not exactly 1.97.1")
+        if not re.search(r"^cargo 1\.100\.1(?:\s|$)", cargo_version["stdout"]):
+            raise BootstrapFailure("cargo version is not exactly 1.100.1")
         rustc_version = invoke("rustc-version", [rustc, "-Vv"], work)
         _expect_exit(rustc_version, 0)
         rustc_text = _combined(rustc_version)
-        if "release: 1.97.1" not in rustc_text:
-            raise BootstrapFailure("rustc release is not exactly 1.97.1")
+        if "release: 1.100.1" not in rustc_text:
+            raise BootstrapFailure("rustc release is not exactly 1.100.1")
         if f'commit-hash: {pins["rust"]["rustc_commit"]}' not in rustc_text:
             raise BootstrapFailure("rustc commit does not match the pin")
         result["versions"] = {
@@ -452,7 +452,7 @@ def _run_bootstrap(
             )
             _require_verus_positive(verify)
             result["counts"][f"cargo_verus_verify_{cycle}"] = {
-                "vstd_verified": 2045,
+                "vstd_verified": 2408,
                 "root_verified": 1,
                 "errors": 0,
             }
@@ -465,7 +465,7 @@ def _run_bootstrap(
             )
             _require_verus_positive(built)
             result["counts"][f"cargo_verus_build_{cycle}"] = {
-                "vstd_verified": 2045,
+                "vstd_verified": 2408,
                 "root_verified": 1,
                 "errors": 0,
             }

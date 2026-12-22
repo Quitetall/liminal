@@ -47,7 +47,7 @@ class BootstrapRunnerTests(unittest.TestCase):
             self.assertEqual(result["status"], "passed")
             self.assertEqual(result["outcome"], "bootstrap-only")
             self.assertEqual(len(result["commands"]), 15)
-            self.assertEqual(result["counts"]["cargo_verus_verify_2"]["vstd_verified"], 2045)
+            self.assertEqual(result["counts"]["cargo_verus_verify_2"]["vstd_verified"], 2408)
             self.assertEqual(result["counts"]["tlc_positive"]["queued_states"], 0)
             self.assertIn("runner", result)
             self.assertIn("staged_sources", result)
@@ -456,12 +456,12 @@ class BootstrapRunnerTests(unittest.TestCase):
             (script_dir / "model" / variant / "ToolControl.tla").write_text(variant)
             (script_dir / "model" / variant / "ToolControl.cfg").write_text("cfg")
         (admission / "Cargo.toml").write_text(
-            '[package]\npublish = false\n[dependencies]\nvstd = "=0.0.0-2026-08-30-0159"\n'
+            '[package]\npublish = false\n[dependencies]\nvstd = "=0.0.0-2026-12-20-0236"\n'
         )
         (admission / "Cargo.lock").write_text(
-            '[[package]]\nname = "vstd"\nversion = "0.0.0-2026-08-30-0159"\n'
+            '[[package]]\nname = "vstd"\nversion = "0.0.0-2026-12-20-0236"\n'
         )
-        (admission / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.97.1"\n')
+        (admission / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.100.1"\n')
         (admission / "src" / "main.rs").write_text("fn admit_revision() {}\nfn main() {}\n")
         (script_dir / "false" / "admit_revision_false.rs").write_text(
             "fn admit_revision() {}\nfn main() {}\n"
@@ -480,7 +480,7 @@ class BootstrapRunnerTests(unittest.TestCase):
                 "production_binding": False,
                 "full_package_b_closure": False,
             },
-            "rust": {"channel": "1.97.1", "rustc_commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452"},
+            "rust": {"channel": "1.100.1", "rustc_commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf"},
             "verus": {
                 "verus_sha256": self.digest(verus_root / "verus"),
                 "cargo_verus_sha256": self.digest(verus_root / "cargo-verus"),
@@ -488,7 +488,7 @@ class BootstrapRunnerTests(unittest.TestCase):
                 "z3": {"sha256": self.digest(verus_root / "z3")},
             },
             "cargo_dependencies": {
-                "vstd": "=0.0.0-2026-08-30-0159",
+                "vstd": "=0.0.0-2026-12-20-0236",
                 "cargo_lock_sha256": self.digest(admission / "Cargo.lock"),
             },
             "tlc": {"jar_sha256": self.digest(tlc)},
@@ -538,13 +538,13 @@ class BootstrapRunnerTests(unittest.TestCase):
     def output_for(command, cwd):
         joined = " ".join(map(str, command))
         if command[-1:] == ["--version"] and Path(command[0]).name == "cargo":
-            return "cargo 1.97.1 (fake)\n"
+            return "cargo 1.100.1 (fake)\n"
         if command[-1:] == ["-Vv"]:
-            return "rustc 1.97.1\nrelease: 1.97.1\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\n"
+            return "rustc 1.100.1\nrelease: 1.100.1\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\n"
         if Path(command[0]).name == "cargo-verus" and (
             "verify" in command or "build" in command
         ):
-            return "verification results:: 2045 verified, 0 errors\nverification results:: 1 verified, 0 errors\n"
+            return "verification results:: 2408 verified, 0 errors\nverification results:: 1 verified, 0 errors\n"
         if "admit_revision_false.rs" in joined:
             return "postcondition not satisfied\nverification results:: 0 verified, 1 errors\n"
         if "tlc-positive" in str(cwd):

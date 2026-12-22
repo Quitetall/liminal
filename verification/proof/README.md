@@ -87,7 +87,7 @@ Cargo.lock and archive authority. The returned hash maps are constructor output,
 not an independent correctness proof.
 
 `construct_rust_toolchain(channel_manifest, channel_sha256, archives, destination)`
-in `toolchain.py` constructs a fresh external Rust 1.97.1 Linux payload from
+in `toolchain.py` constructs a fresh external Rust 1.100.1 Linux payload from
 exactly six explicitly supplied archives. The caller owns approval of the channel
 manifest digest; the constructor checks that digest, the selected package hashes,
 availability, target and Rust version. It never executes an installer, registers
