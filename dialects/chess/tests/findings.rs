@@ -518,3 +518,18 @@ fn a_halfmove_clock_that_is_not_a_number_is_reported() {
         assert!(records(&document)[0].1);
     }
 }
+
+/// An empty `FEN` tag is not a legal position, and says so; it panicked
+/// (found by the `parse_chess` fuzz target).
+#[test]
+fn an_empty_fen_tag_is_not_a_position() {
+    for tag in ["[FEN \"\"]", "[FEN \" \"]\n\n1. e4 *\n"] {
+        let game = parse_pgn(tag);
+        assert_eq!(game_start(&game), None, "{tag}");
+        assert!(
+            messages(&game)[0].contains("this is not a FEN record"),
+            "{tag}: {:?}",
+            messages(&game)
+        );
+    }
+}

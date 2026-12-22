@@ -145,7 +145,10 @@ fn check_position_fields(
     fields: &[Field<'_>],
     line: Range<usize>,
 ) -> Result<(), (Range<usize>, String)> {
-    let placement = fields[0];
+    // A PGN `FEN` tag can be empty.
+    let Some(&placement) = fields.first() else {
+        return Err((line, "this is not a FEN record".to_owned()));
+    };
     let is_board_char = |c: char| c == '/' || c.is_ascii_digit() || "pnbrqkPNBRQK".contains(c);
     if !placement.1.contains('/') || !placement.1.chars().all(is_board_char) {
         return Err((line, "this is not a FEN record".to_owned()));
