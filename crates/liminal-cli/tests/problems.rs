@@ -364,6 +364,30 @@ fn every_code_is_produced() {
     std::fs::write(settings.join("Liminal.toml"), "[site\n").unwrap();
     seen.extend(expect(&settings, &["check"], 1, &["L0701"]));
 
+    let classes = scratch(
+        "classes",
+        &[
+            (
+                "Liminal.toml",
+                b"[build]\nmarkdown = \"gfmx\"\n\n[classes.task]\n\
+                  attributes = { status = [\"open\", \"done\"], due = \"date\" }\n\
+                  required = [\"status\"]\n",
+            ),
+            (
+                "a.md",
+                b"# A\n\n## One {.task status=closed due=soon}\n\n[Two]{.task}\n\n\
+                  ```lim-query\nkind:nope\n```\n",
+            ),
+        ],
+    );
+    seen.extend(expect(
+        &classes,
+        &["check"],
+        4,
+        &["L0801", "L0802", "L0803", "L0804"],
+    ));
+    seen.extend(expect(&classes, &["query", "kind:nope"], 2, &["L0804"]));
+
     let elsewhere: BTreeSet<&str> = ELSEWHERE.iter().map(|(code, _)| *code).collect();
     let missing: Vec<&str> = Code::ALL
         .iter()

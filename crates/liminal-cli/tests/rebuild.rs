@@ -238,10 +238,20 @@ fn a_rebuild_with_site_settings_writes_what_a_build_from_scratch_writes() {
         "a.md",
         "---\ndate: 2026-01-02\n---\n# A\n\nSee [b](b.md) and [c](c.md).\n",
     );
-    write("b.md", "---\ndescription: About B\n---\n# B\n\nText.\n");
+    write(
+        "b.md",
+        "---\ndescription: About B\n---\n# B\n\nText.\n\n- [ ] Read B\n",
+    );
     write("c.md", "---\norder: 1\n---\n# C\n\n[guide](guide/one.md)\n");
     write("guide/one.md", "# One\n\n## x\n\n## y\n\n## z\n\n## w\n");
     write("guide/two.md", "# Two\n");
+    // A page of query blocks shows what other pages hold.
+    write(
+        "tasks.md",
+        "# Tasks\n\n```lim-query\nkind:task sort:text\n```\n\n\
+         ```lim-query title=\"Headings\"\nkind:heading text:one,two path:guide\n```\n\n\
+         ```lim-query\nlinks-to:b.md kind:heading\n```\n",
+    );
     let config = liminal_cli::Config::parse(&root.join("Liminal.toml"), settings).unwrap();
     let out = Utf8PathBuf::from(format!("{root}-out"));
     if out.exists() {
@@ -264,20 +274,60 @@ fn a_rebuild_with_site_settings_writes_what_a_build_from_scratch_writes() {
     }
     assert!(!out.join("_head.html").exists());
 
-    let steps: [Step<'_>; 13] = [
+    let steps: [Step<'_>; 19] = [
+        (
+            "a task added",
+            &[(
+                "c.md",
+                Some("---\norder: 1\n---\n# C\n\n[guide](guide/one.md)\n\n- [ ] Ask C\n"),
+            )],
+        ),
+        (
+            "a task done",
+            &[(
+                "c.md",
+                Some("---\norder: 1\n---\n# C\n\n[guide](guide/one.md)\n\n- [x] Ask C\n"),
+            )],
+        ),
         (
             "a page made a draft",
-            &[("b.md", Some("---\ndraft: true\n---\n# B\n\nText.\n"))],
+            &[(
+                "b.md",
+                Some("---\ndraft: true\n---\n# B\n\nText.\n\n- [ ] Read B\n"),
+            )],
         ),
         (
             "a draft made a page again",
-            &[("b.md", Some("---\ndescription: Now B\n---\n# B\n\nText.\n"))],
+            &[(
+                "b.md",
+                Some("---\ndescription: Now B\n---\n# B\n\nText.\n\n- [ ] Read B\n"),
+            )],
         ),
         (
             "an order changed",
             &[(
                 "c.md",
-                Some("---\norder: 9\n---\n# C\n\n[guide](guide/one.md)\n"),
+                Some("---\norder: 9\n---\n# C\n\n[guide](guide/one.md)\n\n- [x] Ask C\n"),
+            )],
+        ),
+        (
+            "the title of a page with a task changed",
+            &[(
+                "c.md",
+                Some("---\norder: 9\n---\n# Sea\n\n[guide](guide/one.md)\n\n- [x] Ask C\n"),
+            )],
+        ),
+        (
+            "a link added to a section",
+            &[("guide/two.md", Some("# Two\n\nSee [b](../b.md).\n"))],
+        ),
+        (
+            "a query changed",
+            &[(
+                "tasks.md",
+                Some(
+                    "# Tasks\n\n```lim-query\nkind:task,heading -text:tasks sort:-text limit:4\n```\n",
+                ),
             )],
         ),
         (
@@ -321,8 +371,9 @@ fn a_rebuild_with_site_settings_writes_what_a_build_from_scratch_writes() {
         ("robots.txt removed", &[("robots.txt", None)]),
         (
             "a page moved into a new folder",
-            &[("c.md", None), ("more/c.md", Some("# C\n"))],
+            &[("c.md", None), ("more/c.md", Some("# C\n\n- [x] Ask C\n"))],
         ),
+        ("a page of query blocks removed", &[("tasks.md", None)]),
     ];
     for (step, changes) in steps {
         let mut changed = BTreeSet::new();

@@ -3,6 +3,7 @@
 mod fmt;
 mod output;
 mod print;
+mod query;
 mod streaming;
 
 use std::process::ExitCode;
@@ -35,9 +36,9 @@ https://quitetall.github.io/liminal/
 
 Exit status:
   0    Done. Problems do not change it, but in `lim check` and under --strict
-  1    Failed: a file could not be read or written, a name is unknown, or
-       `lim fmt --check` found a file to format
-  2    The command line is wrong
+  1    Failed: a file could not be read or written, a name is unknown,
+       `lim fmt --check` found a file to format, or `lim query` found nothing
+  2    The command line is wrong, or the query of `lim query` does not parse
   3    Refused, because something would be lost: `lim convert` without
        --accept-loss, `lim compile --to canonical`, or `lim fmt`
   4    Done, with problems: `lim check` found an error, or a command run
@@ -109,6 +110,22 @@ Examples:
   lim check
   lim check docs --strict
   lim check --message-format json";
+
+const QUERY_ABOUT: &str = "\
+Find headings, tasks and nodes with classes or attributes across a directory.
+
+Reads the directory as `lim check` does and writes what QUERY finds: a
+table on a terminal, else the path of each file with a match. Exits 0 with
+matches, 1 with none, and 2 if QUERY does not parse. The guide's query page
+describes the language: class:NAME, kind:KIND, attr.KEY=VALUE, text, sort:
+and limit: among others.";
+
+const QUERY_EXAMPLES: &str = "\
+Examples:
+  lim query 'class:task attr.status!=done'
+  lim query 'kind:task attr.done=false' notes
+  lim query 'attr.due<2027-01-01 sort:attr.due' --format json
+  lim query 'links-to:index.md' --format paths";
 
 const BUILD_ABOUT: &str = "\
 Build a directory into a site of linked HTML pages.
@@ -231,6 +248,21 @@ enum Cmd {
         /// Exit 4 for a warning too, not only for an error
         #[arg(long)]
         strict: bool,
+    },
+    #[command(
+        about = "Find headings, tasks and nodes with classes or attributes",
+        long_about = QUERY_ABOUT,
+        after_help = QUERY_EXAMPLES,
+    )]
+    Query {
+        /// What to find, such as 'class:task attr.status=open'
+        query: String,
+        #[command(flatten)]
+        site: SiteArgs,
+        /// How to write what is found [default: table on a terminal, else
+        /// paths]
+        #[arg(long, value_enum, value_name = "FORMAT")]
+        format: Option<query::QueryFormat>,
     },
     #[command(
         about = "Build a directory into a site of linked HTML pages",
@@ -418,7 +450,7 @@ struct SettingsArgs {
     no_config: bool,
 }
 
-/// What `lim build`, `lim check` and `lim serve` read, and how.
+/// What `lim build`, `lim check`, `lim serve` and `lim query` read, and how.
 #[derive(clap::Args)]
 struct SiteArgs {
     /// The directory to read [default: the nearest one at or above this one
@@ -1142,6 +1174,17 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                     ExitCode::from(1)
                 }
             }
+        }
+        Cmd::Query {
+            query,
+            site,
+            format,
+        } => {
+            let options = match site_options(site, None) {
+                Ok(options) => options,
+                Err(code) => return code,
+            };
+            query::query(&query, &options, format, started)
         }
         Cmd::Serve {
             site,
