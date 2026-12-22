@@ -123,6 +123,14 @@ enum Cmd {
         /// May be given more than once.
         #[arg(long, value_name = "GLOB")]
         exclude: Vec<String>,
+        /// Link this stylesheet from every page, after the default one: a
+        /// path from DIR to a `.css` file in it, or a URL. May be given
+        /// more than once.
+        #[arg(long = "style", value_name = "CSS")]
+        styles: Vec<String>,
+        /// Leave the default stylesheet out of the pages.
+        #[arg(long)]
+        no_default_style: bool,
     },
     /// Build the program a document asks for from its code blocks: C, Rust,
     /// Lean 4 and Tessel, linked into one executable. A Markdown document
@@ -453,6 +461,8 @@ fn run(args: Lim) -> ExitCode {
             markdown,
             strict,
             exclude,
+            styles,
+            no_default_style,
         } => {
             let options = liminal_cli::BuildOptions {
                 root: dir,
@@ -465,6 +475,8 @@ fn run(args: Lim) -> ExitCode {
                     Markdown::Gfmx => liminal_cli::Markdown::Gfmx,
                 },
                 exclude,
+                styles,
+                default_style: !no_default_style,
             };
             match liminal_cli::build_site(&options) {
                 Ok(built) => {

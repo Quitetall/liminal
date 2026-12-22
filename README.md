@@ -166,7 +166,7 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [--receipts FILE] [--graph] [--strict]
+lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [--style CSS]... [--no-default-style] [--receipts FILE] [--graph] [--strict]
 ```
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
@@ -230,6 +230,16 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
   lists the other pages it shares nodes with, at most 20 for each node (the
   index lists them all), and its backlinks.
 - `index.html` lists every page and every node shared by two or more files.
+- Every page has a bar of links at the top: the index, then each directory
+  above the page, linked to that directory's `index.html` page or else its
+  README's page. A sidebar lists the pages in the page's own directory (at
+  most 100; the index has the rest) and its subdirectories.
+- Pages carry a built-in stylesheet, with a light and a dark scheme, and
+  work on phones. `--style theme.css` also links a stylesheet of your own
+  from every page, after the built-in one, so its rules win; give a path
+  from DIR to a `.css` file in it, or a URL. It may be given more than
+  once. `--no-default-style` leaves the built-in stylesheet out. Code blocks
+  are styled but not highlighted.
 - With `--graph`, `graph.json` holds the merged graph as debug JSON, written
   compactly on one line. It is for tools: no page links to it or needs it,
   and its format will change. Without `--graph` it is not written.
