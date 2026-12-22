@@ -22,7 +22,9 @@ the problem codes may still change.
   Markdown dialect, exclusions, output directory, styles, scripts,
   navigation order and declared classes. Command-line flags override it.
 - Links are checked across the whole directory: files, `#fragments` to
-  headings and `{#id}`s, footnotes, and links in tables.
+  headings and `{#id}`s, footnotes, and links in tables. A fragment that
+  misses by case or punctuation gets a "did you mean" fix, and
+  `[links] ignore` leaves the links you name unchecked.
 - `lim fmt [--check]` formats Markdown in place, and refuses a file it
   cannot format without losing something.
 
@@ -79,6 +81,8 @@ the problem codes may still change.
   from code blocks, and `lim effects`.
 - Colour (honouring `NO_COLOR`), `--quiet`, shell completions
   (`lim completions`) and manual pages (`lim man`).
+- Paths are shown with `/` on every system, Windows included.
+- A crash says which file `lim` was reading, and where to report it.
 
 ### Install
 
@@ -98,6 +102,11 @@ the problem codes may still change.
 ### Known limits
 
 - Pre-alpha. The formats of the JSON outputs are not stable.
-- A 5 MB Markdown file takes about a second to check.
+- A 5 MB Markdown file takes about a second to check and about 60 times
+  its size in memory; in an editor, each edit to it takes about 0.6 s.
+- A page with code in dozens of languages takes most of a second to
+  highlight.
+- The language server reads at most 50,000 files, nearest the root
+  first.
 - GFM differs from cmark-gfm where it follows CommonMark 0.31.2 instead of
   0.29; see `docs/guide/github-differences.md`.
