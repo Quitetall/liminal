@@ -148,8 +148,8 @@ pub struct Reference {
 /// What a hover over a link shows of the file it points at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
-    /// The title: the front matter's `title`, the first heading's text, or
-    /// the file's name.
+    /// The title the file gives itself (see [`FileAnalysis::title`]), or
+    /// else its name.
     pub title: String,
     /// The first paragraph, as plain text on one line.
     pub first_paragraph: Option<String>,

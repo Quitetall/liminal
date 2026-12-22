@@ -129,8 +129,11 @@ pub struct FileAnalysis {
     /// Ids given to more than one element of the page, each with the range
     /// of every element that has it, in source order.
     pub duplicate_ids: Vec<(Range<usize>, String)>,
-    /// The title: the front matter's `title`, or else the text of the
-    /// first heading.
+    /// The title: the front matter's `title`, or else an Org document's
+    /// `#+TITLE:`, or else the text of the first heading, or else what a
+    /// document of data gives itself: the `Event` its PGN games share, or
+    /// for one game `White – Black`, or the string a JSON object's `title`
+    /// member holds.
     pub title: Option<String>,
     /// The text of the first paragraph, as plain text on one line, cut
     /// after about [`SUMMARY_CHARS`] characters.

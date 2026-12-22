@@ -1,3 +1,5 @@
+#+TITLE: The garden
+
 * Garden plan for 2027                                            :garden:
 Four raised beds, the cold frame and the rain barrel. This file started in
 Emacs and stayed in Org; Liminal reads it beside the Markdown notes. The

@@ -211,7 +211,7 @@ fn pages_link_to_pages_and_back() {
     // A page of data, without a heading of its own, is headed with its
     // title; a document is not.
     let opera = read(&out, "games/opera.html");
-    assert!(opera.contains("<main id=\"liminal-main\">\n<h1>games/opera.pgn</h1>\n"));
+    assert!(opera.contains("<main id=\"liminal-main\">\n<h1>A Night at the Opera</h1>\n"));
     assert!(!opening.contains("<h1>Notes on the opening</h1>\n<div"));
     let mate = read(&out, "positions/mate.html");
     assert!(mate.contains("<a href=\"../index.html\">A small chess site</a>"));
@@ -220,7 +220,7 @@ fn pages_link_to_pages_and_back() {
         "<section class=\"liminal-shared\" aria-labelledby=\"liminal-shared\">\n\
          <h2 id=\"liminal-shared\">Shared with other pages</h2>\n<ul>\n\
          <li><code>chess.position:{MATE}</code>: \
-         <a href=\"../games/opera.html\">games/opera.pgn</a>, \
+         <a href=\"../games/opera.html\">A Night at the Opera</a>, \
          <a href=\"../notes/opening.html\">Notes on the opening</a></li>\n</ul>\n</section>"
     )));
 }
@@ -248,18 +248,18 @@ fn the_index_lists_every_page_and_the_shared_position() {
     assert!(index.contains("<main id=\"liminal-main\">\n<h1>Index</h1>\n"));
     assert!(index.contains(
         "<h2 id=\"pages\">Pages</h2>\n<ul class=\"liminal-list\">\n\
-         <li><a href=\"readme.html\">readme.txt</a></li>\n</ul>\n\
+         <li><a href=\"readme.html\">Readme</a></li>\n</ul>\n\
          <h3><a href=\"games/index.html\">games/</a></h3>\n<ul class=\"liminal-list\">\n\
-         <li><a href=\"games/opera.html\">games/opera.pgn</a></li>\n</ul>\n\
+         <li><a href=\"games/opera.html\">A Night at the Opera</a></li>\n</ul>\n\
          <h3><a href=\"notes/index.html\">notes/</a></h3>\n<ul class=\"liminal-list\">\n\
          <li><a href=\"notes/opening.html\">Notes on the opening</a></li>\n</ul>\n"
     ));
     assert!(index.contains("<h2 id=\"shared-across-files\">Shared across files</h2>"));
     assert!(index.contains(&format!(
         "<li><code>chess.position:{MATE}</code>: \
-         <a href=\"games/opera.html\">games/opera.pgn</a>, \
+         <a href=\"games/opera.html\">A Night at the Opera</a>, \
          <a href=\"notes/opening.html\">Notes on the opening</a>, \
-         <a href=\"positions/mate.html\">positions/mate.fen</a></li>"
+         <a href=\"positions/mate.html\">Mate</a></li>"
     )));
     let main = index.find("<main").unwrap();
     let end = index.find("</main>").unwrap();
@@ -269,7 +269,7 @@ fn the_index_lists_every_page_and_the_shared_position() {
     let games = read(&out, "games/index.html");
     assert!(games.contains(
         "<h1>games</h1>\n<ul class=\"liminal-list\">\n\
-         <li><a href=\"opera.html\">games/opera.pgn</a></li>\n</ul>\n</main>"
+         <li><a href=\"opera.html\">A Night at the Opera</a></li>\n</ul>\n</main>"
     ));
 }
 
@@ -655,7 +655,7 @@ fn generated_hrefs_are_percent_encoded() {
     expected.push("with%20space/s%20p.html");
     assert_eq!(hrefs(&a), expected);
     let c = read(&out, "c#1.html");
-    assert!(c.contains("<li><a href=\"a.html\">a.md</a></li>"), "{c}");
+    assert!(c.contains("<li><a href=\"a.html\">A</a></li>"), "{c}");
     let s = read(&out, "with space/s p.html");
     assert!(s.contains("<a href=\"../a.html\">a</a>"), "{s}");
 }
@@ -1932,4 +1932,75 @@ fn a_page_for_a_missing_page_is_only_404_html() {
     let guide = read(&out, "guide.html");
     assert!(!guide.contains("404.html"), "{guide}");
     assert!(guide.contains("Linked from"), "{guide}");
+}
+
+/// A page of data is titled by what it says of itself, where its dialect
+/// lets it: a PGN game's `Event` (or its players), a JSON object's `title`.
+/// An Org file's `#+TITLE:` titles its page. Any other page without a
+/// title is named for its file, never by its path, so a sidebar lists a
+/// folder's pages by title alone.
+#[test]
+fn pages_of_data_and_org_are_titled_without_their_path() {
+    let root = scratch("data-titles-src");
+    for dir in ["chess", "reading", "data", "garden"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let opera = std::fs::read_to_string(repo().join("examples/chess/opera.pgn")).unwrap();
+    std::fs::write(root.join("chess/opera.pgn"), &opera).unwrap();
+    std::fs::write(
+        root.join("chess/casual.pgn"),
+        "[Event \"?\"]\n[White \"Ann\"]\n[Black \"Bo\"]\n[Result \"*\"]\n\n1. e4 *\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("reading/reading-list.csv"),
+        "title,finished\nWalden,2026-05-30\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("data/club.json"),
+        "{\"title\": \"Club  roster\", \"members\": 3}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("data/plain.json"), "[1, 2]\n").unwrap();
+    std::fs::write(
+        root.join("garden/plan.org"),
+        "#+TITLE: Garden plan\n\n* Beds\nFour of them.\n",
+    )
+    .unwrap();
+    let out = scratch("data-titles-out");
+    let built = build(&root, &out);
+    assert_eq!(said(&built), Vec::<String>::new());
+    for (page, title) in [
+        ("chess/opera.html", "A Night at the Opera"),
+        ("chess/casual.html", "Ann \u{2013} Bo"),
+        ("reading/reading-list.html", "Reading list"),
+        ("data/club.html", "Club roster"),
+        ("data/plain.html", "Plain"),
+        ("garden/plan.html", "Garden plan"),
+    ] {
+        let html = read(&out, page);
+        assert!(
+            html.contains(&format!("<title>{title}</title>")),
+            "{page}: {html}"
+        );
+        // The sidebar lists the page by its title alone.
+        let name = page.rsplit('/').next().unwrap();
+        assert!(
+            html.contains(&format!(
+                "<li><a href=\"{name}\" aria-current=\"page\">{title}</a></li>"
+            )),
+            "{page}: {html}"
+        );
+    }
+    // A page of data is headed with its title; an Org page with its own
+    // headings is not given another.
+    assert!(read(&out, "chess/opera.html").contains("<h1>A Night at the Opera</h1>"));
+    assert!(!read(&out, "garden/plan.html").contains("<h1>Garden plan</h1>"));
+    let index = read(&out, "index.html");
+    assert!(
+        index.contains("<a href=\"reading/reading-list.html\">Reading list</a>"),
+        "{index}"
+    );
+    assert!(!index.contains(">reading/reading-list.csv<"), "{index}");
 }

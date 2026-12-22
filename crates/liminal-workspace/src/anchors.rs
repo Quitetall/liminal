@@ -353,7 +353,10 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
         .sort_by_key(|anchor| (anchor.range.start, anchor.range.end));
     found.duplicate_ids = duplicate_places(document, &duplicates);
 
-    found.title = liminal_prose::front_matter_title(document).or_else(|| first_heading(document));
+    found.title = liminal_prose::front_matter_title(document)
+        .or_else(|| keyword_title(document))
+        .or_else(|| first_heading(document))
+        .or_else(|| data_title(document));
     let front = |key: &str| liminal_prose::front_matter_string(document, key);
     found.front = crate::analysis::FrontMatter {
         description: front("description"),
@@ -640,6 +643,75 @@ fn duplicate_places(
     }
     found.sort_by(|(a, x), (b, y)| (a.start, a.end, x).cmp(&(b.start, b.end, y)));
     found
+}
+
+/// `text` on one line: each run of white space one space, none at either
+/// end. `None` if nothing is left.
+fn one_line(text: &str) -> Option<String> {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then_some(line)
+}
+
+/// The title an Org document's `#+TITLE:` lines give it: their values, one
+/// after another, as Org joins them.
+fn keyword_title(document: NodeRef<'_>) -> Option<String> {
+    let values: Vec<&str> = document
+        .children()
+        .filter(|node| !node.is_shared() && node.is(liminal_org::KEYWORD))
+        .filter(|node| node.str_attr("key") == Some("TITLE"))
+        .filter_map(|node| node.str_attr("value"))
+        .collect();
+    one_line(&values.join(" "))
+}
+
+/// The title a document of data gives itself: the `Event` tag its PGN
+/// games share (`?`, unknown, is none), or else, for one game, its players,
+/// `White – Black`; or the string a JSON object's `title` member holds.
+fn data_title(document: NodeRef<'_>) -> Option<String> {
+    let top: Vec<NodeRef<'_>> = document
+        .children()
+        .filter(|node| !node.is_shared())
+        .collect();
+    let games: Vec<NodeRef<'_>> = top
+        .iter()
+        .copied()
+        .filter(|node| node.is("chess.game"))
+        .collect();
+    if !games.is_empty() {
+        let tag = |game: NodeRef<'_>, name: &str| {
+            game.children()
+                .find(|tag| tag.is("chess.tag") && tag.str_attr("name") == Some(name))
+                .and_then(|tag| tag.str_attr("value"))
+                .filter(|value| value.trim() != "?")
+                .and_then(one_line)
+        };
+        let events: Vec<Option<String>> = games.iter().map(|game| tag(*game, "Event")).collect();
+        if let Some(Some(event)) = events.first()
+            && events.iter().all(|other| other.as_ref() == Some(event))
+        {
+            return Some(event.clone());
+        }
+        if let [game] = games.as_slice()
+            && let (Some(white), Some(black)) = (tag(*game, "White"), tag(*game, "Black"))
+        {
+            return Some(format!("{white} \u{2013} {black}"));
+        }
+        return None;
+    }
+    let [object] = top.as_slice() else {
+        return None;
+    };
+    if !object.is(liminal_data::kinds::OBJECT) {
+        return None;
+    }
+    let member = object.children().find(|member| {
+        member.is(liminal_data::kinds::MEMBER) && member.str_attr("key") == Some("title")
+    })?;
+    let value = member.children().find(|value| !value.is_shared())?;
+    if !value.is(liminal_data::kinds::STRING) {
+        return None;
+    }
+    one_line(value.own_literal()?)
 }
 
 /// The text of the first heading of a document, in reading order, as the
