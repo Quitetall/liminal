@@ -526,7 +526,7 @@ fn out_writes_a_file_for_compile_and_convert() {
     std::fs::write(dir.join("a.md"), "# A\n\nText.\n").unwrap();
     let compiled = lim_in(&dir, &["compile", "a.md", "-o", "a.html"]);
     assert_eq!(compiled.status.code(), Some(0), "{}", stderr(&compiled));
-    assert!(compiled.stdout.is_empty());
+    assert_eq!(stdout(&compiled), "");
     assert_eq!(
         std::fs::read_to_string(dir.join("a.html")).unwrap(),
         "<h1>A</h1>\n<p>Text.</p>\n"
