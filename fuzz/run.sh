@@ -23,6 +23,7 @@ parse_tessel) seeds=tessel max=8192 ;;
 pipeline | analyze) seeds="markdown pipeline" max=8192 ;;
 workspace_ops) seeds=workspace max=16384 ;;
 math) seeds=tex max=2048 ;;
+query) seeds=query max=1024 ;;
 *)
     echo "no fuzz target $target" >&2
     exit 2
