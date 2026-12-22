@@ -528,6 +528,41 @@ impl Workspace {
 
     /// Resolve one file's links again, the names of the workspace being
     /// the same; `old` is where they pointed before.
+    /// The targets of the links of every file, by file name: resolved on
+    /// several threads, since each file's are its own.
+    fn all_link_targets(&self) -> Vec<(String, Vec<Target>)> {
+        let files: Vec<(&String, &FileAnalysis)> = self
+            .files
+            .iter()
+            .map(|(name, entry)| (name, &*entry.analysis))
+            .collect();
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZero::get)
+            .min(files.len().div_ceil(64))
+            .max(1);
+        let resolve = |part: &[(&String, &FileAnalysis)]| {
+            part.iter()
+                .map(|(name, analysis)| ((*name).clone(), self.link_targets(analysis)))
+                .collect::<Vec<_>>()
+        };
+        if threads == 1 {
+            return resolve(&files);
+        }
+        std::thread::scope(|scope| {
+            let running: Vec<_> = files
+                .chunks(files.len().div_ceil(threads))
+                .map(|part| scope.spawn(move || resolve(part)))
+                .collect();
+            running
+                .into_iter()
+                .flat_map(|thread| match thread.join() {
+                    Ok(targets) => targets,
+                    Err(panic) => std::panic::resume_unwind(panic),
+                })
+                .collect()
+        })
+    }
+
     fn relink(&mut self, name: &str, old: &[Target], changed: &mut Changed) {
         let Some(entry) = self.files.get(name) else {
             return;
@@ -566,11 +601,8 @@ impl Workspace {
                 changed.files.insert(name.clone());
             }
         }
-        let names: Vec<String> = self.files.keys().cloned().collect();
         let mut incoming: HashMap<String, Vec<(String, u32)>> = HashMap::new();
-        for name in names {
-            let analysis = Arc::clone(&self.files[&name].analysis);
-            let targets = self.link_targets(&analysis);
+        for (name, targets) in self.all_link_targets() {
             for (at, target) in targets.iter().enumerate() {
                 if let Some(target) = target.file() {
                     incoming
