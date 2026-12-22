@@ -85,6 +85,10 @@ jobs:
         with:
           tool: just
       - run: just doc
+      # The user guide is checked by lim itself, so a broken link or a
+      # problem in it fails CI.
+      - name: Check the guide
+        run: cargo run --locked -p liminal-cli -- check --strict docs/guide
 
   deny:
     runs-on: ubuntu-latest

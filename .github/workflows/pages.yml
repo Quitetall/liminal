@@ -1,0 +1,59 @@
+# Publishes the user guide, docs/guide, to GitHub Pages on each push to
+# main: lim checks it, builds it, and the site is deployed. The repository's
+# Pages source must be set to "GitHub Actions".
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; one that has started is allowed to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+# rust-cache's own key globs every file in the workspace, which would list the
+# held-out corpus under conformance/corpora/heldout. The rust-cache step turns
+# that key off and keys on named top-level files instead, as in ci.yml.
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      # No third-party actions in the workflow that publishes: the build is
+      # cold, and only first-party actions touch what is deployed.
+      - name: Build lim
+        run: cargo build --release --locked -p liminal-cli
+      - name: Check the guide
+        run: target/release/lim check --strict docs/guide
+      - name: Build the guide
+        run: target/release/lim build docs/guide --out _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,191 @@
+# Editors
+
+`lim lsp` arrives in 0.2.0. It is not in `lim` 0.1.0.
+
+`lim lsp` is a language server: your editor starts it, and it checks your
+files as you type, the way `lim check` checks them on the command line.
+It speaks the Language Server Protocol on standard input and output, so
+any editor with a language server client can use it.
+
+## What it does
+
+- **Problems as you type.** Broken links, `#fragments` that match nothing,
+  ids given twice, and what a dialect could not read. Each problem carries
+  its code and links to its entry in [Problems](problems.md).
+- **Go to definition.** On a link, go to the file and heading it names; on
+  a footnote reference, go to the note.
+- **References.** On a heading, list the links to it. On a link, list the
+  other links to its target. Anywhere else, list the links to the file you
+  are in: its backlinks.
+- **Hover.** On a link, see the title and first paragraph of its target.
+- **Completion.** Paths after `](`, `#fragments` of the target file, and
+  footnote labels.
+- **Rename.** Rename a heading, and every `#fragment` that names it
+  changes too. Rename an `{#id}` the same way. Rename a file, from a link
+  to it or in the editor's file tree, and every link to it changes.
+- **Quick fixes.** For a broken link, and for a footnote with no note.
+- **Outline.** Headings as document symbols, and headings and files across
+  the workspace as workspace symbols. Folding by section.
+- **Preview.** The `liminal.preview` command starts `lim serve` for the
+  workspace and returns its address.
+
+It works on Markdown and Org files.
+
+The root of the workspace is the nearest directory at or above the folder
+you open that holds a `Liminal.toml`, or else that folder. The server
+reads every file under the root when it starts, and answers from what it
+has read so far meanwhile. Your open, unsaved buffers stand in for the
+files on disk.
+
+## Zed
+
+Until the extension is in Zed's registry, install it from a clone of
+Liminal:
+
+1. Install Rust with [rustup](https://rustup.rs). Zed uses it to build the
+   extension.
+2. Open the command palette and run `zed: install dev extension`.
+3. Pick the `integrations/zed` directory.
+
+The extension runs `lim lsp` on Markdown files. It looks for `lim` in
+this order:
+
+1. the path in the `lsp.liminal.binary.path` setting;
+2. `lim` on your PATH;
+3. the latest `lim` release from GitHub, downloaded once.
+
+```json
+{
+  "lsp": {
+    "liminal": {
+      "binary": { "path": "/home/me/.cargo/bin/lim", "arguments": ["lsp"] }
+    }
+  }
+}
+```
+
+To use Liminal beside another Markdown language server, list both:
+
+```json
+{
+  "languages": {
+    "Markdown": { "language_servers": ["liminal", "..."] }
+  }
+}
+```
+
+## Neovim and LazyVim
+
+`liminal.nvim` needs Neovim 0.11 or later and `lim` on your PATH. With
+LazyVim, save this as `~/.config/nvim/lua/plugins/liminal.lua`:
+
+```lua
+return {
+  {
+    "Quitetall/liminal",
+    name = "liminal.nvim",
+    ft = { "markdown", "org" },
+    cmd = { "LimPreview", "LimCheck", "LimQuery" },
+    config = function(plugin)
+      vim.opt.rtp:append(plugin.dir .. "/integrations/nvim")
+      vim.cmd("runtime plugin/liminal.lua")
+      require("liminal").setup({})
+    end,
+  },
+}
+```
+
+The plugin starts `lim lsp` for Markdown and Org buffers, and adds these
+commands:
+
+| Command | What it does |
+|---|---|
+| `:LimPreview` | Builds the site and opens it in your browser |
+| `:LimCheck` | Runs `lim check` on the workspace and fills the quickfix list |
+| `:LimQuery` | Planned |
+
+Its options, with their defaults:
+
+```lua
+require("liminal").setup({
+  cmd = { "lim", "lsp" }, -- how to start the server
+  lim = "lim",            -- the program :LimCheck runs
+  enable = true,          -- start the server for markdown and org
+})
+```
+
+Without a plugin manager, the server alone needs no plugin:
+
+```lua
+vim.lsp.config("liminal", {
+  cmd = { "lim", "lsp" },
+  filetypes = { "markdown", "org" },
+  root_markers = { "Liminal.toml", ".git" },
+})
+vim.lsp.enable("liminal")
+```
+
+## Any other editor
+
+Configure your editor's language server client with:
+
+| Setting | Value |
+|---|---|
+| Command | `lim lsp` |
+| Transport | standard input and output |
+| Files | Markdown (`.md`, `.markdown`) and Org (`.org`) |
+| Root | the nearest directory with a `Liminal.toml` |
+
+The server counts positions in UTF-8 when the client can, and else in
+UTF-16, so every client works.
+
+### Helix
+
+In `~/.config/helix/languages.toml`:
+
+```toml
+[language-server.liminal]
+command = "lim"
+args = ["lsp"]
+
+[[language]]
+name = "markdown"
+roots = ["Liminal.toml"]
+language-servers = ["liminal"]
+```
+
+`language-servers` replaces Helix's default list for Markdown. To keep
+another server, list it too, such as `["liminal", "marksman"]`.
+
+### VS Code
+
+There is no Liminal extension for VS Code yet. A small extension of your
+own can start the server with the `vscode-languageclient` package:
+
+```js
+// extension.js
+const { LanguageClient } = require("vscode-languageclient/node");
+
+let client;
+
+exports.activate = () => {
+  client = new LanguageClient(
+    "liminal",
+    "Liminal",
+    { command: "lim", args: ["lsp"] },
+    { documentSelector: [{ scheme: "file", language: "markdown" }] },
+  );
+  return client.start();
+};
+
+exports.deactivate = () => client?.stop();
+```
+
+In its `package.json`, add `"activationEvents": ["onLanguage:markdown"]`
+and `vscode-languageclient` to `dependencies`.
+
+## Without a language server
+
+Until 0.2.0, run `lim check` in a terminal, or on save, to see the same
+problems. `--message-format json` writes one JSON object a line, for
+tools: see [Problems](problems.md#the-json-format).
