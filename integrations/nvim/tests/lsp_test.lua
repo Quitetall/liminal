@@ -1,0 +1,104 @@
+-- Drives `lim lsp` through Neovim's own client: diagnostics, go to
+-- definition and rename across files. Run by tests/run.sh.
+local failures = 0
+
+local function check(ok, what)
+  if ok then
+    print('ok   ' .. what)
+  else
+    failures = failures + 1
+    print('FAIL ' .. what)
+  end
+end
+
+local function write(path, text)
+  local file = assert(io.open(path, 'w'))
+  file:write(text)
+  file:close()
+end
+
+local root = vim.fn.tempname()
+vim.fn.mkdir(root, 'p')
+write(root .. '/Liminal.toml', '')
+write(root .. '/a.md', '# A\n\nSee [the real part](b.md#real) and [nothing](c.md).\n')
+write(root .. '/b.md', '# B\n\n## Real\n\nText.\n')
+
+local function main()
+  require('liminal').setup({ cmd = { vim.env.LIM or 'lim', 'lsp' } })
+
+  vim.cmd.edit(root .. '/a.md')
+  local a = vim.api.nvim_get_current_buf()
+  check(
+    vim.wait(10000, function()
+      return #vim.lsp.get_clients({ bufnr = a, name = 'liminal' }) > 0
+    end, 20),
+    'the server starts for a Markdown buffer'
+  )
+
+  -- The link to c.md is broken; the link to b.md#real is not.
+  check(
+    vim.wait(10000, function()
+      return #vim.diagnostic.get(a) > 0
+    end, 20),
+    'diagnostics arrive'
+  )
+  local diagnostics = vim.diagnostic.get(a)
+  check(#diagnostics == 1, 'exactly one problem in a.md (got ' .. #diagnostics .. ')')
+  check(
+    diagnostics[1] ~= nil and diagnostics[1].lnum == 2 and diagnostics[1].message:find('c.md', 1, true) ~= nil,
+    'the problem is the link to c.md on line 3'
+  )
+
+  -- Go to definition on the link to b.md#real lands on the heading.
+  local client = vim.lsp.get_clients({ bufnr = a, name = 'liminal' })[1]
+  local encoding = client.offset_encoding
+  local line = vim.api.nvim_buf_get_lines(a, 2, 3, false)[1]
+  local at = line:find('the real part', 1, true)
+  vim.api.nvim_win_set_cursor(0, { 3, at })
+  local params = vim.lsp.util.make_position_params(0, encoding)
+  local answers = vim.lsp.buf_request_sync(a, 'textDocument/definition', params, 5000) or {}
+  local target
+  for _, answer in pairs(answers) do
+    local result = answer.result
+    if result then
+      target = result[1] or result
+    end
+  end
+  local uri = target and (target.uri or target.targetUri)
+  local range = target and (target.range or target.targetSelectionRange)
+  check(uri ~= nil and uri:sub(-5) == '/b.md', 'definition goes to b.md')
+  check(range ~= nil and range.start.line == 2, 'definition goes to the Real heading')
+
+  -- Renaming the heading in b.md updates the link in a.md.
+  vim.cmd.edit(root .. '/b.md')
+  local b = vim.api.nvim_get_current_buf()
+  vim.wait(5000, function()
+    return #vim.lsp.get_clients({ bufnr = b, name = 'liminal' }) > 0
+  end, 20)
+  vim.api.nvim_win_set_cursor(0, { 3, 4 })
+  local rename = vim.lsp.util.make_position_params(0, encoding)
+  rename.newName = 'Better'
+  local edits = vim.lsp.buf_request_sync(b, 'textDocument/rename', rename, 5000) or {}
+  for _, answer in pairs(edits) do
+    if answer.result then
+      vim.lsp.util.apply_workspace_edit(answer.result, encoding)
+    end
+  end
+  local a_text = table.concat(vim.api.nvim_buf_get_lines(a, 0, -1, false), '\n')
+  local b_text = table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), '\n')
+  check(b_text:find('## Better', 1, true) ~= nil, 'the heading is renamed')
+  check(a_text:find('b.md#better', 1, true) ~= nil, 'the link in a.md follows the rename')
+
+end
+
+local ok, err = pcall(main)
+check(ok, 'the test ran to the end' .. (ok and '' or (': ' .. tostring(err))))
+
+vim.fn.delete(root, 'rf')
+if failures > 0 then
+  print(failures .. ' failed')
+  vim.cmd('cquit 1')
+else
+  print('all passed')
+  vim.cmd('qall!')
+end
