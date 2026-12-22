@@ -3,39 +3,48 @@
 //! handling of standard output and of `-o`, as for a file read whole.
 
 use std::io::{BufWriter, Write};
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use camino::Utf8Path;
 use liminal_cli::{CompileTarget, StreamDone, StreamFailed, StreamOptions};
 
-use crate::Output;
+use crate::output::Output;
 use crate::print::{fail, note, unwritten};
 
-/// `lim compile`, if it streams; `None` if the file is read whole instead.
+/// `lim compile`, if it streams, to standard output or to `output`; `None`
+/// if the file is read whole instead.
 pub(crate) fn compile(
     workspace: &Utf8Path,
     file: &Utf8Path,
     target: CompileTarget,
     dialect: Option<&str>,
     receipts: Option<&Utf8Path>,
+    output: Option<&Output>,
     strict: bool,
 ) -> Option<ExitCode> {
     if receipts.is_some() {
         return None;
     }
-    let mut out = Counted::stdout();
     let options = StreamOptions::default();
+    let mut notes = |message: &liminal_cli::report::Message| crate::print::message(message);
+    let Some(output) = output else {
+        let mut out = Counted::stdout();
+        let done = liminal_cli::compile_stream(
+            workspace, file, target, dialect, options, &mut out, &mut notes,
+        )?;
+        return Some(out.exit(file, done, strict));
+    };
+    let mut temporary = Temporary::beside(output);
     let done = liminal_cli::compile_stream(
         workspace,
         file,
         target,
         dialect,
         options,
-        &mut out,
-        &mut |message| crate::print::message(message),
+        &mut temporary,
+        &mut notes,
     )?;
-    Some(out.exit(file, done, strict))
+    Some(kept(done, temporary, output, strict))
 }
 
 /// `lim convert`, if it streams, to standard output or to `output`; `None`
@@ -79,16 +88,28 @@ pub(crate) fn convert(
         &mut temporary,
         &mut notes,
     )?;
+    Some(kept(done, temporary, output, strict))
+}
+
+/// The exit status of a streamed command that wrote to `temporary`, as
+/// [`exit`], with the file renamed onto `output` if the command did its
+/// work, and removed if not.
+fn kept(
+    done: Result<StreamDone, StreamFailed>,
+    temporary: Temporary<'_>,
+    output: &Output,
+    strict: bool,
+) -> ExitCode {
     let done = match done {
-        Ok(done) if !done.refused => temporary.keep(output).map(|()| done),
+        Ok(done) if !done.refused => temporary.keep().map(|()| done),
         done => {
             temporary.remove();
             done
         }
     };
-    Some(exit(done, strict, |error| {
+    exit(done, strict, |error| {
         fail(format_args!("{}: {error}", output.given));
-    }))
+    })
 }
 
 /// The exit status of a streamed command: 3 if it was refused, 1 if it
@@ -169,54 +190,45 @@ impl Write for Counted {
     }
 }
 
-/// The temporary file `-o` writes to, beside the file it names, made when
-/// the first byte is written. Nothing is made for a conversion refused
-/// before any of its text is written.
-struct Temporary {
-    path: PathBuf,
-    file: Option<std::fs::File>,
+/// The temporary file `-o` writes to, beside the file it names (see
+/// [`crate::output::Temporary`]), made when the first byte is written.
+/// Nothing is made for a conversion refused before any of its text is
+/// written.
+struct Temporary<'a> {
+    output: &'a Output,
+    file: Option<crate::output::Temporary>,
 }
 
-impl Temporary {
-    fn beside(output: &Output) -> Self {
-        Self {
-            path: output.temporary(),
-            file: None,
-        }
+impl<'a> Temporary<'a> {
+    fn beside(output: &'a Output) -> Self {
+        Self { output, file: None }
     }
 
-    fn file(&mut self) -> std::io::Result<&mut std::fs::File> {
+    fn file(&mut self) -> std::io::Result<&mut crate::output::Temporary> {
         let file = match self.file.take() {
             Some(file) => file,
-            None => std::fs::File::create(&self.path)?,
+            None => self.output.temporary()?,
         };
         Ok(self.file.insert(file))
     }
 
-    /// Give the file `output`'s permissions and rename it onto `output`.
-    fn keep(mut self, output: &Output) -> Result<(), StreamFailed> {
-        let kept = self
-            .file()
-            .and_then(Write::flush)
-            .and_then(|()| match &output.permissions {
-                Some(permissions) => std::fs::set_permissions(&self.path, permissions.clone()),
-                None => Ok(()),
-            })
-            .and_then(|()| std::fs::rename(&self.path, &output.file));
-        if kept.is_err() {
-            self.remove();
-        }
-        kept.map_err(StreamFailed::Output)
+    /// Give the file the output's permissions and rename it onto the
+    /// output; an empty output is made too.
+    fn keep(mut self) -> Result<(), StreamFailed> {
+        let file = match self.file.take() {
+            Some(file) => file,
+            None => self.output.temporary().map_err(StreamFailed::Output)?,
+        };
+        file.keep().map_err(StreamFailed::Output)
     }
 
+    /// Remove the file, if one was made.
     fn remove(self) {
-        if self.file.is_some() {
-            let _ = std::fs::remove_file(&self.path);
-        }
+        drop(self);
     }
 }
 
-impl Write for Temporary {
+impl Write for Temporary<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.file()?.write(bytes)
     }

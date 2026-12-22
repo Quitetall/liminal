@@ -4,7 +4,8 @@
 //!
 //! The file is untrusted input, since a cloned repository carries its own.
 //! [`find`] reads only the one in the directory given, or, given none, the
-//! nearest at or above the current directory and below the home directory,
+//! nearest at or above the current directory and below the home directory
+//! (or above a directory given to search from, for the language server),
 //! and on Unix refuses one that others may write. `[build] out` must stay
 //! inside the root ([`check_out`]). A flag on the command line wins over
 //! the file: a flag with one value replaces the file's, and one that may be
@@ -19,7 +20,8 @@ use std::ops::Range;
 
 use anyhow::{Context, Result};
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_dialect::line_index::LineIndex;
+use liminal_dialect::line_index::{Encoding, LineIndex};
+use liminal_dialect::problem::Span;
 use liminal_dialect::{Code, Problem};
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
@@ -41,9 +43,9 @@ pub struct Config {
     pub build: BuildConfig,
     /// `[style]`: the stylesheets of every page.
     pub style: StyleConfig,
-    /// `[scripts]`: read and kept for a later version.
+    /// `[scripts]`: whether pages carry the scripts `lim` ships.
     pub scripts: ScriptsConfig,
-    /// `[nav]`: read and kept for a later version.
+    /// `[nav]`: the order navigation lists pages in.
     pub nav: NavConfig,
     /// `[classes]`: a table of any shape, read and kept for a later
     /// version, as JSON values.
@@ -51,6 +53,25 @@ pub struct Config {
     /// The problems found in reading the file: keys it should not have, and
     /// values of the wrong type or not allowed.
     pub problems: Vec<Problem>,
+    /// Where each key that was read is in the file, by `section.key`, to
+    /// place a problem found later with what it names.
+    pub spans: BTreeMap<String, Span>,
+}
+
+impl Config {
+    /// A problem with `[section] key`: in the file, at the key when it was
+    /// read from one.
+    #[must_use]
+    pub fn problem_with(&self, section: &str, key: &str, problem: Problem) -> Problem {
+        let Some(file) = &self.file else {
+            return problem;
+        };
+        let problem = problem.in_file(file);
+        match self.spans.get(&format!("{section}.{key}")) {
+            Some(span) => problem.placed(span.clone()),
+            None => problem,
+        }
+    }
 }
 
 /// `[site]`.
@@ -67,6 +88,28 @@ pub struct SiteConfig {
     pub description: Option<String>,
     /// Its icon: a path from the root, or a URL.
     pub favicon: Option<String>,
+    /// A file in the root whose text goes at the end of every page's
+    /// `<head>`, as it is.
+    pub head: Option<String>,
+    /// A file in the root whose text goes in every page's `<footer>`, as
+    /// it is.
+    pub footer: Option<String>,
+    /// Whether the site writes index pages: one for the site when no page
+    /// is `index.html`, and one for each directory with no index or README
+    /// page. On unless `"off"`.
+    pub index: Option<IndexPages>,
+    /// Whether the site writes an Atom feed of its dated pages.
+    pub feed: Option<bool>,
+}
+
+/// `[site] index`: whether the site writes index pages where it has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexPages {
+    /// `"auto"`: an index page for the site and each directory that has
+    /// none of its own.
+    Auto,
+    /// `"off"`: none.
+    Off,
 }
 
 /// `[build]`.
@@ -84,6 +127,8 @@ pub struct BuildConfig {
     pub pages: Vec<String>,
     /// Patterns of files to copy as they are, even if a dialect claims them.
     pub copy: Vec<String>,
+    /// Whether pages whose front matter says `draft: true` are built.
+    pub drafts: Option<bool>,
 }
 
 /// `[style]`.
@@ -151,6 +196,10 @@ const SECTIONS: &[(&str, &[Key])] = &[
                 "description = \"Notes on chess openings\"",
             ),
             ("favicon", Kind::Text, "favicon = \"favicon.ico\""),
+            ("head", Kind::Text, "head = \"_head.html\""),
+            ("footer", Kind::Text, "footer = \"_footer.html\""),
+            ("index", Kind::Text, "index = \"off\""),
+            ("feed", Kind::Flag, "feed = true"),
         ],
     ),
     (
@@ -161,6 +210,7 @@ const SECTIONS: &[(&str, &[Key])] = &[
             ("out", Kind::Text, "out = \"site\""),
             ("pages", Kind::List, "pages = [\"*.log\"]"),
             ("copy", Kind::List, "copy = [\"downloads/*\"]"),
+            ("drafts", Kind::Flag, "drafts = true"),
         ],
     ),
     (
@@ -231,6 +281,8 @@ struct Reader<'a> {
     file: &'a Utf8Path,
     lines: LineIndex,
     config: Config,
+    /// Where `[site] feed` is, to say it needs `base_url`.
+    feed_at: Option<Range<usize>>,
 }
 
 impl Reader<'_> {
@@ -324,10 +376,44 @@ impl Reader<'_> {
         let config = &mut self.config;
         match (section, key, value) {
             ("site", "title", Read::Text(text)) => config.site.title = Some(text),
-            ("site", "base_url", Read::Text(text)) => config.site.base_url = Some(text),
             ("site", "lang", Read::Text(text)) => config.site.lang = Some(text),
             ("site", "description", Read::Text(text)) => config.site.description = Some(text),
             ("site", "favicon", Read::Text(text)) => config.site.favicon = Some(text),
+            ("site", "base_url", Read::Text(text)) if !is_http_url(&text) => self.problem(
+                Code::ConfigValue,
+                at,
+                format!("`[site] base_url` must be an http or https URL, not {text:?}"),
+                "write it like base_url = \"https://example.com/notes/\"".to_owned(),
+            ),
+            ("site", "base_url", Read::Text(text)) => config.site.base_url = Some(text),
+            ("site", key @ ("head" | "footer"), Read::Text(text)) => {
+                match outside_root(Utf8Path::new(&text)) {
+                    Some(why) => self.problem(
+                        Code::ConfigValue,
+                        at,
+                        format!("`[site] {key}` {why}: {text}"),
+                        "name a file inside the directory being built, such as \"_head.html\""
+                            .to_owned(),
+                    ),
+                    None if key == "head" => config.site.head = Some(text),
+                    None => config.site.footer = Some(text),
+                }
+            }
+            ("site", "index", Read::Text(text)) => match text.as_str() {
+                "auto" => config.site.index = Some(IndexPages::Auto),
+                "off" => config.site.index = Some(IndexPages::Off),
+                _ => self.problem(
+                    Code::ConfigValue,
+                    at,
+                    format!("`[site] index` must be \"auto\" or \"off\", not {text:?}"),
+                    "auto writes an index page where the site has none; off writes none"
+                        .to_owned(),
+                ),
+            },
+            ("site", "feed", Read::Flag(flag)) => {
+                config.site.feed = Some(flag);
+                self.feed_at = Some(at);
+            }
             ("build", "markdown", Read::Text(text)) => match text.as_str() {
                 "gfm" => config.build.markdown = Some(Markdown::Gfm),
                 "commonmark" => config.build.markdown = Some(Markdown::CommonMark),
@@ -362,6 +448,7 @@ impl Reader<'_> {
             ("build", "exclude", Read::List(list)) => config.build.exclude = list,
             ("build", "pages", Read::List(list)) => config.build.pages = list,
             ("build", "copy", Read::List(list)) => config.build.copy = list,
+            ("build", "drafts", Read::Flag(flag)) => config.build.drafts = Some(flag),
             ("style", "css", Read::List(list)) => config.style.css = list,
             ("style", "default", Read::Flag(flag)) => config.style.default = Some(flag),
             ("scripts", "enabled", Read::Flag(flag)) => config.scripts.enabled = Some(flag),
@@ -396,6 +483,13 @@ impl Reader<'_> {
                 continue;
             };
             if let Some(read) = self.read(section, entry, key.span(), value) {
+                let range = key.span();
+                let span = Span {
+                    start: self.lines.line_col(range.start, Encoding::Utf32),
+                    end: self.lines.line_col(range.end, Encoding::Utf32),
+                    range,
+                };
+                self.config.spans.insert(format!("{section}.{name}"), span);
                 self.keep(section, name, key.span(), read);
             }
         }
@@ -429,6 +523,7 @@ impl Config {
         let mut reader = Reader {
             file,
             lines,
+            feed_at: None,
             config: Config {
                 file: Some(file.to_owned()),
                 ..Config::default()
@@ -436,6 +531,22 @@ impl Config {
         };
         for (key, value) in table.get_ref() {
             reader.section(key, value);
+        }
+        if let (Some(true), None, Some(at)) = (
+            reader.config.site.feed,
+            &reader.config.site.base_url,
+            reader.feed_at.clone(),
+        ) {
+            reader.config.site.feed = None;
+            reader.problem(
+                Code::ConfigValue,
+                at,
+                "`[site] feed` needs `[site] base_url`: a feed names its pages by full URL"
+                    .to_owned(),
+                "add base_url = \"https://example.com/notes/\" under [site], or leave the \
+                 feed out"
+                    .to_owned(),
+            );
         }
         let mut config = reader.config;
         let start = |problem: &Problem| problem.span.as_ref().map(|span| span.range.start);
@@ -498,6 +609,39 @@ fn up(dir: &Utf8Path, levels: usize) -> Utf8PathBuf {
     }
 }
 
+/// Why `path`, a file the settings name, would not be a file inside the
+/// root that the site may show, if it would not: it must be a relative
+/// path below the root, without `..`, and not in or of a file or directory
+/// whose name starts with `.`, such as `.env` or `.git/config`.
+fn outside_root(path: &Utf8Path) -> Option<&'static str> {
+    use camino::Utf8Component;
+    let mut below = false;
+    for part in path.components() {
+        match part {
+            Utf8Component::Prefix(_) => return Some("names a drive or a share"),
+            Utf8Component::RootDir => return Some("is an absolute path"),
+            Utf8Component::ParentDir => return Some("climbs out of the root with `..`"),
+            Utf8Component::CurDir => {}
+            Utf8Component::Normal(name) if name.starts_with('.') => {
+                return Some("names a file or directory whose name starts with `.`");
+            }
+            Utf8Component::Normal(_) => below = true,
+        }
+    }
+    (!below).then_some("names the root itself")
+}
+
+/// Whether `text` is an `http:` or `https:` URL with a host, without
+/// spaces or control characters.
+fn is_http_url(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    ["http://", "https://"].iter().any(|scheme| {
+        lower
+            .strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+    }) && !text.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
 /// What `[build] out` says when it leads into a dot directory.
 const INTO_DOT: &str = "leads into a directory whose name starts with `.`, such as .git";
 
@@ -532,6 +676,12 @@ pub enum Settings<'a> {
     File(&'a Utf8Path, Option<&'a Utf8Path>),
     /// Read none, with the root `dir`, or else the current directory.
     None(Option<&'a Utf8Path>),
+    /// Look for a [`FILE`] in `dir` and the directories above it, as
+    /// `Find(None)` looks from the current directory: for the language
+    /// server, which is given a folder that may be inside a site. A
+    /// [`FILE`] that is a symbolic link is passed over, since nobody asked
+    /// for this folder to be built.
+    FindAbove(&'a Utf8Path),
 }
 
 /// The root of a site and its settings, as `settings` asks.
@@ -543,6 +693,12 @@ pub enum Settings<'a> {
 /// search stops at the user's home directory, which it does not read, and
 /// where the file system changes, as at a mount point. With none found, the
 /// root is the current directory.
+///
+/// With [`Settings::FindAbove`], the search starts at the directory given,
+/// with the same stops and checks, and the root is the directory of the
+/// file found, spelled from the one given when that names the same
+/// directory (`/site/notes` up one is `/site`), and else with symbolic
+/// links resolved. With none found, the root is the directory given.
 ///
 /// # Errors
 ///
@@ -574,24 +730,65 @@ pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
         }
         Settings::Find(None) => {
             let here = std::env::current_dir().context("read the current directory")?;
-            let home = home();
-            let device = device_of(&here);
-            for (levels, dir) in here.ancestors().enumerate() {
-                let stop = levels > 0
-                    && (home.as_deref() == Some(dir)
-                        || device.is_some() && device != device_of(dir));
-                if stop {
-                    break;
-                }
-                if dir.join(FILE).is_file() {
+            // Spelled as `home()` is, so the two compare: on Windows both
+            // take the `\\?\` form.
+            let here = std::fs::canonicalize(&here).unwrap_or(here);
+            match nearest(&here, true) {
+                Some((levels, _)) => {
                     let root = up(Utf8Path::new("."), levels);
                     let file = under(&root, FILE);
-                    return Ok((root, read_found(&file)?));
+                    Ok((root, read_found(&file)?))
                 }
+                None => Ok((Utf8PathBuf::from("."), Config::default())),
             }
-            Ok((Utf8PathBuf::from("."), Config::default()))
+        }
+        Settings::FindAbove(dir) => {
+            let given = given(Some(dir));
+            // Resolved, as `Find(None)` resolves the current directory.
+            let Ok(start) = std::fs::canonicalize(&given) else {
+                return Ok((given, Config::default()));
+            };
+            let Some((levels, found)) = nearest(&start, false) else {
+                return Ok((given, Config::default()));
+            };
+            let lexical = up(&given, levels);
+            let root = if std::fs::canonicalize(&lexical).is_ok_and(|real| real == found) {
+                lexical
+            } else {
+                Utf8PathBuf::from_path_buf(found)
+                    .map_err(|found| anyhow::anyhow!("{} is not a UTF-8 path", found.display()))?
+            };
+            let file = under(&root, FILE);
+            Ok((root, read_found(&file)?))
         }
     }
+}
+
+/// The nearest directory at or above `start`, a resolved path, that holds
+/// a [`FILE`], with how many levels up it is: not above the user's home
+/// directory, which is not read itself unless it is `start`, nor across a
+/// file system boundary, as at a mount point. With `links`, a [`FILE`] that
+/// is a symbolic link to a file counts; without, it is passed over.
+fn nearest(start: &std::path::Path, links: bool) -> Option<(usize, std::path::PathBuf)> {
+    let home = home();
+    let device = device_of(start);
+    for (levels, dir) in start.ancestors().enumerate() {
+        let stop = levels > 0
+            && (home.as_deref() == Some(dir) || device.is_some() && device != device_of(dir));
+        if stop {
+            return None;
+        }
+        let file = dir.join(FILE);
+        let found = if links {
+            file.is_file()
+        } else {
+            std::fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file())
+        };
+        if found {
+            return Some((levels, dir.to_owned()));
+        }
+    }
+    None
 }
 
 /// The user's home directory, with symbolic links resolved.
@@ -894,9 +1091,10 @@ mod tests {
     fn every_key_is_read() {
         let config = parse(
             "[site]\ntitle = \"T\"\nbase_url = \"https://e.com/\"\nlang = \"en\"\n\
-             description = \"D\"\nfavicon = \"f.ico\"\n\
+             description = \"D\"\nfavicon = \"f.ico\"\nhead = \"_head.html\"\n\
+             footer = \"parts/foot.html\"\nindex = \"off\"\nfeed = true\n\
              [build]\nmarkdown = \"gfmx\"\nexclude = [\"drafts\"]\nout = \"public\"\n\
-             pages = [\"*.log\"]\ncopy = [\"raw/*\"]\n\
+             pages = [\"*.log\"]\ncopy = [\"raw/*\"]\ndrafts = true\n\
              [style]\ncss = [\"a.css\", \"b.css\"]\ndefault = false\n\
              [scripts]\nenabled = true\n\
              [nav]\norder = [\"index.md\"]\n\
@@ -908,6 +1106,11 @@ mod tests {
         assert_eq!(config.site.lang.as_deref(), Some("en"));
         assert_eq!(config.site.description.as_deref(), Some("D"));
         assert_eq!(config.site.favicon.as_deref(), Some("f.ico"));
+        assert_eq!(config.site.head.as_deref(), Some("_head.html"));
+        assert_eq!(config.site.footer.as_deref(), Some("parts/foot.html"));
+        assert_eq!(config.site.index, Some(IndexPages::Off));
+        assert_eq!(config.site.feed, Some(true));
+        assert_eq!(config.build.drafts, Some(true));
         assert_eq!(config.build.markdown, Some(Markdown::Gfmx));
         assert_eq!(config.build.exclude, ["drafts"]);
         assert_eq!(config.build.out.as_deref(), Some(Utf8Path::new("public")));
@@ -956,6 +1159,47 @@ mod tests {
         // What is right is still read.
         assert_eq!(config.build.pages, ["a"]);
         assert_eq!(config.build.markdown, None);
+    }
+
+    #[test]
+    fn site_values_are_checked() {
+        let config = parse(
+            "[site]\nbase_url = \"example.com\"\nhead = \"../h.html\"\n\
+             footer = \"/etc/f.html\"\nindex = \"none\"\nfeed = true\n",
+        );
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:2:1: error[L0704]: `[site] base_url` must be an http or https \
+                 URL, not \"example.com\"",
+                "Liminal.toml:3:1: error[L0704]: `[site] head` climbs out of the root with \
+                 `..`: ../h.html",
+                "Liminal.toml:4:1: error[L0704]: `[site] footer` is an absolute path: \
+                 /etc/f.html",
+                "Liminal.toml:5:1: error[L0704]: `[site] index` must be \"auto\" or \"off\", \
+                 not \"none\"",
+                "Liminal.toml:6:1: error[L0704]: `[site] feed` needs `[site] base_url`: a \
+                 feed names its pages by full URL",
+            ]
+        );
+        assert_eq!(config.site, SiteConfig::default());
+        // A hidden file or directory, such as `.env` or `.git`, is never
+        // shown in a page.
+        let config = parse("[site]\nhead = \".git/config\"\nfooter = \"a/.env\"\n");
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:2:1: error[L0704]: `[site] head` names a file or directory whose \
+                 name starts with `.`: .git/config",
+                "Liminal.toml:3:1: error[L0704]: `[site] footer` names a file or directory whose \
+                 name starts with `.`: a/.env",
+            ]
+        );
+        assert_eq!(config.site, SiteConfig::default());
+        let config =
+            parse("[site]\nbase_url = \"https://e.com/n/\"\nhead = \"./parts/head.html\"\n");
+        assert_eq!(said(&config), Vec::<String>::new());
+        assert_eq!(config.site.head.as_deref(), Some("./parts/head.html"));
     }
 
     #[test]
@@ -1179,5 +1423,44 @@ mod tests {
         assert_eq!(up(Utf8Path::new("./a"), 2), "..");
         assert_eq!(up(Utf8Path::new("../a"), 2), "../..");
         assert_eq!(up(Utf8Path::new("/w/site"), 1), "/w");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_from_a_directory_finds_the_nearest_trusted_file_above_it() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let dir = liminal_scratch::ScratchDir::new("config-above").expect("scratch");
+        let real = std::fs::canonicalize(dir.path()).expect("canonical");
+        let root = Utf8PathBuf::from_path_buf(real).expect("UTF-8");
+        std::fs::create_dir_all(root.join("site/notes/deep")).expect("dirs");
+        std::fs::write(root.join("site/Liminal.toml"), "[site]\ntitle = \"S\"\n").expect("file");
+        let above = |dir: &Utf8Path| find(Settings::FindAbove(dir));
+        for start in ["site/notes/deep", "site/notes", "site"] {
+            let (found, config) = above(&root.join(start)).expect(start);
+            assert_eq!(found, root.join("site"), "{start}");
+            assert_eq!(config.site.title.as_deref(), Some("S"), "{start}");
+        }
+        // Through a symbolic link into the site: the site as resolved.
+        symlink(root.join("site/notes"), root.join("notes-link")).expect("link");
+        let (found, _) = above(&root.join("notes-link")).expect("link");
+        assert_eq!(found, root.join("site"));
+        // A file that is a symbolic link is passed over.
+        std::fs::create_dir(root.join("other")).expect("dir");
+        symlink(
+            root.join("site/Liminal.toml"),
+            root.join("other/Liminal.toml"),
+        )
+        .expect("link");
+        let (found, config) = above(&root.join("other")).expect("other");
+        assert_eq!((found, config.file), (root.join("other"), None));
+        // A directory that is gone is its own root, with no settings.
+        let (found, config) = above(&root.join("gone")).expect("gone");
+        assert_eq!((found, config.file), (root.join("gone"), None));
+        // One anyone may write is refused, as `Find(None)` refuses it.
+        let file = root.join("site/Liminal.toml");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).expect("mode");
+        let error = above(&root.join("site/notes")).expect_err("refused");
+        let problems = error.downcast_ref::<Problems>().expect("problems");
+        assert_eq!(problems.0[0].code, Code::UnsafeConfig);
     }
 }

@@ -1,9 +1,10 @@
 //! The merged graph of a site: every page's graph, made again and merged,
 //! with a `liminal.links-to` relation from each link to the page it
 //! points at. Only `--graph` and [`super::Built::graph`] ask for it; the
-//! site is rendered page by page.
+//! site is rendered page by page. The drafts the site leaves out are left
+//! out of it: their nodes, sources and the links to them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -15,22 +16,23 @@ use liminal_hir::reserved;
 use liminal_id::{JurisdictionKey, PathId, SourceId};
 use liminal_workspace::{Loaded, Target};
 
-/// The merged graph of every page of `site`.
-pub(super) fn merged_graph(site: &Loaded) -> Result<DerivedGraph> {
+/// The merged graph of every page of `site` but the `drafts`.
+pub(super) fn merged_graph(site: &Loaded, drafts: &BTreeSet<String>) -> Result<DerivedGraph> {
     let workspace = &site.workspace;
     let registry = workspace.registry();
+    let kept = || {
+        workspace
+            .files()
+            .filter(|file| !drafts.contains(&file.name))
+    };
     let mut merger = Merger::default();
-    for file in workspace.files() {
+    for file in kept() {
         let graph = workspace
             .graph(&file.name)
             .with_context(|| format!("resolve {}", site.path(&file.name)))?;
         merger.add(Arc::unwrap_or_clone(graph));
     }
-    let basis = pipeline::workspace_basis(
-        workspace
-            .files()
-            .map(|file| (file.name.as_str(), file.hash)),
-    );
+    let basis = pipeline::workspace_basis(kept().map(|file| (file.name.as_str(), file.hash)));
     let mut graph = merger.finish(basis).graph;
     let links = {
         let view = GraphView::new(&graph).context("view the merged graph")?;
@@ -54,7 +56,7 @@ pub(super) fn merged_graph(site: &Loaded) -> Result<DerivedGraph> {
             let Some(name) = document.str_attr(reserved::PATH) else {
                 continue;
             };
-            let Some(file) = workspace.file(name) else {
+            let Some(file) = workspace.file(name).filter(|_| !drafts.contains(name)) else {
                 continue;
             };
             let by_range = at.entry(name).or_insert_with(|| {
@@ -78,6 +80,7 @@ pub(super) fn merged_graph(site: &Loaded) -> Result<DerivedGraph> {
             };
             if let Some(Target::File { name: target, .. }) = workspace.target(name, index)
                 && workspace.file(target).is_some()
+                && !drafts.contains(target)
             {
                 let target = liminal_cir::document_node_id(SourceId::from_name(target));
                 links.push((node.id(), target, provenance));
@@ -89,13 +92,14 @@ pub(super) fn merged_graph(site: &Loaded) -> Result<DerivedGraph> {
     Ok(graph)
 }
 
-/// `graph.json`: the merged graph of `site` as compact debug JSON, on one
-/// line.
-pub(super) fn graph_json(site: &Loaded) -> Result<Vec<u8>> {
-    let graph = merged_graph(site)?;
+/// `graph.json`: the merged graph of `site` but the `drafts`, as compact
+/// debug JSON on one line.
+pub(super) fn graph_json(site: &Loaded, drafts: &BTreeSet<String>) -> Result<Vec<u8>> {
+    let graph = merged_graph(site, drafts)?;
     let sources = site
         .workspace
         .files()
+        .filter(|file| !drafts.contains(&file.name))
         .map(|file| DebugSourceV2 {
             holder: JurisdictionKey::Path(PathId(file.name.clone().into())),
             source: pipeline::source_basis(&file.name, file.text.as_bytes()),

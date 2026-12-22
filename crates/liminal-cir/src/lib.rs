@@ -11,7 +11,7 @@ pub mod workspace;
 use provenance::ProvenanceBuilder;
 pub use provenance::ProvenanceMap;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use liminal_graph::{Node, NodeFlags, PayloadRef, Relation, RelationFlags, Target};
 use liminal_hir::{HirDocument, HirId, HirItem, HirItemKind, HirReference, HirValue, reserved};
@@ -562,7 +562,11 @@ fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid 
 }
 
 fn derived_prefix(tag: &[u8], source: SourceId, form: &str, length: usize) -> Vec<u8> {
-    let mut bytes = Vec::from(&b"liminal:phase1:derived:v1\0"[..]);
+    const PREFIX: &[u8] = b"liminal:phase1:derived:v1\0";
+    // Room for the path too, so that the bytes are not moved as they grow.
+    let mut bytes =
+        Vec::with_capacity(PREFIX.len() + tag.len() + form.len() + 4 * length.min(FULL_PATH) + 64);
+    bytes.extend_from_slice(PREFIX);
     bytes.extend_from_slice(tag);
     bytes.push(0);
     bytes.extend_from_slice(source.as_uuid().as_bytes());
@@ -589,11 +593,131 @@ fn derived_prefix(tag: &[u8], source: SourceId, form: &str, length: usize) -> Ve
 /// such a graph with `TooDeep`.
 const FULL_PATH: usize = view::MAX_DEPTH;
 
+/// Sort `items` by `key` stably, as `sort_by_key` would, but by sorting
+/// each key with its place and then moving each item once: a sort moves
+/// large items many times, and graph nodes and relations are large.
+pub(crate) fn sort_moving_once<T, K: Ord + Copy>(items: &mut Vec<T>, key: impl Fn(&T) -> K) {
+    if items.is_sorted_by_key(&key) {
+        return;
+    }
+    let mut order: Vec<(K, usize)> = items
+        .iter()
+        .enumerate()
+        .map(|(at, item)| (key(item), at))
+        .collect();
+    // Equal keys keep their order: the places break the ties.
+    order.sort_unstable();
+    let mut slots: Vec<Option<T>> = std::mem::take(items).into_iter().map(Some).collect();
+    items.reserve_exact(slots.len());
+    items.extend(order.into_iter().filter_map(|(_, at)| slots[at].take()));
+}
+
+/// Items at or above this many have their ids and payloads worked out on
+/// several threads: each item's are its own, and hashing and encoding them
+/// is most of the time a large document takes to resolve.
+const PARALLEL_ITEMS: usize = 32_768;
+
+/// `f` of each of `items`, in order: on several threads when there are at
+/// least [`PARALLEL_ITEMS`], each taking a run of items.
+pub(crate) fn map_items<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(8)
+        .min(items.len() / (PARALLEL_ITEMS / 4));
+    if items.len() < PARALLEL_ITEMS || threads < 2 {
+        return items.iter().map(f).collect();
+    }
+    let f = &f;
+    std::thread::scope(|scope| {
+        let running: Vec<_> = items
+            .chunks(items.len().div_ceil(threads))
+            .map(|part| scope.spawn(move || part.iter().map(f).collect::<Vec<R>>()))
+            .collect();
+        let mut all = Vec::with_capacity(items.len());
+        for thread in running {
+            match thread.join() {
+                Ok(part) => all.extend(part),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        all
+    })
+}
+
+/// What an item's node and relation are made of, worked out for every
+/// item before the graph is put together.
+#[derive(Debug, Default)]
+struct Made {
+    /// The node's id, for an item that makes a node, unless its path is
+    /// too deep for its digest to be known yet.
+    node: Option<NodeId>,
+    /// Whether the node has an id its author gave it.
+    explicit: bool,
+    /// The node's payload.
+    payload: Option<Result<String, ResolveError>>,
+    /// The id of the relation the item makes: `contains` for a node, or
+    /// its own for a relation or a reference; `None` as for `node`.
+    relation: Option<RelationId>,
+}
+
+/// A map keyed by item id, with the methods of a `HashMap` it uses: a slot
+/// for each id below the number of items, which is every id of a lowered
+/// document (each item's id is its index), and a hash map for any other.
+/// It answers as a `HashMap` would, at the cost of indexing.
+#[derive(Debug, Clone)]
+struct IdMap<T> {
+    dense: Vec<Option<T>>,
+    rest: HashMap<HirId, T>,
+}
+
+impl<T> IdMap<T> {
+    /// An empty map with a slot for each id below `slots`.
+    fn new(slots: usize) -> Self {
+        let mut dense = Vec::new();
+        dense.resize_with(slots, || None);
+        Self {
+            dense,
+            rest: HashMap::new(),
+        }
+    }
+
+    fn slot(&self, id: HirId) -> Option<usize> {
+        usize::try_from(id.0)
+            .ok()
+            .filter(|&slot| slot < self.dense.len())
+    }
+
+    fn get(&self, id: HirId) -> Option<&T> {
+        match self.slot(id) {
+            Some(slot) => self.dense[slot].as_ref(),
+            None => self.rest.get(&id),
+        }
+    }
+
+    fn contains_key(&self, id: HirId) -> bool {
+        self.get(id).is_some()
+    }
+
+    fn insert(&mut self, id: HirId, value: T) -> Option<T> {
+        match self.slot(id) {
+            Some(slot) => self.dense[slot].replace(value),
+            None => self.rest.insert(id, value),
+        }
+    }
+
+    fn remove(&mut self, id: HirId) -> Option<T> {
+        match self.slot(id) {
+            Some(slot) => self.dense[slot].take(),
+            None => self.rest.remove(&id),
+        }
+    }
+}
+
 /// Where each item was reached in the walk from the roots: its path from a
 /// root, stored as `(parent slot, index under the parent, path length)`.
 struct Paths {
     slots: Vec<(u32, u32, u32)>,
-    at: HashMap<HirId, u32>,
+    at: IdMap<u32>,
     /// The digest of each slot's path, once worked out. Empty until a path
     /// longer than `FULL_PATH` asks for one.
     digests: Vec<Option<[u8; 32]>>,
@@ -653,8 +777,23 @@ impl Paths {
         base
     }
 
+    /// The key of `item`, if it is known without working out a digest:
+    /// every path up to `FULL_PATH` long, and a longer one whose digest
+    /// [`Paths::key`] has worked out.
+    fn known_key(&self, item: HirId) -> Option<PathKey> {
+        let Some(&slot) = self.at.get(item) else {
+            return Some(PathKey::Full(Vec::new()));
+        };
+        let length = self.slots[slot as usize].2 as usize;
+        if length <= FULL_PATH {
+            return Some(PathKey::Full(self.full(slot)));
+        }
+        let digest = (*self.digests.get(slot as usize)?)?;
+        Some(PathKey::Deep { length, digest })
+    }
+
     fn key(&mut self, item: HirId) -> PathKey {
-        let Some(&slot) = self.at.get(&item) else {
+        let Some(&slot) = self.at.get(item) else {
             return PathKey::Full(Vec::new());
         };
         let length = self.slots[slot as usize].2 as usize;
@@ -692,7 +831,7 @@ struct Frame<'h> {
 struct Walk<'h> {
     hir: &'h HirDocument,
     paths: Paths,
-    on_path: HashSet<HirId>,
+    on_path: IdMap<()>,
     visits: usize,
     budget: usize,
 }
@@ -709,7 +848,7 @@ impl<'h> Walk<'h> {
         let index = u32::try_from(self.paths.slots.len()).unwrap_or(NO_SLOT - 1);
         self.paths.slots.push(slot);
         self.paths.at.insert(id, index);
-        self.on_path.insert(id);
+        self.on_path.insert(id, ());
         let hir = self.hir;
         Ok(Frame {
             id,
@@ -724,19 +863,20 @@ impl<'h> Walk<'h> {
 /// recursive walk did: an item reached again takes its latest path and
 /// parent. An item that is its own ancestor is an error, and so is a walk
 /// longer than `16 * items + 16` visits.
-fn walk(hir: &HirDocument) -> Result<(Paths, HashMap<HirId, HirId>), ResolveError> {
+fn walk(hir: &HirDocument) -> Result<(Paths, IdMap<HirId>), ResolveError> {
+    let items = hir.items.len();
     let mut state = Walk {
         hir,
         paths: Paths {
-            slots: Vec::new(),
-            at: HashMap::new(),
+            slots: Vec::with_capacity(items),
+            at: IdMap::new(items),
             digests: Vec::new(),
         },
-        on_path: HashSet::new(),
+        on_path: IdMap::new(items),
         visits: 0,
-        budget: hir.items.len().saturating_mul(16).saturating_add(16),
+        budget: items.saturating_mul(16).saturating_add(16),
     };
-    let mut parents = HashMap::<HirId, HirId>::new();
+    let mut parents = IdMap::<HirId>::new(items);
     let mut stack: Vec<Frame<'_>> = Vec::new();
     for (index, root) in hir.roots.iter().copied().enumerate() {
         let index = u32::try_from(index).unwrap_or(u32::MAX);
@@ -747,14 +887,14 @@ fn walk(hir: &HirDocument) -> Result<(Paths, HashMap<HirId, HirId>), ResolveErro
                 frame.next += 1;
                 let (parent, slot) = (frame.id, frame.slot);
                 parents.insert(child, parent);
-                if state.on_path.contains(&child) {
+                if state.on_path.contains_key(child) {
                     return Err(ResolveError::Cycle(child));
                 }
                 let length = state.paths.slots[slot as usize].2.saturating_add(1);
                 let next = state.enter(child, (slot, position, length))?;
                 stack.push(next);
             } else {
-                state.on_path.remove(&frame.id);
+                state.on_path.remove(frame.id);
                 stack.pop();
             }
         }
@@ -829,6 +969,7 @@ pub fn resolve_with(
     }
     let document_id = document_node_id(source.source);
     let (mut paths, parents) = walk(hir)?;
+
     // The index of each child under each parent, and of each root: first
     // occurrence, as `position()` gave.
     let mut child_position = HashMap::<(HirId, HirId), usize>::new();
@@ -856,6 +997,7 @@ pub fn resolve_with(
         symbols.remove(duplicate);
     }
     let effective_attributes = EffectiveAttributes::new(hir);
+
     // Shared nodes and the rest claim ids separately, so an id an author
     // writes, such as Markdown's `{#chess.position:k}`, cannot cost a
     // shared node its id. A name that both claim resolves to the shared
@@ -898,7 +1040,12 @@ pub fn resolve_with(
         })
         .collect::<Vec<_>>();
     let mut kind_names = BTreeMap::<KindId, String>::new();
+    // Each name's id, once checked: a kind id is a hash of its name.
+    let mut kinds_by_name = HashMap::<String, KindId>::new();
     let mut ensure_kind = |name: &str| -> Result<KindId, ResolveError> {
+        if let Some(&id) = kinds_by_name.get(name) {
+            return Ok(id);
+        }
         let id = kind_id(name);
         match kind_names.get(&id) {
             Some(existing) if existing != name => {
@@ -913,6 +1060,7 @@ pub fn resolve_with(
                 kind_names.insert(id, name.to_owned());
             }
         }
+        kinds_by_name.insert(name.to_owned(), id);
         Ok(id)
     };
     let document_kind = HirItemKind::NodeConstruction {
@@ -944,7 +1092,7 @@ pub fn resolve_with(
         revision: RevisionId(0),
         flags: NodeFlags::DERIVED,
     });
-    let mut node_for = HashMap::<HirId, NodeId>::with_capacity(node_items);
+    let mut node_for = IdMap::<NodeId>::new(hir.items.len());
     // Collected and sorted once: the map is then built in one pass, with
     // full nodes, rather than by a search and a split for each entry.
     let mut provenance = ProvenanceBuilder::with_capacity(2 * node_items + other_relations + 1);
@@ -966,29 +1114,82 @@ pub fn resolve_with(
             identity_grade: IdentityGrade::Anchored,
         },
     );
-    for item in &hir.items {
-        let Some(name) = node_kind_name(&item.kind) else {
-            continue;
+    // Each item's ids and payload, worked out apart from the rest.
+    let mut made = map_items(&hir.items, |item| {
+        let mut made = Made::default();
+        let key = paths.known_key(item.id);
+        let relation = |tag: &[u8], form: &str| {
+            key.as_ref()
+                .map(|key| RelationId::from_uuid(key_uuid(tag, source.source, form, key)))
         };
-        let attributes = effective_attributes.get(item.id).unwrap_or(&NO_ATTRIBUTES);
-        let shared = is_shared(attributes);
-        let explicit = match attributes.get("id") {
-            Some(HirValue::String(id)) if !duplicates.contains(&(shared, id.clone())) => {
-                Some(id.as_str())
+        match &item.kind {
+            HirItemKind::RelationConstruction { .. } => {
+                made.relation = relation(b"relation:explicit", form_name(&item.kind));
             }
-            _ => None,
-        };
-        let id = match explicit {
-            Some(name) if shared => shared_node_id(name),
-            Some(name) => explicit_node_id(source.source, name),
-            None => NodeId::from_uuid(key_uuid(
+            HirItemKind::Reference { .. } => {
+                made.relation = relation(b"relation:reference", "reference");
+            }
+            kind if node_kind_name(kind).is_some() => {
+                let attributes = effective_attributes.get(item.id).unwrap_or(&NO_ATTRIBUTES);
+                let shared = is_shared(attributes);
+                let explicit = match attributes.get("id") {
+                    Some(HirValue::String(id)) if !duplicates.contains(&(shared, id.clone())) => {
+                        Some(id.as_str())
+                    }
+                    _ => None,
+                };
+                made.node = match explicit {
+                    Some(name) if shared => Some(shared_node_id(name)),
+                    Some(name) => Some(explicit_node_id(source.source, name)),
+                    None => key.as_ref().map(|key| {
+                        NodeId::from_uuid(key_uuid(b"node", source.source, form_name(kind), key))
+                    }),
+                };
+                made.explicit = explicit.is_some();
+                made.payload = Some(payload_for(kind, attributes));
+                made.relation = relation(b"relation:contains", "contains");
+            }
+            _ => {}
+        }
+        made
+    });
+    // A path too deep for its digest to be known has it worked out here,
+    // in order, as the digests of deeper paths are chained from it.
+    for (item, made) in hir.items.iter().zip(&mut made) {
+        let is_node = node_kind_name(&item.kind).is_some();
+        if is_node && made.node.is_none() {
+            made.node = Some(NodeId::from_uuid(key_uuid(
                 b"node",
                 source.source,
                 form_name(&item.kind),
                 &paths.key(item.id),
-            )),
+            )));
+        }
+        if made.relation.is_none() {
+            let (tag, form) = match &item.kind {
+                HirItemKind::RelationConstruction { .. } => {
+                    (&b"relation:explicit"[..], form_name(&item.kind))
+                }
+                HirItemKind::Reference { .. } => (&b"relation:reference"[..], "reference"),
+                _ if is_node => (&b"relation:contains"[..], "contains"),
+                _ => continue,
+            };
+            made.relation = Some(RelationId::from_uuid(key_uuid(
+                tag,
+                source.source,
+                form,
+                &paths.key(item.id),
+            )));
+        }
+    }
+    for (item, made) in hir.items.iter().zip(&mut made) {
+        let Some(name) = node_kind_name(&item.kind) else {
+            continue;
         };
-        let (flags, grade) = if explicit.is_some() {
+        let (Some(id), Some(payload)) = (made.node, made.payload.take()) else {
+            continue;
+        };
+        let (flags, grade) = if made.explicit {
             (
                 NodeFlags::DERIVED.union(NodeFlags::HAS_DURABLE_ID),
                 IdentityGrade::Explicit,
@@ -999,7 +1200,7 @@ pub fn resolve_with(
         nodes.push(Node {
             id,
             kind: ensure_kind(name)?,
-            payload: PayloadRef::Text(payload_for(&item.kind, attributes)?),
+            payload: PayloadRef::Text(payload?),
             revision: RevisionId(0),
             flags,
         });
@@ -1015,13 +1216,17 @@ pub fn resolve_with(
         );
     }
     let mut relations = Vec::with_capacity(node_items + other_relations);
-    for item in &hir.items {
-        if let Some(&child) = node_for.get(&item.id) {
+    for (item, made) in hir.items.iter().zip(&made) {
+        // Every item that makes a node or a relation has its id.
+        let Some(relation_id) = made.relation else {
+            continue;
+        };
+        if let Some(&child) = node_for.get(item.id) {
             let parent = parents
-                .get(&item.id)
-                .and_then(|parent| node_for.get(parent).copied())
+                .get(item.id)
+                .and_then(|&parent| node_for.get(parent).copied())
                 .unwrap_or(document_id);
-            let parent_item = parents.get(&item.id).and_then(|id| item_by_id(hir, *id));
+            let parent_item = parents.get(item.id).and_then(|id| item_by_id(hir, *id));
             let should_contain = parent_item.is_none_or(|candidate| {
                 matches!(
                     candidate.kind,
@@ -1033,14 +1238,8 @@ pub fn resolve_with(
                     .and_then(|candidate| child_position.get(&(candidate.id, item.id)).copied())
                     .or_else(|| root_position.get(&item.id).copied())
                     .unwrap_or(0);
-                let path = paths.key(item.id);
                 let relation = Relation {
-                    id: RelationId::from_uuid(key_uuid(
-                        b"relation:contains",
-                        source.source,
-                        "contains",
-                        &path,
-                    )),
+                    id: relation_id,
                     source: parent,
                     target: Target::Node(child),
                     kind: ensure_kind("contains")?,
@@ -1073,14 +1272,8 @@ pub fn resolve_with(
                 diagnostics.push(unresolved(item, target));
                 continue;
             };
-            let path = paths.key(item.id);
             let relation = Relation {
-                id: RelationId::from_uuid(key_uuid(
-                    b"relation:explicit",
-                    source.source,
-                    form_name(&item.kind),
-                    &path,
-                )),
+                id: relation_id,
                 source: from,
                 target: Target::Node(target),
                 kind: ensure_kind(kind)?,
@@ -1107,14 +1300,8 @@ pub fn resolve_with(
                 continue;
             };
             let owner = nearest_owner(item.id, &parents, &node_for).unwrap_or(document_id);
-            let path = paths.key(item.id);
             let relation = Relation {
-                id: RelationId::from_uuid(key_uuid(
-                    b"relation:reference",
-                    source.source,
-                    "reference",
-                    &path,
-                )),
+                id: relation_id,
                 source: owner,
                 target: Target::Node(target),
                 kind: ensure_kind("reference")?,
@@ -1134,12 +1321,20 @@ pub fn resolve_with(
         }
     }
     // The indexes are freed before the sorts take their buffers.
-    drop((paths, parents, child_position, root_position, node_for));
+    drop((
+        paths,
+        parents,
+        child_position,
+        root_position,
+        node_for,
+        made,
+    ));
     drop((effective_attributes, symbols, duplicates));
-    nodes.sort_by_key(|node| node.id);
-    relations.sort_by_key(|relation| relation.id);
+    sort_moving_once(&mut nodes, |node| node.id);
+    sort_moving_once(&mut relations, |relation| relation.id);
     nodes.shrink_to_fit();
     relations.shrink_to_fit();
+
     LARGEST.with(|largest| largest.set(largest.get().max(nodes.len())));
     Ok(ResolvedGraph {
         graph: DerivedGraph {
@@ -1188,25 +1383,21 @@ fn unresolved(item: &HirItem, reference: &HirReference) -> ResolveDiagnostic {
 
 fn resolve_reference(
     reference: &HirReference,
-    node_for: &HashMap<HirId, NodeId>,
+    node_for: &IdMap<NodeId>,
     symbols: &BTreeMap<String, HirId>,
 ) -> Option<NodeId> {
     match reference {
-        HirReference::Resolved(id) => node_for.get(id).copied(),
+        HirReference::Resolved(id) => node_for.get(*id).copied(),
         HirReference::Unresolved(name) => {
-            symbols.get(name).and_then(|id| node_for.get(id).copied())
+            symbols.get(name).and_then(|&id| node_for.get(id).copied())
         }
     }
 }
 
-fn nearest_owner(
-    item: HirId,
-    parents: &HashMap<HirId, HirId>,
-    node_for: &HashMap<HirId, NodeId>,
-) -> Option<NodeId> {
+fn nearest_owner(item: HirId, parents: &IdMap<HirId>, node_for: &IdMap<NodeId>) -> Option<NodeId> {
     let mut cursor = item;
-    while let Some(parent) = parents.get(&cursor).copied() {
-        if let Some(node) = node_for.get(&parent).copied() {
+    while let Some(parent) = parents.get(cursor).copied() {
+        if let Some(node) = node_for.get(parent).copied() {
             return Some(node);
         }
         cursor = parent;
@@ -1629,7 +1820,6 @@ mod mutation_kills {
     use liminal_hir::{HirId, HirItemKind, HirReference, HirValue};
     use liminal_id::{PathId, TransactionId};
     use liminal_revision::BasisPerspective;
-    use std::collections::HashMap;
 
     /// A two-node, two-relation graph with complete provenance.
     fn graph_with_relations() -> DebugGraphV1 {
@@ -2311,8 +2501,11 @@ mod mutation_kills {
     fn nearest_owner_walks_up_to_the_owning_node() {
         let source = SourceId::from_name("owner-walk");
         let owner_node = derived_node_id(source, "node-construction", &[0]);
-        let parents = HashMap::from([(HirId(2), HirId(1)), (HirId(1), HirId(0))]);
-        let node_for = HashMap::from([(HirId(0), owner_node)]);
+        let mut parents = IdMap::new(2);
+        parents.insert(HirId(2), HirId(1));
+        parents.insert(HirId(1), HirId(0));
+        let mut node_for = IdMap::new(2);
+        node_for.insert(HirId(0), owner_node);
         assert_eq!(
             nearest_owner(HirId(2), &parents, &node_for),
             Some(owner_node),

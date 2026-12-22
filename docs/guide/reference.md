@@ -10,25 +10,55 @@ lim <COMMAND> [OPTIONS]
 | [`lim check`](#lim-check) | Report a directory's problems, and write nothing |
 | [`lim build`](#lim-build) | Build a directory into a site |
 | [`lim serve`](#lim-serve) | Build, serve and rebuild a site on this machine |
+| [`lim fmt`](#lim-fmt) | Format Markdown files in place |
 | [`lim compile`](#lim-compile) | Compile one file to HTML, or show its tree, IR or graph |
 | [`lim convert`](#lim-convert) | Rewrite one file in another dialect |
 | [`lim make`](#lim-make) | Build the program a document asks for |
 | [`lim dialects`](#lim-dialects) | List the dialects |
 | [`lim effects`](#lim-effects) | Write or run the work a document calls for |
+| [`lim lsp`](#lim-lsp) | Run the language server, for editors |
+| [`lim completions`](#lim-completions) | Print shell completions |
 
-`lim --help` lists the commands, and `lim help COMMAND` or
-`lim COMMAND --help` explains one. `lim --version` prints the version.
-`lim lsp` arrives in 0.2.0; `lim query`, `lim run` and shell completions
-are planned.
+`lim --help` lists the commands and the exit statuses, and `lim help
+COMMAND` or `lim COMMAND --help` explains one, with examples. `-h` gives a
+shorter summary. `lim --version` prints the version. `lim query` and
+`lim run` are planned.
+
+A command that writes a file or a directory takes `-o PATH` (`--out
+PATH`).
+
+## Output options
+
+Every command takes these, before or after its name.
+
+| Option | What it does |
+|---|---|
+| `--color WHEN` | Colour problems: `auto` (the default), `always` or `never`. `auto` colours them when standard error is a terminal; `NO_COLOR` turns that off, and `CLICOLOR_FORCE` on. `--color` wins over both |
+| `-q`, `--quiet` | Print only problems and errors: no notes, and no line that says what was done |
+| `-v`, `--verbose` | Print more: how long each file took to read, resolve and render, slowest first, in `lim check`, `lim build` and `lim serve`; and a crash's full message |
+| `--message-format FORMAT` | `human` (the default) or `json` (see [below](#problems-and-message-formats)) |
+
+In colour, a problem's severity and code are red for an error, yellow for
+a warning and cyan for a note, and `help:` is dim. JSON is never coloured.
+
+A command that did its work ends with one line on standard error that
+says what it did and how long it took:
+
+```text
+checked 214 files: no problems, in 0.12 s
+built 214 pages, 3 files copied, in 0.41 s → site/
+formatted 12 files: 3 changed, in 0.05 s
+```
 
 ## Site commands
 
-`lim init`, `lim check`, `lim build` and `lim serve` work on a directory.
+`lim init`, `lim check`, `lim build`, `lim serve` and `lim fmt` work on a
+directory.
 
 ### `lim init`
 
 ```text
-lim init [DIR] [--message-format FORMAT]
+lim init [DIR]
 ```
 
 Writes a commented `Liminal.toml`, `index.md`, `notes/first-note.md` and a
@@ -42,15 +72,20 @@ of them is there already, it writes nothing, names them and exits 1.
 | `DIR` | The directory to read. Without it, the nearest directory at or above the current one that holds a `Liminal.toml`, below your home directory; else the current directory |
 | `--config FILE` | Read the settings from `FILE` instead of looking for `Liminal.toml` |
 | `--no-config` | Read no settings file |
-| `--markdown FLAVOUR` | Read `.md` and `.markdown` files as `gfm` (the default), `commonmark` or `gfmx` |
+| `--markdown FLAVOUR`, `--dialect FLAVOUR` | Read `.md` and `.markdown` files as `gfm` (the default), `commonmark` or `gfmx`, or by id, such as `gfmx@1` |
 | `--exclude GLOB` | Leave out what the pattern matches. May be given more than once |
 | `--style CSS` | Link this stylesheet from every page: a path from `DIR` to a `.css` file in it, or a URL. May be given more than once |
 | `--no-default-style` | Leave the built-in stylesheet out |
 | `--receipts FILE` | Record the results in this receipts file (see [Effects](programs.md#effects)) |
-| `--message-format FORMAT` | `human` (the default) or `json` (see [below](#problems-and-message-formats)) |
+| `--drafts` | Build pages whose front matter says `draft: true` too, as `drafts` under `[build]` does |
+| `--no-scripts` | Write pages without scripts: no search box, *Copy* buttons or live reload, as `enabled = false` under `[scripts]` does |
+| `--strict` | Treat a warning as an error: see each command |
 
 A flag wins over the same setting in [`Liminal.toml`](config.md).
-`--exclude` and `--style` add to the file's lists.
+`--exclude` and `--style` add to the file's lists. A problem with them,
+such as a pattern that matches nothing (a warning) or a stylesheet that is
+not there (an error), counts toward exit 4 as any other problem of its
+severity does.
 
 ### `lim check`
 
@@ -58,39 +93,64 @@ A flag wins over the same setting in [`Liminal.toml`](config.md).
 lim check [DIR] [OPTIONS] [--strict]
 ```
 
-Reads, resolves and renders the directory as `lim build` does, reports its
-problems, and writes nothing. Exits 4 if any problem is an error, and with
-`--strict` if any is a warning too.
+Reads, resolves and renders the directory as `lim build` does, reports
+its problems, and writes nothing. Exits 4 if any problem is an error, and
+with `--strict` if any is a warning too.
 
 ### `lim build`
 
 ```text
-lim build [DIR] [OPTIONS] [--out SITE] [--graph] [--strict | --watch]
+lim build [DIR] [OPTIONS] [-o SITE] [--graph] [--strict] [--watch]
 ```
 
 | Option | What it does |
 |---|---|
-| `--out SITE` | The directory to write the site to. Without it, `out` under `[build]` in `Liminal.toml`. One of the two is needed |
+| `-o SITE`, `--out SITE` | The directory to write the site to. Without it, `out` under `[build]` in `Liminal.toml`. One of the two is needed |
 | `--graph` | Also write the merged graph to `SITE/graph.json`, for tools. Its format will change |
-| `--strict` | Exit 4 if any error or warning was reported, after writing the site |
-| `--watch` | After building, build again whenever a file changes, until interrupted. Not with `--strict` |
+| `--strict` | Exit 4 if any error or warning was reported, after writing the site. With `--watch`, mark each build that has one as failing |
+| `--watch` | After building, build again whenever a file changes, until stopped. Each build's line starts with the time, as `[14:03:22]` |
 
 See [Sites](sites.md) for what is read and written.
 
 ### `lim serve`
 
 ```text
-lim serve [DIR] [OPTIONS] [--out SITE] [--port PORT] [--host HOST]
+lim serve [DIR] [OPTIONS] [-o SITE] [--port PORT] [--host HOST] [--strict] [--open]
 ```
 
 | Option | What it does |
 |---|---|
-| `--out SITE` | The directory to write the site to. Without it, `out` under `[build]`, else a new temporary directory |
+| `-o SITE`, `--out SITE` | The directory to write the site to. Without it, `out` under `[build]`, else a new temporary directory |
 | `--port PORT` | The port, 8000 by default. If it is taken, the next free one of the 19 after it is used |
 | `--host HOST` | The address to listen on, `127.0.0.1` by default |
+| `--open` | Open the site in the web browser once it is listening |
+| `--strict` | Mark each build that has an error or warning as failing |
 
 Builds as `lim build --watch` does, and serves the site over HTTP until
-interrupted. Pages reload after each build.
+stopped. Pages reload after each build.
+
+### `lim fmt`
+
+```text
+lim fmt [PATHS...] [--check] [--config FILE | --no-config] [--markdown FLAVOUR] [--exclude GLOB]
+```
+
+Rewrites Markdown files in place, as [`lim convert`](#lim-convert) writes
+them in their own dialect. Without `PATHS`, it formats every Markdown page
+of the site, found as `lim check` finds it: what `[build] exclude` and
+`--exclude` leave out, what `[build] copy` copies as it is, and the output
+directory are left alone. A directory given is formatted the same way; a
+file given is formatted wherever it is. The settings' `[build] markdown`,
+or `--markdown`, says which Markdown the files are in.
+
+A file is rewritten only if nothing is lost: the emitter reports no loss,
+the file was read exactly as written, and the new text renders the same
+HTML. Otherwise `lim fmt` names the file and says why, leaves it as it is,
+formats the others, and exits 3.
+
+| Option | What it does |
+|---|---|
+| `--check` | Change nothing. List the files that would change on standard output, and exit 1 if there are any |
 
 ## File commands
 
@@ -100,10 +160,10 @@ dialect. Input must be UTF-8; one leading byte order mark is ignored.
 ### `lim compile`
 
 ```text
-lim compile FILE [--to TARGET] [--dialect DIALECT] [--receipts FILE] [--strict] [--readable] [--message-format FORMAT]
+lim compile FILE [--to TARGET] [--dialect DIALECT] [-o FILE] [--receipts FILE] [--strict] [--readable]
 ```
 
-| `--to` | What is written to standard output |
+| `--to` | What is written |
 |---|---|
 | `html` (the default) | An HTML fragment: the body of a page, without `<!DOCTYPE>` or `<meta charset>` |
 | `tree` | The syntax tree, one line a node, with source byte ranges |
@@ -111,9 +171,13 @@ lim compile FILE [--to TARGET] [--dialect DIALECT] [--receipts FILE] [--strict] 
 | `graph` | The graph: nodes, relations and where each came from, as JSON |
 | `canonical` | The file in its own dialect, through the graph. Refused with exit 3 if anything would be lost |
 
+A dialect's name after `--to`, such as `gfm`, is a usage error (exit 2)
+that says to run `lim convert` instead.
+
 | Option | What it does |
 |---|---|
 | `--dialect DIALECT` | Read the file as this dialect: an id or an extension from `lim dialects` |
+| `-o FILE`, `--out FILE` | Write to this file instead of standard output. Not the source file. `-o -` is standard output |
 | `--receipts FILE` | Record the results in this receipts file |
 | `--strict` | Exit 4 if an error or warning was reported, after writing the output |
 | `--readable` | With `--to canonical`: write text that reads naturally. Org only |
@@ -121,24 +185,27 @@ lim compile FILE [--to TARGET] [--dialect DIALECT] [--receipts FILE] [--strict] 
 ### `lim convert`
 
 ```text
-lim convert FILE --to DIALECT [--dialect DIALECT] [--accept-loss] [--strict] [--readable] [-o PATH] [--message-format FORMAT]
+lim convert FILE --to DIALECT [--dialect DIALECT] [-o FILE] [--accept-loss] [--strict] [--readable]
 ```
 
 | Option | What it does |
 |---|---|
-| `--to DIALECT` | The dialect to write: an id or an extension, such as `commonmark`, `md` or `pgn` |
+| `--to DIALECT` | The dialect to write: an id or an extension, such as `gfm`, `md` or `pgn`. A compile target such as `html` is refused with a pointer to `lim compile` |
 | `--dialect DIALECT` | Read the file as this dialect |
+| `-o FILE`, `--out FILE`, `--output FILE` | Write to this file instead of standard output. Not the source file. `-o -` is standard output; `-o ./-` is a file named `-` |
 | `--accept-loss` | Write the output even if something is lost |
 | `--strict` | Exit 4 if reading the file reported an error or warning, after writing the output. Accepted loss does not count |
 | `--readable` | Write text that reads naturally rather than text that reads back exactly. Org only |
-| `-o PATH`, `--output PATH` | Write to this file instead of standard output. Not the source file. `-o -` is standard output; `-o ./-` is a file named `-` |
 
-See [Converting](dialects.md#converting).
+`-o` writes the whole text to a temporary file beside the one it names,
+then renames it, so the file is never half written. An existing file
+keeps its permissions, and a symbolic link is written through. See
+[Converting](dialects.md#converting).
 
 ### `lim make`
 
 ```text
-lim make FILE [--out DIR] [--dialect DIALECT]
+lim make FILE [-o DIR] [--dialect DIALECT]
 ```
 
 Builds the program the document names into `DIR`, the current directory
@@ -146,7 +213,10 @@ by default. See [Programs](programs.md#programs-in-documents).
 
 ### `lim dialects`
 
-Lists each dialect's id, the extensions it claims and what it is. See
+Lists each dialect's id, the extensions it claims and what it is. A name
+or extension listed is what `--dialect` takes, and what `lim convert
+--to` takes. A file no dialect claims is read as `text@1` by `lim
+compile` and `lim convert`; `lim build` copies it as it is. See
 [Dialects](dialects.md).
 
 ### `lim effects`
@@ -165,6 +235,29 @@ lim effects run REQUESTS [--engine PROGRAM] [--build-programs DIR]
 
 Each writes JSON to standard output. See [Effects](programs.md#effects).
 
+## Editors and shells
+
+### `lim lsp`
+
+Runs the language server on standard input and output. Your editor starts
+it; see [Editors](editors.md).
+
+### `lim completions`
+
+```text
+lim completions SHELL
+```
+
+Prints a completion script for `bash`, `zsh`, `fish`, `elvish` or
+`powershell` to standard output. [Install](install.md#shell-completions)
+says where to put it.
+
+### Manual pages
+
+Each release archive has the manual pages in `man/`: `lim.1`, and
+`lim-COMMAND.1` for each command. `lim man --out DIR` writes them from the
+`lim` you have.
+
 ## Problems and message formats
 
 Problems go to standard error, one a line, with help on an indented line
@@ -173,30 +266,35 @@ after it:
 ```text
 ideas.md:4:12: error[L0301]: broken local link to garden.md
   help: fix the path, which is relative to this file (or, with a leading /, to the directory being built), or add the file
+1 problem in 1 of 3 files
+checked 3 files in 0.01 s
 ```
+
+The count of files is of the pages and copied files read; `Liminal.toml`
+is counted only when a problem is in it.
 
 With `--message-format json`, each line of standard error is one JSON
 object instead, for editors and CI:
 
 ```json
 {"type":"problem","file":"ideas.md","line":4,"column":12,"severity":"error","code":"L0301","message":"broken local link to garden.md","help":"fix the path, …","range":{"start":{"byte":72,"line":3,"column":11},"end":{"byte":91,"line":3,"column":30}}}
-{"type":"note","message":"1 problem in 1 of 4 files"}
+{"type":"note","message":"1 problem in 1 of 3 files"}
+{"type":"note","message":"checked 3 files in 0.01 s"}
 ```
 
-`--message-format` is an option of `init`, `check`, `build`, `serve`,
-`compile` and `convert`. [Problems](problems.md) explains both formats and
-lists every code.
+[Problems](problems.md) explains both formats and lists every code.
 
 ## Exit status
 
 | Status | Meaning |
 |---|---|
 | 0 | Done. Problems on standard error do not change this, except in `lim check` and under `--strict` |
-| 1 | Failed: a file could not be read or written, no dialect has that name, `lim init` would overwrite a file, or `--readable` was asked of a dialect that has no readable form. The message says why |
-| 2 | The command line is wrong: an unknown option, a missing argument, a value that is not allowed, or `-` without `--dialect` |
-| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical`. Nothing is written, except by a streamed PGN or FEN command whose output had passed 16 MiB, which then says the output is incomplete |
-| 4 | Done, with problems: an error found by `lim check`, or an error or warning under `--strict`. The output is still written |
-| 101 | `lim` itself failed. This is a bug: please report it |
+| 1 | Failed: a file could not be read or written, no dialect has that name, `lim init` would overwrite a file, `--readable` was asked of a dialect that has no readable form, or `lim fmt --check` found a file to format. The message says why |
+| 2 | The command line is wrong: an unknown option, a missing argument, a value that is not allowed (such as a dialect after `lim compile --to`), or `-` without `--dialect` |
+| 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, `lim compile --to canonical`, or `lim fmt` for a file it left as it is. Nothing is written, except by a streamed PGN or FEN command whose output had passed 16 MiB, which then says the output is incomplete, and by `lim fmt`, which formats the other files |
+| 4 | Done, with problems: an error found by `lim check`, or an error or warning under `--strict`, including those of `--exclude` and `--style`. The output is still written |
+| 101 | `lim` itself failed. This is a bug: it prints a short message that points to the [issue tracker](https://github.com/Quitetall/liminal/issues). `-v`, or `RUST_BACKTRACE=1`, shows the full message |
 
 A note never changes the exit status. `lim serve` and `lim build --watch`
-run until interrupted.
+have no exit status of their own: they run until stopped by a signal, such
+as Ctrl-C, and the shell reports that signal (130 for Ctrl-C).

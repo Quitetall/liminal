@@ -7,6 +7,11 @@ at the `archive/governance` tag (`docs/adr/`).
   in `fuzz/`, a workspace of its own outside the main one; CI runs each
   target two minutes a week, optionally. Seeds come from the repository's
   own examples, docs and spec tests, never the held-out corpus.
+- 2026-12-22: `lim completions` and the manual pages (`lim man`, which the
+  release workflow runs) are written by clap_complete 4.6 and clap_mangen
+  0.3 (which brings roff 1; all MIT or Apache-2.0), each checked by `cargo
+  deny`. `lim fmt` is `lim convert` to the file's own dialect, written in
+  place only when nothing is lost.
 - 2026-12-22: `lim lsp` is built on lsp-server 0.10 and lsp-types 0.97 (which
   bring crossbeam-channel, fluent-uri and log), each checked by `cargo deny`.
 - 2026-12-22: `lim build` copies what no dialect claims as it is, and reads

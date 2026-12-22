@@ -10,9 +10,10 @@ use crate::config::{FILE, under};
 use crate::report::Problems;
 
 /// The settings of a new site, `{title}` its title as a TOML string.
-const SETTINGS: &str = r#"# The settings of this site, for lim build, lim check and lim serve. Every
-# key is optional; docs/guide/config.md describes them all. A flag on the
-# command line wins over a key here.
+const SETTINGS: &str = r#"# The settings of this site, for lim build, lim check, lim serve and
+# lim fmt. Every key is optional; the guide describes them all, at
+# https://quitetall.github.io/liminal/config.html
+# A flag on the command line wins over a key here.
 
 [site]
 title = {title}

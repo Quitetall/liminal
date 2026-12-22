@@ -72,10 +72,14 @@ What the site says about itself.
 | Key | Type | Meaning |
 |---|---|---|
 | `title` | string | The site's name. Each page's `<title>` is its own title, then this one (`Setup · My notes`), and the first link of the bar at the top of each page is named with it instead of "Index". |
-| `base_url` | string | The URL the site is served from, such as `"https://example.com/notes/"`. Read and kept for a later version (feeds and sitemaps); nothing uses it yet. |
-| `lang` | string | The language of the pages, as a BCP 47 tag such as `"en"`. Read and kept for a later version. |
-| `description` | string | A sentence about the site. Read and kept for a later version. |
-| `favicon` | string | The site's icon: a path from the root, or a URL. Read and kept for a later version. |
+| `base_url` | string | The URL the site is served from, such as `"https://example.com/notes/"`. It must start with `http://` or `https://` (else `L0704`). With it, each page names its canonical URL, the page not found (`404.html`) links from it, and the site writes `sitemap.xml` and `robots.txt`. |
+| `lang` | string | The language of the pages, as a BCP 47 tag such as `"en"`: each page's `<html lang>`. `en` without it. |
+| `description` | string | A sentence about the site: the description of pages that have none of their own, and of the index. |
+| `favicon` | string | The site's icon: a path from the root to a file the site copies, or a URL. A path that names no such file is an error (`L0409`). Without it, a `favicon.ico` at the root is used if there is one. |
+| `head` | string | A file whose text goes, as it is, at the end of every page's `<head>`: a path from the root to a regular file inside it, which is not copied. A path outside the root, or through a name that starts with `.` such as `.env`, is `L0704`. One that is not there, or is a symbolic link out of the root or to a hidden file, is an error (`L0409`). |
+| `footer` | string | As `head`, for text in a `<footer>` after every page's text. |
+| `index` | `"auto"` or `"off"` | `"auto"`, the default, writes an index page for the root and each directory that has no `index` or `README` page of its own. `"off"` writes none. |
+| `feed` | boolean | `true` writes `feed.xml`, an Atom feed of the pages whose front matter gives a `date`, newest first, at most 50. It needs `base_url` (else `L0704`). |
 
 ## `[build]`
 
@@ -88,6 +92,7 @@ What is read, and how.
 | `exclude` | list of strings | Files and directories to leave out, as patterns (see [Sites](sites.md#what-is-read)). A pattern here that matches nothing is not a problem, since the file may be copied to trees that do not have what it names; one given with `--exclude` is a warning. |
 | `pages` | list of strings | Patterns of files to make pages of even though no dialect reads them, such as `"*.log"`; they are read as plain text. Without this, such files are copied as they are. |
 | `copy` | list of strings | Patterns of files to copy as they are, even if a dialect reads them, such as `"downloads/*"`. |
+| `drafts` | boolean | `true` builds the pages whose front matter says `draft: true` too. Without it they are left out (see [Sites](sites.md#front-matter)). |
 
 ## `[style]`
 
@@ -102,13 +107,13 @@ The stylesheets of every page.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `enabled` | boolean | Whether pages may load the small scripts `lim` ships. Read and kept for a later version; pages carry no scripts yet. |
+| `enabled` | boolean | `false` leaves out the one script pages load (search, *Copy* buttons), and the search index with it, and `lim serve` does not reload pages. Pages load it without this key. See [Sites](sites.md#scripts). |
 
 ## `[nav]`
 
 | Key | Type | Meaning |
 |---|---|---|
-| `order` | list of strings | Paths of pages, from the root, in the order navigation lists them. Read and kept for a later version. |
+| `order` | list of strings | Paths from the root, of source files such as `"install.md"` or of directories such as `"reference"`, in the order navigation lists them: before the other pages and directories beside them. See [Sites](sites.md#navigation-order). |
 
 ## `[classes]`
 
@@ -121,6 +126,8 @@ classes of pages fields and checks. Nothing in it is a problem yet.
 [site]
 title = "Chess notes"
 lang = "en"
+base_url = "https://example.com/chess/"
+feed = true
 
 [build]
 out = "site"
@@ -128,4 +135,7 @@ exclude = ["drafts", "*.bak"]
 
 [style]
 css = ["theme.css"]
+
+[nav]
+order = ["openings.md", "games"]
 ```

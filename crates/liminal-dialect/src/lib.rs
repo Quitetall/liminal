@@ -348,8 +348,8 @@ pub struct Registry {
     /// Every schema of the registered dialects, once each, in registration
     /// order.
     schemas: Vec<&'static Schema>,
-    /// The schema that declares each kind.
-    by_kind: BTreeMap<&'static str, &'static Schema>,
+    /// The schema that declares each kind, and its declaration there.
+    by_kind: BTreeMap<&'static str, (&'static Schema, &'static schema::KindDecl)>,
     fallback: Option<&'static dyn Dialect>,
 }
 
@@ -389,7 +389,7 @@ impl Registry {
                 continue;
             }
             for decl in schema.kinds {
-                if let Some(existing) = self.by_kind.get(decl.name) {
+                if let Some((existing, _)) = self.by_kind.get(decl.name) {
                     assert!(
                         existing.id == schema.id,
                         "kind {:?} is declared by both {} and {}",
@@ -398,7 +398,9 @@ impl Registry {
                         schema.id
                     );
                 }
-                self.by_kind.insert(decl.name, schema);
+                // The first declaration, as `Schema::kind` finds it.
+                let first = schema.kind(decl.name).unwrap_or(decl);
+                self.by_kind.insert(decl.name, (schema, first));
             }
             self.schemas.push(schema);
         }
@@ -434,7 +436,14 @@ impl Registry {
     /// The schema that declares `kind`.
     #[must_use]
     pub fn schema_for_kind(&self, kind: &str) -> Option<&'static Schema> {
-        self.by_kind.get(kind).copied()
+        self.by_kind.get(kind).map(|&(schema, _)| schema)
+    }
+
+    /// The declaration of `kind` in the schema that declares it: what
+    /// `schema_for_kind(kind)?.kind(kind)` finds, with one lookup.
+    #[must_use]
+    pub fn kind_decl(&self, kind: &str) -> Option<&'static schema::KindDecl> {
+        self.by_kind.get(kind).map(|&(_, decl)| decl)
     }
 
     /// A dialect's primary schema: the first of its schemas.

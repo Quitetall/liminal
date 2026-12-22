@@ -34,10 +34,9 @@ The `help:` line is there when the code has help, indented by two spaces.
 
 ### The JSON format
 
-`--message-format json`, on `lim compile`, `lim convert`, `lim init`,
-`lim check`, `lim build` and `lim serve`, writes every line of standard
-error as one JSON object instead. The format is meant for editors and CI. Other commands, such as
-`lim effects` and `lim make`, write plain text.
+`--message-format json`, which every command takes, writes every line of
+standard error as one JSON object instead. The format is meant for
+editors and CI.
 
 A problem looks like this (wrapped here; it is one line):
 
@@ -57,10 +56,12 @@ A problem looks like this (wrapped here; it is one line):
 - `file`, `line`, `column`, `range` and `help` are `null` when the problem
   has none.
 
-Any other line is a note, such as a count of what was lost:
+Any other line is a note, such as a count of problems or what a command
+did:
 
 ```json
 {"type":"note","message":"3 problems in 2 of 193 files"}
+{"type":"note","message":"checked 193 files in 0.12 s"}
 ```
 
 A line that says why a command stopped is an error:
@@ -350,7 +351,7 @@ built.
 A link's `#fragment` matches no id in the page it names.
 
 ```text
-docs/a.md:3:14: error[L0302]: link fragment #nope matches nothing in b.html
+docs/a.md:3:14: error[L0302]: link fragment #nope matches nothing in b.md
   help: link to an id the page has, such as a heading's as GitHub makes it; see the page's HTML for its ids
 ```
 
@@ -372,10 +373,11 @@ To fix it, build a directory that holds both files, or link with a full URL.
 ### L0304: an Org heading or search link (note)
 
 Org links to a heading (`[[*Heading]]`) or a search (`file:a.org::text`) are
-not resolved yet. They are left as written.
+not resolved yet. They are left as written. The message shows the link as
+written, with no `%20` for its spaces.
 
 ```text
-docs/o.org:2:1: note[L0304]: Org heading and search links are not resolved; left as written: *Home
+docs/o.org:2:1: note[L0304]: Org heading and search links are not resolved; left as written: *Home Page
   help: link to the file itself; Org heading and search links are not resolved yet
 ```
 
@@ -477,6 +479,50 @@ would delete the sources, so the build stops.
 
 To fix it, give `--out` a directory outside the one being built, or one
 inside it, which the build skips.
+
+### L0408: math that is not rendered (warning)
+
+TeX in `$…$`, `$$…$$` or a `math` code block that does not parse, or that
+defines a macro, is too long or nests too deeply, is shown on the page as
+it is written, in a `code` element, instead of as math.
+
+```text
+notes/a.md:4:1: warning[L0408]: TeX not rendered as math: parsing error: unbalanced group found, expected it to be closed with `}`
+  help: fix the TeX; if it is not meant as math, write it in a code span or escape its `$`
+```
+
+To fix it, fix the TeX. If the dollar signs were not meant as math, as in a
+price, escape them (`\$5`) or put the text in a code span.
+
+### L0409: a file the settings name that the site does not have (error)
+
+`[site] head`, `[site] footer` or `[site] favicon` in `Liminal.toml` names
+a path that is no file in the directory being built. The text of `head`
+and `footer` goes into every page, so a symbolic link that leads out of
+the directory, or to a file or directory whose name starts with `.`, such
+as `.env`, is refused too, as is anything but a regular file.
+
+```text
+Liminal.toml:2:1: error[L0409]: `[site] head` names parts/head.html, which is no file in the directory being built
+  help: give a path from the directory being built to a file in it
+```
+
+To fix it, fix the path, which is relative to the directory being built,
+or add the file. A favicon may also be a URL.
+
+### L0410: a front matter value the site cannot read (warning)
+
+A page's front matter gives `draft`, `toc`, `order` or `date` a value the
+site does not understand. The key is ignored, as if it were not there.
+
+```text
+notes/a.md: warning[L0410]: front matter `draft` must be true or false, not "maybe"
+  help: write draft: true or draft: false
+```
+
+To fix it, give the value the form the message names: `true` or `false`
+for `draft` and `toc`, a whole number for `order`, and a date such as
+`2026-12-22` for `date`.
 
 ## L05xx: converting
 

@@ -387,6 +387,41 @@ pub(crate) fn definitions(text: &str, skip: &[Range<usize>]) -> Vec<(String, Lin
     found
 }
 
+/// Every footnote definition of `text` (`[^label]: text`) that starts a
+/// line, after any block quote markers, indented at most three spaces, and
+/// is not inside the sorted ranges `skip`: its label, the range of its
+/// line and the text on that line, in source order.
+pub(crate) fn footnote_definitions(
+    text: &str,
+    skip: &[Range<usize>],
+) -> Vec<(String, Range<usize>, String)> {
+    let b = text.as_bytes();
+    let mut found = Vec::new();
+    let mut line = 0;
+    while line < b.len() {
+        let next = b[line..]
+            .iter()
+            .position(|&c| c == b'\n')
+            .map_or(b.len(), |n| line + n + 1);
+        if !inside(skip, line) {
+            let at = after_markers(b, line, next, false);
+            let indent = b[line..at].iter().rev().take_while(|&&c| c == b' ').count();
+            let rest = text[at..next].trim_end_matches(['\n', '\r']);
+            if indent <= 3
+                && let Some(rest) = rest.strip_prefix("[^")
+                && let Some((label, after)) = rest.split_once("]:")
+                && !label.is_empty()
+                && !label.contains(['[', ']'])
+                && !label.contains(char::is_whitespace)
+            {
+                found.push((label.to_owned(), line..next, after.trim().to_owned()));
+            }
+        }
+        line = next;
+    }
+    found
+}
+
 /// Where a line's text starts after its block quote markers, and its
 /// list markers if `lists`.
 fn after_markers(b: &[u8], mut at: usize, end: usize, lists: bool) -> usize {
@@ -584,6 +619,22 @@ mod tests {
         assert_eq!(
             spelled("www.e.com", "http://www.e.com"),
             (LinkSyntax::Bare, None)
+        );
+    }
+
+    #[test]
+    fn footnote_definitions_are_found_outside_code() {
+        let text = "Text[^a].\n\n[^a]: Used.\n   [^b]: Not yet used.\n    [^c]: Code.\n\
+                    [^d e]: No.\n[^]: No.\n> [^q]: Quoted.\n```\n[^f]: Fenced.\n```\n";
+        let fence = text.find("```").expect("fence")..text.len();
+        let found: Vec<(String, String)> = footnote_definitions(text, &[fence])
+            .into_iter()
+            .map(|(label, _, text)| (label, text))
+            .collect();
+        let expected = [("a", "Used."), ("b", "Not yet used."), ("q", "Quoted.")];
+        assert_eq!(
+            found,
+            expected.map(|(label, text)| (label.to_owned(), text.to_owned()))
         );
     }
 

@@ -203,3 +203,35 @@ fn a_renamed_file_keeps_its_links_and_its_buffer() {
     assert_eq!(symbols[0]["name"], "B", "the buffer moved with the file");
     client.shutdown();
 }
+
+#[test]
+fn the_settings_of_liminal_toml_decide_what_is_read() {
+    let mut client = Client::new(&[
+        (
+            "Liminal.toml",
+            "[build]\nexclude = [\"drafts\"]\ncopy = [\"raw.md\"]\nout = \"site\"\nmarkdown = \"gfmx\"\n",
+        ),
+        (
+            "a.md",
+            "# Title {#custom}\n\n[t](#custom) [r](raw.md) [d](drafts/x.md) [s](site/index.md)\n",
+        ),
+        ("drafts/x.md", "[broken](nowhere.md)\n"),
+        ("raw.md", "[broken](nowhere.md)\n"),
+        ("site/index.md", "[broken](nowhere.md)\n"),
+    ]);
+    client.wait_loaded();
+    // Excluded, copied as it is, and the output directory: none is read
+    // as a page, so none has problems.
+    for name in ["drafts/x.md", "raw.md", "site/index.md"] {
+        assert_eq!(client.codes(name), NONE, "{name}");
+    }
+    // `{#custom}` is an id in gfmx; links into what is left out say so.
+    let problems = client.problems("a.md");
+    let said: Vec<&str> = problems
+        .iter()
+        .filter_map(|problem| problem["message"].as_str())
+        .collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said.iter().any(|m| m.contains("drafts/x.md")), "{said:?}");
+    assert!(said.iter().any(|m| m.contains("site/index.md")), "{said:?}");
+}

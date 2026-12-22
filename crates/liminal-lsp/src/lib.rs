@@ -26,9 +26,13 @@
 //!
 //! The root of a folder is the nearest directory at or above it that holds
 //! a `Liminal.toml`, or else the folder itself. Every document under it is
-//! read on a background thread when the server starts; requests made
-//! meanwhile are answered from what has been read. Open buffers stand in for
-//! the files on disk.
+//! read as `lim build` reads it, with the settings of its `Liminal.toml`
+//! (what is excluded, copied or read as pages, which Markdown, the size cap
+//! and the output directory), on a background thread when the server
+//! starts; requests made meanwhile are answered from what has been read.
+//! Open buffers stand in for the files on disk. A large buffer is analysed
+//! on a thread of its own after each edit, and requests are answered from
+//! its last analysis meanwhile.
 //!
 //! Positions are counted in UTF-8 when the client can, and else in UTF-16.
 
@@ -43,7 +47,6 @@ mod rename;
 mod server;
 mod state;
 mod transport;
-mod walk;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -54,8 +57,8 @@ use liminal_dialect::Registry;
 /// How the server is set up.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Makes the registry of dialects files are read with: one for each
-    /// workspace folder.
+    /// Makes the registry of dialects files are read with: made once, and
+    /// shared by every workspace folder.
     pub dialects: fn() -> Registry,
     /// The `lim` executable that `liminal.preview` runs as `lim serve`.
     pub lim: PathBuf,

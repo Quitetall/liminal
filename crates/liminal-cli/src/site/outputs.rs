@@ -32,8 +32,11 @@ pub(super) enum Content {
     /// The page made from this source, rendered only when it is written,
     /// so that the site is never held in memory whole.
     Page(String),
-    /// The generated index, rendered when it is written.
-    Index,
+    /// The index the site writes for a directory (`""` for the root),
+    /// rendered when it is written.
+    Index(String),
+    /// The page for a missing page, rendered when it is written.
+    NotFound,
 }
 
 impl From<Vec<u8>> for Content {
@@ -139,7 +142,7 @@ impl Outputs {
             let rendered;
             let bytes = match content {
                 Content::Bytes(bytes) => Some(bytes),
-                Content::Page(_) | Content::Index => {
+                Content::Page(_) | Content::Index(_) | Content::NotFound => {
                     rendered = render(content);
                     Some(&rendered)
                 }

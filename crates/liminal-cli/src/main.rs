@@ -1,243 +1,470 @@
 //! `lim`, the Liminal command line.
 
+mod fmt;
+mod output;
 mod print;
 mod streaming;
 
 use std::process::ExitCode;
+use std::time::Instant;
 
 use camino::{Utf8Path, Utf8PathBuf};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory as _, Parser, Subcommand};
 use liminal_dialect::{Problem, Severity};
 
-use print::{fail, note};
+use output::Output;
+use print::{counted, fail, note, say, seconds};
+
+/// Where a crash is reported.
+const ISSUES: &str = "https://github.com/Quitetall/liminal/issues";
+
+const ABOUT: &str = "Liminal, a compiler for your own documents";
+
+const LONG_ABOUT: &str = "\
+Liminal, a compiler for your own documents.
+
+lim reads a directory of plain files (Markdown, Org, Tessel, chess games
+and positions in PGN and FEN, JSON, CSV and plain text) into one graph,
+checks the links between them, and builds a site, programs or other
+formats from it.";
+
+const AFTER_HELP: &str = "\
+Start a site with `lim init notes`, then `cd notes` and `lim serve`.
+`lim help COMMAND` explains a command. The guide:
+https://quitetall.github.io/liminal/
+
+Exit status:
+  0    Done. Problems do not change it, but in `lim check` and under --strict
+  1    Failed: a file could not be read or written, a name is unknown, or
+       `lim fmt --check` found a file to format
+  2    The command line is wrong
+  3    Refused, because something would be lost: `lim convert` without
+       --accept-loss, `lim compile --to canonical`, or `lim fmt`
+  4    Done, with problems: `lim check` found an error, or a command run
+       with --strict found an error or a warning
+  101  lim itself failed. This is a bug: please report it
+`lim serve` and `lim build --watch` run until stopped by a signal (Ctrl-C).";
 
 #[derive(Parser)]
 #[command(
     name = "lim",
     version,
-    about = "A compiler for documents: reads Markdown, Org, chess (PGN, FEN), \
-             JSON, CSV and plain text into a graph, and writes HTML, a site, \
-             or text in another format"
+    about = ABOUT,
+    long_about = LONG_ABOUT,
+    after_help = AFTER_HELP,
 )]
 struct Lim {
     #[command(subcommand)]
     cmd: Cmd,
+    #[command(flatten)]
+    global: Global,
 }
+
+/// Options every command takes: how it writes to standard error.
+#[derive(clap::Args)]
+#[command(next_help_heading = "Output")]
+struct Global {
+    /// When to colour problems (auto honours NO_COLOR and CLICOLOR_FORCE)
+    #[arg(long, value_enum, default_value_t, value_name = "WHEN", global = true)]
+    color: print::Colour,
+    /// Print only problems and errors: no notes or summary lines
+    #[arg(short, long, global = true, conflicts_with = "verbose")]
+    quiet: bool,
+    /// Print more: how long each file took, and a crash in full
+    #[arg(short, long, global = true)]
+    verbose: bool,
+    /// Write problems and other messages as text, or as JSON lines for
+    /// editors and CI
+    #[arg(
+        long,
+        value_enum,
+        default_value = "human",
+        value_name = "FORMAT",
+        global = true
+    )]
+    message_format: Format,
+}
+
+const INIT_ABOUT: &str = "\
+Start a site.
+
+Writes a commented Liminal.toml, index.md, notes/first-note.md and a
+.gitignore into DIR (made if need be), or into the current directory.
+Writes nothing if any of them is there already.";
+
+const INIT_EXAMPLES: &str = "\
+Examples:
+  lim init notes
+  cd notes && lim serve";
+
+const CHECK_ABOUT: &str = "\
+Report a directory's problems, and write nothing.
+
+Reads, resolves and renders every file as `lim build` does, and reports
+broken links, missing anchors and files that do not read. Exits 4 if a
+problem is an error, and with --strict if one is a warning.";
+
+const CHECK_EXAMPLES: &str = "\
+Examples:
+  lim check
+  lim check docs --strict
+  lim check --message-format json";
+
+const BUILD_ABOUT: &str = "\
+Build a directory into a site of linked HTML pages.
+
+Each file a dialect reads becomes a page, with backlinks and an index;
+links between files are checked and point at the pages. Any other file
+is copied as it is.";
+
+const BUILD_EXAMPLES: &str = "\
+Examples:
+  lim build                 the site Liminal.toml describes
+  lim build docs -o site
+  lim build --watch         build again after each change";
+
+const SERVE_ABOUT: &str = "\
+Build a site and serve it on this machine, rebuilding on each change.
+
+Builds as `lim build --watch` does and serves the site over HTTP. Open
+pages reload after each build. Runs until stopped with Ctrl-C.";
+
+const SERVE_EXAMPLES: &str = "\
+Examples:
+  lim serve
+  lim serve docs --port 8080";
+
+const FMT_ABOUT: &str = "\
+Format Markdown files in place.
+
+Rewrites each file as `lim convert` writes its dialect. A file that
+cannot be rewritten without losing something is named, with why, and
+left as it is (exit 3). Without PATHS, formats every Markdown page of
+the site, found as `lim check` finds it, honouring its Liminal.toml.";
+
+const FMT_EXAMPLES: &str = "\
+Examples:
+  lim fmt
+  lim fmt notes/ideas.md
+  lim fmt --check           list what would change; exit 1 if anything would";
+
+const COMPILE_ABOUT: &str = "\
+Compile one file to HTML, or show its tree, Human IR or graph.
+
+The file's extension picks its dialect (see `lim dialects`). To rewrite a
+file in another dialect, use `lim convert`.";
+
+const COMPILE_EXAMPLES: &str = "\
+Examples:
+  lim compile notes.md
+  lim compile game.pgn -o game.html
+  lim compile notes.md --to graph
+  cat notes.org | lim compile - --dialect org";
+
+const CONVERT_ABOUT: &str = "\
+Rewrite one file in another dialect.
+
+Reads the file into the graph and writes it in the dialect --to names.
+Anything that dialect cannot carry is listed, and the conversion is
+refused (exit 3) unless --accept-loss is given.";
+
+const CONVERT_EXAMPLES: &str = "\
+Examples:
+  lim convert notes.org --to md
+  lim convert notes.org --to md -o notes.md
+  lim convert data.csv --to json";
+
+const MAKE_ABOUT: &str = "\
+Build the program a document asks for from its code blocks.
+
+C, Rust, Lean 4 and Tessel blocks are linked into one executable. A
+Markdown document names its program in its front matter (`program:
+NAME`); a Tessel file that defines `main` is a program named after the
+file.";
+
+const MAKE_EXAMPLES: &str = "\
+Examples:
+  lim make fib.md
+  lim make fib.md -o bin";
+
+const DIALECTS_ABOUT: &str = "\
+List the dialects lim reads, with the file extensions each claims.
+
+A name or extension listed is what --dialect takes in `lim compile`,
+`lim convert`, `lim make` and `lim effects`, and what --to takes in
+`lim convert`. A file no dialect claims is read as text@1 by
+`lim compile` and `lim convert`; `lim build` copies it as it is.";
+
+/// What `lim lsp --help` says.
+const LSP_ABOUT: &str = "\
+Run the language server on standard input and output, for editors
+
+Problems as you type, go to definition, backlinks, completion and
+rename across a directory of documents. See
+https://quitetall.github.io/liminal/editors.html";
+
+const COMPLETIONS_EXAMPLES: &str = "\
+Examples:
+  lim completions bash > ~/.local/share/bash-completion/completions/lim
+  lim completions zsh > ~/.zfunc/_lim
+  lim completions fish > ~/.config/fish/completions/lim.fish";
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Compile one file through its dialect: to HTML, or show its tree,
-    /// Human IR or graph, or rewrite it in its own dialect through the
-    /// graph.
-    Compile {
-        /// The source file. Its extension picks the dialect. `-` reads
-        /// standard input, whose dialect --dialect names.
-        file: Utf8PathBuf,
-        /// What to write to standard output.
-        #[arg(long, value_enum, default_value = "html")]
-        to: Target,
-        /// Read the file as this dialect instead (a name or file extension
-        /// from `lim dialects`).
-        #[arg(long)]
-        dialect: Option<String>,
-        /// Record the results in this receipts file (from an effect runner)
-        /// in the Human IR and the graph.
-        #[arg(long)]
-        receipts: Option<Utf8PathBuf>,
-        /// Exit 4 if any problem was reported, after writing the output.
-        #[arg(long)]
-        strict: bool,
-        /// With `--to canonical`: write text that reads naturally rather
-        /// than text that reads back exactly (Org only).
-        #[arg(long)]
-        readable: bool,
-        /// How to write problems and the other lines of standard error:
-        /// `human`, or `json` for one JSON object a line (see
-        /// docs/guide/problems.md).
-        #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
-        message_format: Format,
+    #[command(
+        about = "Start a site: settings, two linked pages and a .gitignore",
+        long_about = INIT_ABOUT,
+        after_help = INIT_EXAMPLES,
+    )]
+    Init {
+        /// The directory [default: the current one]
+        dir: Option<Utf8PathBuf>,
     },
-    /// Rewrite one file in another dialect, through the graph. Anything the
-    /// other dialect cannot carry is listed, and the conversion is refused
-    /// (exit 3) unless that loss is accepted.
-    Convert {
-        /// The source file. Its extension picks its dialect. `-` reads
-        /// standard input, whose dialect --dialect names.
-        file: Utf8PathBuf,
-        /// The dialect to write: a name or file extension from
-        /// `lim dialects`, such as `commonmark`, `md` or `pgn`.
-        #[arg(long)]
-        to: String,
-        /// Read the file as this dialect instead.
-        #[arg(long)]
-        dialect: Option<String>,
-        /// Write the output even if something is lost.
-        #[arg(long)]
-        accept_loss: bool,
-        /// Exit 4 if reading the file reported any problem, after writing
-        /// the output. Accepted loss is not a problem.
-        #[arg(long)]
-        strict: bool,
-        /// Write text that reads naturally rather than text that reads back
-        /// exactly (Org only). What is written so is listed, but does not
-        /// refuse the conversion.
-        #[arg(long)]
-        readable: bool,
-        /// Write the output to this file instead of standard output. It may
-        /// not be the source file. An existing file keeps its permissions,
-        /// and a symbolic link is written through. `-` is standard output;
-        /// `./-` names a file called `-`.
-        #[arg(short = 'o', long = "output")]
-        output: Option<Utf8PathBuf>,
-        /// How to write problems and the other lines of standard error:
-        /// `human`, or `json` for one JSON object a line (see
-        /// docs/guide/problems.md).
-        #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
-        message_format: Format,
-    },
-    /// Build every file of a directory into one graph and write it as a
-    /// site of linked HTML pages.
-    Build {
-        #[command(flatten)]
-        site: SiteArgs,
-        /// The directory to write the site to. Without it, `out` under
-        /// `[build]` in Liminal.toml, relative to that file.
-        #[arg(long)]
-        out: Option<Utf8PathBuf>,
-        /// Also write the merged graph to `SITE/graph.json`, as compact
-        /// JSON. No page refers to it, and its format will change.
-        #[arg(long)]
-        graph: bool,
-        /// Exit 4 if any error or warning was reported, after writing the
-        /// site.
-        #[arg(long)]
-        strict: bool,
-        /// After building, keep watching DIR and build again whenever a
-        /// file under it is added, removed or changed, until interrupted.
-        #[arg(long, conflicts_with = "strict")]
-        watch: bool,
-    },
-    /// Read, resolve and render a directory as `lim build` does, and report
-    /// its problems, but write nothing. Exits 4 if any problem is an error.
+    #[command(
+        about = "Report a directory's problems, and write nothing",
+        long_about = CHECK_ABOUT,
+        after_help = CHECK_EXAMPLES,
+    )]
     Check {
         #[command(flatten)]
         site: SiteArgs,
-        /// Exit 4 if any warning was reported too.
+        /// Exit 4 for a warning too, not only for an error
         #[arg(long)]
         strict: bool,
     },
-    /// Build a directory as `lim build --watch` does, and serve the site
-    /// over HTTP on this machine while it is rebuilt. Served pages reload
-    /// themselves after each build.
+    #[command(
+        about = "Build a directory into a site of linked HTML pages",
+        long_about = BUILD_ABOUT,
+        after_help = BUILD_EXAMPLES,
+    )]
+    Build {
+        #[command(flatten)]
+        site: SiteArgs,
+        /// Where to write the site [default: `out` under `[build]`]
+        #[arg(short = 'o', long, value_name = "SITE")]
+        out: Option<Utf8PathBuf>,
+        /// Also write the merged graph to SITE/graph.json (its format will
+        /// change)
+        #[arg(long)]
+        graph: bool,
+        /// Exit 4 if an error or warning was found, after writing the site
+        #[arg(long)]
+        strict: bool,
+        /// Build again after each change under DIR, until stopped
+        #[arg(long)]
+        watch: bool,
+    },
+    #[command(
+        about = "Build a site, serve it on this machine, rebuild it on each change",
+        long_about = SERVE_ABOUT,
+        after_help = SERVE_EXAMPLES,
+    )]
     Serve {
         #[command(flatten)]
         site: SiteArgs,
-        /// The directory to write the site to. Without it, `out` under
-        /// `[build]` in Liminal.toml, or else a new directory in the
-        /// system's temporary directory.
-        #[arg(long)]
+        /// Where to write the site [default: `out` under `[build]`, else a
+        /// temporary directory]
+        #[arg(short = 'o', long, value_name = "SITE")]
         out: Option<Utf8PathBuf>,
-        /// The port to listen on. If it is taken, the next free one of the
-        /// 19 after it is used.
+        /// The port; if it is taken, the next free one of the 19 after it
         #[arg(long, default_value_t = 8000)]
         port: u16,
-        /// The address to listen on.
+        /// The address to listen on
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
+        /// Mark each build with an error or warning as failing
+        #[arg(long)]
+        strict: bool,
+        /// Open the site in the web browser once it is listening
+        #[arg(long)]
+        open: bool,
     },
-    /// Start a site in a directory: a commented Liminal.toml, a welcome
-    /// page, a second page it links to, and a .gitignore for the output.
-    /// Writes nothing if any of them is there already.
-    Init {
-        /// The directory, made if need be. Defaults to the current one.
-        dir: Option<Utf8PathBuf>,
-        /// How to write problems and the other lines of standard error:
-        /// `human`, or `json` for one JSON object a line (see
-        /// docs/guide/problems.md).
-        #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
-        message_format: Format,
+    #[command(
+        about = "Format Markdown files in place",
+        long_about = FMT_ABOUT,
+        after_help = FMT_EXAMPLES,
+    )]
+    Fmt {
+        /// Files and directories to format [default: the whole site]
+        paths: Vec<Utf8PathBuf>,
+        /// Change nothing: list the files that would change, and exit 1 if
+        /// any would
+        #[arg(long)]
+        check: bool,
+        #[command(flatten)]
+        settings: SettingsArgs,
+        /// Read and write .md files as this Markdown [default: `markdown`
+        /// under `[build]`, else gfm]
+        #[arg(long, value_enum, visible_alias = "dialect", value_name = "MARKDOWN")]
+        markdown: Option<Markdown>,
+        /// Leave out what this pattern matches (may be repeated)
+        #[arg(long, value_name = "GLOB")]
+        exclude: Vec<String>,
     },
-    /// Run the language server on standard input and output, for editors:
-    /// problems as you type, go to definition, backlinks, completion and
-    /// rename across a directory of documents.
-    Lsp,
-    /// Build the program a document asks for from its code blocks: C, Rust,
-    /// Lean 4 and Tessel, linked into one executable. A Markdown document
-    /// names its program in its front matter (`program: NAME`); a Tessel
-    /// file that defines `main` is a program named after the file.
-    Make {
-        /// The document.
+    #[command(
+        about = "Compile one file to HTML, or show its tree, Human IR or graph",
+        long_about = COMPILE_ABOUT,
+        after_help = COMPILE_EXAMPLES,
+    )]
+    Compile {
+        /// The file; `-` reads standard input, and needs --dialect
         file: Utf8PathBuf,
-        /// Where to write the program.
-        #[arg(long, default_value = ".")]
+        /// What to write
+        #[arg(long, default_value = "html", value_parser = CompileTo, value_name = "TARGET")]
+        to: Target,
+        /// Read the file as this dialect (a name or extension from
+        /// `lim dialects`)
+        #[arg(long)]
+        dialect: Option<String>,
+        /// Write to this file instead of standard output
+        #[arg(short = 'o', long, value_name = "FILE")]
+        out: Option<Utf8PathBuf>,
+        /// Show the results in this receipts file (from `lim effects run`)
+        #[arg(long, value_name = "FILE")]
+        receipts: Option<Utf8PathBuf>,
+        /// Exit 4 if an error or warning was found, after writing
+        #[arg(long)]
+        strict: bool,
+        /// With --to canonical: write text that reads naturally (Org only)
+        #[arg(long)]
+        readable: bool,
+    },
+    #[command(
+        about = "Rewrite one file in another dialect",
+        long_about = CONVERT_ABOUT,
+        after_help = CONVERT_EXAMPLES,
+    )]
+    Convert {
+        /// The file; `-` reads standard input, and needs --dialect
+        file: Utf8PathBuf,
+        /// The dialect to write: a name or extension, such as gfm, md or
+        /// pgn
+        #[arg(long, value_name = "DIALECT")]
+        to: String,
+        /// Read the file as this dialect
+        #[arg(long)]
+        dialect: Option<String>,
+        /// Write to this file instead of standard output (not the source;
+        /// `./-` names a file called `-`)
+        #[arg(short = 'o', long, visible_alias = "output", value_name = "FILE")]
+        out: Option<Utf8PathBuf>,
+        /// Write the output even if something is lost
+        #[arg(long)]
+        accept_loss: bool,
+        /// Exit 4 if reading the file found an error or warning, after
+        /// writing
+        #[arg(long)]
+        strict: bool,
+        /// Write text that reads naturally rather than exactly (Org only)
+        #[arg(long)]
+        readable: bool,
+    },
+    #[command(
+        about = "Build the program a document asks for from its code blocks",
+        long_about = MAKE_ABOUT,
+        after_help = MAKE_EXAMPLES,
+    )]
+    Make {
+        /// The document
+        file: Utf8PathBuf,
+        /// The directory to write the program to
+        #[arg(short = 'o', long, default_value = ".", value_name = "DIR")]
         out: Utf8PathBuf,
-        /// Read the file as this dialect instead.
+        /// Read the file as this dialect
         #[arg(long)]
         dialect: Option<String>,
     },
-    /// List the dialects `lim compile` can read.
+    #[command(
+        about = "List the dialects lim reads, and their file extensions",
+        long_about = DIALECTS_ABOUT,
+    )]
     Dialects,
-    /// Work a document calls for that Liminal does not do itself, such as
-    /// evaluating chess positions.
+    /// Write or run the work a document calls for, such as chess analysis
     Effects {
         #[command(subcommand)]
         cmd: EffectsCmd,
     },
+    #[command(
+        about = "Run the language server on standard input and output, for editors",
+        long_about = LSP_ABOUT,
+    )]
+    Lsp,
+    #[command(
+        about = "Print shell completions for bash, zsh, fish, elvish or PowerShell",
+        after_help = COMPLETIONS_EXAMPLES,
+    )]
+    Completions {
+        /// The shell
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
+    /// Write the manual pages, lim.1 and one for each command
+    #[command(hide = true)]
+    Man {
+        /// The directory to write them to
+        #[arg(short = 'o', long, default_value = ".", value_name = "DIR")]
+        out: Utf8PathBuf,
+    },
+}
+
+/// Which settings file `lim` reads.
+#[derive(clap::Args)]
+struct SettingsArgs {
+    /// Read the settings from this file instead of looking for Liminal.toml
+    #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
+    config: Option<Utf8PathBuf>,
+    /// Read no Liminal.toml
+    #[arg(long)]
+    no_config: bool,
 }
 
 /// What `lim build`, `lim check` and `lim serve` read, and how.
 #[derive(clap::Args)]
 struct SiteArgs {
-    /// The directory to read, with the Liminal.toml in it if there is one.
-    /// Without it, the nearest directory at or above the current one that
-    /// holds a Liminal.toml, below the home directory; or else the current
-    /// directory.
+    /// The directory to read [default: the nearest one at or above this one
+    /// with a Liminal.toml, else this one]
     dir: Option<Utf8PathBuf>,
-    /// Read the settings from this file instead of looking for one. DIR,
-    /// if not given, is the file's directory.
-    #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
-    config: Option<Utf8PathBuf>,
-    /// Read no Liminal.toml.
-    #[arg(long)]
-    no_config: bool,
-    /// Record the results in this receipts file (from an effect runner).
-    #[arg(long)]
-    receipts: Option<Utf8PathBuf>,
-    /// Read `.md` and `.markdown` files as this Markdown. Without it,
-    /// `markdown` under `[build]` in Liminal.toml, or else `gfm`.
-    #[arg(long, value_enum)]
+    #[command(flatten)]
+    settings: SettingsArgs,
+    /// Read .md files as this Markdown [default: `markdown` under `[build]`,
+    /// else gfm]
+    #[arg(long, value_enum, visible_alias = "dialect", value_name = "MARKDOWN")]
     markdown: Option<Markdown>,
-    /// Leave out the files and directories this pattern matches, besides
-    /// those of `[build] exclude`. A pattern without `/` matches a name at
-    /// any depth (`*.json`); one with `/` matches the path from DIR
-    /// (`**/generated/*.json`). May be given more than once.
+    /// Leave out what this pattern matches (may be repeated)
     #[arg(long, value_name = "GLOB")]
     exclude: Vec<String>,
-    /// Link this stylesheet from every page, after the default one and
-    /// those of `[style] css`: a path from DIR to a `.css` file in it, or
-    /// a URL. May be given more than once.
+    /// Link this stylesheet from every page: a .css file in DIR, or a URL
+    /// (may be repeated)
     #[arg(long = "style", value_name = "CSS")]
     styles: Vec<String>,
-    /// Leave the default stylesheet out of the pages.
+    /// Leave the default stylesheet out
     #[arg(long)]
     no_default_style: bool,
-    /// How to write problems and the other lines of standard error:
-    /// `human`, or `json` for one JSON object a line (see
-    /// docs/guide/problems.md).
-    #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
-    message_format: Format,
+    /// Show the results in this receipts file (from `lim effects run`)
+    #[arg(long, value_name = "FILE")]
+    receipts: Option<Utf8PathBuf>,
+    /// Build pages whose front matter says `draft: true` too
+    #[arg(long)]
+    drafts: bool,
+    /// Write pages without scripts: no search box, copy buttons or live
+    /// reload [default: `enabled` under `[scripts]`, else on]
+    #[arg(long)]
+    no_scripts: bool,
 }
 
-/// The Markdown dialects `lim build --markdown` chooses between.
+/// The Markdown `.md` files are read as.
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum Markdown {
-    /// GitHub Flavored Markdown (`gfm@0.29`): tables, task lists,
-    /// strikethrough, autolinks, footnotes and front matter.
+    // Plain comments: clap would show doc comments as help, at length.
+    // GitHub Flavored Markdown.
+    #[value(alias = "gfm@0.29")]
     Gfm,
-    /// Strict CommonMark 0.31.2 (`commonmark@0.31.2`).
+    // Strict CommonMark.
+    #[value(alias = "commonmark@0.31.2")]
     Commonmark,
-    /// The Markdown superset (`gfmx@1`): GFM with attributes, fenced divs,
-    /// bracketed spans, definition lists, math and alerts.
+    // The Markdown superset: GFM with attributes, fenced divs, spans,
+    // definition lists, math and alerts.
+    #[value(alias = "gfmx@1")]
     Gfmx,
 }
 
@@ -254,10 +481,9 @@ impl From<Markdown> for liminal_cli::Markdown {
 /// How `lim` writes problems and the other lines of standard error.
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum Format {
-    /// Text for people: `path:line:column: error[L0301]: message`, then
-    /// `  help: …` when there is help.
+    // Text for people: `path:line:column: error[L0301]: message`.
     Human,
-    /// One JSON object a line, for editors and CI.
+    // One JSON object a line, for editors and CI.
     Json,
 }
 
@@ -270,53 +496,116 @@ impl From<Format> for liminal_cli::report::MessageFormat {
     }
 }
 
+/// What `lim compile` writes.
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum Target {
-    /// HTML rendered from the graph: a fragment, without a page around it
-    /// (`lim build` writes whole pages). Chess gets board diagrams, CSV a
-    /// table.
+    /// An HTML fragment, without a page around it; chess gets board
+    /// diagrams, CSV a table
     Html,
-    /// The syntax tree, with source byte ranges.
+    /// The syntax tree, with source byte ranges
     Tree,
-    /// The Human IR as JSON.
+    /// The Human IR, as JSON
     Hir,
-    /// The resolved graph as debug JSON.
+    /// The resolved graph, as JSON
     Graph,
-    /// The file converted to its own dialect through the graph. Refused if
-    /// anything would be lost.
+    /// The file in its own dialect, through the graph; refused if anything
+    /// would be lost
     Canonical,
+}
+
+impl Target {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Html => "html",
+            Self::Tree => "tree",
+            Self::Hir => "hir",
+            Self::Graph => "graph",
+            Self::Canonical => "canonical",
+        }
+    }
+}
+
+/// `lim compile --to`: a [`Target`]; a dialect's name there is a mistake
+/// that `lim convert` puts right, and the error says so.
+#[derive(Clone)]
+struct CompileTo;
+
+impl clap::builder::TypedValueParser for CompileTo {
+    type Value = Target;
+
+    fn parse_ref(
+        &self,
+        cmd: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<Target, clap::Error> {
+        clap::builder::EnumValueParser::<Target>::new()
+            .parse_ref(cmd, arg, value)
+            .map_err(|error| match value.to_str() {
+                Some(name) if names_dialect(name) => cmd.clone().error(
+                    clap::error::ErrorKind::InvalidValue,
+                    format!(
+                        "{name} is a dialect, and --to takes html, tree, hir, graph or \
+                         canonical\n\n  tip: to rewrite the file in {name}, run `lim convert \
+                         FILE --to {name}`"
+                    ),
+                ),
+                _ => error,
+            })
+    }
+
+    fn possible_values(
+        &self,
+    ) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
+        Some(Box::new(
+            <Target as clap::ValueEnum>::value_variants()
+                .iter()
+                .filter_map(clap::ValueEnum::to_possible_value),
+        ))
+    }
+}
+
+/// Whether `name` names a dialect, by id or by an extension it claims, as
+/// `--to` and `--dialect` take it.
+fn names_dialect(name: &str) -> bool {
+    let registry = liminal_cli::dialects();
+    let extension = name.strip_prefix('.').unwrap_or(name);
+    registry.by_id(name).is_some()
+        || (!extension.is_empty()
+            && !extension.contains(['.', '/', '\\'])
+            && registry
+                .for_file_name(&format!("file.{extension}"))
+                .is_some())
 }
 
 #[derive(Subcommand)]
 enum EffectsCmd {
-    /// Write the requests file: the work the document calls for.
+    /// Write the requests file: the work the document calls for
     Requests {
-        /// The source file.
+        /// The document
         file: Utf8PathBuf,
-        /// Read the file as this dialect instead.
+        /// Read the file as this dialect
         #[arg(long)]
         dialect: Option<String>,
     },
-    /// Write the same work as a BLUT plan, for BLUT to run.
+    /// Write the same work as a BLUT plan, for BLUT to run
     Plan {
-        /// The source file.
+        /// The document
         file: Utf8PathBuf,
-        /// Read the file as this dialect instead.
+        /// Read the file as this dialect
         #[arg(long)]
         dialect: Option<String>,
     },
-    /// Do the work in a requests file directly and write the receipts file.
-    /// One request at a time, no cache: for trying things without a runner.
+    /// Do the work in a requests file, one request at a time, and write the
+    /// receipts file
     Run {
-        /// The requests file.
+        /// The requests file
         requests: Utf8PathBuf,
-        /// The UCI chess engine program for `chess.eval` requests.
-        #[arg(long, default_value = "stockfish")]
+        /// The UCI chess engine for `chess.eval` requests
+        #[arg(long, default_value = "stockfish", value_name = "PROGRAM")]
         engine: String,
-        /// Build the programs of `program.build` requests into this
-        /// directory. Building runs compilers on the code in the requests
-        /// file (and Lean can run code as it compiles), so it is done only
-        /// when asked for; without it those requests fail.
+        /// Build `program.build` requests into DIR. This runs compilers on
+        /// the code in the requests, so it is done only when asked for
         #[arg(long, value_name = "DIR")]
         build_programs: Option<Utf8PathBuf>,
     },
@@ -354,21 +643,93 @@ fn strictly(status: ExitCode, strict: bool, problems: &[Problem]) -> ExitCode {
     }
 }
 
+/// What a site build made and how long it took, for its success line:
+/// `214 pages, 3 files copied, in 0.41 s`, without the copies when there
+/// are none: `214 pages in 0.41 s`.
+fn made(built: &liminal_cli::Built, started: Instant) -> String {
+    let pages = counted(built.pages.len(), "page");
+    let elapsed = seconds(started.elapsed());
+    match built.assets.len() {
+        0 => format!("{pages} in {elapsed}"),
+        n => format!("{pages}, {} copied, in {elapsed}", counted(n, "file")),
+    }
+}
+
+/// With `--verbose`, how long each of `files` took to read, resolve and
+/// render, the slowest first.
+fn timings<'a>(files: impl Iterator<Item = &'a liminal_workspace::FileAnalysis>) {
+    if !print::verbose() {
+        return;
+    }
+    let mut files: Vec<_> = files.map(|file| (file.elapsed, &file.name)).collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    for (elapsed, name) in files {
+        note(format_args!(
+            "{:>9.2} ms  {name}",
+            elapsed.as_secs_f64() * 1000.0
+        ));
+    }
+}
+
+/// The problems of a site built or checked, and the line that counts them.
+fn report(built: &liminal_cli::Built) {
+    built.diagnostics.iter().for_each(print::problem);
+    if let Some(summary) = built.summary() {
+        note(summary);
+    }
+}
+
+/// The time of day for a line of watch mode: `HH:MM:SS` in local time, as
+/// the system's `/bin/date` gives it (named in full, so no program on the
+/// search path stands in for it), or else in UTC, marked so.
+fn time_of_day() -> String {
+    let local = cfg!(unix)
+        .then(|| std::process::Command::new("/bin/date"))
+        .and_then(|mut date| {
+            date.arg("+%H:%M:%S")
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .ok()
+        })
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_owned())
+        .filter(|text| text.len() == 8);
+    local.unwrap_or_else(|| {
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs())
+            % 86_400;
+        format!(
+            "{:02}:{:02}:{:02} UTC",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    })
+}
+
 /// Builds once, then again after each change under the root, printing
 /// each build's problems, or its error, as `lim build` does, and a line
-/// that says it was built. A change reads again only the files that
-/// changed, renders again only the pages they affect and writes only the
-/// files whose bytes changed; after an error the next build starts anew.
-/// With `site`, raises the site's build counter after each build. Runs
-/// until the process is interrupted: it never returns.
+/// with the time that says it was built. A change reads again only the
+/// files that changed, renders again only the pages they affect and
+/// writes only the files whose bytes changed; after an error the next
+/// build starts anew. With `site`, raises the site's build counter after
+/// each build. With `strict`, a build with an error or warning is marked
+/// as failing. Runs until the process is stopped: it never returns.
 fn watch_and_build(
     options: &liminal_cli::BuildOptions,
     site: Option<&liminal_cli::serve::Site>,
+    strict: bool,
 ) -> ExitCode {
     let mut watcher = liminal_cli::watch::Watcher::new(options);
     let mut builder: Option<liminal_cli::SiteBuilder> = None;
     let mut changed = std::collections::BTreeSet::new();
+    let mut first = true;
     loop {
+        let started = Instant::now();
+        let fresh = builder.is_none();
         let result = match builder.as_mut() {
             Some(builder) => builder.rebuild(&changed),
             None => liminal_cli::SiteBuilder::new(options).map(|(made, built)| {
@@ -376,25 +737,48 @@ fn watch_and_build(
                 built
             }),
         };
-        match result {
-            Ok(built) => {
-                built.diagnostics.iter().for_each(print::problem);
-                if let Some(summary) = built.summary() {
-                    note(summary);
-                }
+        let stamp = time_of_day();
+        match (result, &builder) {
+            (Ok(built), Some(builder)) => {
+                report(&built);
+                timings(
+                    builder
+                        .workspace()
+                        .files()
+                        .filter(|file| fresh || changed.contains(&file.name)),
+                );
+                let to = if site.is_none() {
+                    format!(" → {}/", options.out)
+                } else {
+                    String::new()
+                };
+                let marked = if strict && failing(&built.diagnostics, true) {
+                    " (failing --strict)"
+                } else {
+                    ""
+                };
                 note(format_args!(
-                    "built {} ({} pages, {} files copied); watching {} for changes",
-                    options.out,
-                    built.pages.len(),
-                    built.assets.len(),
-                    options.root
+                    "[{stamp}] built {}{to}{marked}",
+                    made(&built, started)
                 ));
             }
-            Err(error) => {
+            (Ok(_), None) => {}
+            (Err(error), _) => {
                 builder = None;
                 print::error(&error);
-                note(format_args!("watching {} for changes", options.root));
+                note(format_args!(
+                    "[{stamp}] not built; it is built again after the next change"
+                ));
             }
+        }
+        if first {
+            let stop = if site.is_none() {
+                " (Ctrl-C to stop)"
+            } else {
+                ""
+            };
+            note(format_args!("watching {} for changes{stop}", options.root));
+            first = false;
         }
         if let Some(site) = site {
             site.version
@@ -413,21 +797,43 @@ fn site_options(
     out: Option<Utf8PathBuf>,
 ) -> Result<liminal_cli::BuildOptions, ExitCode> {
     use liminal_cli::config::Settings;
-    print::set_format(args.message_format.into());
     let dir = args.dir.as_deref();
-    let settings = match (&args.config, args.no_config) {
+    let settings = match (&args.settings.config, args.settings.no_config) {
         (Some(file), _) => Settings::File(file, dir),
         (None, true) => Settings::None(dir),
         (None, false) => Settings::Find(dir),
     };
-    let (root, config) = match liminal_cli::config::find(settings) {
+    let (root, mut config) = match liminal_cli::config::find(settings) {
         Ok(found) => found,
         Err(error) => {
             print::error(&error);
             return Err(ExitCode::from(1));
         }
     };
-    if let (Some(file), None, None) = (&config.file, dir, &args.config)
+    if args.drafts {
+        config.build.drafts = Some(true);
+    }
+    if args.no_scripts {
+        config.scripts.enabled = Some(false);
+    }
+    // Said before anything is built, watched or served: a mistyped
+    // directory is not one to wait for.
+    match std::fs::metadata(&root) {
+        Ok(found) if found.is_dir() => {}
+        Ok(_) => {
+            fail(format_args!("{root} is not a directory"));
+            return Err(ExitCode::from(1));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fail(format_args!("{root} does not exist"));
+            return Err(ExitCode::from(1));
+        }
+        Err(error) => {
+            fail(format_args!("{root}: {error}"));
+            return Err(ExitCode::from(1));
+        }
+    }
+    if let (Some(file), None, None) = (&config.file, dir, &args.settings.config)
         && root != "."
     {
         note(format_args!("reading {root}, the directory of {file}"));
@@ -466,10 +872,10 @@ fn init(dir: &Utf8Path) -> ExitCode {
                 note(format_args!("wrote {file}"));
             }
             if dir == "." {
-                note("next: lim serve, then open the address it prints");
+                note("next: run `lim serve`, then open the address it prints");
             } else {
                 note(format_args!(
-                    "next: lim serve {dir}, then open the address it prints"
+                    "next: `cd {dir}`, run `lim serve`, then open the address it prints"
                 ));
             }
             ExitCode::SUCCESS
@@ -484,7 +890,13 @@ fn init(dir: &Utf8Path) -> ExitCode {
 /// `lim serve`: listens, then builds and serves until interrupted. The
 /// site goes to `options.out`, or, if that is empty, a new temporary
 /// directory, which then replaces it.
-fn serve(mut options: liminal_cli::BuildOptions, host: &str, port: u16) -> ExitCode {
+fn serve(
+    mut options: liminal_cli::BuildOptions,
+    host: &str,
+    port: u16,
+    strict: bool,
+    open: bool,
+) -> ExitCode {
     // Removed if this returns early; an interrupt leaves it in the
     // temporary directory, for the system to clear.
     let mut temp = None;
@@ -522,7 +934,7 @@ fn serve(mut options: liminal_cli::BuildOptions, host: &str, port: u16) -> ExitC
     let site = liminal_cli::serve::Site {
         root: out.clone().into_std_path_buf(),
         version: std::sync::Arc::default(),
-        live_reload: true,
+        live_reload: options.scripts(),
     };
     let served = site.clone();
     if let Err(error) = std::thread::Builder::new()
@@ -536,20 +948,51 @@ fn serve(mut options: liminal_cli::BuildOptions, host: &str, port: u16) -> ExitC
         fail(format_args!("cannot start the server: {error}"));
         return ExitCode::from(1);
     }
-    note(format_args!(
+    say(format_args!(
         "serving {out} at http://{address}/ (Ctrl-C to stop)"
     ));
+    if open && let Err(error) = liminal_cli::serve::open_browser(&format!("http://{address}/")) {
+        say(format_args!("cannot open a web browser: {error}"));
+    }
     options.out = out;
     let _temp = temp;
-    watch_and_build(&options, Some(&site))
+    watch_and_build(&options, Some(&site), strict)
+}
+
+/// Replace the default panic message with a short one that says where to
+/// report it, unless `--verbose` or `RUST_BACKTRACE` asks for it in full.
+fn on_panic(verbose: bool) {
+    if verbose || std::env::var_os("RUST_BACKTRACE").is_some() {
+        return;
+    }
+    std::panic::set_hook(Box::new(|info| {
+        let what = info.payload_as_str().unwrap_or("no message");
+        let place = info
+            .location()
+            .map_or_else(String::new, |at| format!(" ({}:{})", at.file(), at.line()));
+        fail(format_args!("lim crashed: {what}{place}"));
+        fail(format_args!(
+            "this is a bug in lim {}; please report it, with the command you ran, at {ISSUES} \
+             (-v or RUST_BACKTRACE=1 shows more)",
+            env!("CARGO_PKG_VERSION")
+        ));
+    }));
 }
 
 fn main() -> ExitCode {
-    let args = Lim::parse();
+    let started = Instant::now();
+    let Lim { cmd, global } = Lim::parse();
+    print::set_up(print::Style {
+        format: global.message_format.into(),
+        colour: global.color,
+        quiet: global.quiet,
+        verbose: global.verbose,
+    });
+    on_panic(global.verbose);
     match std::thread::Builder::new()
         .name("lim".to_owned())
         .stack_size(STACK)
-        .spawn(move || run(args))
+        .spawn(move || run(cmd, started))
     {
         Ok(handle) => handle.join().unwrap_or(ExitCode::from(101)),
         Err(error) => {
@@ -568,100 +1011,59 @@ fn needs_dialect(file: &Utf8Path, dialect: Option<&str>) -> Option<ExitCode> {
     })
 }
 
+/// The file `-o` names, checked, or `None` for standard output (no `-o`,
+/// or `-o -`); exit 1, saying why, if it may not be written.
+fn output_for(file: &Utf8Path, out: Option<&Utf8Path>) -> Result<Option<Output>, ExitCode> {
+    out.filter(|path| path.as_str() != "-")
+        .map(|path| Output::check(file, path))
+        .transpose()
+        .map_err(|message| {
+            fail(message);
+            ExitCode::from(1)
+        })
+}
+
 #[allow(clippy::too_many_lines)]
-fn run(args: Lim) -> ExitCode {
-    match args.cmd {
+fn run(cmd: Cmd, started: Instant) -> ExitCode {
+    match cmd {
         Cmd::Compile {
             file,
             to,
             dialect,
+            out,
             receipts,
             strict,
             readable,
-            message_format,
-        } => {
-            print::set_format(message_format.into());
-            let target = match to {
-                Target::Canonical if readable => liminal_cli::CompileTarget::ReadableCanonical,
-                _ if readable => {
-                    fail("lim compile: --readable needs --to canonical");
-                    return ExitCode::from(2);
-                }
-                Target::Html => liminal_cli::CompileTarget::Html,
-                Target::Tree => liminal_cli::CompileTarget::Tree,
-                Target::Hir => liminal_cli::CompileTarget::Hir,
-                Target::Graph => liminal_cli::CompileTarget::Graph,
-                Target::Canonical => liminal_cli::CompileTarget::Canonical,
-            };
-            if let Some(code) = needs_dialect(&file, dialect.as_deref()) {
-                return code;
-            }
-            if let Some(code) = streaming::compile(
-                Utf8Path::new("."),
-                &file,
-                target,
-                dialect.as_deref(),
-                receipts.as_deref(),
-                strict,
-            ) {
-                return code;
-            }
-            match liminal_cli::compile_streamed(
-                Utf8Path::new("."),
-                &file,
-                target,
-                dialect.as_deref(),
-                receipts.as_deref(),
-            ) {
-                Ok(compiled) => {
-                    compiled
-                        .diagnostics
-                        .iter()
-                        .chain(&compiled.changes)
-                        .for_each(print::problem);
-                    compiled.summary.iter().for_each(note);
-                    let written = print::result(|out| compiled.output.write_to(out));
-                    strictly(written, strict, &compiled.diagnostics)
-                }
-                Err(error) => {
-                    print::error(&error);
-                    // A canonical form refused for loss exits as a refused
-                    // conversion does.
-                    if error
-                        .downcast_ref::<liminal_cli::NoCanonicalForm>()
-                        .is_some()
-                    {
-                        ExitCode::from(REFUSED)
-                    } else {
-                        ExitCode::from(1)
-                    }
-                }
-            }
-        }
+        } => compile(
+            &file,
+            to,
+            dialect.as_deref(),
+            out.as_deref(),
+            receipts.as_deref(),
+            strict,
+            readable,
+            started,
+        ),
         Cmd::Convert {
             file,
             to,
             dialect,
+            out,
             accept_loss,
             strict,
             readable,
-            output,
-            message_format,
-        } => {
-            print::set_format(message_format.into());
-            convert(
-                Utf8Path::new("."),
-                &file,
-                &to,
-                dialect.as_deref(),
-                liminal_cli::ConvertOptions {
-                    accept_loss,
-                    readable,
-                },
-                output.as_deref(),
-                strict,
-            )
-        }
+        } => convert(
+            &file,
+            &to,
+            dialect.as_deref(),
+            liminal_cli::ConvertOptions {
+                accept_loss,
+                readable,
+            },
+            out.as_deref(),
+            strict,
+            started,
+        ),
         Cmd::Build {
             site,
             out,
@@ -676,22 +1078,30 @@ fn run(args: Lim) -> ExitCode {
             if options.out.as_str().is_empty() {
                 options.config.problems.iter().for_each(print::problem);
                 fail(format_args!(
-                    "lim build needs a directory to write the site to: give --out SITE, or \
-                     set `out` under [build] in {}",
+                    "lim build needs a directory to write the site to: give -o SITE, or set \
+                     `out` under [build] in {}",
                     liminal_cli::config::under(&options.root, liminal_cli::config::FILE)
                 ));
                 return ExitCode::from(2);
             }
             options.graph = graph;
             if watch {
-                return watch_and_build(&options, None);
+                return watch_and_build(&options, None, strict);
             }
             match liminal_cli::build_site(&options) {
                 Ok(built) => {
-                    built.diagnostics.iter().for_each(print::problem);
-                    if let Some(summary) = built.summary() {
-                        note(summary);
-                    }
+                    report(&built);
+                    timings(
+                        built
+                            .workspace()
+                            .into_iter()
+                            .flat_map(liminal_workspace::Workspace::files),
+                    );
+                    note(format_args!(
+                        "built {} → {}/",
+                        made(&built, started),
+                        options.out
+                    ));
                     strictly(ExitCode::SUCCESS, strict, &built.diagnostics)
                 }
                 Err(error) => {
@@ -707,9 +1117,19 @@ fn run(args: Lim) -> ExitCode {
             };
             match liminal_cli::check_site(&options) {
                 Ok(built) => {
-                    built.diagnostics.iter().for_each(print::problem);
-                    if let Some(summary) = built.summary() {
-                        note(summary);
+                    report(&built);
+                    timings(
+                        built
+                            .workspace()
+                            .into_iter()
+                            .flat_map(liminal_workspace::Workspace::files),
+                    );
+                    let files = counted(built.files_read, "file");
+                    let elapsed = seconds(started.elapsed());
+                    if built.diagnostics.is_empty() {
+                        note(format_args!("checked {files}: no problems, in {elapsed}"));
+                    } else {
+                        note(format_args!("checked {files} in {elapsed}"));
                     }
                     if failing(&built.diagnostics, strict) {
                         ExitCode::from(PROBLEMS)
@@ -728,6 +1148,8 @@ fn run(args: Lim) -> ExitCode {
             out,
             port,
             host,
+            strict,
+            open,
         } => {
             let given = out.is_some();
             let mut options = match site_options(site, out) {
@@ -742,18 +1164,29 @@ fn run(args: Lim) -> ExitCode {
                     liminal_cli::config::check_out(file, &options.root, &options.out)
             {
                 problems.0.iter().for_each(print::problem);
-                note("serving from a temporary directory instead");
+                say("serving from a temporary directory instead");
                 options.out = Utf8PathBuf::new();
             }
-            serve(options, &host, port)
+            serve(options, &host, port, strict, open)
         }
-        Cmd::Init {
-            dir,
-            message_format,
-        } => {
-            print::set_format(message_format.into());
-            init(dir.as_deref().unwrap_or(Utf8Path::new(".")))
-        }
+        Cmd::Init { dir } => init(dir.as_deref().unwrap_or(Utf8Path::new("."))),
+        Cmd::Fmt {
+            paths,
+            check,
+            settings,
+            markdown,
+            exclude,
+        } => fmt::fmt(
+            &fmt::Fmt {
+                paths,
+                check,
+                config: settings.config,
+                no_config: settings.no_config,
+                markdown: markdown.map(Into::into),
+                exclude,
+            },
+            started,
+        ),
         Cmd::Lsp => liminal_lsp::run_stdio(liminal_cli::dialects),
         Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
         Cmd::Effects { cmd } => match effects(cmd) {
@@ -766,58 +1199,210 @@ fn run(args: Lim) -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        Cmd::Dialects => {
+        Cmd::Dialects => dialects(),
+        Cmd::Completions { shell } => {
             use std::io::Write as _;
-            print::result(|out| {
-                for dialect in liminal_cli::dialects().all() {
-                    let extensions = dialect.extensions();
-                    let files = if extensions.is_empty() {
-                        "-".to_owned()
-                    } else {
-                        format!(".{}", extensions.join(" ."))
-                    };
-                    writeln!(
-                        out,
-                        "{:<20} {:<15} {}",
-                        dialect.id(),
-                        files,
-                        dialect.summary()
-                    )?;
-                }
-                Ok(())
-            })
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut Lim::command(), "lim", &mut script);
+            print::result(|out| out.write_all(&script))
+        }
+        Cmd::Man { out } => man(&out),
+    }
+}
+
+/// `lim dialects`: one line a dialect on standard output, then a note on
+/// what reads a file no dialect claims.
+fn dialects() -> ExitCode {
+    use std::io::Write as _;
+    let printed = print::result(|out| {
+        for dialect in liminal_cli::dialects().all() {
+            let extensions = dialect.extensions();
+            let files = if extensions.is_empty() {
+                "-".to_owned()
+            } else {
+                format!(".{}", extensions.join(" ."))
+            };
+            writeln!(
+                out,
+                "{:<20} {:<15} {}",
+                dialect.id(),
+                files,
+                dialect.summary()
+            )?;
+        }
+        Ok(())
+    });
+    if printed == ExitCode::SUCCESS {
+        note(
+            "a file no dialect claims is read as text@1 by lim compile and lim convert; \
+             lim build copies it as it is",
+        );
+    }
+    printed
+}
+
+/// `lim man`: the manual pages, into `out`.
+fn man(out: &Utf8Path) -> ExitCode {
+    let written = std::fs::create_dir_all(out)
+        .and_then(|()| clap_mangen::generate_to(Lim::command(), out.as_std_path()));
+    match written {
+        Ok(()) => {
+            note(format_args!(
+                "wrote {} and a page for each command",
+                out.join("lim.1")
+            ));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            fail(format_args!("{out}: {error}"));
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `lim compile`: problems and counts to standard error, the output to
+/// standard output or to `out` (see [`Output`]). Exit 3 when a canonical
+/// form is refused for loss; with `strict`, exit 4 after writing the
+/// output if any problem was reported.
+#[allow(clippy::too_many_arguments)]
+fn compile(
+    file: &Utf8Path,
+    to: Target,
+    dialect: Option<&str>,
+    out: Option<&Utf8Path>,
+    receipts: Option<&Utf8Path>,
+    strict: bool,
+    readable: bool,
+    started: Instant,
+) -> ExitCode {
+    let target = match to {
+        Target::Canonical if readable => liminal_cli::CompileTarget::ReadableCanonical,
+        _ if readable => {
+            fail("lim compile: --readable needs --to canonical");
+            return ExitCode::from(2);
+        }
+        Target::Html => liminal_cli::CompileTarget::Html,
+        Target::Tree => liminal_cli::CompileTarget::Tree,
+        Target::Hir => liminal_cli::CompileTarget::Hir,
+        Target::Graph => liminal_cli::CompileTarget::Graph,
+        Target::Canonical => liminal_cli::CompileTarget::Canonical,
+    };
+    if let Some(code) = needs_dialect(file, dialect) {
+        return code;
+    }
+    let output = match output_for(file, out) {
+        Ok(output) => output,
+        Err(code) => return code,
+    };
+    let wrote = |code: ExitCode, output: &Option<Output>| {
+        if let Some(output) = output
+            && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
+        {
+            note(format_args!(
+                "compiled {file} to {} in {} → {}",
+                to.name(),
+                seconds(started.elapsed()),
+                output.given
+            ));
+        }
+        code
+    };
+    if let Some(code) = streaming::compile(
+        Utf8Path::new("."),
+        file,
+        target,
+        dialect,
+        receipts,
+        output.as_ref(),
+        strict,
+    ) {
+        return wrote(code, &output);
+    }
+    match liminal_cli::compile_streamed(Utf8Path::new("."), file, target, dialect, receipts) {
+        Ok(compiled) => {
+            compiled
+                .diagnostics
+                .iter()
+                .chain(&compiled.changes)
+                .for_each(print::problem);
+            compiled.summary.iter().for_each(note);
+            let written = match &output {
+                None => print::result(|out| compiled.output.write_to(out)),
+                Some(output) => match compiled.output.into_bytes() {
+                    Ok(bytes) => match output.write(&bytes) {
+                        Ok(()) => ExitCode::SUCCESS,
+                        Err(message) => {
+                            fail(message);
+                            ExitCode::from(1)
+                        }
+                    },
+                    Err(error) => {
+                        print::error(&error);
+                        ExitCode::from(1)
+                    }
+                },
+            };
+            wrote(strictly(written, strict, &compiled.diagnostics), &output)
+        }
+        Err(error) => {
+            print::error(&error);
+            // A canonical form refused for loss exits as a refused
+            // conversion does.
+            if error
+                .downcast_ref::<liminal_cli::NoCanonicalForm>()
+                .is_some()
+            {
+                ExitCode::from(REFUSED)
+            } else {
+                ExitCode::from(1)
+            }
         }
     }
 }
 
 /// `lim convert`: diagnostics, losses, changes (with `--readable`) and the
 /// count of each kind of loss and change to standard error, the text to
-/// standard output or to `output` (see [`Output`]). Exit 3 when the
+/// standard output or to `out` (see [`Output`]). Exit 3 when the
 /// conversion is refused for loss, in writing the text or already in
-/// reading the file; nothing is written then. `output` is checked before
+/// reading the file; nothing is written then. `out` is checked before
 /// anything is read or written. With `strict`, exit 4 after writing the
 /// text if reading the file reported any problem.
 fn convert(
-    workspace: &Utf8Path,
     file: &Utf8Path,
     to: &str,
     dialect: Option<&str>,
     options: liminal_cli::ConvertOptions,
-    output: Option<&Utf8Path>,
+    out: Option<&Utf8Path>,
     strict: bool,
+    started: Instant,
 ) -> ExitCode {
     use std::io::Write as _;
+    let workspace = Utf8Path::new(".");
     if let Some(code) = needs_dialect(file, dialect) {
         return code;
     }
-    // `-o -` is standard output, as `-` for the file is standard input.
-    let output = output.filter(|path| path.as_str() != "-");
-    let target = match output.map(|path| Output::check(file, path)).transpose() {
+    if !names_dialect(to) && ["html", "tree", "hir", "graph", "canonical"].contains(&to) {
+        fail(format_args!(
+            "no dialect is called {to:?}: {to} is what `lim compile` writes; run `lim \
+             compile {file} --to {to}`"
+        ));
+        return ExitCode::from(1);
+    }
+    let target = match output_for(file, out) {
         Ok(target) => target,
-        Err(message) => {
-            fail(message);
-            return ExitCode::from(1);
+        Err(code) => return code,
+    };
+    let wrote = |code: ExitCode, target: &Option<Output>, to: &str| {
+        if let Some(target) = target
+            && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
+        {
+            note(format_args!(
+                "converted {file} to {to} in {} → {}",
+                seconds(started.elapsed()),
+                target.given
+            ));
         }
+        code
     };
     // Only targets that have no readable form stream, so `--readable`
     // reads the file whole and is refused there.
@@ -832,7 +1417,7 @@ fn convert(
             strict,
         )
     {
-        return code;
+        return wrote(code, &target, to);
     }
     let registry = liminal_cli::dialects();
     let converted =
@@ -854,7 +1439,7 @@ fn convert(
         print::problem(&refusal);
         return ExitCode::from(REFUSED);
     }
-    let written = match target {
+    let written = match &target {
         None => print::result(|out| out.write_all(&converted.output)),
         Some(target) => match target.write(&converted.output) {
             Ok(()) => ExitCode::SUCCESS,
@@ -864,120 +1449,11 @@ fn convert(
             }
         },
     };
-    strictly(written, strict, &converted.diagnostics)
-}
-
-/// Where `lim convert -o PATH` writes: the file `PATH` names, through any
-/// symbolic links, so a link is kept and the file it names is replaced. The
-/// text is written to a temporary file beside that file, given its
-/// permissions, then renamed onto it.
-struct Output {
-    /// `-o` as given, for messages.
-    given: Utf8PathBuf,
-    /// The file it names, links followed.
-    file: std::path::PathBuf,
-    /// The permissions of the file, if it exists.
-    permissions: Option<std::fs::Permissions>,
-}
-
-impl Output {
-    /// The output `path` for the source `source`, refused with a message if
-    /// it is the source file, however spelled or linked, if it exists and
-    /// is not a regular file, or if it may not be written.
-    fn check(source: &Utf8Path, path: &Utf8Path) -> Result<Self, String> {
-        let file = follow_links(path.as_std_path()).map_err(|error| format!("{path}: {error}"))?;
-        let permissions = match std::fs::metadata(&file) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("{path}: {error}")),
-            Ok(metadata) => {
-                if same_file(source.as_std_path(), &file) {
-                    return Err(format!(
-                        "{source}: -o names the input file; write the output elsewhere"
-                    ));
-                }
-                if !metadata.is_file() {
-                    return Err(format!(
-                        "{path}: not a regular file; -o replaces only a regular file"
-                    ));
-                }
-                // Opening for writing, without truncating, changes nothing.
-                if let Err(error) = std::fs::OpenOptions::new().write(true).open(&file) {
-                    return Err(if error.kind() == std::io::ErrorKind::PermissionDenied {
-                        format!("{path}: not writable; lim will not replace it")
-                    } else {
-                        format!("{path}: {error}")
-                    });
-                }
-                Some(metadata.permissions())
-            }
-        };
-        Ok(Self {
-            given: path.to_owned(),
-            file,
-            permissions,
-        })
-    }
-
-    /// The temporary file the text is written to before it is renamed.
-    fn temporary(&self) -> std::path::PathBuf {
-        let mut name = self.file.file_name().unwrap_or_default().to_os_string();
-        name.push(".lim-tmp");
-        self.file.with_file_name(name)
-    }
-
-    fn write(&self, bytes: &[u8]) -> Result<(), String> {
-        let temporary = self.temporary();
-        let written = std::fs::write(&temporary, bytes)
-            .and_then(|()| match &self.permissions {
-                Some(permissions) => std::fs::set_permissions(&temporary, permissions.clone()),
-                None => Ok(()),
-            })
-            .and_then(|()| std::fs::rename(&temporary, &self.file));
-        if written.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        written.map_err(|error| format!("{}: {error}", self.given))
-    }
-}
-
-/// `path` with symbolic links followed until it names something that is not
-/// a link, or does not exist. A relative link is relative to its directory.
-fn follow_links(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    let mut path = path.to_path_buf();
-    // As many links as Linux follows.
-    for _ in 0..40 {
-        match std::fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                let target = std::fs::read_link(&path)?;
-                path = match path.parent() {
-                    Some(parent) if target.is_relative() => parent.join(target),
-                    _ => target,
-                };
-            }
-            _ => return Ok(path),
-        }
-    }
-    Err(std::io::Error::other("too many levels of symbolic links"))
-}
-
-/// Whether `a` and `b` are the same file: the same device and inode, so a
-/// hard link or a symbolic link to the file counts.
-#[cfg(unix)]
-fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    match (std::fs::metadata(a), std::fs::metadata(b)) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
-        _ => false,
-    }
-}
-
-/// Whether `a` and `b` are the same file, by their canonical paths.
-#[cfg(not(unix))]
-fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
+    wrote(
+        strictly(written, strict, &converted.diagnostics),
+        &target,
+        converted.to,
+    )
 }
 
 /// `lim make`: build the programs `file` asks for into `out`, and say
@@ -1046,7 +1522,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
             ));
             let log = field("log");
             if !log.is_empty() {
-                note(format_args!("{}", log.trim_end()));
+                say(format_args!("{}", log.trim_end()));
             }
         }
     }
@@ -1089,4 +1565,14 @@ fn effects(cmd: EffectsCmd) -> anyhow::Result<String> {
         }
     };
     Ok(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Lim::command().debug_assert();
+    }
 }

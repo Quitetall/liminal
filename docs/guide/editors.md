@@ -1,7 +1,5 @@
 # Editors
 
-`lim lsp` arrives in 0.2.0. It is not in `lim` 0.1.0.
-
 `lim lsp` is a language server: your editor starts it, and it checks your
 files as you type, the way `lim check` checks them on the command line.
 It speaks the Language Server Protocol on standard input and output, so
@@ -186,6 +184,6 @@ and `vscode-languageclient` to `dependencies`.
 
 ## Without a language server
 
-Until 0.2.0, run `lim check` in a terminal, or on save, to see the same
+Without one, run `lim check` in a terminal, or on save, to see the same
 problems. `--message-format json` writes one JSON object a line, for
 tools: see [Problems](problems.md#the-json-format).

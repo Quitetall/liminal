@@ -136,6 +136,12 @@ fn cold_build_rebuild_and_memory() {
     }
     let cold_best = *cold.iter().min().unwrap();
     println!("Cold `lim build` (the program): {}", spread(&mut cold));
+    let index = std::fs::read(base.join("cold0/search-index.json")).unwrap();
+    println!(
+        "Search index: {:.2} MB, {} bytes a page",
+        index.len() as f64 / 1e6,
+        index.len() / FILES
+    );
 
     // A cold build in this process, for its peak memory.
     let out = base.join("site");

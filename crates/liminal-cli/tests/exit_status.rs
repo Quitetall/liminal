@@ -210,9 +210,9 @@ fn convert_strict_exits_4_after_writing_when_there_are_problems() {
     assert!(clean.stderr.is_empty(), "{}", stderr(&clean));
 }
 
-/// `lim build` prints one line that counts the problems after them, and
-/// nothing for a clean build. With `--strict`, problems make it exit 4,
-/// after the site is written.
+/// `lim build` prints one line that counts the problems after them, then
+/// one that says what it built, and only that for a clean build. With
+/// `--strict`, problems make it exit 4, after the site is written.
 #[test]
 fn build_counts_its_problems_and_strict_exits_4() {
     let dir = scratch(
@@ -245,7 +245,7 @@ fn build_counts_its_problems_and_strict_exits_4() {
             .lines()
             .filter(|line| !line.starts_with("  help: "))
             .collect();
-        assert_eq!(lines.len(), 4, "{args:?}: {report}");
+        assert_eq!(lines.len(), 5, "{args:?}: {report}");
         for says in [
             "a.md:3:1: error[L0301]: broken local link to gone.md",
             "a.md:3:20: error[L0301]: broken local link to also-gone.md",
@@ -257,6 +257,8 @@ fn build_counts_its_problems_and_strict_exits_4() {
             );
         }
         assert_eq!(lines[3], "3 problems in 2 of 4 files", "{report}");
+        assert!(lines[4].starts_with("built 4 pages in "), "{report}");
+        assert!(lines[4].ends_with(" s → site/"), "{report}");
         assert!(dir.join("site/index.html").is_file(), "{args:?}");
         assert!(dir.join("site/a.html").is_file(), "{args:?}");
     }
@@ -267,13 +269,15 @@ fn build_counts_its_problems_and_strict_exits_4() {
         }
         let output = lim_in(&dir, &args);
         assert_eq!(status(&output), Some(0), "{args:?}: {}", stderr(&output));
-        assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
+        let said = stderr(&output);
+        assert_eq!(said.lines().count(), 1, "{args:?}: {said}");
+        assert!(said.starts_with("built 1 page in "), "{args:?}: {said}");
     }
     let one = scratch("build-one", &[("docs/a.md", "[x](gone.md)\n")]);
     let output = lim_in(&one, &["build", "docs", "--out", "site", "--strict"]);
     assert_eq!(status(&output), Some(4), "{}", stderr(&output));
     assert_eq!(
-        stderr(&output).lines().last(),
+        stderr(&output).lines().nth_back(1),
         Some("1 problem in 1 of 1 file")
     );
     let failed = lim_in(&dir, &["build", "nowhere", "--out", "site", "--strict"]);

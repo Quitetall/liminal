@@ -197,6 +197,16 @@ codes! {
     OutputHoldsRoot = "L0407", Error, Some(
         "give --out a directory outside the one being built, or one inside it"
     );
+    /// TeX math that is not rendered, so the page shows its source.
+    MathNotRendered = "L0408", Warning, Some(
+        "fix the TeX; if it is not meant as math, write it in a code span or escape its `$`"
+    );
+    /// A file the settings name for the site that the site does not have.
+    SiteFileNotFound = "L0409", Error, Some(
+        "give a path from the directory being built to a file in it"
+    );
+    /// A value in a page's front matter that the site cannot read.
+    FrontMatterValue = "L0410", Warning, None;
 
     /// Something the target dialect cannot carry.
     Lost = "L0501", Warning, None;

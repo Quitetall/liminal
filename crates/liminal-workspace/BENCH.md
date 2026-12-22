@@ -55,14 +55,69 @@ for a request that needs it, such as hover or rendering one page.
 
 ## Where the time goes
 
-- An edit analyses one file again and resolves only its links, unless it
-  adds, removes or renames a file, a page or a directory's index page.
-  Then every link of every file is resolved again (the "new file" row),
-  on several threads since 2b3c58ee.
+- An edit analyses one file again and resolves only its links. One that
+  adds, removes or renames a file, a page or a directory's index page
+  remakes the tables of names and resolves again only the links that look
+  up a name whose entry changed (each file keeps the names its links look
+  up, indexed by name); a change of what is left out resolves every link.
+  Adding a file and removing it again, without problems, took 135 ms when
+  every link was resolved again and takes 2.1 to 3.1 ms now (5 linkers;
+  load average 33 to 57). With all problems after it, 193 ms became 47 to
+  60 ms, most of it `all_problems`.
 - `all_problems` builds every file's problems each time it is called, and
   most of the 12,442 problems here are deliberate broken links. A caller
   that holds problems per file can use `Changed::problems_changed` and
   `Workspace::problems` for one file instead (well under 0.1 ms).
+
+## One large file
+
+`tests/large_file.rs` analyses one Markdown page of headings, paragraphs
+with links (half to a missing page) and lists, the page the language
+server's 5 MB test opens, at three sizes (GFM, release, wall clock):
+
+```sh
+cargo test --release -p liminal-workspace --test large_file -- --ignored --nocapture
+```
+
+| Size | Before | After |
+|---|---|---|
+| 100 KB (1,119 links) | 30 to 50 ms | 23 to 46 ms |
+| 1 MB (11,226 links) | 892 ms | 488 to 586 ms |
+| 5 MB (55,485 links) | 5.0 to 6.8 s | 3.2 to 3.5 s |
+
+Measured on 2026-12-22 with load averages of 40 to 85 before and 53 to 58
+after, so both are upper bounds. Per MB, 5 MB costs 1.3 times what 1 MB
+does, against 1.1 before; 100 KB is cheaper per MB as it fits in cache.
+
+The 5 MB page is 388,397 HIR items, 388,398 nodes and as many relations.
+Before, by phase: parse 80 to 260 ms, lower 130 to 300, resolve 2.2 to
+3.2 s, `GraphView::new` 1.05 to 1.4 s (718 ms finding relation ends by
+binary search), the anchors walk 0.75 to 1.16 s, links and index 50 ms.
+What changed, with output unchanged (every spec, golden, anchor-oracle and
+workspace test passes):
+
+- `GraphView` finds relation ends through a hash index while it is built,
+  and each node's provenance by one merge with the sorted provenance
+  entries; `NodeRef::provenance` no longer searches.
+- The resolver keeps kind ids by name, item maps by dense index, and sorts
+  nodes and relations by moving each once; ids, payloads and relation ids
+  of a large document are derived on up to 8 threads, as are payload
+  decoding and relation ends in the view.
+- The registry keeps each kind's declaration, and the anchors walk looks
+  each kind's role up once.
+
+After, by phase at 5 MB: resolve about 1.2 s (node loop 213 ms, relation
+loop 339, sorting 170, provenance 135), the view about 600 ms, the anchors
+walk about 600 ms (half of it the HTML id pass), parse and lower about
+450 ms. The 1 s budget for 5 MB is not met. What stands in the way is the
+graph's contract rather than one hot spot: each of the 776,795 nodes and
+relations gets a SHA-1 (UUID v5) id and a JSON payload that the view
+decodes again, and the anchors walk renders ids as the HTML backend does.
+Reaching 1 s would take a graph whose payloads are not JSON text and ids
+derived without hashing for nodes nobody addresses, which changes the
+output ids, or a view that reads the resolver's structures directly. The
+language server does not wait for it: a buffer over 256 KiB is analysed
+on a thread of its own.
 
 # lim build timings
 

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use liminal_id::{ContentHash, IdentityGrade, SourceId};
+use liminal_id::{ContentHash, IdentityGrade, NodeId, SourceId};
 use liminal_source::SourceRange;
 
 use crate::{ProvenanceSubject, SourceProvenance};
@@ -70,6 +70,32 @@ impl ProvenanceMap {
     pub fn get(&self, subject: &ProvenanceSubject) -> Option<SourceProvenance> {
         let at = self.find(subject).ok()?;
         Some(self.whole(self.entries[at].1))
+    }
+
+    /// The index of the entry of `subject`, for [`ProvenanceMap::at`].
+    pub(crate) fn index_of(&self, subject: &ProvenanceSubject) -> Option<u32> {
+        self.find(subject)
+            .ok()
+            .and_then(|at| u32::try_from(at).ok())
+    }
+
+    /// The provenance of entry `index`, as [`ProvenanceMap::index_of`] or
+    /// [`ProvenanceMap::node_entries`] gives it.
+    pub(crate) fn at(&self, index: u32) -> Option<SourceProvenance> {
+        let (_, located) = self.entries.get(index as usize)?;
+        Some(self.whole(*located))
+    }
+
+    /// The entries of nodes, by node id, each with its index: the first of
+    /// the entries, which are sorted by subject, nodes before relations.
+    pub(crate) fn node_entries(&self) -> impl Iterator<Item = (NodeId, u32)> + '_ {
+        self.entries
+            .iter()
+            .map_while(|(subject, _)| match subject {
+                ProvenanceSubject::Node(id) => Some(*id),
+                ProvenanceSubject::Relation(_) => None,
+            })
+            .zip(0_u32..)
     }
 
     /// Whether `subject` has provenance.
@@ -188,7 +214,7 @@ impl ProvenanceBuilder {
         let mut map = self.map;
         // A stable sort keeps entries for one subject in the order added;
         // the last of each run is kept.
-        map.entries.sort_by_key(|&(subject, _)| subject);
+        crate::sort_moving_once(&mut map.entries, |&(subject, _)| subject);
         let mut kept: Vec<(ProvenanceSubject, Located)> = Vec::new();
         let sorted = std::mem::take(&mut map.entries);
         if sorted.windows(2).all(|pair| pair[0].0 != pair[1].0) {

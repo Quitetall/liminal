@@ -14,12 +14,28 @@ fn lim_in(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-/// Standard error, with Windows' path separators written as `/` so one
-/// expectation serves every system.
+/// Standard error, without the line that ends a build or check that did
+/// its work (`built 2 pages in 0.01 s → site/`, `checked 2 files: no
+/// problems, in 0.01 s`), whose time differs from run to run, and with
+/// Windows' path separators written as `/` so one expectation serves every
+/// system. `cli.rs` tests that line.
 fn stderr(output: &Output) -> String {
     let text = String::from_utf8_lossy(&output.stderr).into_owned();
-    if cfg!(windows) {
+    let text = if cfg!(windows) {
         text.replace('\\', "/")
+    } else {
+        text
+    };
+    let body = text.strip_suffix('\n').unwrap_or(&text);
+    let (before, last) = body.rsplit_once('\n').unwrap_or(("", body));
+    let done = (last.starts_with("built ") || last.starts_with("checked "))
+        && (last.contains(" s → ") || last.ends_with(" s"));
+    if done {
+        if before.is_empty() {
+            String::new()
+        } else {
+            format!("{before}\n")
+        }
     } else {
         text
     }
@@ -87,7 +103,7 @@ fn init_writes_a_site_that_checks_and_builds() {
         stderr(&output),
         "wrote my-notes/Liminal.toml\nwrote my-notes/index.md\n\
          wrote my-notes/notes/first-note.md\nwrote my-notes/.gitignore\n\
-         next: lim serve my-notes, then open the address it prints\n"
+         next: `cd my-notes`, run `lim serve`, then open the address it prints\n"
     );
     let site = dir.join("my-notes");
     assert_eq!(
@@ -269,7 +285,8 @@ fn a_wrong_setting_is_a_problem_at_its_key() {
     assert_eq!(
         stderr(&output),
         "Liminal.toml:2:1: error[L0702]: `titel` is not a key of [site]\n  \
-         help: the keys of [site] are title, base_url, lang, description, favicon\n\
+         help: the keys of [site] are title, base_url, lang, description, favicon, head, \
+         footer, index, feed\n\
          Liminal.toml:5:1: error[L0703]: `[build] exclude` must be a list of strings, not a \
          string\n  help: write it like exclude = [\"drafts\"]\n\
          2 problems in 1 of 2 files\n"
@@ -297,7 +314,7 @@ fn build_needs_somewhere_to_write() {
     let output = lim_in(&dir, &["build"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("give --out SITE"),
+        stderr(&output).contains("give -o SITE"),
         "{}",
         stderr(&output)
     );
@@ -719,4 +736,52 @@ fn a_found_file_and_its_directory_must_be_safe() {
         "{}",
         stderr(&output)
     );
+}
+
+/// `--drafts` builds the pages that say `draft: true`, which are left out
+/// without it; `--no-scripts` writes pages without the script and the
+/// search index.
+#[test]
+fn drafts_and_scripts_follow_the_flags() {
+    let dir = scratch(
+        "drafts-scripts",
+        &[
+            ("index.md", "# Home\n"),
+            ("wip.md", "---\ndraft: true\n---\n# Work in progress\n"),
+        ],
+    );
+    let built = |args: &[&str], out: &str| {
+        let mut all = vec!["build", "--no-config", "--out", out];
+        all.extend_from_slice(args);
+        let output = lim_in(&dir, &all);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        tree(&dir.join(out))
+    };
+    let plain = built(&[], "plain");
+    assert!(!plain.iter().any(|file| file == "wip.html"), "{plain:?}");
+    assert!(
+        plain.iter().any(|file| file
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension == "js")),
+        "{plain:?}"
+    );
+    assert!(
+        plain.iter().any(|file| file == "search-index.json"),
+        "{plain:?}"
+    );
+    let drafts = built(&["--drafts"], "drafts");
+    assert!(drafts.iter().any(|file| file == "wip.html"), "{drafts:?}");
+    let bare = built(&["--no-scripts"], "bare");
+    assert!(
+        !bare.iter().any(|file| file
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension == "js")),
+        "{bare:?}"
+    );
+    assert!(
+        !bare.iter().any(|file| file == "search-index.json"),
+        "{bare:?}"
+    );
+    let page = read(&dir.join("bare/index.html"));
+    assert!(!page.contains("<script"), "{page}");
 }
