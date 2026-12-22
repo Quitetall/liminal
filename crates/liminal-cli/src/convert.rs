@@ -319,6 +319,7 @@ fn summarize(path: &Utf8Path, verb: &str, losses: &[Loss]) -> Vec<String> {
     for loss in losses {
         *counts.entry(label(loss)).or_default() += 1;
     }
+    let path = crate::report::slashed(path.as_str());
     counts
         .into_iter()
         .map(|(label, count)| format!("{path}: {count} {verb}: {label}"))
