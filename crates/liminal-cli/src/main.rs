@@ -670,14 +670,18 @@ fn report(built: &liminal_cli::Built) {
 }
 
 /// The time of day for a line of watch mode: `HH:MM:SS` in local time, as
-/// the system's `date` gives it, or else in UTC, marked so.
+/// the system's `/bin/date` gives it (named in full, so no program on the
+/// search path stands in for it), or else in UTC, marked so.
 fn time_of_day() -> String {
-    let local = std::process::Command::new("date")
-        .arg("+%H:%M:%S")
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()
+    let local = cfg!(unix)
+        .then(|| std::process::Command::new("/bin/date"))
+        .and_then(|mut date| {
+            date.arg("+%H:%M:%S")
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .ok()
+        })
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
         .map(|text| text.trim().to_owned())

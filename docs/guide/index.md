@@ -126,6 +126,5 @@ it, see
 
 These are planned and not built yet:
 
-- `lim lsp`, the language server, in 0.2.0 (see [Editors](editors.md));
 - `lim query`, to list tasks and other typed blocks across files;
 - `lim run`, to run code blocks and keep their output.
