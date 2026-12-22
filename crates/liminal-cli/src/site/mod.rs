@@ -29,7 +29,8 @@
 //!    that leaves the directory and comes back in through its name finds
 //!    its page; one that stays outside is a diagnostic of its own. A
 //!    `?query` is not part of the path, and a `:LINE` or `:LINE:COL` after
-//!    the name of a file names the file.
+//!    the name of a file names the file. A URL in raw HTML (an `href`,
+//!    `src` or `poster`; see [`liminal_dialect::raw_html`]) is a link too.
 //! 5. Each page is rendered with its links to sources pointing at the
 //!    target pages' `.html` (percent-encoded), and links from the root
 //!    (`/img/a.png`) made relative, with backlinks and the shared nodes it
@@ -37,10 +38,13 @@
 //!    has them all). Headings get ids as GitHub gives them (see
 //!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. An
 //!    id an author wrote (`{#id}` in the Markdown superset) is written as
-//!    it is and no slug takes it; one given to more than one element of a
-//!    page, or that a footnote also has, is a diagnostic at each element
-//!    that has it. A page's title is the `title` of its front matter, or
-//!    else the text of its first heading, or else its path. A page whose
+//!    it is and no slug takes it, nor one raw HTML gives; one given to
+//!    more than one element of a page, or that a footnote also has, is a
+//!    diagnostic at each element that has it. A page's title is the
+//!    `title` of its front matter or an Org `#+TITLE:`, or else the text of
+//!    its first heading, or else what a page of data says (a chess game's
+//!    `Event`, a JSON object's `title`), or else its file's name as words
+//!    (see `render::name_title`). A page whose
 //!    front matter says `draft: true` is left out, unless `[build] drafts`
 //!    is on, and a link to it is a warning. With [`BuildOptions::graph`],
 //!    `graph.json` holds the merged graph as compact debug JSON; no page
@@ -49,13 +53,16 @@
 //!    description, Open Graph tags and the stylesheets, a bar of
 //!    breadcrumbs, a sidebar of the pages and subdirectories of the page's
 //!    own directory in navigation order, a table of contents for a long
-//!    page, and links to the previous and next pages. Where the site has
+//!    page, and links to the previous and next pages; the `[site] head`
+//!    and `footer` partials, their links written from the root made
+//!    relative to the page. Where the site has
 //!    no index page, or a directory has no index or README page, the site
 //!    writes one, unless `[site] index = "off"`. The site also writes the
 //!    built-in stylesheet and script under `_liminal/`, named for their
 //!    bytes, `404.html`, `search-index.json` (with scripts on), and, with
 //!    a base URL, `sitemap.xml`, `robots.txt` and the feed (see
-//!    [`files`]).
+//!    [`files`]). A `404.md` of the site's own is written to `404.html`
+//!    only: no sidebar, pager, sitemap, feed or search index lists it.
 //!
 //! A [`SiteBuilder`] keeps the site to build it again: after files change,
 //! it reads only those, renders again only the pages they affect, and
