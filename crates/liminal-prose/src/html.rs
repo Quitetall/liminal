@@ -482,6 +482,27 @@ fn backrefs(page: &mut Page<'_>, label: &str, number: i64, references: i64) {
     }
 }
 
+/// On a site page, a task's box is named by the task: ` aria-label="…"`,
+/// the text of the item's first paragraph on one line, if it has one.
+fn task_label(item: NodeRef<'_>, page: &mut Page<'_>) {
+    if !page.site().labels {
+        return;
+    }
+    let Some(first) = page.content_children(item).into_iter().next() else {
+        return;
+    };
+    if !first.is(PARAGRAPH) {
+        return;
+    }
+    let text = heading_text(first, page);
+    let label = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !label.is_empty() {
+        page.out.push_str(" aria-label=\"");
+        escape_html(&label, &mut page.out);
+        page.out.push('"');
+    }
+}
+
 /// The text of a heading as its HTML shows it, for its id.
 fn heading_text(heading: NodeRef<'_>, page: &Page<'_>) -> String {
     let mut text = String::new();
@@ -608,7 +629,7 @@ fn org_tags(node: NodeRef<'_>, page: &mut Page<'_>) {
         return;
     }
     page.out.push_str(" <span class=\"org-tags\">");
-    if page.site().hidden_labels {
+    if page.site().labels {
         let _ = write!(page.out, "<span class=\"{SCREEN_READER}\">Tags:</span> ");
     }
     for (at, tag) in tags.iter().enumerate() {
@@ -748,15 +769,14 @@ impl HtmlBackend for ProseHtml {
             }
             ITEM => {
                 page.out.push_str("<li>");
-                match node.str_attr("task") {
-                    Some("checked") => {
-                        page.out
-                            .push_str("<input type=\"checkbox\" checked=\"\" disabled=\"\" /> ");
+                if let Some(task) = node.str_attr("task") {
+                    page.out.push_str("<input type=\"checkbox\"");
+                    if task == "checked" {
+                        page.out.push_str(" checked=\"\"");
                     }
-                    Some(_) => page
-                        .out
-                        .push_str("<input type=\"checkbox\" disabled=\"\" /> "),
-                    None => {}
+                    page.out.push_str(" disabled=\"\"");
+                    task_label(node, page);
+                    page.out.push_str(" /> ");
                 }
                 page.children(node);
                 page.out.push_str("</li>");

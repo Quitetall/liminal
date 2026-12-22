@@ -336,3 +336,23 @@ fn short_code_and_cells_with_a_hyphen_stay_on_one_line() {
     let plain = page(&Gfmx, "`--shelf`\n", SiteOptions::default());
     assert_eq!(plain, "<p><code>--shelf</code></p>\n");
 }
+
+/// A task's box is named by the task on a site page, so that a screen
+/// reader says what is done; `lim compile` writes what cmark-gfm writes.
+#[test]
+fn task_boxes_are_named_by_their_task() {
+    let markdown = "- [x] Fit the *new*\n  lock\n- [ ] Print \"the\" sheet\n";
+    let html = page(&Gfm, markdown, only(|o| o.labels = true));
+    assert_eq!(
+        html,
+        "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" aria-label=\"Fit the new lock\" /> \
+         Fit the <em>new</em>\nlock</li>\n\
+         <li><input type=\"checkbox\" disabled=\"\" aria-label=\"Print &quot;the&quot; sheet\" /> \
+         Print &quot;the&quot; sheet</li>\n</ul>\n"
+    );
+    let compiled = page(&Gfm, "- [ ] a\n", SiteOptions::default());
+    assert_eq!(
+        compiled,
+        "<ul>\n<li><input type=\"checkbox\" disabled=\"\" /> a</li>\n</ul>\n"
+    );
+}
