@@ -77,15 +77,25 @@ format is chosen, so a usage error (exit status 2) is always plain text.
 The severity, `error`, `warning` or `note`, says how much a problem matters
 to a reader:
 
-- An **error** is something the file gets wrong: an illegal move, or a
-  broken link.
+- An **error** is something the file gets wrong: a broken link, a missing
+  fragment, a duplicate id, a file that does not parse, an illegal move, a
+  wrong `Liminal.toml`.
 - A **warning** is something read in a way that may not be what was meant,
-  or something to check.
-- A **note** is information, such as that more problems were not reported.
+  or something to check: an `--exclude` given that matches nothing, a file
+  that is not UTF-8, receipts nothing asks for.
+- A **note** is information, such as that more problems were not reported,
+  or that a link was left as written.
 
-Severity does not change the exit status, in either format. A command exits
-0 with problems. Under `--strict` it exits 4 when it reported any problem,
-except a loss accepted with `--accept-loss` and a change `--readable` lists.
+The severity decides the exit status, the same way in either format:
+
+- `lim check` exits 4 if it reported any error. With `--strict`, a warning
+  counts too.
+- `lim build`, `lim compile` and `lim convert` exit 0 with problems, having
+  written what they could. With `--strict` they exit 4 if they reported any
+  error or warning, except a loss accepted with `--accept-loss` and a change
+  `--readable` lists.
+- A note never changes the exit status.
+
 A refusal exits 3, a failure 1 and a usage error 2, whatever the format. See
 *Exit status* in the README.
 
@@ -103,6 +113,7 @@ problem:
 | `L04xx` | Building a site |
 | `L05xx` | Converting |
 | `L06xx` | Effects and receipts |
+| `L07xx` | `Liminal.toml` and `lim init` |
 
 A code keeps its meaning. One that is no longer reported stays listed here,
 marked retired, and is never given to another problem.
@@ -120,13 +131,14 @@ notes.unclaimed: warning[L0001]: no dialect claims this file; read as text@1
 ```
 
 To fix it, pass `--dialect NAME`, or rename the file to an extension a
-dialect claims. `lim build` reads such files as plain text without this
-problem, since a folder of documents holds many of them.
+dialect claims. `lim build` copies such files into the site as they are,
+without this problem, since a folder of documents holds many of them.
 
 ### L0002: a file that is not UTF-8 (warning)
 
-`lim build` found a file that a dialect claims but that is not UTF-8. It was
-copied into the site as it is, not rendered as a page.
+`lim build` found a file that a dialect claims, or that `[build] pages`
+names, but that is not UTF-8. It was copied into the site as it is, not
+rendered as a page.
 
 ```text
 $ lim build docs --out site
@@ -146,6 +158,20 @@ docs: warning[L0003]: skipped a file whose name is not UTF-8: caf�.md
 ```
 
 To fix it, rename the file.
+
+### L0004: a file too large to be a page (warning)
+
+`lim build` found a file that would be a page but is larger than 8 MiB. It
+was copied into the site as it is, not read, so that a tree of large
+generated files does not have to fit in memory.
+
+```text
+docs/dump.json: warning[L0004]: 12 MiB is more than the 8 MiB a page may be; copied as an asset, not rendered
+  help: split it into smaller files, or list it under [build] copy in Liminal.toml to copy it without this warning
+```
+
+To fix it, split the file, or name it in `[build] copy` to copy it without
+the warning.
 
 ## L01xx: parsing
 
@@ -343,13 +369,13 @@ docs/a.md:3:29: error[L0303]: local link leaves the directory being built: ../..
 
 To fix it, build a directory that holds both files, or link with a full URL.
 
-### L0304: an Org heading or search link (warning)
+### L0304: an Org heading or search link (note)
 
 Org links to a heading (`[[*Heading]]`) or a search (`file:a.org::text`) are
 not resolved yet. They are left as written.
 
 ```text
-docs/o.org:2:1: warning[L0304]: Org heading and search links are not resolved; left as written: *Home
+docs/o.org:2:1: note[L0304]: Org heading and search links are not resolved; left as written: *Home
   help: link to the file itself; Org heading and search links are not resolved yet
 ```
 
@@ -577,3 +603,122 @@ start.fen: warning[L0604]: receipts not used, because an earlier one answers the
 ```
 
 To fix it, keep one receipt for each request.
+
+## L07xx: settings
+
+These are found in a site's `Liminal.toml` (see
+[the settings](config.md)), or by `lim init`. A key with a problem is left
+out, and the rest of the file is used.
+
+### L0701: a `Liminal.toml` that is not TOML (error)
+
+The file is not TOML, so nothing in it is used, and the command stops with
+exit status 1.
+
+```text
+$ lim check
+Liminal.toml:1:6: error[L0701]: unclosed table, expected `]`
+  help: fix the TOML at this place; docs/guide/config.md shows every key
+```
+
+To fix it, fix the TOML where the problem points.
+
+### L0702: a section or key `Liminal.toml` does not have (error)
+
+A misspelled key, or one in the wrong section.
+
+```text
+Liminal.toml:2:1: error[L0702]: `titel` is not a key of [site]
+  help: the keys of [site] are title, base_url, lang, description, favicon
+Liminal.toml:1:1: error[L0702]: `title` is not a section of Liminal.toml
+  help: put it under [site]
+```
+
+To fix it, spell the key as the help lists it, or move it under the section
+the help names.
+
+### L0703: a value of the wrong type (error)
+
+```text
+Liminal.toml:5:1: error[L0703]: `[build] exclude` must be a list of strings, not a string
+  help: write it like exclude = ["drafts"]
+```
+
+To fix it, write the value as the help shows.
+
+### L0704: a value that is not allowed (error)
+
+The value has the right type, but not one of the values the key takes.
+
+```text
+Liminal.toml:6:1: error[L0704]: `[build] markdown` must be "gfm", "commonmark" or "gfmx", not "rst"
+  help: gfm is GitHub Flavored Markdown, commonmark is strict CommonMark, and gfmx is the Markdown superset
+```
+
+To fix it, pick one of the values the message lists.
+
+### L0705: a file `lim init` would overwrite (error)
+
+`lim init` writes nothing if any file it would write is there already. It
+reports each one and exits 1.
+
+```text
+$ lim init
+index.md: error[L0705]: lim init would overwrite this file, so it wrote nothing
+  help: run lim init in a new or empty directory, or move the file away first
+```
+
+To fix it, run `lim init` in a new or empty directory, or move the files it
+names away first.
+
+### L0706: a `[build] out` that leads out of the root (error)
+
+A `Liminal.toml` comes with the directory it is in, so a cloned repository
+may carry one. Its `[build] out` must name a directory inside the root: not
+an absolute path, a drive, `..`, the root itself, or a path through a
+directory whose name starts with `.`, such as `.git` in any case, which a
+build would clear. Such a key is left out, and `lim build` then needs
+`--out`.
+
+```text
+Liminal.toml:5:1: error[L0706]: `[build] out` climbs out of the root with `..`: ../public
+  help: name a directory inside the root, such as out = "site"; to write the site elsewhere, pass --out
+```
+
+Before anything is cleared or written, the output directory is checked
+again with symbolic links resolved. If a link leads it out of the root, or
+into a directory inside it whose name starts with `.`, `lim build` stops
+with exit status 1, and `lim serve` serves from a temporary directory
+instead.
+
+```text
+Liminal.toml: error[L0706]: `[build] out` is public/html, which leads to /home/me/other/html, not inside the root /home/me/notes
+```
+
+To fix it, name a directory inside the root, or pass `--out` to write the
+site elsewhere: only a directory given on the command line may be outside.
+
+### L0707: a `Liminal.toml` another user could have written (error)
+
+On Unix, a `Liminal.toml` found in the directory given or by looking up
+from the current one is not read, and the command stops with exit status
+1, if:
+
+- it, or the file it links to, belongs to another user, or is not a
+  regular file;
+- everyone, or a group other than your own, may write to it;
+- its directory belongs to someone other than you or root, or everyone or
+  a group other than your own may write to the directory;
+- `lim` cannot tell which user it runs as (it asks `/proc/self` on Linux).
+
+The file is opened once, checked through that handle and read from it, so
+it cannot be swapped between the check and the read.
+
+```text
+Liminal.toml: error[L0707]: not read, because every user may write to it (mode 666)
+  help: check what it says, then pass --config Liminal.toml to read it anyway, or --no-config to read none; chmod o-w Liminal.toml makes it safe to find
+```
+
+To fix it, make the file and its directory yours and writable by you alone
+(`chmod o-w Liminal.toml .`), or name it with `--config PATH` to read it
+without these checks, or pass `--no-config`.

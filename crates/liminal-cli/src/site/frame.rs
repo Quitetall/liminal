@@ -7,7 +7,9 @@ use liminal_dialect::html::{encode_path, escape_html};
 use liminal_dialect::{Code, Problem};
 
 use super::BuildOptions;
-use super::links::{has_scheme, relative_url};
+use liminal_dialect::html::relative_url;
+
+use super::links::has_scheme;
 use super::render::PageInfo;
 
 /// The stylesheet every page carries in a `<style>` element, unless
@@ -21,6 +23,8 @@ const SIDEBAR_PAGES: usize = 100;
 /// What every page's frame is written from: the stylesheets and the pages
 /// by directory, for the breadcrumbs and the sidebar.
 pub(super) struct Frame<'p> {
+    /// The site's title, from its settings.
+    title: Option<&'p str>,
     default_style: bool,
     /// Stylesheets after the default one: site paths, or URLs as given.
     styles: Vec<String>,
@@ -39,7 +43,7 @@ fn dir_of(page: &str) -> &str {
 
 impl<'p> Frame<'p> {
     pub(super) fn new(
-        options: &BuildOptions,
+        options: &'p BuildOptions,
         styles: Vec<String>,
         pages: &'p BTreeMap<String, PageInfo>,
         generated_index: bool,
@@ -66,6 +70,7 @@ impl<'p> Frame<'p> {
             list.sort_unstable();
         }
         Frame {
+            title: options.config.site.title.as_deref(),
             default_style: options.default_style,
             styles,
             by_dir,
@@ -88,13 +93,18 @@ impl<'p> Frame<'p> {
         named("index.html").or_else(|| named("README.html"))
     }
 
-    /// The start of a page, up to and including `<main>`.
+    /// The start of a page, up to and including `<main>`. Its title is
+    /// `title`, then the site's title if it has one and it is not the same.
     pub(super) fn start(&self, out: &mut String, page: &str, title: &str) {
         out.push_str(
             "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>",
         );
         escape_html(title, out);
+        if let Some(site) = self.title.filter(|site| *site != title) {
+            out.push_str(" · ");
+            escape_html(site, out);
+        }
         out.push_str("</title>\n");
         if self.default_style {
             out.push_str("<style>\n");
@@ -134,11 +144,12 @@ impl<'p> Frame<'p> {
         out.push_str("</a>");
     }
 
-    /// `Index › guide › setup`: the index, then each directory of `page`,
-    /// linked to its landing page if it has one.
+    /// `Index › guide › setup`: the index, named for the site if it has a
+    /// title, then each directory of `page`, linked to its landing page if
+    /// it has one.
     fn breadcrumbs(&self, out: &mut String, page: &str) {
         out.push_str("<nav class=\"liminal-nav\">");
-        Self::link(out, page, "index.html", "Index");
+        Self::link(out, page, "index.html", self.title.unwrap_or("Index"));
         let dir = dir_of(page);
         if !dir.is_empty() {
             let mut at = 0;
@@ -195,15 +206,18 @@ impl<'p> Frame<'p> {
     }
 }
 
-/// The stylesheets of [`BuildOptions::styles`] as pages link them: a URL as
-/// it is, a path as a site path, which must name a file the site copies.
+/// The stylesheets of `[style] css` and [`BuildOptions::styles`] as pages
+/// link them: a URL as it is, a path as a site path, which must name a file
+/// the site copies.
 pub(super) fn site_styles(
     options: &BuildOptions,
     assets: &BTreeSet<&str>,
     diagnostics: &mut Vec<Problem>,
 ) -> Vec<String> {
     let mut styles = Vec::new();
-    for style in &options.styles {
+    let configured = options.config.style.css.iter().map(|style| (style, true));
+    let given = options.styles.iter().map(|style| (style, false));
+    for (style, configured) in configured.chain(given) {
         if has_scheme(style) || style.starts_with("//") {
             styles.push(style.clone());
             continue;
@@ -211,6 +225,9 @@ pub(super) fn site_styles(
         let path = style.trim_start_matches("./").replace('\\', "/");
         if assets.contains(path.as_str()) {
             styles.push(path);
+        } else if let (true, Some(file)) = (configured, &options.config.file) {
+            let says = format!("`[style] css` names {style}, which is no file the site copies");
+            diagnostics.push(Problem::new(Code::StyleNotFound, says).in_file(file));
         } else {
             let says = format!("--style {style} names no file the site copies");
             diagnostics.push(Problem::new(Code::StyleNotFound, says).in_file(&options.root));

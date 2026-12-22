@@ -6,7 +6,11 @@
 //! is rendered by the guest dialect's own backend.
 //!
 //! A page made [`Page::with_heading_ids`] gives its headings ids, as GitHub
-//! does: each heading's [`slug`], made unique on the page.
+//! does: each heading's [`slug`], made unique on the page. A page made
+//! [`Page::with_site`] is a page of a built site, and its backends write
+//! what the [`SiteOptions`] turn on: highlighted code, MathML, heading
+//! anchors and the like. Without them a page writes what `lim compile`
+//! writes.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,6 +93,42 @@ pub enum Links<'a> {
     },
 }
 
+/// What a page of a built site writes beyond what `lim compile` writes.
+/// Every option is off by default, and a page with them all off writes the
+/// bytes `lim compile` writes; `lim build` turns them all on
+/// ([`SiteOptions::ALL`]). Backends read them from [`Page::site`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+#[allow(clippy::struct_excessive_bools)] // independent switches, each read on its own
+pub struct SiteOptions {
+    /// A code block in a language the highlighter knows is highlighted,
+    /// with classes that the site's stylesheet colours.
+    pub highlight: bool,
+    /// A code block whose info string names a file (`rust title=main.rs`)
+    /// is shown in a figure with the name as its caption.
+    pub code_captions: bool,
+    /// TeX math is written as MathML.
+    pub math: bool,
+    /// A heading with an id is followed by a link to itself.
+    pub heading_anchors: bool,
+    /// A table is wrapped in a `<div>` that scrolls sideways.
+    pub table_scroll: bool,
+    /// An image loads lazily and decodes asynchronously.
+    pub lazy_images: bool,
+}
+
+impl SiteOptions {
+    /// Every option on.
+    pub const ALL: Self = Self {
+        highlight: true,
+        code_captions: true,
+        math: true,
+        heading_anchors: true,
+        table_scroll: true,
+        lazy_images: true,
+    };
+}
+
 /// The result of rendering a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendered {
@@ -100,6 +140,11 @@ pub struct Rendered {
     /// (see [`HtmlBackend::ids`]) that are given to more than one element,
     /// such as an author's `{#x}` written twice.
     pub duplicate_ids: BTreeSet<String>,
+    /// Each link destination written with [`Page::push_href`]: the bytes of
+    /// [`Rendered::html`] it was written to, and the bytes of the source the
+    /// link was read from (`0..0` if it has no provenance). A site builder
+    /// that resolves links itself writes its own destinations there.
+    pub hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 
 /// HTML being written for one document.
@@ -115,6 +160,8 @@ pub struct Page<'a> {
     /// times a heading has asked for it as its slug and found it taken.
     heading_ids: Option<BTreeMap<String, u32>>,
     duplicate_ids: BTreeSet<String>,
+    site: SiteOptions,
+    hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 
 impl std::fmt::Debug for Page<'_> {
@@ -124,6 +171,7 @@ impl std::fmt::Debug for Page<'_> {
             .field("links", &self.links)
             .field("depth", &self.depth)
             .field("heading_ids", &self.heading_ids.is_some())
+            .field("site", &self.site)
             .finish_non_exhaustive()
     }
 }
@@ -453,7 +501,8 @@ pub fn page_path(source: &str) -> String {
 
 /// The URL of `target` relative to the page at `from`, both site-relative
 /// `/`-separated paths.
-fn relative_url(from: &str, target: &str) -> String {
+#[must_use]
+pub fn relative_url(from: &str, target: &str) -> String {
     let from_dirs: Vec<&str> = from.split('/').collect();
     let from_dirs = &from_dirs[..from_dirs.len().saturating_sub(1)];
     let target_parts: Vec<&str> = target.split('/').collect();
@@ -488,6 +537,8 @@ impl<'a> Page<'a> {
             unrendered: BTreeSet::new(),
             heading_ids: None,
             duplicate_ids: BTreeSet::new(),
+            site: SiteOptions::default(),
+            hrefs: Vec::new(),
         }
     }
 
@@ -496,6 +547,20 @@ impl<'a> Page<'a> {
     pub fn with_heading_ids(mut self) -> Self {
         self.heading_ids = Some(BTreeMap::new());
         self
+    }
+
+    /// This page, rendered for a built site with `site`'s options.
+    #[must_use]
+    pub fn with_site(mut self, site: SiteOptions) -> Self {
+        self.site = site;
+        self
+    }
+
+    /// The site options this page renders with; all off unless the page
+    /// was made [`Page::with_site`].
+    #[must_use]
+    pub fn site(&self) -> SiteOptions {
+        self.site
     }
 
     /// Whether this page gives its headings ids.
@@ -638,6 +703,20 @@ impl<'a> Page<'a> {
         Cow::Owned(url)
     }
 
+    /// Write the destination of link `link` (see [`Page::href`]), escaped
+    /// for an attribute value, and note where it was written (see
+    /// [`Rendered::hrefs`]).
+    pub fn push_href(&mut self, link: NodeRef<'_>, destination: &str) {
+        let href = self.href(link, destination);
+        let start = self.out.len();
+        escape_href(&href, &mut self.out);
+        let source = link.provenance().map_or(0..0, |p| {
+            usize::try_from(p.range.start).unwrap_or(usize::MAX)
+                ..usize::try_from(p.range.end).unwrap_or(usize::MAX)
+        });
+        self.hrefs.push((start..self.out.len(), source));
+    }
+
     /// True the first time it is called with `key` on this page: for
     /// writing something, such as a style sheet, only once.
     pub fn once(&mut self, key: &'static str) -> bool {
@@ -661,6 +740,7 @@ impl<'a> Page<'a> {
             html: self.out,
             unrendered: self.unrendered,
             duplicate_ids: self.duplicate_ids,
+            hrefs: self.hrefs,
         }
     }
 }
@@ -818,6 +898,22 @@ mod tests {
             Some("-2"),
         ];
         assert_eq!(ids, expected.map(|id| id.map(str::to_owned)));
+    }
+
+    #[test]
+    fn site_options_are_off_unless_a_page_is_given_them() {
+        let registry = Registry::new();
+        let page = Page::new(&registry, Links::Verbatim);
+        assert_eq!(page.site(), SiteOptions::default());
+        let off = SiteOptions::default();
+        assert!(!(off.highlight || off.code_captions || off.math));
+        assert!(!(off.heading_anchors || off.table_scroll || off.lazy_images));
+        let all = SiteOptions::ALL;
+        assert!(all.highlight && all.code_captions && all.math);
+        assert!(all.heading_anchors && all.table_scroll && all.lazy_images);
+        let page = page.with_heading_ids().with_site(all);
+        assert_eq!(page.site(), all);
+        assert!(page.heading_ids());
     }
 
     #[test]

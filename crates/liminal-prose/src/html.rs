@@ -281,11 +281,20 @@ impl TableWriter {
             _ => Vec::new(),
         };
         self.align = Some(align);
-        cr(page);
-        page.out.push_str("<table");
-        HtmlAttributes::of(node).write(&mut page.out);
-        page.out.push('>');
+        open_table(page, &HtmlAttributes::of(node));
     }
+}
+
+/// Open a table with `attributes`; on a site page, in a `<div>` that
+/// scrolls sideways (see [`liminal_dialect::html::SiteOptions::table_scroll`]).
+fn open_table(page: &mut Page<'_>, attributes: &HtmlAttributes<'_>) {
+    cr(page);
+    if page.site().table_scroll {
+        page.out.push_str("<div class=\"liminal-table\">\n");
+    }
+    page.out.push_str("<table");
+    attributes.write(&mut page.out);
+    page.out.push('>');
 }
 
 impl Pieces for TableWriter {
@@ -328,8 +337,7 @@ impl Pieces for TableWriter {
 
     fn finish(&mut self, page: &mut Page<'_>) -> bool {
         if self.align.is_none() {
-            cr(page);
-            page.out.push_str("<table>");
+            open_table(page, &HtmlAttributes::default());
         }
         if self.body {
             cr(page);
@@ -338,6 +346,9 @@ impl Pieces for TableWriter {
         }
         cr(page);
         page.out.push_str("</table>");
+        if page.site().table_scroll {
+            page.out.push_str("\n</div>");
+        }
         cr(page);
         true
     }
@@ -437,6 +448,139 @@ fn heading_text(heading: NodeRef<'_>, page: &Page<'_>) -> String {
     text
 }
 
+/// A heading, with an id on a page that gives headings ids. On a site
+/// page with heading anchors, a heading with an id is followed by a link to
+/// itself, and the two are wrapped in a `<div>`: the link is outside the
+/// heading so that it is not read as part of the heading's text, and its
+/// `aria-label` names the section.
+fn heading(node: NodeRef<'_>, page: &mut Page<'_>) {
+    let level = node.int_attr("level").unwrap_or(1);
+    let mut open = format!("<h{level}");
+    let mut attributes = HtmlAttributes::of(node);
+    if attributes.id.is_none() && page.heading_ids() {
+        attributes.id = page.heading_id(&heading_text(node, page)).map(Cow::Owned);
+    }
+    attributes.write(&mut open);
+    open.push('>');
+    let anchor = attributes
+        .id
+        .filter(|id| page.site().heading_anchors && !id.is_empty());
+    cr(page);
+    if anchor.is_some() {
+        page.out.push_str("<div class=\"liminal-heading\">");
+    }
+    inline(node, page, &open, &format!("</h{level}>"));
+    if let Some(id) = anchor {
+        let text = heading_text(node, page);
+        let label = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        page.out.push_str("<a class=\"liminal-anchor\" href=\"#");
+        escape_href(&id, &mut page.out);
+        page.out.push_str("\" aria-label=\"Link to this section: ");
+        escape_html(&label, &mut page.out);
+        page.out.push_str("\">#</a></div>");
+    }
+    cr(page);
+}
+
+/// The file a code block's info string names after its first word, with
+/// `title=`: `rust title=main.rs`, or `rust title="my file.rs"` with
+/// spaces in double quotes.
+fn info_title(info: &str) -> Option<&str> {
+    let first = info.split_ascii_whitespace().next()?;
+    let rest = &info[info.find(first)? + first.len()..];
+    let (at, _) = rest.match_indices("title=").find(|&(at, _)| {
+        rest[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_ascii_whitespace())
+    })?;
+    let value = &rest[at + "title=".len()..];
+    let title = match value.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').map_or(quoted, |(title, _)| title),
+        None => value.split_ascii_whitespace().next().unwrap_or(""),
+    };
+    (!title.is_empty()).then_some(title)
+}
+
+/// A code block: a region of another dialect if it holds one, else
+/// `<pre><code>` with the info string's first word as its language. On a
+/// site page (see [`liminal_dialect::html::SiteOptions`]) the code is highlighted, a block that
+/// names its file is a figure with the name as its caption, and a `math`
+/// block is display math.
+fn code_block(node: NodeRef<'_>, page: &mut Page<'_>) {
+    cr(page);
+    let mut attributes = HtmlAttributes::of(node);
+    if attributes.is_empty() {
+        if page.region(node) {
+            cr(page);
+            return;
+        }
+    } else {
+        // A region with attributes is wrapped in a div that has them.
+        let mark = page.out.len();
+        page.out.push_str("<div");
+        attributes.write(&mut page.out);
+        page.out.push_str(">\n");
+        if page.region(node) {
+            cr(page);
+            page.out.push_str("</div>");
+            cr(page);
+            return;
+        }
+        page.out.truncate(mark);
+    }
+    let site = page.site();
+    let info = node.str_attr("info").unwrap_or("");
+    let language = info.split_ascii_whitespace().next();
+    let code = node.own_literal().unwrap_or("");
+    if site.math && language == Some("math") {
+        attributes
+            .classes
+            .splice(0..0, [Cow::Borrowed("math"), Cow::Borrowed("display")]);
+        page.out.push_str("<div");
+        attributes.write(&mut page.out);
+        page.out.push('>');
+        crate::math::mathml(code, true, &mut page.out);
+        page.out.push_str("</div>");
+        cr(page);
+        return;
+    }
+    let caption = info_title(info).filter(|_| site.code_captions);
+    if let Some(caption) = caption {
+        page.out
+            .push_str("<figure class=\"liminal-code\">\n<figcaption>");
+        escape_html(caption, &mut page.out);
+        page.out.push_str("</figcaption>\n");
+    }
+    page.out.push_str("<pre");
+    attributes.write(&mut page.out);
+    page.out.push('>');
+    match language {
+        Some(word) => {
+            page.out.push_str("<code class=\"");
+            if !word.starts_with("language-") {
+                page.out.push_str("language-");
+            }
+            escape_html(word, &mut page.out);
+            page.out.push_str("\">");
+        }
+        None => page.out.push_str("<code>"),
+    }
+    let highlighted = site.highlight
+        && language.is_some_and(|word| {
+            let name = word.strip_prefix("language-").unwrap_or(word);
+            crate::highlight::highlight(name, code, &mut page.out)
+        });
+    if !highlighted {
+        escape_html(code, &mut page.out);
+    }
+    page.out.push_str("</code></pre>");
+    if caption.is_some() {
+        page.out.push_str("\n</figure>");
+    }
+    cr(page);
+}
+
 impl HtmlBackend for ProseHtml {
     #[allow(clippy::too_many_lines)]
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
@@ -482,66 +626,13 @@ impl HtmlBackend for ProseHtml {
                     cr(page);
                 }
             }
-            HEADING => {
-                let level = node.int_attr("level").unwrap_or(1);
-                let mut open = format!("<h{level}");
-                let mut attributes = HtmlAttributes::of(node);
-                if attributes.id.is_none() && page.heading_ids() {
-                    attributes.id = page.heading_id(&heading_text(node, page)).map(Cow::Owned);
-                }
-                attributes.write(&mut open);
-                open.push('>');
-                cr(page);
-                inline(node, page, &open, &format!("</h{level}>"));
-                cr(page);
-            }
+            HEADING => heading(node, page),
             THEMATIC_BREAK => {
                 cr(page);
                 page.out.push_str("<hr />");
                 cr(page);
             }
-            CODE_BLOCK => {
-                cr(page);
-                let attributes = HtmlAttributes::of(node);
-                if attributes.is_empty() {
-                    if page.region(node) {
-                        cr(page);
-                        return;
-                    }
-                } else {
-                    // A region with attributes is wrapped in a div that
-                    // has them.
-                    let mark = page.out.len();
-                    page.out.push_str("<div");
-                    attributes.write(&mut page.out);
-                    page.out.push_str(">\n");
-                    if page.region(node) {
-                        cr(page);
-                        page.out.push_str("</div>");
-                        cr(page);
-                        return;
-                    }
-                    page.out.truncate(mark);
-                }
-                page.out.push_str("<pre");
-                attributes.write(&mut page.out);
-                page.out.push('>');
-                let info = node.str_attr("info").unwrap_or("");
-                match info.split_ascii_whitespace().next() {
-                    Some(word) => {
-                        page.out.push_str("<code class=\"");
-                        if !word.starts_with("language-") {
-                            page.out.push_str("language-");
-                        }
-                        escape_html(word, &mut page.out);
-                        page.out.push_str("\">");
-                    }
-                    None => page.out.push_str("<code>"),
-                }
-                escape_html(node.own_literal().unwrap_or(""), &mut page.out);
-                page.out.push_str("</code></pre>");
-                cr(page);
-            }
+            CODE_BLOCK => code_block(node, page),
             HTML_BLOCK => {
                 cr(page);
                 raw_html(node, page, true);
@@ -562,10 +653,8 @@ impl HtmlBackend for ProseHtml {
             UNDERLINE => inline(node, page, "<u>", "</u>"),
             LINK => {
                 let destination = node.str_attr("destination").unwrap_or("");
-                let href = page.href(node, destination);
-                let mut written = String::from("<a href=\"");
-                escape_href(&href, &mut written);
-                page.out.push_str(&written);
+                page.out.push_str("<a href=\"");
+                page.push_href(node, destination);
                 title(node, page);
                 page.out.push('"');
                 HtmlAttributes::of(node).write_except(own_title(node), &mut page.out);
@@ -575,15 +664,16 @@ impl HtmlBackend for ProseHtml {
             }
             IMAGE => {
                 let destination = node.str_attr("destination").unwrap_or("");
-                let href = page.href(node, destination);
-                let mut written = String::from("<img src=\"");
-                escape_href(&href, &mut written);
-                written.push_str("\" alt=\"");
-                escape_html(&alt_text(node), &mut written);
-                page.out.push_str(&written);
+                page.out.push_str("<img src=\"");
+                page.push_href(node, destination);
+                page.out.push_str("\" alt=\"");
+                escape_html(&alt_text(node), &mut page.out);
                 title(node, page);
                 page.out.push('"');
                 HtmlAttributes::of(node).write_except(own_title(node), &mut page.out);
+                if page.site().lazy_images {
+                    page.out.push_str(" loading=\"lazy\" decoding=\"async\"");
+                }
                 page.out.push_str(" />");
             }
             HTML_INLINE => raw_html(node, page, false),
@@ -631,11 +721,15 @@ impl HtmlBackend for ProseHtml {
                 page.out.push_str(element);
                 page.out.push('>');
             }
-            MATH => math_html(
-                node.own_literal().unwrap_or(""),
-                node.bool_attr("display") == Some(true),
-                &mut page.out,
-            ),
+            MATH => {
+                let tex = node.own_literal().unwrap_or("");
+                let display = node.bool_attr("display") == Some(true);
+                if page.site().math {
+                    crate::math::math_span(tex, display, &mut page.out);
+                } else {
+                    math_html(tex, display, &mut page.out);
+                }
+            }
             _ => page.children(node),
         }
     }

@@ -1,98 +1,75 @@
-//! Reading the directory: which files are pages and which are assets, and
-//! which page each source writes.
+//! Walking the directory: every file `lim build` reads, and the names it
+//! leaves out.
 
-use std::cell::OnceCell;
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Component;
 
 use anyhow::{Context, Result};
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_dialect::line_index::LineIndex;
-use liminal_dialect::{Code, Dialect, Problem};
+use liminal_dialect::{Code, Problem};
 
-use super::outputs::MARKER;
+use crate::Problems;
+use crate::config::{FILE, under};
 use crate::glob::Glob;
-use crate::report::Problems;
 
-/// One UTF-8 source of the site.
-pub(super) struct Source {
-    /// Path relative to the root, `/`-separated.
-    pub(super) name: String,
-    pub(super) text: String,
-    pub(super) dialect: &'static dyn Dialect,
-    /// Output path of its page, relative to the site root.
-    pub(super) page: String,
-    /// Whether it is a document: read by a dialect that claims it, whose
-    /// primary schema is `prose@1`. Of sources that would share a page, a
-    /// document keeps it.
-    pub(super) document: bool,
-    /// The lines of `text`, indexed the first time they are needed.
-    pub(super) lines: OnceCell<LineIndex>,
-}
-
-impl Source {
-    /// The lines of the source's text.
-    pub(super) fn lines(&self) -> &LineIndex {
-        self.lines.get_or_init(|| LineIndex::new(&self.text))
-    }
-
-    /// A problem of kind `code` at byte range `range` of the source, read
-    /// from `root`.
-    pub(super) fn problem(
-        &self,
-        root: &Utf8Path,
-        range: std::ops::Range<usize>,
-        code: Code,
-        message: String,
-    ) -> Problem {
-        Problem::new(code, message)
-            .in_file(root.join(&self.name))
-            .at(range, self.lines())
-    }
-}
-
-/// Give each page to one source. Of the sources that would write the
-/// same page, a document keeps it, the first by name if there are several,
-/// or the first by name if none is a document; the others keep their
-/// extension (`report.json` writes `report.json.html`). Returns the pages
-/// moved, by source name.
-pub(super) fn share_pages(sources: &mut [Source]) -> BTreeMap<String, String> {
-    let mut by_page: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (at, source) in sources.iter().enumerate() {
-        by_page.entry(source.page.clone()).or_default().push(at);
-    }
-    let mut renamed = BTreeMap::new();
-    for sharing in by_page.into_values().filter(|sharing| sharing.len() > 1) {
-        let keeps = sharing
-            .iter()
-            .copied()
-            .min_by(|&a, &b| {
-                sources[b]
-                    .document
-                    .cmp(&sources[a].document)
-                    .then_with(|| sources[a].name.cmp(&sources[b].name))
-            })
-            .unwrap_or(sharing[0]);
-        for at in sharing.into_iter().filter(|&at| at != keeps) {
-            let page = format!("{}.html", sources[at].name);
-            renamed.insert(sources[at].name.clone(), page.clone());
-            sources[at].page = page;
-        }
-    }
-    renamed
-}
+/// The file that marks a directory as one `lim build` wrote, and so one it
+/// may clear. `lim build` and the watcher do not read a directory that has
+/// it, and `lim serve` serves only one that has it.
+pub const MARKER: &str = ".liminal-site";
 
 /// A file of the root, by relative name.
-pub(super) struct Walked {
-    pub(super) name: String,
-    pub(super) path: Utf8PathBuf,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Walked {
+    /// Its name relative to the root, `/`-separated.
+    pub name: String,
+    /// Its path, as the root is written.
+    pub path: Utf8PathBuf,
+    /// Its length in bytes, when it was found.
+    pub len: u64,
+}
+
+/// Dot-files a site serves, which are read although other names that start
+/// with `.` are not: `.nojekyll` tells GitHub Pages to serve the site as it
+/// is, and `.well-known` holds files such as `security.txt`.
+const SERVED_DOT_NAMES: [&str; 2] = [".nojekyll", ".well-known"];
+
+/// Whether a file or directory named `file_name` is left out of a site:
+/// a dot-file or dot-directory, but for [`SERVED_DOT_NAMES`].
+#[must_use]
+pub fn hidden(file_name: &str) -> bool {
+    file_name.starts_with('.') && !SERVED_DOT_NAMES.contains(&file_name)
+}
+
+/// Names of files a web host reads from the site as they are. Each is
+/// copied, never made a page, wherever it is, though a dialect claims
+/// `.txt`.
+const SITE_FILES: [&str; 9] = [
+    "robots.txt",
+    "humans.txt",
+    "security.txt",
+    "ads.txt",
+    ".nojekyll",
+    "_headers",
+    "_redirects",
+    "CNAME",
+    "favicon.ico",
+];
+
+/// Whether the file `name`, a path from the root, is one of [`SITE_FILES`].
+#[must_use]
+pub fn is_site_file(name: &str) -> bool {
+    let base = name.rsplit_once('/').map_or(name, |(_, base)| base);
+    SITE_FILES.contains(&base)
 }
 
 /// `path` made absolute against the current directory and folded
 /// lexically: `.` dropped and `name/..` removed. Symbolic links are not
 /// resolved.
-pub(super) fn lexical(path: &Utf8Path) -> Result<Vec<String>> {
+///
+/// # Errors
+///
+/// Fails if the current directory cannot be read.
+pub fn lexical(path: &Utf8Path) -> Result<Vec<String>> {
     let absolute =
         std::path::absolute(path).with_context(|| format!("cannot make {path} absolute"))?;
     let mut parts: Vec<String> = Vec::new();
@@ -121,7 +98,11 @@ pub(super) fn lexical(path: &Utf8Path) -> Result<Vec<String>> {
 /// it, as spelled or with symbolic links resolved. Fails when the two are
 /// the same directory, or the root is inside the output directory, because
 /// clearing the output would delete sources.
-pub(super) fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<String>> {
+///
+/// # Errors
+///
+/// Fails, with a [`Problems`], when the output directory holds the root.
+pub fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<String>> {
     let canonical = fs::canonicalize(root).ok().zip(fs::canonicalize(out).ok());
     let root_parts = lexical(root)?;
     let out_parts = lexical(out)?;
@@ -152,15 +133,23 @@ pub(super) fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<
     Ok(None)
 }
 
-/// Every file under `root`, sorted by relative name in byte order.
+/// Every file under `root`, sorted by relative name in byte order, but for
+/// the root's `Liminal.toml`.
 ///
 /// A file or directory an `exclude` pattern matches is left out, and the
-/// patterns that matched are marked in `used`.
-pub(super) fn walk(
+/// patterns that matched are marked in `used`. Each name left out that a
+/// link could name (excluded, a directory named `target`, the output
+/// directory `skip` or one with a [`MARKER`]) is pushed to `left_out`.
+///
+/// # Errors
+///
+/// Fails if a directory cannot be read.
+pub fn walk(
     root: &Utf8Path,
     skip: Option<&str>,
     exclude: &[Glob],
     used: &mut [bool],
+    left_out: &mut Vec<String>,
     diagnostics: &mut Vec<Problem>,
 ) -> Result<Vec<Walked>> {
     let mut files = Vec::new();
@@ -169,7 +158,7 @@ pub(super) fn walk(
         let path = if dir.is_empty() {
             root.to_owned()
         } else {
-            root.join(&dir)
+            under(root, &dir)
         };
         let entries = fs::read_dir(&path).with_context(|| format!("read {path}"))?;
         for entry in entries {
@@ -183,7 +172,7 @@ pub(super) fn walk(
                 diagnostics.push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
                 continue;
             };
-            if file_name.starts_with('.') {
+            if hidden(&file_name) || (dir.is_empty() && file_name == FILE) {
                 continue;
             }
             let name = if dir.is_empty() {
@@ -199,6 +188,7 @@ pub(super) fn walk(
                 }
             }
             if excluded {
+                left_out.push(name);
                 continue;
             }
             let kind = entry
@@ -210,11 +200,17 @@ pub(super) fn walk(
                     && !root.join(&name).join(MARKER).is_file()
                 {
                     stack.push(name);
+                } else {
+                    left_out.push(name);
                 }
             } else if kind.is_file() {
+                let meta = entry
+                    .metadata()
+                    .with_context(|| format!("read {path}/{file_name}"))?;
                 files.push(Walked {
-                    path: root.join(&name),
+                    path: under(root, &name),
                     name,
+                    len: meta.len(),
                 });
             }
         }
@@ -223,27 +219,23 @@ pub(super) fn walk(
     Ok(files)
 }
 
-/// Extensions of text files a browser uses as they are: an image in
-/// `<img src="diagram.svg">`, a stylesheet or a script. Unless a dialect
-/// claims one, such a file is copied as an asset, not read as a text page,
-/// so the page that uses it gets the file.
-const WEB_ASSETS: [&str; 4] = ["svg", "css", "js", "mjs"];
-
-/// Whether the file `name` is a [`WEB_ASSETS`] file, by its extension in
-/// any case.
-pub(super) fn is_web_asset(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, extension)| {
-        !stem.is_empty()
-            && !stem.ends_with('/')
-            && WEB_ASSETS
-                .iter()
-                .any(|asset| extension.eq_ignore_ascii_case(asset))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn served_dot_names_and_site_files() {
+        assert!(hidden(".git"));
+        assert!(hidden(".DS_Store"));
+        assert!(!hidden(".nojekyll"));
+        assert!(!hidden(".well-known"));
+        assert!(!hidden("a.md"));
+        assert!(is_site_file("robots.txt"));
+        assert!(is_site_file(".well-known/security.txt"));
+        assert!(is_site_file("CNAME"));
+        assert!(!is_site_file("notes.txt"));
+        assert!(!is_site_file("cname"));
+    }
 
     #[test]
     fn the_output_may_not_hold_the_root() {

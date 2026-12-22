@@ -31,7 +31,9 @@ liminal-plaintext.workspace = true
 liminal-tessel.workspace = true
 liminal-prose.workspace = true
 liminal-scratch.workspace = true
+liminal-workspace.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

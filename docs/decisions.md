@@ -5,6 +5,28 @@ at the `archive/governance` tag (`docs/adr/`).
 
 - 2026-12-22: `lim lsp` is built on lsp-server 0.10 and lsp-types 0.97 (which
   bring crossbeam-channel, fluent-uri and log), each checked by `cargo deny`.
+- 2026-12-22: `lim build` copies what no dialect claims as it is, and reads
+  only claimed files (or `[build] pages`) as pages, at most 8 MiB each. This
+  reverses PR #23, which made unclaimed UTF-8 files text pages: a tree of
+  large generated files ran out of memory.
+- 2026-12-22: A site's settings live in `Liminal.toml`; the command line wins
+  over them. A `Liminal.toml` is untrusted input, since a cloned repository
+  carries its own: with `DIR` given only `DIR/Liminal.toml` is read; without
+  it the search goes up from the current directory, stopping below home and
+  at a file system boundary; on Unix a file others may write is refused; and
+  `[build] out` must stay inside the root. It is read with `toml` 1 (parsing
+  only, no serde), whose spans place each problem at its key; the unused
+  `toml` 0.8 entry is gone. Keys for later work (`base_url`, `lang`, `nav`,
+  `scripts`, `classes`) are read and kept now.
+- 2026-12-22: syntect 5.3 (MIT, `default-fancy`: pure Rust, no Oniguruma)
+  highlights code in built sites, with classes and generated light and dark
+  themes; it is the maintained Rust highlighter with Sublime syntaxes, and
+  passes `cargo deny`.
+- 2026-12-22: pulldown-latex 0.8 (MIT, no dependencies) writes site math as
+  MathML at build time. Over 40 expressions it rendered 33 of 33 well-formed
+  ones right and refused 7 of 7 malformed; latex2mathml 0.2.3 (MIT, last
+  release 2020) rendered 22 right and accepted 4 malformed, 3 of them with
+  "[PARSE ERROR]" in its MathML. Both pass `cargo deny`.
 - 2026-12-22: Liminal is "a compiler for your own writing": plain files in the
   editor you use, checked as you type, built into sites, programs and other
   formats. Next: diagnostics with positions, an incremental workspace, `lim

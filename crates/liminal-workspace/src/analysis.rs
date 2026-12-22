@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use liminal_cir::view::GraphView;
 use liminal_cir::{DerivedGraph, ResolveDiagnosticCode};
+use liminal_dialect::html::{Links, Page, SiteOptions, render_into};
 use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, pipeline};
 use liminal_hir::reserved;
-use liminal_id::ContentHash;
+use liminal_id::{ContentHash, NodeId};
 
 use crate::index::{Item, PositionIndex};
 use crate::syntax;
@@ -27,6 +28,38 @@ pub struct AnalyzeOptions<'a> {
     /// Receipts from an effect runner, whose results the file's requests
     /// are given (see `lim build --receipts`).
     pub receipts: Option<&'a [Receipt]>,
+    /// Render the page's body as `lim build` does, with heading ids and
+    /// these site options, into [`FileAnalysis::body`].
+    pub body: Option<SiteOptions>,
+}
+
+/// A page's body as the site renders it, with its links as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Body {
+    /// The HTML.
+    pub html: String,
+    /// Where each link's destination is written in [`Body::html`], with
+    /// the index of the link in [`FileAnalysis::links`], in order: a site
+    /// builder writes the destination a link resolves to there.
+    pub hrefs: Vec<(Range<usize>, usize)>,
+}
+
+/// A node shared across pages that the page holds, such as a chess
+/// position: one node, by id, in every page that has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedNode {
+    /// Its id.
+    pub id: NodeId,
+    /// Its `id` attribute, if it has one, as the site lists it.
+    pub name: Option<String>,
+    /// Its kind.
+    pub kind: String,
+    /// The hash of its payload: pages that hold it with different payloads
+    /// disagree.
+    pub payload: ContentHash,
+    /// Whether the document holds it directly, not inside another node:
+    /// the site lists only those.
+    pub top: bool,
 }
 
 /// What the workspace keeps of one file: its text, problems, links,
@@ -89,6 +122,12 @@ pub struct FileAnalysis {
     /// The resolved graph, when [`AnalyzeOptions::keep_graph`] asked for
     /// it.
     pub graph: Option<Arc<DerivedGraph>>,
+    /// The body as the site renders it, when [`AnalyzeOptions::body`]
+    /// asked for it.
+    pub body: Option<Arc<Body>>,
+    /// The nodes shared across pages that the page holds: those it holds
+    /// directly, in order, then the others, by id.
+    pub shared: Vec<SharedNode>,
     /// The anchors' indices, sorted by id.
     by_id: Vec<u32>,
 }
@@ -353,11 +392,21 @@ pub fn analyze(
         &mut requests,
     );
     let mut walked = crate::anchors::Walked::default();
+    let mut rendered = None;
+    let mut shared = Vec::new();
     if let Some(graph) = &graph {
         match GraphView::new(graph) {
             Ok(view) => {
                 if let Some(document) = view.document_at(name) {
                     walked = crate::anchors::walk(registry, &text, document);
+                    if let Some(site) = options.body {
+                        let mut page = Page::new(registry, Links::Verbatim)
+                            .with_heading_ids()
+                            .with_site(site);
+                        render_into(document, &mut page);
+                        rendered = Some(page.finish());
+                    }
+                    shared = shared_nodes(graph, &view, document);
                 }
             }
             Err(error) => problems.push(
@@ -371,6 +420,22 @@ pub fn analyze(
     }
     let org = dialect.id().split('@').next() == Some("org");
     let (found_links, definitions) = find_links(&text, org, &walked);
+    let body = rendered.map(|rendered| {
+        let at: std::collections::HashMap<(usize, usize), usize> = found_links
+            .iter()
+            .enumerate()
+            .map(|(at, link)| ((link.range.start, link.range.end), at))
+            .collect();
+        let hrefs = rendered
+            .hrefs
+            .into_iter()
+            .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
+            .collect();
+        Arc::new(Body {
+            html: rendered.html,
+            hrefs,
+        })
+    });
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
@@ -394,6 +459,8 @@ pub fn analyze(
         requests,
         index: PositionIndex::default(),
         graph: graph.filter(|_| options.keep_graph).map(Arc::new),
+        body,
+        shared,
         by_id: Vec::new(),
         text,
     };
@@ -408,6 +475,60 @@ pub fn analyze(
     });
     analysis.by_id = by_id;
     analysis
+}
+
+/// The shared nodes of `graph`, whose view is `view`, that the page
+/// `document` holds: those it holds directly in its order, then the others
+/// by id.
+fn shared_nodes(
+    graph: &DerivedGraph,
+    view: &GraphView<'_>,
+    document: liminal_cir::view::NodeRef<'_>,
+) -> Vec<SharedNode> {
+    let make = |node: liminal_cir::view::NodeRef<'_>, top: bool| SharedNode {
+        id: node.id(),
+        name: node.str_attr("id").map(str::to_owned),
+        kind: node.kind().to_owned(),
+        payload: ContentHash::of(b""),
+        top,
+    };
+    let mut shared: Vec<SharedNode> = document
+        .children()
+        .filter(|node| node.is_shared())
+        .map(|node| make(node, true))
+        .collect();
+    let top: HashSet<NodeId> = shared.iter().map(|node| node.id).collect();
+    let mut nested: Vec<SharedNode> = view
+        .nodes()
+        .filter(|node| node.is_shared() && !top.contains(&node.id()))
+        .map(|node| make(node, false))
+        .collect();
+    nested.sort_by_key(|node| node.id);
+    shared.append(&mut nested);
+    if shared.is_empty() {
+        return shared;
+    }
+    let ids: HashSet<NodeId> = shared.iter().map(|node| node.id).collect();
+    let payloads: std::collections::HashMap<NodeId, ContentHash> = graph
+        .nodes
+        .iter()
+        .filter(|node| ids.contains(&node.id))
+        .map(|node| {
+            let hash = match &node.payload {
+                liminal_graph::PayloadRef::None => ContentHash::of(b""),
+                liminal_graph::PayloadRef::Text(text) => ContentHash::of(text.as_bytes()),
+                liminal_graph::PayloadRef::Bytes(bytes) => ContentHash::of(bytes),
+                liminal_graph::PayloadRef::Object(hash) => *hash,
+            };
+            (node.id, hash)
+        })
+        .collect();
+    for node in &mut shared {
+        if let Some(hash) = payloads.get(&node.id) {
+            node.payload = *hash;
+        }
+    }
+    shared
 }
 
 /// The index of an analysis's items. A heading's or footnote's anchor is

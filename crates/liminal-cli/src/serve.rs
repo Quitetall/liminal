@@ -15,6 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::site::MARKER;
+
 /// The path that answers with the build counter, for live reload.
 pub const VERSION_PATH: &str = "/__lim/version";
 
@@ -302,6 +304,14 @@ fn respond(lines: &[String], site: &Site, local: SocketAddr) -> (Response, bool)
     let version = site.version.load(Ordering::SeqCst);
     if target.split('?').next() == Some(VERSION_PATH) {
         return (Response::text("200 OK", &format!("{version}\n")), head);
+    }
+    // Only a directory a build wrote is served: before the first build
+    // finishes, or if the directory is not one, nothing in it is.
+    if !site.root.join(MARKER).is_file() {
+        return (
+            Response::text("503 Service Unavailable", "the site is not built yet\n"),
+            head,
+        );
     }
     let response = match resolve(&site.root, target) {
         Resolved::File(path) => match std::fs::read(&path) {
