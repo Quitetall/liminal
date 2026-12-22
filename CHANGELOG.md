@@ -27,8 +27,11 @@ First release. Pre-alpha.
   `#fragment` targets, and takes `--exclude`.
 - `lim make` runs programs embedded in documents.
 - `lim effects` lists the effects a document would have.
-- `lim build --watch` and `lim serve`: a preview loop that rebuilds on change.
-- A default stylesheet, your own CSS with `--style`, and page navigation.
+- `lim build --watch` rebuilds when a file changes. `lim serve` also
+  serves the site on this machine, and its pages reload after each build.
+- Pages have a built-in stylesheet (light and dark), breadcrumbs and a
+  sidebar of the pages in their directory. `--style` adds your own CSS;
+  `--no-default-style` drops the built-in one.
 
 ### Options and exit status
 

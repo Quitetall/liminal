@@ -847,12 +847,11 @@ impl<'p> Frame<'p> {
         for child in children {
             let name = child.rsplit('/').next().unwrap_or(child);
             out.push_str("<li class=\"liminal-dir\">");
-            match self.landing(child) {
-                Some(landing) => Self::link(out, page, landing, &format!("{name}/")),
-                None => {
-                    escape_html(name, out);
-                    out.push('/');
-                }
+            if let Some(landing) = self.landing(child) {
+                Self::link(out, page, landing, &format!("{name}/"));
+            } else {
+                escape_html(name, out);
+                out.push('/');
             }
             out.push_str("</li>\n");
         }

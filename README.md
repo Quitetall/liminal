@@ -268,6 +268,41 @@ problems, after writing the site (see [Exit status](#exit-status)).
 `examples/site` is a small example: a Markdown note, a PGN game and a FEN
 position that all reach the same mating position.
 
+### Watching and serving
+
+```sh
+lim build DIR --out SITE --watch
+lim serve DIR [--out SITE] [--port 8000] [--host 127.0.0.1] [--markdown ...] [--exclude GLOB]... [--receipts FILE]
+```
+
+With `--watch`, `lim build` builds once and then keeps watching `DIR`.
+When a file it reads is added, removed or changed, it builds again and
+prints that build's problems, then a line saying it was built. Files the
+build skips (dot-files, `target`, `SITE`, excluded files) are not watched.
+The tree is polled about three times a second, by file name, size and
+modification time, and a burst of saves builds once. A build that fails
+prints its error and the watch goes on. It runs until interrupted (Ctrl-C).
+`--watch` cannot be combined with `--strict`.
+
+`lim serve` does the same and serves the site over HTTP at the address it
+prints, `http://127.0.0.1:8000/` unless that port is taken, in which case
+the next free one of the 19 after it is used. Without `--out` the site is
+written to a new directory in the system's temporary directory, readable
+only by you, which is not removed when the server is interrupted. Pages
+reload themselves after each build: the server adds a small script to each
+HTML page it sends, which asks `/__lim/version` once a second for the build
+count. The files in `SITE` are not changed.
+
+The server is for looking at a site on your own machine, not for
+publishing one. It listens on 127.0.0.1 unless `--host` says otherwise,
+answers only `GET` and `HEAD`, and serves files under `SITE` and nothing
+else: a path with `..`, a dot-name, a backslash or a colon, plain or
+percent-encoded, is refused, and so is a symbolic link that leads out of
+`SITE`. A directory is served as its `index.html`, never listed. On
+127.0.0.1 a request whose `Host` is not this machine is refused. Responses
+carry `X-Content-Type-Options: nosniff` and are not cached; a request's
+headers may take 8 KiB, and a connection idle for 10 seconds is closed.
+
 ## Determinism
 
 The same input gives the same bytes. A file's identity in the graph is its
