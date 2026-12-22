@@ -71,6 +71,8 @@ pub struct SharedNode {
 pub struct FileAnalysis {
     /// The file's name, relative to the workspace root and `/`-separated.
     pub name: String,
+    /// How long it took to analyse: to read, resolve and render it.
+    pub elapsed: std::time::Duration,
     /// The id of the dialect it was read with, such as `gfm@0.29`.
     pub dialect: &'static str,
     /// Whether the dialect's primary schema is `prose@1`: the file is a
@@ -376,6 +378,20 @@ pub fn analyze(
     dialect: &'static dyn Dialect,
     options: &AnalyzeOptions<'_>,
 ) -> FileAnalysis {
+    let started = std::time::Instant::now();
+    let mut analysis = analyze_untimed(registry, name, text, dialect, options);
+    analysis.elapsed = started.elapsed();
+    analysis
+}
+
+/// [`analyze`], but for [`FileAnalysis::elapsed`].
+fn analyze_untimed(
+    registry: &Registry,
+    name: &str,
+    text: Arc<str>,
+    dialect: &'static dyn Dialect,
+    options: &AnalyzeOptions<'_>,
+) -> FileAnalysis {
     let lines = LineIndex::new(&text);
     let hash = ContentHash::of(text.as_bytes());
     let mut problems = Vec::new();
@@ -441,6 +457,7 @@ pub fn analyze(
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
     let mut analysis = FileAnalysis {
         name: name.to_owned(),
+        elapsed: std::time::Duration::ZERO,
         dialect: dialect.id(),
         prose,
         hash,

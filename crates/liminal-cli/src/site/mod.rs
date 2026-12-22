@@ -151,7 +151,8 @@ pub struct Built {
     /// The files the diagnostics are in, by name relative to the directory
     /// read, or `Liminal.toml` for the settings.
     pub files_with_problems: BTreeSet<String>,
-    /// How many files were read: pages, copied files and the settings.
+    /// How many files were read: pages and copied files, and the settings
+    /// when a problem is in them.
     pub files_read: usize,
     /// How many of the diagnostics are in no one file: a file skipped for
     /// its name, receipts no page asks for, or a shared node that differs
@@ -166,8 +167,7 @@ pub struct Built {
 
 impl Built {
     /// The line that counts the problems, for after them: `3 problems in 2
-    /// of 193 files`, where 193 is every file read: pages, assets and the
-    /// settings. With
+    /// of 193 files`, where 193 is [`Built::files_read`]. With
     /// problems in no one file it is `3 problems: 2 in 1 of 193 files, 1
     /// not in any one file`, or `1 problem, not in any one file`. `None`
     /// when there were no problems.
@@ -179,6 +179,13 @@ impl Built {
             self.files_with_problems.len(),
             self.files_read,
         )
+    }
+
+    /// The directory read, with what was found in each file; `None` for a
+    /// result of [`SiteBuilder::rebuild`] (see [`SiteBuilder::workspace`]).
+    #[must_use]
+    pub fn workspace(&self) -> Option<&Workspace> {
+        self.site.as_deref().map(|site| &site.workspace)
     }
 
     /// The merged graph of every page: each page's graph, made again, and
@@ -350,6 +357,13 @@ impl SiteBuilder {
     #[must_use]
     pub fn options(&self) -> &BuildOptions {
         &self.options
+    }
+
+    /// The directory read, with what was found in each file at the last
+    /// build.
+    #[must_use]
+    pub fn workspace(&self) -> &Workspace {
+        &self.loaded.workspace
     }
 
     /// Build the site again after the files `changed` (names from the
@@ -638,7 +652,7 @@ impl SiteBuilder {
         let built = Built {
             files_read: written_pages.len()
                 + written_assets.len()
-                + usize::from(options.config.file.is_some()),
+                + usize::from(in_file.contains(FILE)),
             pages: written_pages,
             assets: written_assets,
             diagnostics,
