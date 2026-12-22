@@ -599,6 +599,16 @@ fn a_scratch_directory_others_can_write_to_is_refused() {
     let said = text(&made.stderr);
     assert_eq!(made.status.code(), Some(1), "{said}");
     assert!(said.contains("set TMPDIR to a private directory"), "{said}");
+    // A directory that is not there is refused, not taken as safe.
+    let missing = root.join("missing");
+    let output = lim_with(&root, &["run", "a.md"], &[("TMPDIR", missing.as_str())]);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("cannot make scratch directories in"),
+        "{said}"
+    );
+    assert_eq!(text(&output.stdout), "", "no block ran");
     // A private directory, in one only this user can write to, is used.
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") else {
         eprintln!("no XDG_RUNTIME_DIR: the private half is not checked");

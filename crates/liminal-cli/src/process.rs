@@ -294,28 +294,36 @@ pub fn scratch_base() -> Result<std::path::PathBuf, String> {
     Ok(std::env::temp_dir())
 }
 
-/// The first directory, from the top, of those that hold `dir`, a
-/// directory just made, and `dir` itself, that a user other than its maker
-/// can make a file in: one that is not owned by root or that user, or that
-/// its group or everyone may write to. The sticky bit does not help: it
-/// keeps others from removing files, not from making new ones. `None` if
-/// there is none, or if the place cannot be read.
+/// The first directory, from the top, of `base`, a canonical path, and
+/// those that hold it, that a user other than this one can make a file in:
+/// one that is not a directory, that is owned by a user other than root
+/// and this one, or that its group or everyone may write to. The sticky
+/// bit does not help: it keeps others from removing files, not from making
+/// new ones. This user is the owner of `/proc/self` where there is one,
+/// and else the owner of `base`.
+///
+/// # Errors
+///
+/// If a directory cannot be looked at: it is then not known to be safe.
 #[cfg(unix)]
-#[must_use]
-pub fn others_can_write(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+pub fn others_can_write(base: &std::path::Path) -> std::io::Result<Option<std::path::PathBuf>> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let me = std::fs::symlink_metadata(dir).ok()?.uid();
-    let real = std::fs::canonicalize(dir).ok()?;
-    let mut above: Vec<&std::path::Path> = real.ancestors().collect();
+    let me = match std::fs::metadata("/proc/self") {
+        Ok(meta) => meta.uid(),
+        Err(_) => std::fs::metadata(base)?.uid(),
+    };
+    let mut above: Vec<&std::path::Path> = base.ancestors().collect();
     above.reverse();
-    above.into_iter().find_map(|place| {
-        let Ok(meta) = std::fs::metadata(place) else {
-            return Some(place.to_owned());
-        };
+    for place in above {
+        let meta = std::fs::symlink_metadata(place)?;
         let owner = meta.uid();
-        let shared = (owner != 0 && owner != me) || meta.permissions().mode() & 0o022 != 0;
-        shared.then(|| place.to_owned())
-    })
+        let shared =
+            !meta.is_dir() || (owner != 0 && owner != me) || meta.permissions().mode() & 0o022 != 0;
+        if shared {
+            return Ok(Some(place.to_owned()));
+        }
+    }
+    Ok(None)
 }
 
 /// A scratch directory, removed when dropped.
@@ -326,31 +334,48 @@ impl Scratch {
     /// A new directory in [`scratch_base`], its name starting `prefix`,
     /// made by this call and by no one else: its name is unpredictable, and
     /// making it fails if anything is already there, so no one can have put
-    /// a directory or a link in its place. On Unix only its owner may use
-    /// it, and it is refused if another user can write to a directory it is
-    /// in (see [`others_can_write`]).
+    /// a directory or a link in its place. The base is made canonical
+    /// first, and on Unix it is refused, before anything is made in it, if
+    /// another user can write to it or to a directory above it (see
+    /// [`others_can_write`]), or if that cannot be told. Only its owner may
+    /// use the new directory.
     ///
     /// # Errors
     ///
     /// Says why it could not be made, or why it is refused.
     pub fn named(prefix: &str) -> Result<Self, String> {
-        let base = scratch_base()?;
+        const PRIVATE: &str = "set TMPDIR to a private directory, such as one in $XDG_RUNTIME_DIR";
+        let chosen = scratch_base()?;
+        let base = std::fs::canonicalize(&chosen).map_err(|error| {
+            format!(
+                "cannot make scratch directories in {}: {error}; {PRIVATE}",
+                chosen.display()
+            )
+        })?;
+        #[cfg(unix)]
+        match others_can_write(&base) {
+            Ok(None) => {}
+            Ok(Some(shared)) => {
+                return Err(format!(
+                    "{} can be written by other users, so a lean-toolchain or \
+                     rust-toolchain.toml put there could choose the compiler lim runs; \
+                     {PRIVATE}",
+                    shared.display()
+                ));
+            }
+            Err(error) => {
+                return Err(format!(
+                    "cannot tell whether other users can write to {}: {error}; {PRIVATE}",
+                    base.display()
+                ));
+            }
+        }
         let dir = liminal_scratch::private_dir(&base, &format!("{prefix}-")).map_err(|e| {
             format!(
                 "could not make a new directory under {}: {e}",
                 base.display()
             )
         })?;
-        #[cfg(unix)]
-        if let Some(shared) = others_can_write(&dir) {
-            let _ = std::fs::remove_dir(&dir);
-            return Err(format!(
-                "{} can be written by other users, so a lean-toolchain or \
-                 rust-toolchain.toml put there could choose the compiler lim runs; \
-                 set TMPDIR to a private directory, such as one in $XDG_RUNTIME_DIR",
-                shared.display()
-            ));
-        }
         match Utf8PathBuf::from_path_buf(dir) {
             Ok(dir) => Ok(Self(dir)),
             Err(dir) => {
@@ -466,6 +491,28 @@ pub fn tool(var: &str, default: &str) -> String {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_that_cannot_be_looked_at_is_not_called_safe() {
+        let base = Scratch::named("lim-missing").expect("scratch");
+        let missing = base.path().join("missing").into_std_path_buf();
+        assert!(others_can_write(&missing).is_err());
+        assert_eq!(
+            others_can_write(base.path().as_std_path()).expect("safe"),
+            None
+        );
+        let shared = base.path().join("shared");
+        std::fs::create_dir(&shared).expect("dir");
+        std::fs::set_permissions(
+            &shared,
+            std::os::unix::fs::PermissionsExt::from_mode(0o1777),
+        )
+        .expect("mode");
+        assert_eq!(
+            others_can_write(shared.as_std_path()).expect("looked at"),
+            Some(shared.into_std_path_buf())
+        );
+    }
 
     #[test]
     fn a_program_is_found_on_the_path_without_running_anything() {
