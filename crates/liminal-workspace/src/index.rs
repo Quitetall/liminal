@@ -46,17 +46,46 @@ struct Entry {
 impl PositionIndex {
     /// An index of `items`.
     #[must_use]
-    pub fn new(items: Vec<(Range<usize>, Item)>) -> Self {
-        drop(items);
-        Self::default()
+    pub fn new(mut items: Vec<(Range<usize>, Item)>) -> Self {
+        items
+            .sort_by(|(a, x), (b, y)| a.start.cmp(&b.start).then(b.end.cmp(&a.end)).then(x.cmp(y)));
+        let mut entries: Vec<Entry> = Vec::with_capacity(items.len());
+        let mut open: Vec<u32> = Vec::new();
+        for (range, item) in items {
+            while open.last().is_some_and(|&at| {
+                entries[at as usize].range.end <= range.start
+                    && entries[at as usize].range.start < range.start
+            }) {
+                open.pop();
+            }
+            let at = u32::try_from(entries.len()).unwrap_or(u32::MAX);
+            entries.push(Entry {
+                range,
+                item,
+                parent: open.last().copied(),
+            });
+            open.push(at);
+        }
+        Self { entries }
     }
 
     /// The items whose range holds `offset` (`start <= offset < end`),
     /// innermost first.
     #[must_use]
     pub fn at(&self, offset: usize) -> Vec<Item> {
-        let _ = offset;
-        Vec::new()
+        let mut found = Vec::new();
+        let last = self
+            .entries
+            .partition_point(|entry| entry.range.start <= offset);
+        let mut cursor = last.checked_sub(1);
+        while let Some(at) = cursor {
+            let entry = &self.entries[at];
+            if entry.range.contains(&offset) {
+                found.push(entry.item);
+            }
+            cursor = entry.parent.map(|parent| parent as usize);
+        }
+        found
     }
 
     /// The number of items.
@@ -69,5 +98,38 @@ impl PositionIndex {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_innermost_item_comes_first() {
+        let index = PositionIndex::new(vec![
+            (10..20, Item::Link(1)),
+            (0..30, Item::Heading(0)),
+            (12..14, Item::FootnoteReference(0)),
+            (22..25, Item::Link(2)),
+            (40..50, Item::CodeBlock(0)),
+        ]);
+        assert_eq!(
+            index.at(13),
+            [Item::FootnoteReference(0), Item::Link(1), Item::Heading(0)]
+        );
+        assert_eq!(index.at(15), [Item::Link(1), Item::Heading(0)]);
+        assert_eq!(index.at(21), [Item::Heading(0)]);
+        assert_eq!(index.at(22), [Item::Link(2), Item::Heading(0)]);
+        assert_eq!(index.at(30), []);
+        assert_eq!(index.at(45), [Item::CodeBlock(0)]);
+        assert_eq!(index.at(50), []);
+        assert_eq!(index.len(), 5);
+    }
+
+    #[test]
+    fn empty_ranges_hold_nothing() {
+        let index = PositionIndex::new(vec![(5..5, Item::Link(0)), (0..10, Item::Heading(0))]);
+        assert_eq!(index.at(5), [Item::Heading(0)]);
     }
 }

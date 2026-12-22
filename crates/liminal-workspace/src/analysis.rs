@@ -1,15 +1,20 @@
 //! One file's analysis: what the workspace keeps of a file once it has
 //! been read, lowered and resolved.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use liminal_cir::DerivedGraph;
+use liminal_cir::view::GraphView;
+use liminal_cir::{DerivedGraph, ResolveDiagnosticCode};
 use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
-use liminal_dialect::{Dialect, Problem, Receipt, Registry};
+use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, pipeline};
+use liminal_hir::reserved;
 use liminal_id::ContentHash;
 
 use crate::index::{Item, PositionIndex};
+use crate::syntax;
+use crate::target::{has_scheme, is_org_search, percent_decode};
 
 /// How [`analyze`] reads a file.
 #[derive(Debug, Clone, Copy, Default)]
@@ -84,6 +89,8 @@ pub struct FileAnalysis {
     /// The resolved graph, when [`AnalyzeOptions::keep_graph`] asked for
     /// it.
     pub graph: Option<Arc<DerivedGraph>>,
+    /// The anchors' indices, sorted by id.
+    by_id: Vec<u32>,
 }
 
 /// How many characters of the first paragraph [`FileAnalysis::summary`]
@@ -285,8 +292,34 @@ impl FileAnalysis {
     /// the fragment itself or its percent-decoding.
     #[must_use]
     pub fn has_fragment(&self, fragment: &str) -> bool {
-        let _ = fragment;
-        false
+        self.anchor_for(fragment).is_some()
+    }
+
+    /// The anchor a link's `#fragment`, as written, names: the one whose
+    /// id is the fragment, or else its percent-decoding.
+    #[must_use]
+    pub fn anchor_for(&self, fragment: &str) -> Option<&Anchor> {
+        let find = |id: &str| {
+            let at = self
+                .by_id
+                .partition_point(|&at| self.anchors[at as usize].id.as_str() < id);
+            self.by_id
+                .get(at)
+                .map(|&at| &self.anchors[at as usize])
+                .filter(|anchor| anchor.id == id)
+        };
+        find(fragment).or_else(|| {
+            percent_decode(fragment)
+                .filter(|decoded| decoded != fragment)
+                .and_then(|decoded| find(&decoded))
+        })
+    }
+
+    /// The set of anchor ids.
+    pub(crate) fn anchor_ids(&self) -> impl Iterator<Item = &str> {
+        self.by_id
+            .iter()
+            .map(|&at| self.anchors[at as usize].id.as_str())
     }
 }
 
@@ -304,27 +337,373 @@ pub fn analyze(
     dialect: &'static dyn Dialect,
     options: &AnalyzeOptions<'_>,
 ) -> FileAnalysis {
-    let _ = (registry, options);
-    FileAnalysis {
+    let lines = LineIndex::new(&text);
+    let hash = ContentHash::of(text.as_bytes());
+    let mut problems = Vec::new();
+    let mut requests = Vec::new();
+    let graph = resolve_file(
+        registry,
+        name,
+        &text,
+        hash,
+        dialect,
+        options.receipts,
+        &lines,
+        &mut problems,
+        &mut requests,
+    );
+    let mut walked = crate::anchors::Walked::default();
+    if let Some(graph) = &graph {
+        match GraphView::new(graph) {
+            Ok(view) => {
+                if let Some(document) = view.document_at(name) {
+                    walked = crate::anchors::walk(registry, &text, document);
+                }
+            }
+            Err(error) => problems.push(
+                Problem::new(
+                    Code::Parse,
+                    format!("the graph of {name} cannot be read: {error}"),
+                )
+                .in_file(name),
+            ),
+        }
+    }
+    let org = dialect.id().split('@').next() == Some("org");
+    let (found_links, definitions) = find_links(&text, org, &walked);
+    let prose = registry
+        .primary_schema(dialect)
+        .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
+    let mut analysis = FileAnalysis {
         name: name.to_owned(),
         dialect: dialect.id(),
-        prose: false,
-        hash: ContentHash::of(text.as_bytes()),
-        lines: LineIndex::new(&text),
-        text,
-        problems: Vec::new(),
-        links: Vec::new(),
-        definitions: Vec::new(),
-        anchors: Vec::new(),
-        headings: Vec::new(),
-        footnotes: Vec::new(),
-        footnote_references: Vec::new(),
-        code_blocks: Vec::new(),
-        duplicate_ids: Vec::new(),
-        title: None,
-        summary: None,
-        requests: Vec::new(),
+        prose,
+        hash,
+        lines,
+        problems,
+        links: found_links,
+        definitions,
+        anchors: walked.anchors,
+        headings: walked.headings,
+        footnotes: walked.footnotes,
+        footnote_references: walked.footnote_references,
+        code_blocks: walked.code_blocks,
+        duplicate_ids: walked.duplicate_ids,
+        title: walked.title,
+        summary: walked.summary,
+        requests,
         index: PositionIndex::default(),
-        graph: None,
+        graph: graph.filter(|_| options.keep_graph).map(Arc::new),
+        by_id: Vec::new(),
+        text,
+    };
+    analysis.index = index(&analysis);
+    let mut by_id: Vec<u32> = (0..analysis.anchors.len())
+        .map(|at| u32::try_from(at).unwrap_or(u32::MAX))
+        .collect();
+    by_id.sort_by(|&a, &b| {
+        analysis.anchors[a as usize]
+            .id
+            .cmp(&analysis.anchors[b as usize].id)
+    });
+    analysis.by_id = by_id;
+    analysis
+}
+
+/// The index of an analysis's items. A heading's or footnote's anchor is
+/// found as the heading or the footnote.
+fn index(analysis: &FileAnalysis) -> PositionIndex {
+    let mut items = Vec::new();
+    items.extend(
+        analysis
+            .links
+            .iter()
+            .enumerate()
+            .map(|(at, link)| (link.range.clone(), Item::Link(at))),
+    );
+    items.extend(
+        analysis
+            .definitions
+            .iter()
+            .enumerate()
+            .map(|(at, definition)| (definition.range.clone(), Item::LinkDefinition(at))),
+    );
+    items.extend(
+        analysis
+            .headings
+            .iter()
+            .enumerate()
+            .map(|(at, heading)| (heading.range.clone(), Item::Heading(at))),
+    );
+    items.extend(
+        analysis
+            .anchors
+            .iter()
+            .enumerate()
+            .filter(|(_, anchor)| {
+                anchor.heading.is_none()
+                    && matches!(
+                        anchor.kind,
+                        AnchorKind::Explicit | AnchorKind::Html | AnchorKind::Other
+                    )
+            })
+            .map(|(at, anchor)| {
+                (
+                    anchor.id_range.clone().unwrap_or(anchor.range.clone()),
+                    Item::Anchor(at),
+                )
+            }),
+    );
+    items.extend(
+        analysis
+            .footnotes
+            .iter()
+            .enumerate()
+            .map(|(at, footnote)| (footnote.range.clone(), Item::FootnoteDefinition(at))),
+    );
+    items.extend(
+        analysis
+            .footnote_references
+            .iter()
+            .enumerate()
+            .map(|(at, reference)| (reference.range.clone(), Item::FootnoteReference(at))),
+    );
+    items.extend(
+        analysis
+            .code_blocks
+            .iter()
+            .enumerate()
+            .map(|(at, range)| (range.clone(), Item::CodeBlock(at))),
+    );
+    PositionIndex::new(items)
+}
+
+/// The kind, path, query and fragment of a destination written in a file
+/// (`org` when it is an Org file).
+fn split(
+    destination: &str,
+    org: bool,
+) -> (LinkKind, Option<String>, Option<String>, Option<String>) {
+    if org && is_org_search(destination) {
+        return (LinkKind::OrgSearch, None, None, None);
     }
+    let (before, fragment) = match destination.split_once('#') {
+        Some((before, fragment)) => (before, Some(fragment.to_owned())),
+        None => (destination, None),
+    };
+    let (path, query) = match before.split_once('?') {
+        Some((path, query)) => (path, Some(query.to_owned())),
+        None => (before, None),
+    };
+    if has_scheme(destination) || destination.starts_with("//") {
+        return (LinkKind::External, None, query, fragment);
+    }
+    if path.is_empty() {
+        let kind = if destination.starts_with('#') {
+            LinkKind::SamePage
+        } else {
+            LinkKind::Empty
+        };
+        return (kind, None, query, fragment);
+    }
+    let path = percent_decode(path).unwrap_or_else(|| path.to_owned());
+    (LinkKind::Local, Some(path), query, fragment)
+}
+
+/// The links of a walked document, with where each destination is
+/// spelled, and the reference definitions they use.
+fn find_links(
+    text: &str,
+    org: bool,
+    walked: &crate::anchors::Walked,
+) -> (Vec<Link>, Vec<LinkDefinition>) {
+    let mut links = Vec::with_capacity(walked.links.len());
+    let mut definitions: Vec<LinkDefinition> = Vec::new();
+    let mut found: Option<Vec<(String, LinkDefinition)>> = None;
+    for (range, destination, image) in &walked.links {
+        let source = text.get(range.clone()).unwrap_or("");
+        let mut spelling = if source.starts_with("[[") {
+            syntax::org(text, range.clone(), destination)
+        } else {
+            syntax::markdown(text, range.clone(), destination)
+        };
+        if let LinkSyntax::Reference { label, definition } = &mut spelling.syntax {
+            let all = found.get_or_insert_with(|| {
+                let mut skip: Vec<Range<usize>> = walked
+                    .code_blocks
+                    .iter()
+                    .chain(&walked.opaque)
+                    .cloned()
+                    .collect();
+                skip.sort_by_key(|range| (range.start, range.end));
+                syntax::definitions(text, &skip)
+            });
+            let wanted = syntax::normalize_label(label);
+            if let Some((_, used)) = all.iter().find(|(label, _)| *label == wanted)
+                && syntax::spells(&text[used.destination_range.clone()], destination)
+            {
+                let at = definitions
+                    .iter()
+                    .position(|known| known.range == used.range)
+                    .unwrap_or_else(|| {
+                        definitions.push(used.clone());
+                        definitions.len() - 1
+                    });
+                *definition = Some(at);
+                spelling.destination_range = Some(used.destination_range.clone());
+            }
+        }
+        let (kind, path, query, fragment) = split(destination, org);
+        links.push(Link {
+            range: range.clone(),
+            destination: destination.clone(),
+            destination_range: spelling.destination_range,
+            syntax: spelling.syntax,
+            image: *image,
+            kind,
+            path,
+            query,
+            fragment,
+        });
+    }
+    let mut order: Vec<usize> = (0..definitions.len()).collect();
+    order.sort_by_key(|&at| definitions[at].range.start);
+    if order.iter().enumerate().any(|(i, &at)| i != at) {
+        let mut moved = vec![0; definitions.len()];
+        for (new, &old) in order.iter().enumerate() {
+            moved[old] = new;
+        }
+        for link in &mut links {
+            if let LinkSyntax::Reference {
+                definition: Some(at),
+                ..
+            } = &mut link.syntax
+            {
+                *at = moved[*at];
+            }
+        }
+        let mut sorted: Vec<Option<LinkDefinition>> = definitions.into_iter().map(Some).collect();
+        definitions = order.iter().filter_map(|&at| sorted[at].take()).collect();
+    }
+    (links, definitions)
+}
+
+/// Lower and resolve one file against the basis of its own source, as
+/// `lim build` resolves each page, with its problems.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_file(
+    registry: &Registry,
+    name: &str,
+    text: &str,
+    hash: ContentHash,
+    dialect: &'static dyn Dialect,
+    receipts: Option<&[Receipt]>,
+    lines: &LineIndex,
+    problems: &mut Vec<Problem>,
+    requests: &mut Vec<String>,
+) -> Option<DerivedGraph> {
+    let parsed = dialect.parse(text);
+    let asked = receipts.map(|_| {
+        let mut seen = HashSet::new();
+        parsed
+            .requests(&|name, text| registry.requests_embedded(name, text))
+            .into_iter()
+            .filter(|request| seen.insert(request.id.clone()))
+            .collect::<Vec<_>>()
+    });
+    if let Some(asked) = &asked {
+        requests.extend(asked.iter().map(|request| request.id.clone()));
+    }
+    let answered = asked.as_deref().zip(receipts);
+    let lowered = match pipeline::lower_parsed(registry, parsed, name, text, answered) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            problems.push(
+                Problem::new(Code::Parse, format!("{name} cannot be lowered: {error}"))
+                    .in_file(name),
+            );
+            return None;
+        }
+    };
+    let pipeline::Lowered {
+        parsed,
+        hir,
+        diagnostics,
+        effects,
+    } = lowered;
+    drop(parsed);
+    problems.extend(
+        diagnostics
+            .iter()
+            .map(|diagnostic| Problem::of_diagnostic(name, lines, diagnostic)),
+    );
+    if let Some(outcome) = effects {
+        problems.extend(receipt_problems(name, &outcome));
+    }
+    let basis = pipeline::workspace_basis([(name, hash)]);
+    let resolved = match pipeline::resolve(dialect, name, &hir, &basis) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            problems.push(
+                Problem::new(Code::Parse, format!("{name} cannot be resolved: {error}"))
+                    .in_file(name),
+            );
+            return None;
+        }
+    };
+    // An author's id given twice is reported with the place of each
+    // element that has it (see `FileAnalysis::duplicate_ids`), unless the
+    // elements are shared nodes.
+    let shared = |subject: Option<liminal_hir::HirId>| {
+        subject
+            .and_then(|id| {
+                hir.items
+                    .binary_search_by_key(&id, |item| item.id)
+                    .ok()
+                    .map(|at| &hir.items[at])
+            })
+            .is_some_and(|item| {
+                matches!(
+                    item.attributes.get(reserved::SHARED),
+                    Some(liminal_hir::HirValue::Bool(true))
+                )
+            })
+    };
+    problems.extend(
+        resolved
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                diagnostic.code != ResolveDiagnosticCode::DuplicateExplicitId
+                    || shared(diagnostic.subject)
+            })
+            .map(|diagnostic| Problem::of_resolving(name, lines, diagnostic)),
+    );
+    Some(resolved.graph)
+}
+
+/// The receipts of `outcome` that could not be used, counted, as problems
+/// of the file `name`, as `lim build` counts them.
+fn receipt_problems(name: &str, outcome: &liminal_effect::Attached) -> Vec<Problem> {
+    [
+        (
+            Code::NoReceipt,
+            outcome.missing,
+            "requests with no receipt yet",
+        ),
+        (
+            Code::FailedReceipt,
+            outcome.failed,
+            "receipts that report a failure",
+        ),
+        (
+            Code::ConflictingReceipts,
+            outcome.conflicting,
+            "receipts not used, because an earlier one answers the same request differently",
+        ),
+    ]
+    .into_iter()
+    .filter(|&(_, count, _)| count > 0)
+    .map(|(code, count, what)| Problem::new(code, format!("{what}: {count}")).in_file(name))
+    .collect()
 }
