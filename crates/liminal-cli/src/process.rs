@@ -234,35 +234,38 @@ pub fn run(command: &mut Command, deadline: Instant, cap: usize) -> std::io::Res
     Ok(ran)
 }
 
-/// The directory the scratch directories of `lim run`, `lim make` and
-/// [`probe`] are made in. Compilers run in them, and rustup and elan look
-/// for a toolchain file in every directory above the one they run in, so
-/// none of those may be one other users can write to.
+/// The directories the scratch directories of `lim run`, `lim make` and
+/// [`probe`] may be made in, the first choice first: [`Scratch::named`]
+/// uses the first one that passes its checks. Compilers run in them, and
+/// rustup and elan look for a toolchain file in every directory above the
+/// one they run in, so none of those may be one other users can write to.
 ///
-/// `$TMPDIR`, if it is set: the user chose it. Otherwise, on Linux and
-/// other Unix but macOS, `$XDG_RUNTIME_DIR` if it is a directory of the
-/// user's alone, or else `$XDG_CACHE_HOME/liminal/scratch` or
-/// `~/.cache/liminal/scratch`, made private; not `/tmp`, which everyone
-/// can write to. On macOS and Windows, the system's temporary directory,
-/// which is the user's own.
-///
-/// # Errors
-///
-/// If no such directory can be found or made.
-pub fn scratch_base() -> Result<std::path::PathBuf, String> {
-    if let Some(dir) = std::env::var_os("TMPDIR").filter(|dir| !dir.is_empty()) {
-        return Ok(dir.into());
-    }
-    #[cfg(all(unix, not(target_vendor = "apple")))]
+/// `$TMPDIR`, if it is set: the user chose it. Then, on Unix, a directory
+/// of the user's alone: `$XDG_RUNTIME_DIR` (on Linux and others but
+/// macOS) if it is the user's and private, and `$XDG_CACHE_HOME/liminal/
+/// scratch` or `~/.cache/liminal/scratch`, made private; not `/tmp`, which
+/// everyone can write to. So a `TMPDIR` of `/tmp` is passed over, not
+/// refused. Elsewhere, the system's temporary directory, which on Windows
+/// is the user's own.
+#[must_use]
+pub fn scratch_bases() -> Vec<std::path::PathBuf> {
+    let mut bases: Vec<std::path::PathBuf> = std::env::var_os("TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .map(Into::into)
+        .into_iter()
+        .collect();
+    #[cfg(unix)]
     {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        use std::os::unix::fs::DirBuilderExt;
         use std::path::PathBuf;
         let absolute = |name: &str| {
             std::env::var_os(name)
                 .map(PathBuf::from)
                 .filter(|dir| dir.is_absolute())
         };
+        #[cfg(not(target_vendor = "apple"))]
         if let Some(dir) = absolute("XDG_RUNTIME_DIR") {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
             let me = std::fs::metadata("/proc/self").ok().map(|meta| meta.uid());
             // Private: no permission bits for its group or others.
             #[allow(clippy::verbose_bit_mask)]
@@ -273,25 +276,24 @@ pub fn scratch_base() -> Result<std::path::PathBuf, String> {
                     && me.is_none_or(|me| meta.uid() == me)
             });
             if mine {
-                return Ok(dir);
+                bases.push(dir);
             }
         }
-        let cache = absolute("XDG_CACHE_HOME")
-            .or_else(|| absolute("HOME").map(|home| home.join(".cache")))
-            .ok_or_else(|| {
-                "neither XDG_CACHE_HOME nor HOME is set; set TMPDIR to a private directory"
-                    .to_owned()
-            })?;
-        let dir = cache.join("liminal").join("scratch");
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&dir)
-            .map_err(|error| format!("cannot make {}: {error}", dir.display()))?;
-        Ok(dir)
+        let cache =
+            absolute("XDG_CACHE_HOME").or_else(|| absolute("HOME").map(|home| home.join(".cache")));
+        if let Some(cache) = cache {
+            let dir = cache.join("liminal").join("scratch");
+            // Made if it can be; Scratch::named says why if it cannot.
+            let _ = std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&dir);
+            bases.push(dir);
+        }
     }
-    #[cfg(not(all(unix, not(target_vendor = "apple"))))]
-    Ok(std::env::temp_dir())
+    #[cfg(not(unix))]
+    bases.push(std::env::temp_dir());
+    bases
 }
 
 /// The first directory, from the top, of `base`, a canonical path, and
@@ -361,7 +363,8 @@ fn trusted(
 pub struct Scratch(Utf8PathBuf);
 
 impl Scratch {
-    /// A new directory in [`scratch_base`], its name starting `prefix`,
+    /// A new directory in the first of [`scratch_bases`] that passes these
+    /// checks, its name starting `prefix`,
     /// made by this call and by no one else: its name is unpredictable, and
     /// making it fails if anything is already there, so no one can have put
     /// a directory or a link in its place. The base is made canonical
@@ -374,11 +377,27 @@ impl Scratch {
     ///
     /// # Errors
     ///
-    /// Says why it could not be made, or why it is refused.
+    /// Says why it could not be made, or why it is refused, in the first
+    /// of the [`scratch_bases`], when none of them will do.
     pub fn named(prefix: &str) -> Result<Self, String> {
+        let mut refused = None;
+        for base in scratch_bases() {
+            match Self::made_in(&base, prefix) {
+                Ok(scratch) => return Ok(scratch),
+                Err(why) => {
+                    refused.get_or_insert(why);
+                }
+            }
+        }
+        Err(refused.unwrap_or_else(|| {
+            "no directory for scratch files: set TMPDIR to a private directory".to_owned()
+        }))
+    }
+
+    /// [`Scratch::named`] in `chosen` alone.
+    fn made_in(chosen: &std::path::Path, prefix: &str) -> Result<Self, String> {
         const PRIVATE: &str = "set TMPDIR to a private directory, such as one in $XDG_RUNTIME_DIR";
-        let chosen = scratch_base()?;
-        let base = std::fs::canonicalize(&chosen).map_err(|error| {
+        let base = std::fs::canonicalize(chosen).map_err(|error| {
             format!(
                 "cannot make scratch directories in {}: {error}; {PRIVATE}",
                 chosen.display()

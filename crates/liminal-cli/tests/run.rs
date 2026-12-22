@@ -563,7 +563,8 @@ fn a_block_dies_with_lim_run() {
 
 /// Compilers run in a scratch directory, and rustup and elan look for a
 /// toolchain file in every directory above it: one that other users can
-/// write to, such as `/tmp`, is refused, and nothing runs.
+/// write to, such as `/tmp`, is passed over for a private one, and when
+/// there is none, refused, and nothing runs.
 #[test]
 fn a_scratch_directory_others_can_write_to_is_refused() {
     use std::os::unix::fs::PermissionsExt;
@@ -584,24 +585,34 @@ fn a_scratch_directory_others_can_write_to_is_refused() {
     );
     let shared = root.join("shared");
     std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
-    let output = lim_with(&root, &["run", "a.md"], &[("TMPDIR", shared.as_str())]);
+    // Every place a scratch directory could go is in the shared one.
+    let cache = shared.join("cache");
+    let everywhere_shared = |tmpdir: &str| {
+        [
+            ("TMPDIR", tmpdir.to_owned()),
+            ("XDG_RUNTIME_DIR", String::new()),
+            ("XDG_CACHE_HOME", cache.to_string()),
+            ("HOME", shared.to_string()),
+        ]
+    };
+    let env = everywhere_shared(shared.as_str());
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let output = lim_with(&root, &["run", "a.md"], &env);
     let said = text(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{said}");
     assert!(said.contains("can be written by other users"), "{said}");
     assert!(said.contains("set TMPDIR to a private directory"), "{said}");
     assert_eq!(text(&output.stdout), "", "no block ran");
     assert!(!root.join(RECEIPTS).exists());
-    let made = lim_with(
-        &root,
-        &["make", "doc.md", "-o", "out"],
-        &[("TMPDIR", shared.as_str())],
-    );
+    let made = lim_with(&root, &["make", "doc.md", "-o", "out"], &env);
     let said = text(&made.stderr);
     assert_eq!(made.status.code(), Some(1), "{said}");
     assert!(said.contains("set TMPDIR to a private directory"), "{said}");
     // A directory that is not there is refused, not taken as safe.
     let missing = root.join("missing");
-    let output = lim_with(&root, &["run", "a.md"], &[("TMPDIR", missing.as_str())]);
+    let env = everywhere_shared(missing.as_str());
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let output = lim_with(&root, &["run", "a.md"], &env);
     let said = text(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{said}");
     assert!(
@@ -609,7 +620,8 @@ fn a_scratch_directory_others_can_write_to_is_refused() {
         "{said}"
     );
     assert_eq!(text(&output.stdout), "", "no block ran");
-    // A private directory, in one only this user can write to, is used.
+    // A private directory, in one only this user can write to, is used:
+    // given as TMPDIR, or in place of a TMPDIR others can write to.
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") else {
         eprintln!("no XDG_RUNTIME_DIR: the private half is not checked");
         std::fs::remove_dir_all(&root).unwrap();
@@ -623,6 +635,26 @@ fn a_scratch_directory_others_can_write_to_is_refused() {
     );
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), "ran\n");
+    std::fs::remove_dir_all(root.join(RECEIPTS)).unwrap();
+    let output = lim_with(
+        &root,
+        &["run", "a.md"],
+        &[
+            ("TMPDIR", shared.as_str()),
+            ("XDG_RUNTIME_DIR", private.to_str().unwrap()),
+            ("XDG_CACHE_HOME", cache.as_str()),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "ran\n");
+    assert!(
+        std::fs::read_dir(&shared).unwrap().all(|entry| !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("lim-")),
+        "nothing was made in the shared TMPDIR"
+    );
     std::fs::remove_dir_all(&private).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
 }

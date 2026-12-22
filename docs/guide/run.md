@@ -162,9 +162,10 @@ What `lim` does make sure of:
   or `rust-toolchain.toml` of the folder you are in.
 - Code and compilers run in a private scratch directory: in `TMPDIR` if
   you set it, else in `XDG_RUNTIME_DIR` or `~/.cache/liminal/scratch`.
-  `lim run` and `lim make` refuse one that sits in a directory other users
-  can write to, such as `/tmp`, where a toolchain file could choose the
-  compiler.
+  A place that sits in a directory other users can write to, such as
+  `/tmp`, where a toolchain file could choose the compiler, is passed over
+  for the next; `lim run` and `lim make` refuse to run when none of them
+  is private.
 - The page's text never reaches a shell, except as the code of a `sh` or
   `bash` block. The code goes to a file in a private scratch directory,
   and the file's name goes on the command line.
