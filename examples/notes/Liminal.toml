@@ -18,13 +18,4 @@ css = ["theme.css"]
 
 # The order of the sidebar: the front page first, then the folders.
 [nav]
-order = [
-  "index.md",
-  "inbox.md",
-  "projects",
-  "daily",
-  "reading",
-  "chess",
-  "garden",
-  "snippets",
-]
+order = ["index.md", "inbox.md", "projects", "daily", "reading", "chess", "garden", "snippets"]

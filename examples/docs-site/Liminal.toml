@@ -23,11 +23,4 @@ markdown = "gfmx"
 
 # Reading order: start, install, learn, then look things up.
 [nav]
-order = [
-  "index.md",
-  "install.md",
-  "tutorial.md",
-  "commands.md",
-  "configuration.md",
-  "changelog",
-]
+order = ["index.md", "install.md", "tutorial.md", "commands.md", "configuration.md", "changelog"]
