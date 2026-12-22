@@ -138,7 +138,7 @@ fn a_rebuild_writes_what_a_build_from_scratch_writes() {
     let built = builder.rebuild(&set(&["b.md"])).unwrap();
     assert_eq!(built.files_written, 0);
 
-    let steps: [Step<'_>; 8] = [
+    let steps: [Step<'_>; 14] = [
         (
             "a heading renamed",
             &[("b.md", Some("# B\n\nOther text.\n\n## Section\n"))],
@@ -164,6 +164,24 @@ fn a_rebuild_writes_what_a_build_from_scratch_writes() {
         (
             "a page that takes another's",
             &[("img.md", Some("# Img\n")), ("img.png", None)],
+        ),
+        (
+            "a page in a new directory",
+            &[("deep/er/new.md", Some("# New\n\n[a](../../a.md)\n"))],
+        ),
+        ("a landing page removed", &[("notes/README.md", None)]),
+        (
+            "a landing page added",
+            &[("deep/README.md", Some("# Deep\n"))],
+        ),
+        ("a directory emptied", &[("deep/er/new.md", None)]),
+        (
+            "the generated index replaced",
+            &[("index.md", Some("# Home\n\n[b](b.md)\n"))],
+        ),
+        (
+            "a page renamed",
+            &[("b.md", None), ("bee.md", Some("# Bee\n\n## Part\n"))],
         ),
     ];
     for (step, changes) in steps {

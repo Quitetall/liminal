@@ -31,7 +31,7 @@ pub struct Walked {
 /// Dot-files a site serves, which are read although other names that start
 /// with `.` are not: `.nojekyll` tells GitHub Pages to serve the site as it
 /// is, and `.well-known` holds files such as `security.txt`.
-const SERVED_DOT_NAMES: [&str; 2] = [".nojekyll", ".well-known"];
+pub const SERVED_DOT_NAMES: [&str; 2] = [".nojekyll", ".well-known"];
 
 /// Whether a file or directory named `file_name` is left out of a site:
 /// a dot-file or dot-directory, but for `SERVED_DOT_NAMES`.
@@ -43,7 +43,7 @@ pub fn hidden(file_name: &str) -> bool {
 /// Names of files a web host reads from the site as they are. Each is
 /// copied, never made a page, wherever it is, though a dialect claims
 /// `.txt`.
-const SITE_FILES: [&str; 9] = [
+pub const SITE_FILES: [&str; 9] = [
     "robots.txt",
     "humans.txt",
     "security.txt",

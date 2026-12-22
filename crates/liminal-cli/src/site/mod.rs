@@ -76,7 +76,7 @@ use liminal_dialect::{Code, Problem};
 pub use liminal_workspace::Markdown;
 use liminal_workspace::{Changed, LoadOptions, Loaded, Target, Workspace};
 
-use self::frame::{Frame, site_styles};
+use self::frame::{Frame, dir_of, site_styles};
 pub(crate) use self::outputs::MARKER;
 use self::outputs::{
     Content, GRAPH_JSON, MERGED_GRAPH, Outputs, Written, prepare_out, read_receipts,
@@ -257,6 +257,7 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
         loaded,
         written: Written::new(),
         shared: Shared::default(),
+        layout: Layout::default(),
         problems: BTreeMap::new(),
     };
     let (mut built, outputs) = builder.make(None)?;
@@ -289,8 +290,19 @@ pub struct SiteBuilder {
     written: Written,
     /// The nodes shared across pages, at the last build.
     shared: Shared,
+    /// The pages and stylesheets, at the last build.
+    layout: Layout,
     /// Each page's problems, at the last build.
     problems: BTreeMap<String, Vec<Problem>>,
+}
+
+/// What every page's frame is made from: the pages, by source name, the
+/// stylesheets, and whether a page of the site is the index.
+#[derive(Debug, Default)]
+struct Layout {
+    pages: BTreeMap<String, PageInfo>,
+    styles: Vec<String>,
+    has_index: bool,
 }
 
 /// The pages to render: all of them, or these by name, with the index if
@@ -323,13 +335,14 @@ impl SiteBuilder {
             loaded,
             written: Written::new(),
             shared: Shared::default(),
+            layout: Layout::default(),
             problems: BTreeMap::new(),
         };
         let (mut built, outputs) = builder.make(None)?;
         outputs.check()?;
         in_file_order(&mut built.diagnostics);
         prepare_out(&options.out)?;
-        built.files_written = outputs.update(&options.out, &mut builder.written)?;
+        built.files_written = builder.write(&outputs)?;
         Ok((builder, built))
     }
 
@@ -381,7 +394,7 @@ impl SiteBuilder {
             prepare_out(&self.options.out)?;
             self.written.clear();
         }
-        built.files_written = outputs.update(&self.options.out, &mut self.written)?;
+        built.files_written = self.write(&outputs)?;
         Ok(built)
     }
 
@@ -389,13 +402,14 @@ impl SiteBuilder {
     /// whose links point elsewhere now; those whose backlinks or shared
     /// nodes involve a page that changed; those whose sidebar shows a title
     /// that changed, or whose backlinks name it; and the index if a title
-    /// or a shared node changed. `None` for every page, when the set of
-    /// pages changed.
+    /// or a shared node changed. `None` for every page, when the
+    /// stylesheets changed.
     fn affected(&self, what: &Changed) -> Option<Affected> {
-        if what.names_changed {
+        let workspace = &self.loaded.workspace;
+        let layout = self.layout(&mut Vec::new());
+        if layout.styles != self.layout.styles {
             return None;
         }
-        let workspace = &self.loaded.workspace;
         let mut names: BTreeSet<String> = what
             .files
             .iter()
@@ -404,8 +418,28 @@ impl SiteBuilder {
             .filter(|name| workspace.file(name).is_some())
             .cloned()
             .collect();
+        // The pages whose frame changed: those in a directory whose
+        // sidebar or breadcrumbs show a page, title or landing page that
+        // changed.
+        let before = Frame::new(
+            &self.options,
+            Vec::new(),
+            &self.layout.pages,
+            !self.layout.has_index,
+        );
+        let after = Frame::new(&self.options, Vec::new(), &layout.pages, !layout.has_index);
+        let dirs: BTreeSet<&str> = before.dirs().chain(after.dirs()).collect();
+        let reframed: BTreeSet<&str> = dirs
+            .into_iter()
+            .filter(|dir| before.dir_frame(dir) != after.dir_frame(dir))
+            .collect();
+        for (name, info) in &layout.pages {
+            if reframed.contains(dir_of(&info.page)) {
+                names.insert(name.clone());
+            }
+        }
         let shared = Shared::of(workspace);
-        let mut index = !what.titles_changed.is_empty();
+        let mut index = what.names_changed || !what.titles_changed.is_empty();
         for name in &what.files {
             let before = self.shared.partners(name);
             let after = shared.partners(name);
@@ -416,19 +450,20 @@ impl SiteBuilder {
             names.extend(before);
             names.extend(after);
         }
-        for name in &what.titles_changed {
-            let Some(page) = workspace.page_of(name) else {
-                continue;
-            };
-            let dir = page.rsplit_once('/').map_or("", |(dir, _)| dir);
-            for file in workspace.files() {
-                if workspace
-                    .page_of(&file.name)
-                    .is_some_and(|other| other.rsplit_once('/').map_or("", |(d, _)| d) == dir)
-                {
-                    names.insert(file.name.clone());
-                }
-            }
+        // A page whose title or place changed is shown by the pages it
+        // links to (their backlinks) and those it shares nodes with.
+        let moved = layout.pages.iter().filter(|(name, info)| {
+            self.layout
+                .pages
+                .get(*name)
+                .is_some_and(|old| old.page != info.page)
+        });
+        let shown: BTreeSet<&String> = what
+            .titles_changed
+            .iter()
+            .chain(moved.map(|(name, _)| name))
+            .collect();
+        for name in shown {
             if let Some(file) = workspace.file(name) {
                 for at in 0..file.links.len() {
                     if let Some(Target::File { name: target, .. }) = workspace.target(name, at)
@@ -456,6 +491,73 @@ impl SiteBuilder {
     /// Render the pages `affected` names (every page if `None`), and find
     /// every problem: what was found, and the files of the site.
     #[allow(clippy::too_many_lines)]
+    /// Write `outputs` to the output directory, rendering each page only as
+    /// it is written (see [`Outputs::update`]).
+    fn write(&mut self, outputs: &Outputs) -> Result<usize> {
+        let Self {
+            options,
+            loaded,
+            written,
+            shared,
+            layout,
+            ..
+        } = self;
+        let workspace = &loaded.workspace;
+        let pages = &layout.pages;
+        let frame = Frame::new(options, layout.styles.clone(), pages, !layout.has_index);
+        outputs.update(&options.out, written, &mut |content| {
+            let mut html = String::new();
+            match content {
+                Content::Page(name) => {
+                    let info = &pages[name];
+                    let file = workspace.file(name).expect("a page of the workspace");
+                    let body = render::body(workspace, name, &info.page);
+                    html.reserve(body.len() + 8192);
+                    frame.start(&mut html, &info.page, &info.title);
+                    html.push_str(&body);
+                    if !body.is_empty() && !body.ends_with('\n') {
+                        html.push('\n');
+                    }
+                    html.push_str("</main>\n");
+                    page_sections(&mut html, workspace, file, info, shared, pages);
+                    if info.page == "index.html" {
+                        index_section(&mut html, shared, pages);
+                    }
+                    Frame::end(&mut html);
+                }
+                Content::Index => {
+                    frame.start(&mut html, "index.html", "Index");
+                    html.push_str("<h1>Index</h1>\n</main>\n");
+                    index_section(&mut html, shared, pages);
+                    Frame::end(&mut html);
+                }
+                Content::Bytes(_) | Content::Copy(_) => {}
+            }
+            html.into_bytes()
+        })
+    }
+
+    /// The layout of the site as the workspace stands, with the problems
+    /// of its stylesheets added to `diagnostics`.
+    fn layout(&self, diagnostics: &mut Vec<Problem>) -> Layout {
+        let workspace = &self.loaded.workspace;
+        let assets: BTreeSet<&str> = workspace.assets().collect();
+        let styles = site_styles(&self.options, &assets, diagnostics);
+        let pages: BTreeMap<String, PageInfo> = workspace
+            .files()
+            .map(|file| {
+                let page = workspace.page_of(&file.name).unwrap_or(&file.name);
+                (file.name.clone(), PageInfo::of(file, page))
+            })
+            .collect();
+        let has_index = pages.values().any(|info| info.page == "index.html");
+        Layout {
+            pages,
+            styles,
+            has_index,
+        }
+    }
+
     fn make(&mut self, affected: Option<&Affected>) -> Result<(Built, Outputs)> {
         let options = &self.options;
         let root = &options.root;
@@ -488,7 +590,11 @@ impl SiteBuilder {
 
         let assets: BTreeSet<&str> = workspace.assets().collect();
         let before_styles = diagnostics.len();
-        let styles = site_styles(options, &assets, &mut diagnostics);
+        let Layout {
+            pages,
+            styles,
+            has_index,
+        } = self.layout(&mut diagnostics);
         for problem in &diagnostics[before_styles..] {
             if problem.file.is_some() && problem.file == options.config.file {
                 in_file.insert(FILE.to_owned());
@@ -497,15 +603,6 @@ impl SiteBuilder {
             }
         }
 
-        let pages: BTreeMap<String, PageInfo> = workspace
-            .files()
-            .map(|file| {
-                let page = workspace.page_of(&file.name).unwrap_or(&file.name);
-                (file.name.clone(), PageInfo::of(file, page))
-            })
-            .collect();
-        let has_index = pages.values().any(|info| info.page == "index.html");
-        let frame = Frame::new(options, styles, &pages, !has_index);
         let shared = Shared::of(workspace);
         let index = affected.is_none_or(|affected| affected.index);
         let mut outputs = Outputs::default();
@@ -513,35 +610,12 @@ impl SiteBuilder {
         for (name, info) in &pages {
             let render = affected.is_none_or(|affected| affected.names.contains(name))
                 || (index && info.page == "index.html");
-            let content = render.then(|| {
-                let file = workspace.file(name).expect("a page of the workspace");
-                let body = render::body(workspace, name, &info.page);
-                let mut html = String::with_capacity(body.len() + 8192);
-                frame.start(&mut html, &info.page, &info.title);
-                html.push_str(&body);
-                if !body.is_empty() && !body.ends_with('\n') {
-                    html.push('\n');
-                }
-                html.push_str("</main>\n");
-                page_sections(&mut html, workspace, file, info, &shared, &pages);
-                if info.page == "index.html" {
-                    index_section(&mut html, &shared, &pages);
-                }
-                Frame::end(&mut html);
-                Content::from(html.into_bytes())
-            });
+            let content = render.then(|| Content::Page(name.clone()));
             outputs.add(info.page.clone(), content, name);
             written_pages.push(Utf8PathBuf::from(&info.page));
         }
         if !has_index {
-            let content = index.then(|| {
-                let mut html = String::new();
-                frame.start(&mut html, "index.html", "Index");
-                html.push_str("<h1>Index</h1>\n</main>\n");
-                index_section(&mut html, &shared, &pages);
-                Frame::end(&mut html);
-                Content::from(html.into_bytes())
-            });
+            let content = index.then_some(Content::Index);
             outputs.add("index.html".to_owned(), content, "the site index");
         }
         let mut written_assets = Vec::with_capacity(assets.len());
@@ -556,6 +630,11 @@ impl SiteBuilder {
             outputs.add(GRAPH_JSON.to_owned(), Some(json.into()), MERGED_GRAPH);
         }
         self.shared = shared;
+        self.layout = Layout {
+            pages,
+            styles,
+            has_index,
+        };
         let built = Built {
             files_read: written_pages.len()
                 + written_assets.len()

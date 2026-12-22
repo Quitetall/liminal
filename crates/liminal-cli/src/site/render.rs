@@ -11,6 +11,7 @@ use liminal_id::NodeId;
 use liminal_workspace::{FileAnalysis, Link, SharedNode, Target, Via, Workspace};
 
 /// The page facts the site's pages and index are written from.
+#[derive(Debug)]
 pub(super) struct PageInfo {
     /// Source name.
     pub(super) name: String,
