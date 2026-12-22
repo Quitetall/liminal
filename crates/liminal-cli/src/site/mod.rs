@@ -302,9 +302,10 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
         layout: Layout::default(),
         problems: BTreeMap::new(),
         search: BTreeMap::new(),
+        collided: false,
     };
     let (mut built, outputs) = builder.make(None)?;
-    collided(&mut built, &outputs);
+    let _ = collided(&mut built, &outputs);
     in_file_order(&mut built.diagnostics);
     built.site = Some(Arc::new(builder.loaded));
     Ok(built)
@@ -313,11 +314,13 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
 /// Report each file of the site that two or more sources would write
 /// (L0402) with the other problems of `built`. One such file does not stop
 /// the build: it is written from one of them, which the problem names, as
-/// a broken link does not stop it either.
-fn collided(built: &mut Built, outputs: &Outputs) {
+/// a broken link does not stop it either. Whether there was one.
+fn collided(built: &mut Built, outputs: &Outputs) -> bool {
     let collisions = outputs.collisions();
     built.problems_in_no_file += collisions.len();
+    let any = !collisions.is_empty();
     built.diagnostics.extend(collisions);
+    any
 }
 
 /// Read the directory `options` describe as [`check_site`] does, but
@@ -381,6 +384,12 @@ pub struct SiteBuilder {
     /// Each page's entry in the search index, at the last build, with the
     /// body, page and title it was made from.
     search: BTreeMap<String, SearchEntry>,
+    /// Whether two sources wrote one file at the last build (L0402). The
+    /// next build is then made in full: the file holds what one source
+    /// wrote, and an edit may leave another as its only source, unchanged
+    /// and so not written again (a page made a draft beside a copied file
+    /// of its name, which must then replace it).
+    collided: bool,
 }
 
 /// A page's entry in the search index, and what it was made from.
@@ -433,9 +442,10 @@ impl SiteBuilder {
             layout: Layout::default(),
             problems: BTreeMap::new(),
             search: BTreeMap::new(),
+            collided: false,
         };
         let (mut built, outputs) = builder.make(None)?;
-        collided(&mut built, &outputs);
+        builder.collided = collided(&mut built, &outputs);
         in_file_order(&mut built.diagnostics);
         prepare_out(&options.out)?;
         built.files_written = builder.write(&outputs)?;
@@ -472,7 +482,7 @@ impl SiteBuilder {
         check_output(&self.options)?;
         let fresh = !outputs::intact(&self.options.out, &self.written);
         let what = self.loaded.refresh(changed)?;
-        let affected = if fresh || changed.contains(FILE) {
+        let affected = if fresh || changed.contains(FILE) || self.collided {
             None
         } else {
             self.affected(&what)
@@ -491,7 +501,7 @@ impl SiteBuilder {
             self.problems.clear();
         }
         let (mut built, outputs) = self.make(affected.as_ref())?;
-        collided(&mut built, &outputs);
+        self.collided = collided(&mut built, &outputs);
         in_file_order(&mut built.diagnostics);
         if fresh {
             prepare_out(&self.options.out)?;
