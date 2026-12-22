@@ -34,7 +34,7 @@ pub struct Walked {
 const SERVED_DOT_NAMES: [&str; 2] = [".nojekyll", ".well-known"];
 
 /// Whether a file or directory named `file_name` is left out of a site:
-/// a dot-file or dot-directory, but for [`SERVED_DOT_NAMES`].
+/// a dot-file or dot-directory, but for `SERVED_DOT_NAMES`.
 #[must_use]
 pub fn hidden(file_name: &str) -> bool {
     file_name.starts_with('.') && !SERVED_DOT_NAMES.contains(&file_name)
@@ -55,7 +55,7 @@ const SITE_FILES: [&str; 9] = [
     "favicon.ico",
 ];
 
-/// Whether the file `name`, a path from the root, is one of [`SITE_FILES`].
+/// Whether the file `name`, a path from the root, is one of `SITE_FILES`.
 #[must_use]
 pub fn is_site_file(name: &str) -> bool {
     let base = name.rsplit_once('/').map_or(name, |(_, base)| base);
