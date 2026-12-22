@@ -21,6 +21,7 @@ use liminal_prose::kinds::{HTML_BLOCK, HTML_INLINE};
 use liminal_prose::{tagfilter_block, tagfilter_inline};
 
 pub mod ops;
+pub mod session;
 
 /// The name a single-file target gives its source.
 pub const NAME: &str = "input";
