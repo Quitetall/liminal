@@ -302,7 +302,8 @@ fn every_code_is_produced() {
         1,
         &["L0407"],
     ));
-    #[cfg(unix)]
+    // macOS file systems refuse a name that is not UTF-8.
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::unix::ffi::OsStrExt as _;
         let name = std::ffi::OsStr::from_bytes(b"caf\xe9.md");
@@ -359,7 +360,8 @@ fn every_code_is_produced() {
         .iter()
         .map(|code| code.as_str())
         .filter(|code| !seen.contains(*code) && !elsewhere.contains(code))
-        .filter(|code| cfg!(unix) || !["L0003", "L0707"].contains(code))
+        .filter(|code| cfg!(all(unix, not(target_os = "macos"))) || *code != "L0003")
+        .filter(|code| cfg!(unix) || *code != "L0707")
         .collect();
     assert!(missing.is_empty(), "no test here produces {missing:?}");
     for code in elsewhere {

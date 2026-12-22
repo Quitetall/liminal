@@ -14,8 +14,15 @@ fn lim_in(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// Standard error, with Windows' path separators written as `/` so one
+/// expectation serves every system.
 fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
 }
 
 /// A fresh scratch directory holding `files`.
@@ -467,6 +474,7 @@ fn the_search_stops_below_home() {
         Command::new(env!("CARGO_BIN_EXE_lim"))
             .current_dir(&notes)
             .env("HOME", home)
+            .env("USERPROFILE", home)
             .arg("check")
             .output()
             .unwrap()
