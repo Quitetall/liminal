@@ -37,7 +37,10 @@ cargo +nightly fuzz tmin -a -s none TARGET artifacts/TARGET/crash-…
 ```
 
 A bug found this way gets a regression test in the tests of the crate that
-has it, with the shrunk input.
+has it, with the shrunk input. A bug left for later is pinned by an ignored
+test in `crates/liminal-cli/tests/fuzz_found.rs`, its shrunk input kept in
+`fuzz/regressions/TARGET/`, and the target steps around it with a comment
+that names the test; drop both with the fix.
 
 ## Targets
 
@@ -52,7 +55,7 @@ documentation or tests.
 | `parse_data` | JSON and CSV | as `parse_commonmark` |
 | `parse_org` | Org | as `parse_commonmark` |
 | `parse_plaintext` | plain text | as `parse_commonmark` |
-| `parse_tessel` | Tessel | as `parse_commonmark`; written back byte for byte; written the same from parts as whole |
+| `parse_tessel` | Tessel | as `parse_commonmark`; written the same from parts as whole; written back byte for byte unless `lim convert` would refuse |
 | `pipeline` | any dialect to a site page with every `SiteOptions` on | every graph resolves; link places in the HTML in order; no live raw HTML tag GFM filters; the same HTML and diagnostics rendered in parts |
 | `convert_roundtrip` | each Markdown dialect to itself and one other, and back | no panic; no live raw HTML read back; where `lim convert` reports no loss, the same HTML read back, and the same text written twice |
 | `analyze` | `liminal_workspace::analyze` | every range a slice of the text; line and column round trips; body links in order; anchors are the ids of the rendered page |
