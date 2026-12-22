@@ -749,3 +749,24 @@ fn footnote_definitions_nothing_refers_to_are_known() {
     assert_eq!(labels(&file.unused_footnotes), ["b"]);
     assert_eq!(file.unused_footnotes[0].text, "Not yet used.");
 }
+
+#[test]
+fn the_classes_pages_use_are_counted() {
+    let mut workspace = Workspace::new(common::registry(), WorkspaceOptions::default());
+    workspace.read_as(
+        liminal_workspace::Markdown::Gfm.dialect().id(),
+        liminal_workspace::Markdown::Gfmx.dialect(),
+    );
+    workspace.load(vec![
+        (
+            "a.md".to_owned(),
+            "# A {.note .task}\n\n[x]{.note}\n".into(),
+        ),
+        ("b.md".to_owned(), "::: {.task}\nText.\n:::\n".into()),
+        ("c.md".to_owned(), "No classes {here}.\n".into()),
+    ]);
+    let a = workspace.file("a.md").expect("a page");
+    assert_eq!(a.classes, ["note", "task"]);
+    let classes: Vec<(&str, usize)> = workspace.classes().into_iter().collect();
+    assert_eq!(classes, [("note", 1), ("task", 2)]);
+}

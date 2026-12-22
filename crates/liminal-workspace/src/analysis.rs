@@ -107,6 +107,9 @@ pub struct FileAnalysis {
     pub unused_footnotes: Vec<FootnoteDefinition>,
     /// The footnote references, in source order.
     pub footnote_references: Vec<FootnoteReference>,
+    /// The classes the author gave the page's nodes (`{.name}` in gfmx),
+    /// each once, in order of first use.
+    pub classes: Vec<String>,
     /// The byte range of each code block, in source order.
     pub code_blocks: Vec<Range<usize>>,
     /// Ids given to more than one element of the page, each with the range
@@ -397,6 +400,25 @@ fn unused_footnotes(
         .collect()
 }
 
+/// The body of a page as rendered, with each link's `href` tied to the
+/// link of `links` it was written from.
+fn body(rendered: liminal_dialect::html::Rendered, links: &[Link]) -> Arc<Body> {
+    let at: std::collections::HashMap<(usize, usize), usize> = links
+        .iter()
+        .enumerate()
+        .map(|(at, link)| ((link.range.start, link.range.end), at))
+        .collect();
+    let hrefs = rendered
+        .hrefs
+        .into_iter()
+        .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
+        .collect();
+    Arc::new(Body {
+        html: rendered.html,
+        hrefs,
+    })
+}
+
 /// Analyse the file `name` (relative to the workspace root,
 /// `/`-separated) whose text is `text`, read with `dialect`, whose regions
 /// in other dialects are read with the dialects of `registry`.
@@ -455,22 +477,7 @@ pub fn analyze(
     }
     let org = dialect.id().split('@').next() == Some("org");
     let (found_links, definitions) = find_links(&text, org, &walked);
-    let body = rendered.map(|rendered| {
-        let at: std::collections::HashMap<(usize, usize), usize> = found_links
-            .iter()
-            .enumerate()
-            .map(|(at, link)| ((link.range.start, link.range.end), at))
-            .collect();
-        let hrefs = rendered
-            .hrefs
-            .into_iter()
-            .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
-            .collect();
-        Arc::new(Body {
-            html: rendered.html,
-            hrefs,
-        })
-    });
+    let body = rendered.map(|rendered| body(rendered, &found_links));
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
@@ -491,6 +498,7 @@ pub fn analyze(
         footnote_references: walked.footnote_references,
         code_blocks: walked.code_blocks,
         duplicate_ids: walked.duplicate_ids,
+        classes: walked.classes,
         title: walked.title,
         summary: walked.summary,
         requests,

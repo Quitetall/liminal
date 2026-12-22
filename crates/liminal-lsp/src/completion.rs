@@ -1,5 +1,8 @@
-//! Completion of link paths, `#fragments` and footnote labels.
+//! Completion of link paths, `#fragments` and footnote labels, and in a
+//! gfmx attribute block (`{.class key=value}`) of classes, attribute names
+//! and their values.
 
+use liminal_workspace::config::Config;
 use liminal_workspace::{AnchorKind, Encoding, Target, Workspace};
 use lsp_types::{CompletionItem, CompletionItemKind, CompletionList, CompletionTextEdit, TextEdit};
 use serde_json::Value;
@@ -17,6 +20,51 @@ enum Context {
     Anchor { path: String, start: usize },
     /// A footnote label after `[^`, from byte `start` of the line.
     Footnote { start: usize },
+    /// A class after `.` in an attribute block, from byte `start` of the
+    /// line.
+    Class { start: usize },
+    /// An attribute's name in an attribute block, from byte `start` of the
+    /// line, with the classes `classes` written before it in the block.
+    Key { start: usize, classes: Vec<String> },
+    /// The value of attribute `key`, from byte `start` of the line, with
+    /// the classes `classes` written before it in the block.
+    Value {
+        key: String,
+        start: usize,
+        classes: Vec<String>,
+    },
+}
+
+/// What is being written at the end of `before`, the line up to the
+/// cursor, if it is inside an attribute block: `{` with no `}` after it.
+fn attribute_context(before: &str) -> Option<Context> {
+    let open = before.rfind('{')?;
+    let block = &before[open + 1..];
+    if block.contains(['}', '"', '\'']) {
+        return None;
+    }
+    let token_start = block.rfind(char::is_whitespace).map_or(0, |at| {
+        at + block[at..].chars().next().map_or(1, char::len_utf8)
+    });
+    let token = &block[token_start..];
+    let at = open + 1 + token_start;
+    let classes: Vec<String> = block[..token_start]
+        .split_whitespace()
+        .filter_map(|word| word.strip_prefix('.'))
+        .filter(|class| !class.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if let Some(class) = token.strip_prefix('.') {
+        return (!class.contains(['.', '#', '='])).then_some(Context::Class { start: at + 1 });
+    }
+    if let Some((key, _)) = token.split_once('=') {
+        return Some(Context::Value {
+            key: key.to_owned(),
+            start: at + key.len() + 1,
+            classes,
+        });
+    }
+    (!token.starts_with('#')).then_some(Context::Key { start: at, classes })
 }
 
 /// Whether `text` could be the start of a link destination as written so
@@ -44,7 +92,10 @@ fn definition_destination(line: &str) -> Option<usize> {
 
 /// What is being written at the end of `before`, the line up to the
 /// cursor.
-fn context(before: &str) -> Option<Context> {
+fn context(before: &str, attributes: bool) -> Option<Context> {
+    if attributes && let Some(context) = attribute_context(before) {
+        return Some(context);
+    }
     if let Some(at) = before.rfind("[^") {
         let label = &before[at + 2..];
         if destination_so_far(label, &['[', ']']) {
@@ -214,6 +265,114 @@ fn footnotes(
         .collect()
 }
 
+/// The attributes `[classes]` in `Liminal.toml` declares for `class`
+/// (`[classes.task] attributes = { due = "date" }`), by name.
+fn declared(config: &Config, class: &str) -> Vec<(String, Value)> {
+    let attributes = config
+        .classes
+        .get(class)
+        .and_then(|declared| declared.get("attributes"))
+        .and_then(Value::as_object);
+    let Some(attributes) = attributes else {
+        return Vec::new();
+    };
+    attributes
+        .iter()
+        .map(|(name, kind)| (name.clone(), kind.clone()))
+        .collect()
+}
+
+/// The classes known: those `[classes]` declares, and those the pages use.
+fn classes(workspace: &Workspace, config: &Config, range: lsp_types::Range) -> Vec<CompletionItem> {
+    let used = workspace.classes();
+    let mut names: Vec<&str> = config.classes.keys().map(String::as_str).collect();
+    names.extend(
+        used.keys()
+            .copied()
+            .filter(|class| !config.classes.contains_key(*class)),
+    );
+    names.sort_unstable();
+    names
+        .into_iter()
+        .map(|class| {
+            let pages = used.get(class).copied().unwrap_or(0);
+            let detail = match (config.classes.contains_key(class), pages) {
+                (true, 0) => "declared in Liminal.toml".to_owned(),
+                (true, _) => format!("declared in Liminal.toml, used in {pages} pages"),
+                (false, _) => format!("used in {pages} pages"),
+            };
+            item(
+                class.to_owned(),
+                CompletionItemKind::CLASS,
+                Some(detail),
+                class.to_owned(),
+                range,
+                class.to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The attributes the classes `written` declare, as `name=`.
+fn keys(config: &Config, written: &[String], range: lsp_types::Range) -> Vec<CompletionItem> {
+    let mut items: Vec<CompletionItem> = Vec::new();
+    for class in written {
+        for (name, kind) in declared(config, class) {
+            if items.iter().any(|item| item.label == name) {
+                continue;
+            }
+            let detail = match &kind {
+                Value::String(kind) => format!("{kind}, of .{class}"),
+                Value::Array(_) => format!("one of its values, of .{class}"),
+                _ => format!("of .{class}"),
+            };
+            items.push(item(
+                name.clone(),
+                CompletionItemKind::PROPERTY,
+                Some(detail),
+                format!("{name}="),
+                range,
+                name,
+            ));
+        }
+    }
+    items
+}
+
+/// The values the classes `written` allow for the attribute `key`: those
+/// of a list of strings.
+fn values(
+    config: &Config,
+    written: &[String],
+    key: &str,
+    range: lsp_types::Range,
+) -> Vec<CompletionItem> {
+    let mut items: Vec<CompletionItem> = Vec::new();
+    for class in written {
+        for (name, kind) in declared(config, class) {
+            let Value::Array(allowed) = kind else {
+                continue;
+            };
+            if name != key {
+                continue;
+            }
+            for (index, value) in allowed.iter().filter_map(Value::as_str).enumerate() {
+                if !items.iter().any(|item| item.label == value) {
+                    items.push(item(
+                        value.to_owned(),
+                        CompletionItemKind::ENUM_MEMBER,
+                        Some(format!("{key} of .{class}")),
+                        value.to_owned(),
+                        range,
+                        format!("{index:08}"),
+                    ));
+                }
+            }
+        }
+    }
+    items
+}
+
 impl Server {
     pub(crate) fn completion(&self, params: &lsp_types::CompletionParams) -> Answer {
         let at = &params.text_document_position;
@@ -234,7 +393,8 @@ impl Server {
         let Some(before) = file.text.get(line_range.start..spot.offset) else {
             return Ok(Value::Null);
         };
-        let Some(context) = context(before) else {
+        let attributes = file.dialect.starts_with("gfmx");
+        let Some(context) = context(before, attributes) else {
             return Ok(Value::Null);
         };
         let edit_range = |start: usize| {
@@ -265,6 +425,17 @@ impl Server {
                 let closed = file.text[spot.offset..].starts_with(']');
                 footnotes(workspace, &spot.name, edit_range(start), closed)
             }
+            Context::Class { start } => {
+                classes(workspace, folder.loaded.config(), edit_range(start))
+            }
+            Context::Key { start, classes } => {
+                keys(folder.loaded.config(), &classes, edit_range(start))
+            }
+            Context::Value {
+                key,
+                start,
+                classes,
+            } => values(folder.loaded.config(), &classes, &key, edit_range(start)),
         };
         to_json(CompletionList {
             is_incomplete: false,
@@ -277,30 +448,67 @@ impl Server {
 mod tests {
     use super::*;
 
+    fn context_md(before: &str) -> Option<Context> {
+        context(before, false)
+    }
+
+    #[test]
+    fn attribute_contexts() {
+        let at = |before: &str| context(before, true);
+        assert_eq!(at("# A {."), Some(Context::Class { start: 6 }));
+        assert_eq!(at("# A {#id .no"), Some(Context::Class { start: 10 }));
+        assert_eq!(
+            at("# A {.task st"),
+            Some(Context::Key {
+                start: 11,
+                classes: vec!["task".to_owned()]
+            })
+        );
+        assert_eq!(
+            at("[x]{.task .b status=op"),
+            Some(Context::Value {
+                key: "status".to_owned(),
+                start: 20,
+                classes: vec!["task".to_owned(), "b".to_owned()]
+            })
+        );
+        assert_eq!(at("# A {.a} [b](c"), Some(Context::Path { start: 13 }));
+        assert_eq!(at("# A {k=\"v w"), None);
+        assert_eq!(at("# A {#i"), None);
+        // Not gfmx: no attribute blocks.
+        assert_eq!(context("# A {.", false), None);
+    }
+
     #[test]
     fn contexts() {
-        assert_eq!(context("See [a](no"), Some(Context::Path { start: 8 }));
-        assert_eq!(context("See [a](<my no"), None);
-        assert_eq!(context("See [a](<my"), Some(Context::Path { start: 9 }));
+        assert_eq!(context_md("See [a](no"), Some(Context::Path { start: 8 }));
+        assert_eq!(context_md("See [a](<my no"), None);
+        assert_eq!(context_md("See [a](<my"), Some(Context::Path { start: 9 }));
         assert_eq!(
-            context("See [a](b.md#re"),
+            context_md("See [a](b.md#re"),
             Some(Context::Anchor {
                 path: "b.md".to_owned(),
                 start: 13
             })
         );
         assert_eq!(
-            context("See [a](#re"),
+            context_md("See [a](#re"),
             Some(Context::Anchor {
                 path: String::new(),
                 start: 9
             })
         );
-        assert_eq!(context("[label]: ../a"), Some(Context::Path { start: 9 }));
-        assert_eq!(context("Text[^no"), Some(Context::Footnote { start: 6 }));
-        assert_eq!(context("[[file:notes/a"), Some(Context::Path { start: 7 }));
-        assert_eq!(context("<https://a"), Some(Context::Path { start: 1 }));
-        assert_eq!(context("See [a](b.md) and more"), None);
-        assert_eq!(context("Plain words"), None);
+        assert_eq!(
+            context_md("[label]: ../a"),
+            Some(Context::Path { start: 9 })
+        );
+        assert_eq!(context_md("Text[^no"), Some(Context::Footnote { start: 6 }));
+        assert_eq!(
+            context_md("[[file:notes/a"),
+            Some(Context::Path { start: 7 })
+        );
+        assert_eq!(context_md("<https://a"), Some(Context::Path { start: 1 }));
+        assert_eq!(context_md("See [a](b.md) and more"), None);
+        assert_eq!(context_md("Plain words"), None);
     }
 }

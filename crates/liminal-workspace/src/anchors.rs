@@ -16,7 +16,7 @@ use std::ops::Range;
 use liminal_cir::view::NodeRef;
 use liminal_dialect::html::{Links, Page, encode_uri};
 use liminal_dialect::schema::Role;
-use liminal_dialect::{Registry, author};
+use liminal_dialect::{HirValue, Registry, author};
 use liminal_hir::reserved;
 use liminal_prose::kinds::{
     ALERT, CODE, CODE_BLOCK, DIV, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FRONT_MATTER, HEADING,
@@ -46,6 +46,8 @@ pub(crate) struct Walked {
     /// Raw HTML blocks and front matter, where no link definition is.
     pub(crate) opaque: Vec<Range<usize>>,
     pub(crate) duplicate_ids: Vec<(Range<usize>, String)>,
+    /// The author's classes, each once, in order of first use.
+    pub(crate) classes: Vec<String>,
     pub(crate) title: Option<String>,
     pub(crate) summary: Option<String>,
 }
@@ -161,6 +163,9 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
     let mut kinds = Kinds::new(registry);
     let mut headings: Vec<NodeRef<'_>> = Vec::new();
     let mut first_paragraph = None;
+    // Classes are written in braces, `{.name}` or `{class=name}`.
+    let classes = text.contains('{');
+    let mut seen_classes: std::collections::HashSet<String> = std::collections::HashSet::new();
     // (node, rendered as content, inside a footnote)
     let mut stack: Vec<(NodeRef<'_>, bool, bool)> = document
         .children()
@@ -212,6 +217,15 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                     }
                 }
                 _ => {}
+            }
+            if classes && let Some(HirValue::List(values)) = node.attr(author::CLASS) {
+                for value in values {
+                    if let HirValue::String(class) = value
+                        && seen_classes.insert(class.clone())
+                    {
+                        found.classes.push(class.clone());
+                    }
+                }
             }
             if kinds.of(node).author
                 && let Some(id) = node.str_attr(author::ID).filter(|id| !id.is_empty())

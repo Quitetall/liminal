@@ -892,6 +892,19 @@ impl Workspace {
         self.files.values().map(|entry| entry.analysis.as_ref())
     }
 
+    /// Every class the author gave a node of any page (see
+    /// [`FileAnalysis::classes`]), sorted, each with how many pages use it.
+    #[must_use]
+    pub fn classes(&self) -> BTreeMap<&str, usize> {
+        let mut classes = BTreeMap::new();
+        for file in self.files() {
+            for class in &file.classes {
+                *classes.entry(class.as_str()).or_insert(0) += 1;
+            }
+        }
+        classes
+    }
+
     /// Every asset's name, sorted.
     pub fn assets(&self) -> impl Iterator<Item = &str> {
         self.assets.iter().map(String::as_str)
