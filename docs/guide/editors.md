@@ -8,7 +8,8 @@ any editor with a language server client can use it.
 ## What it does
 
 - **Problems as you type.** Broken links, `#fragments` that match nothing,
-  ids given twice, and what a dialect could not read. Each problem carries
+  ids given twice, what a dialect could not read, attributes that do not
+  say what their class declares, and `lim-query` blocks that do not parse. Each problem carries
   its code and links to its entry in [Problems](problems.md).
 - **Go to definition.** On a link, go to the file and heading it names; on
   a footnote reference, go to the note.
@@ -17,7 +18,9 @@ any editor with a language server client can use it.
   are in: its backlinks.
 - **Hover.** On a link, see the title and first paragraph of its target.
 - **Completion.** Paths after `](`, `#fragments` of the target file, and
-  footnote labels.
+  footnote labels. In an attribute block of the Markdown superset, classes,
+  and the attributes and values a class declares under
+  [`[classes]`](config.md#classes).
 - **Rename.** Rename a heading, and every `#fragment` that names it
   changes too. Rename an `{#id}` the same way. Rename a file, from a link
   to it or in the editor's file tree, and every link to it changes.
@@ -26,6 +29,11 @@ any editor with a language server client can use it.
   the workspace as workspace symbols. Folding by section.
 - **Preview.** The `liminal.preview` command starts `lim serve` for the
   workspace and returns its address.
+- **Queries.** The `liminal.query` command takes `{"query": "..."}` and
+  returns what the [query](query.md) finds across the workspace, as a list
+  of `{uri, range, kind, id, text, classes, attributes}`. A query that does
+  not parse is an error (`-32602`) whose message gives the column and what
+  to write instead.
 
 It works on Markdown and Org files.
 
@@ -100,7 +108,7 @@ commands:
 |---|---|
 | `:LimPreview` | Builds the site and opens it in your browser |
 | `:LimCheck` | Runs `lim check` on the workspace and fills the quickfix list |
-| `:LimQuery` | Planned |
+| `:LimQuery QUERY` | Runs a [query](query.md) over the workspace and fills the quickfix list with what it finds, such as `:LimQuery class:task attr.status!=done` |
 
 Its options, with their defaults:
 

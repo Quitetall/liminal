@@ -65,7 +65,8 @@ struct Lim {
 #[derive(clap::Args)]
 #[command(next_help_heading = "Output")]
 struct Global {
-    /// When to colour problems (auto honours NO_COLOR and CLICOLOR_FORCE)
+    /// When to colour problems and tables (auto honours NO_COLOR and
+    /// CLICOLOR_FORCE)
     #[arg(long, value_enum, default_value_t, value_name = "WHEN", global = true)]
     color: print::Colour,
     /// Print only problems and errors: no notes or summary lines
