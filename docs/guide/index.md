@@ -106,6 +106,22 @@ The site is in `site/`, one `.html` page for each source file. To publish
 it, see
 [Publishing to GitHub Pages](sites.md#publishing-to-github-pages).
 
+### A fuller example
+
+[`examples/notes`](https://github.com/Quitetall/liminal/tree/main/examples/notes),
+in Liminal's repository, is a notebook made the same way: daily notes, a
+project with tasks, a decisions log, reading notes with footnotes, a CSV
+reading list, a chess game, some maths and an Org file. From a clone of
+the repository:
+
+```sh
+lim serve examples/notes
+```
+
+[`examples/docs-site`](https://github.com/Quitetall/liminal/tree/main/examples/docs-site)
+is a small documentation site, with a feed of release notes, its own head
+and footer, and a page for missing addresses.
+
 ## A map of this guide
 
 | Page | What it covers |
