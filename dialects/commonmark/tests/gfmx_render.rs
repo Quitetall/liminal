@@ -253,6 +253,8 @@ proptest! {
         key in "[A-Za-z_:][A-Za-z0-9_.:-]{0,10}",
         value in "[^\"\r\n]{0,16}",
     ) {
+        // An empty id or class is left out; see `empty_ids_and_classes_are_left_out`.
+        prop_assume!(!(value.is_empty() && matches!(key.as_str(), "id" | "class")));
         let markdown = format!("[x]{{{key}=\"{value}\"}}\n");
         let out = html(&markdown);
         let rest = out.strip_prefix("<p><span ").expect("a span");
@@ -262,6 +264,18 @@ proptest! {
         prop_assert!(!escaped.contains(['<', '>']), "{escaped:?}");
         prop_assert_eq!(rest, ">x</span></p>\n");
     }
+}
+
+/// `id=""` and `class=""` say nothing, and an empty id is not valid HTML,
+/// so neither is written; other empty values are kept.
+#[test]
+fn empty_ids_and_classes_are_left_out() {
+    assert_eq!(html("[x]{id=\"\"}\n"), "<p><span>x</span></p>\n");
+    assert_eq!(html("[x]{class=\"\"}\n"), "<p><span>x</span></p>\n");
+    assert_eq!(
+        html("[x]{title=\"\"}\n"),
+        "<p><span title=\"\">x</span></p>\n"
+    );
 }
 
 /// An explicit id is written on every page, takes no slug, and on a page
