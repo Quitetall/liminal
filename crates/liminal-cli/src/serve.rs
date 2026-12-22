@@ -8,13 +8,18 @@
 //! directory is served as its `index.html`, never as a listing. A path
 //! with nothing to serve is answered with the site's own `404.html`, if it
 //! has one. Each connection answers one request and closes.
+//!
+//! A file is sent from disk as it is read, so a large one takes no more
+//! memory than a small one; only an HTML page that gets the live reload
+//! script, up to [`MAX_EDITED`] bytes, is read whole. A client has
+//! [`HEAD_TIME`] in all to send its request's head.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::site::MARKER;
 
@@ -27,6 +32,15 @@ pub const MAX_HEADER: usize = 8 * 1024;
 /// How long a connection may be idle, reading or writing, before it is
 /// closed.
 pub const IDLE: Duration = Duration::from_secs(10);
+
+/// How long a client may take to send the request line and headers, in
+/// all: sending a byte now and then does not keep a connection open.
+pub const HEAD_TIME: Duration = Duration::from_secs(30);
+
+/// The largest HTML page read whole, to add the live reload script to it
+/// or a base to the page for a missing one; a larger page is sent as it
+/// is.
+pub const MAX_EDITED: u64 = 16 << 20;
 
 /// How many connections are answered at once; more are closed at once.
 const MAX_CONNECTIONS: usize = 64;
@@ -222,6 +236,8 @@ struct Response {
     status: &'static str,
     headers: Vec<(&'static str, String)>,
     body: Vec<u8>,
+    /// A file sent after `body`, and how many of its bytes.
+    file: Option<(std::fs::File, u64)>,
 }
 
 impl Response {
@@ -230,15 +246,56 @@ impl Response {
             status,
             headers: vec![("Content-Type", "text/plain; charset=utf-8".to_owned())],
             body: body.as_bytes().to_vec(),
+            file: None,
         }
     }
+}
+
+/// A connection's reader that gives up at `until`, however slowly the
+/// client sends.
+struct Timed<'a> {
+    stream: &'a TcpStream,
+    until: Instant,
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left.min(IDLE)))?;
+        let mut stream = self.stream;
+        stream.read(buf)
+    }
+}
+
+/// The file at `path`, opened, and its length.
+fn opened(path: &Path) -> io::Result<(std::fs::File, u64)> {
+    let file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    Ok((file, length))
+}
+
+/// The bytes of `file`, `length` long, if that is at most [`MAX_EDITED`].
+fn whole(file: std::fs::File, length: u64) -> Option<Vec<u8>> {
+    if length > MAX_EDITED {
+        return None;
+    }
+    let mut body = Vec::with_capacity(usize::try_from(length).ok()?);
+    file.take(MAX_EDITED).read_to_end(&mut body).ok()?;
+    Some(body)
 }
 
 /// Answers one request on `stream`.
 fn answer(stream: &TcpStream, site: &Site, local: SocketAddr) -> io::Result<()> {
     stream.set_read_timeout(Some(IDLE))?;
     stream.set_write_timeout(Some(IDLE))?;
-    let mut reader = BufReader::new(stream.take(MAX_HEADER as u64));
+    let timed = Timed {
+        stream,
+        until: Instant::now() + HEAD_TIME,
+    };
+    let mut reader = BufReader::new(timed.take(MAX_HEADER as u64));
     let (response, head) = match read_head(&mut reader) {
         Ok(lines) => respond(&lines, site, local),
         Err(Problem::TooLarge) => (
@@ -251,7 +308,7 @@ fn answer(stream: &TcpStream, site: &Site, local: SocketAddr) -> io::Result<()> 
         Err(Problem::Bad) => (Response::text("400 Bad Request", "bad request\n"), false),
         Err(Problem::Io(error)) => return Err(error),
     };
-    write_response(stream, &response, head)
+    write_response(stream, response, head)
 }
 
 enum Problem {
@@ -325,17 +382,24 @@ fn respond(lines: &[String], site: &Site, local: SocketAddr) -> (Response, bool)
         return (not_built(site, version), head);
     }
     let response = match resolve(&site.root, target) {
-        Resolved::File(path) => match std::fs::read(&path) {
-            Ok(mut body) => {
+        Resolved::File(path) => match opened(&path) {
+            Ok((file, length)) => {
                 let kind = content_type(&path);
-                if site.live_reload && kind.starts_with("text/html") {
-                    body = with_reload(body, version);
-                }
-                Response {
+                let mut response = Response {
                     status: "200 OK",
                     headers: vec![("Content-Type", kind.to_owned())],
-                    body,
+                    body: Vec::new(),
+                    file: None,
+                };
+                if site.live_reload && kind.starts_with("text/html") && length <= MAX_EDITED {
+                    match whole(file, length) {
+                        Some(body) => response.body = with_reload(body, version),
+                        None => response = not_found(site, version),
+                    }
+                } else {
+                    response.file = Some((file, length));
                 }
+                response
             }
             Err(_) => not_found(site, version),
         },
@@ -366,6 +430,7 @@ again; this page shows the site once a build succeeds.</p>\n</body></html>\n"
         status: "503 Service Unavailable",
         headers: vec![("Content-Type", "text/html; charset=utf-8".to_owned())],
         body,
+        file: None,
     };
     response.headers.push(("Retry-After", "1".to_owned()));
     response
@@ -376,7 +441,9 @@ again; this page shows the site once a build succeeds.</p>\n</body></html>\n"
 /// root of the site, work at any path; or else a line of text.
 fn not_found(site: &Site, version: u64) -> Response {
     let page = match resolve(&site.root, "/404.html") {
-        Resolved::File(path) => std::fs::read(path).ok(),
+        Resolved::File(path) => opened(&path)
+            .ok()
+            .and_then(|(file, length)| whole(file, length)),
         _ => None,
     };
     let Some(mut body) = page else {
@@ -394,6 +461,7 @@ fn not_found(site: &Site, version: u64) -> Response {
         status: "404 Not Found",
         headers: vec![("Content-Type", "text/html; charset=utf-8".to_owned())],
         body,
+        file: None,
     }
 }
 
@@ -470,7 +538,8 @@ fn with_reload(mut body: Vec<u8>, version: u64) -> Vec<u8> {
     body
 }
 
-fn write_response(mut stream: &TcpStream, response: &Response, head: bool) -> io::Result<()> {
+fn write_response(mut stream: &TcpStream, response: Response, head: bool) -> io::Result<()> {
+    let sent = response.file.as_ref().map_or(0, |(_, length)| *length);
     let mut out = Vec::new();
     write!(out, "HTTP/1.1 {}\r\n", response.status)?;
     for (name, value) in &response.headers {
@@ -480,11 +549,16 @@ fn write_response(mut stream: &TcpStream, response: &Response, head: bool) -> io
         out,
         "Content-Length: {}\r\nX-Content-Type-Options: nosniff\r\n\
          Cache-Control: no-store\r\nConnection: close\r\n\r\n",
-        response.body.len()
+        response.body.len() as u64 + sent
     )?;
     stream.write_all(&out)?;
     if !head {
         stream.write_all(&response.body)?;
+        if let Some((file, length)) = response.file {
+            // A file cut short meanwhile ends the response early; the
+            // connection closes, and the client sees it was short.
+            io::copy(&mut file.take(length), &mut stream)?;
+        }
     }
     stream.flush()
 }
@@ -522,6 +596,26 @@ impl Drop for TempSite {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_head_is_cut_off() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listen");
+        let mut client = TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
+        let (server, _) = listener.accept().expect("accept");
+        client.write_all(b"GET / HTTP/1.1\r\n").expect("write");
+        let started = Instant::now();
+        let mut timed = Timed {
+            stream: &server,
+            until: started + Duration::from_millis(300),
+        };
+        let mut buf = [0; 64];
+        assert_eq!(timed.read(&mut buf).expect("the first line"), 16);
+        // Nothing more comes: the reader gives up at its deadline, not
+        // after IDLE.
+        assert!(timed.read(&mut buf).is_err());
+        assert!(started.elapsed() < IDLE);
+        assert!(timed.read(&mut buf).is_err());
+    }
 
     #[test]
     fn a_temp_site_is_new_private_and_removed() {

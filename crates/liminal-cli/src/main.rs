@@ -1026,6 +1026,11 @@ fn serve(
     say(format_args!(
         "serving {out} at http://{address}/ (Ctrl-C to stop)"
     ));
+    if !address.ip().is_loopback() {
+        note(format_args!(
+            "{host} is not this machine alone: anyone who can reach it on the network can read the site"
+        ));
+    }
     if open && let Err(error) = liminal_cli::serve::open_browser(&format!("http://{address}/")) {
         say(format_args!("cannot open a web browser: {error}"));
     }

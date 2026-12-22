@@ -165,7 +165,7 @@ lim serve [DIR] [OPTIONS] [-o SITE] [--port PORT] [--host HOST] [--strict] [--op
 |---|---|
 | `-o SITE`, `--out SITE` | The directory to write the site to. Without it, `out` under `[build]`, else a new temporary directory |
 | `--port PORT` | The port, 8000 by default. If it is taken, the next free one of the 19 after it is used |
-| `--host HOST` | The address to listen on, `127.0.0.1` by default |
+| `--host HOST` | The address to listen on, `127.0.0.1` by default. With another, such as `0.0.0.0`, other machines can read the site, and `lim serve` says so |
 | `--open` | Open the site in the web browser once it is listening |
 | `--strict` | Mark each build that has an error or warning as failing |
 

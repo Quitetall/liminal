@@ -509,3 +509,54 @@ fn a_site_being_served_shows_output_once_it_is_kept() {
     assert!(page().contains("<samp>again\n</samp>"), "{}", page());
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+fn alive(pid: &str) -> bool {
+    Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// However `lim run` ends, even killed outright, what its block started
+/// ends with it.
+#[test]
+fn a_block_dies_with_lim_run() {
+    let root = scratch("killed");
+    write(
+        &root,
+        &[(
+            "a.md",
+            "```sh run\nsleep 600 &\necho $! > child\nsleep 600\n```\n",
+        )],
+    );
+    let mut running = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(&root)
+        .args(["run", "a.md"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let child = root.join("child");
+    let pid = loop {
+        let pid = std::fs::read_to_string(&child).unwrap_or_default();
+        if !pid.trim().is_empty() {
+            break pid.trim().to_owned();
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the block did not start"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(alive(&pid));
+    running.kill().unwrap();
+    running.wait().unwrap();
+    let killed = Instant::now();
+    while alive(&pid) && killed.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!alive(&pid), "the block's own child is killed too");
+    std::fs::remove_dir_all(&root).unwrap();
+}
