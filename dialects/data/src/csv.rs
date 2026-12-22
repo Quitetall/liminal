@@ -115,8 +115,7 @@ pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
     let mut records = records.into_iter();
     let header: Vec<String> = records
         .next()
-        .map(|record| record.cells.into_iter().map(|cell| cell.value).collect())
-        .unwrap_or_default();
+        .map_or_default(|record| record.cells.into_iter().map(|cell| cell.value).collect());
     let width = header.len();
     let mut keys = Keys::new(header);
     let mut filled = false;

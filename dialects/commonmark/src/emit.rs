@@ -1761,10 +1761,7 @@ impl Writer<'_, '_> {
         };
         let mut line = String::from("|");
         for index in 0..count {
-            let text = cells
-                .get(index)
-                .map(|cell| self.cell(*cell))
-                .unwrap_or_default();
+            let text = cells.get(index).map_or_default(|cell| self.cell(*cell));
             line.push(' ');
             line.push_str(&text);
             line.push_str(" |");

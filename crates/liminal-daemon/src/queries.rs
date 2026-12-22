@@ -359,17 +359,16 @@ impl<W: World> Query for AiContextStub<'_, W> {
                 let resolved = self.world.resolved_text(&path, basis.components.get(&key));
                 let text = block_text_for(&view, &resolved, self.focus, alias.as_deref());
                 // Neighbors: sibling blocks' durable text, focus excluded.
-                let neighbors = view
-                    .nodes()
-                    .find(|n| n.kind == kind::FILE)
-                    .map(|file| {
-                        view.children(file.id)
-                            .iter()
-                            .filter(|&&c| c != self.focus)
-                            .map(|&c| node_text(&view, c))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
+                let neighbors =
+                    view.nodes()
+                        .find(|n| n.kind == kind::FILE)
+                        .map_or_default(|file| {
+                            view.children(file.id)
+                                .iter()
+                                .filter(|&&c| c != self.focus)
+                                .map(|&c| node_text(&view, c))
+                                .collect::<Vec<_>>()
+                        });
                 (text, neighbors)
             }
             None => (node_text(&view, self.focus), Vec::new()),

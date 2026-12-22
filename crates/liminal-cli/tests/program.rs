@@ -269,9 +269,7 @@ fn the_polyglot_example_with_lean() {
         return;
     }
     let lean = std::env::var("LEAN").unwrap_or_else(|_| "lean".to_owned());
-    let elan = std::env::var("HOME")
-        .map(|h| format!("{h}/.elan/bin/lean"))
-        .unwrap_or_default();
+    let elan = std::env::var("HOME").map_or_default(|h| format!("{h}/.elan/bin/lean"));
     if !has(&lean, "--version") && !has(&elan, "--version") {
         eprintln!("skipped: needs Lean 4 (`lean` on PATH, `$LEAN`, or elan's)");
         return;
