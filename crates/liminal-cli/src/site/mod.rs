@@ -74,14 +74,15 @@ use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId};
 use self::anchors::{duplicate_places, html_ids};
 use self::frame::{Frame, site_styles};
 use self::links::{LinkOutcome, find_links, percent_decode};
-use self::outputs::{
-    GRAPH_JSON, MARKER, MARKER_TEXT, MERGED_GRAPH, Outputs, prepare_out, read_receipts,
-};
+pub(crate) use self::outputs::MARKER;
+use self::outputs::{Content, GRAPH_JSON, MERGED_GRAPH, Outputs, prepare_out, read_receipts};
 use self::render::{
     PageInfo, first_heading, index_section, page_sections, resolve_page, shared_counts,
 };
-use self::walk::{Source, is_web_asset, lexical, out_within_root, share_pages, walk};
+pub(crate) use self::walk::hidden;
+use self::walk::{Source, Walked, is_site_file, lexical, out_within_root, share_pages, walk};
 use crate::compile::dialects;
+use crate::config::{Config, FILE};
 use crate::glob::Glob;
 
 /// Which Markdown `lim build` reads `.md` and `.markdown` files as.
@@ -112,13 +113,32 @@ pub struct BuildOptions {
     /// The Markdown that Markdown files are read as.
     pub markdown: Markdown,
     /// Files and directories not to read, as patterns (see the README,
-    /// Building a directory). A pattern that matches nothing is reported.
+    /// Building a directory), besides those of `[build] exclude`. A
+    /// pattern here that matches nothing is reported.
     pub exclude: Vec<String>,
-    /// Stylesheets every page links after the default one: a path from
-    /// the directory read to a `.css` file in it, or a URL.
+    /// Stylesheets every page links after the default one and those of
+    /// `[style] css`: a path from the directory read to a `.css` file in
+    /// it, or a URL.
     pub styles: Vec<String>,
     /// Whether every page carries the default stylesheet.
     pub default_style: bool,
+    /// The settings of the site's `Liminal.toml`, or none. The fields above
+    /// are what the command line and the settings come to together; these
+    /// add what only the settings say, and their problems, which are
+    /// reported with the site's.
+    pub config: Config,
+}
+
+impl BuildOptions {
+    /// Every exclude pattern: those of the settings, then those given.
+    pub(crate) fn excludes(&self) -> impl Iterator<Item = &str> {
+        self.config
+            .build
+            .exclude
+            .iter()
+            .chain(&self.exclude)
+            .map(String::as_str)
+    }
 }
 
 /// The result of building a site.
@@ -131,8 +151,10 @@ pub struct Built {
     /// Problems found.
     pub diagnostics: Vec<Problem>,
     /// The files the diagnostics are in, by name relative to the directory
-    /// read.
+    /// read, or `Liminal.toml` for the settings.
     pub files_with_problems: BTreeSet<String>,
+    /// How many files were read: pages, copied files and the settings.
+    pub files_read: usize,
     /// How many of the diagnostics are in no one file: a file skipped for
     /// its name, receipts no page asks for, or a shared node that differs
     /// between pages.
@@ -143,7 +165,8 @@ pub struct Built {
 
 impl Built {
     /// The line that counts the problems, for after them: `3 problems in 2
-    /// of 193 files`, where 193 is every file read, pages and assets. With
+    /// of 193 files`, where 193 is every file read: pages, assets and the
+    /// settings. With
     /// problems in no one file it is `3 problems: 2 in 1 of 193 files, 1
     /// not in any one file`, or `1 problem, not in any one file`. `None`
     /// when there were no problems.
@@ -153,7 +176,7 @@ impl Built {
             self.diagnostics.len(),
             self.problems_in_no_file,
             self.files_with_problems.len(),
-            self.pages.len() + self.assets.len(),
+            self.files_read,
         )
     }
 }
@@ -214,9 +237,99 @@ fn summary(problems: usize, in_no_file: usize, files: usize, read: usize) -> Opt
 /// Fails if the root cannot be read, a page cannot be lowered, resolved or
 /// viewed, two sources would be written to the same file, the receipts file
 /// cannot be read, or the output directory is not empty and was not written
-/// by `lim build`, or holds the root.
-#[allow(clippy::too_many_lines)]
+/// by `lim build`, or holds the root; or if the output directory is the
+/// settings' `[build] out` and leads out of the root (see
+/// [`check_out`](crate::config::check_out)).
 pub fn build_site(options: &BuildOptions) -> Result<Built> {
+    // An output directory the settings name must be inside the root; only
+    // one given on the command line may be elsewhere.
+    if let (Some(file), Some(out)) = (&options.config.file, &options.config.build.out)
+        && crate::config::under(&options.root, out) == options.out
+    {
+        crate::config::check_out(file, &options.root, &options.out)?;
+    }
+    let (mut built, outputs) = make_site(options)?;
+    outputs.check()?;
+    in_file_order(&mut built.diagnostics);
+    prepare_out(&options.out)?;
+    outputs.write(&options.out)?;
+    Ok(built)
+}
+
+/// Read, resolve and render the site described by `options` as
+/// [`build_site`] does, and report its problems, but write nothing. Two
+/// sources that would write the same file are a problem here, not a
+/// failure. An empty [`BuildOptions::out`] names no output directory to
+/// leave out of the reading.
+///
+/// # Errors
+///
+/// Fails if the root cannot be read, a page cannot be lowered, resolved or
+/// viewed, the receipts file cannot be read, or the output directory holds
+/// the root.
+pub fn check_site(options: &BuildOptions) -> Result<Built> {
+    let (mut built, outputs) = make_site(options)?;
+    let collisions = outputs.collisions();
+    built.problems_in_no_file += collisions.len();
+    built.diagnostics.extend(collisions);
+    in_file_order(&mut built.diagnostics);
+    Ok(built)
+}
+
+/// Sort `problems` by file, then by where each starts, so that a file's
+/// problems read from top to bottom. A problem about a whole file comes
+/// before those placed in it, and one about no file first of all; problems
+/// at one place keep the order they were found in.
+fn in_file_order(problems: &mut [Problem]) {
+    let start = |problem: &Problem| problem.span.as_ref().map(|span| span.range.start);
+    problems.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| start(a).cmp(&start(b))));
+}
+
+/// The most a file may hold to be read as a page: 8 MiB. A larger one is
+/// copied as it is, with a warning, so that a tree of large generated files
+/// a dialect claims is not all held in memory as text.
+const MAX_PAGE_BYTES: u64 = 8 << 20;
+
+/// `file` read as a page: by the dialect that claims it, with `.md` read as
+/// `markdown`, or else as plain text. `None` if it is not UTF-8.
+fn read_page(
+    registry: &liminal_dialect::Registry,
+    markdown: Markdown,
+    file: &Walked,
+) -> Result<Option<Source>> {
+    let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(None);
+    };
+    let Some((mut dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name) else {
+        bail!("no dialect reads {}", file.path);
+    };
+    if dialect.id() == liminal_commonmark::Gfm.id() {
+        match markdown {
+            Markdown::Gfm => {}
+            Markdown::CommonMark => dialect = &liminal_commonmark::CommonMark,
+            Markdown::Gfmx => dialect = &liminal_commonmark::Gfmx,
+        }
+    }
+    // A file made a page by `[build] pages` is plain text, not a document.
+    let document = !fell_back
+        && registry
+            .primary_schema(dialect)
+            .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
+    Ok(Some(Source {
+        page: page_path(&file.name),
+        name: file.name.clone(),
+        text,
+        dialect,
+        document,
+        lines: std::cell::OnceCell::new(),
+    }))
+}
+
+/// The site described by `options`, read, resolved and rendered: what was
+/// found, and the files to write.
+#[allow(clippy::too_many_lines)]
+fn make_site(options: &BuildOptions) -> Result<(Built, Outputs)> {
     let root = &options.root;
     match fs::metadata(root) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -226,17 +339,28 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         Ok(meta) if !meta.is_dir() => bail!("{root} is not a directory"),
         Ok(_) => {}
     }
-    let skip = out_within_root(root, &options.out)?;
+    let skip = if options.out.as_str().is_empty() {
+        None
+    } else {
+        out_within_root(root, &options.out)?
+    };
     let registry = dialects();
-    let mut diagnostics = Vec::new();
+    let mut diagnostics = options.config.problems.clone();
+    let mut in_file = BTreeSet::new();
+    if !diagnostics.is_empty() {
+        in_file.insert(FILE.to_owned());
+    }
     let receipts = read_receipts(options.receipts.as_deref())?;
 
     let mut sources = Vec::new();
     let mut asset_files = Vec::new();
-    let exclude: Vec<Glob> = options.exclude.iter().map(|g| Glob::new(g)).collect();
+    let exclude: Vec<Glob> = options.excludes().map(Glob::new).collect();
     let mut used = vec![false; exclude.len()];
     let walked = walk(root, skip.as_deref(), &exclude, &mut used, &mut diagnostics)?;
-    for (glob, used) in exclude.iter().zip(&used) {
+    // A pattern of the settings may match nothing in some trees; one given
+    // on the command line was meant for this one.
+    let given = exclude.len() - options.exclude.len();
+    for (glob, used) in exclude.iter().zip(&used).skip(given) {
         if !used {
             diagnostics.push(
                 Problem::new(
@@ -247,54 +371,51 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
             );
         }
     }
-    let mut in_no_file = diagnostics.len();
-    let mut in_file = BTreeSet::new();
+    let mut in_no_file = diagnostics.len() - options.config.problems.len();
+    let copy: Vec<Glob> = options
+        .config
+        .build
+        .copy
+        .iter()
+        .map(|glob| Glob::new(glob))
+        .collect();
+    let as_pages: Vec<Glob> = options
+        .config
+        .build
+        .pages
+        .iter()
+        .map(|glob| Glob::new(glob))
+        .collect();
     for file in walked {
-        let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
-        if is_web_asset(&file.name) && registry.for_file_name(&file.name).is_none() {
-            asset_files.push((file.name, bytes));
+        let matches = |globs: &[Glob]| globs.iter().any(|glob| glob.matches(&file.name));
+        let claimed = registry.for_file_name(&file.name).is_some();
+        // What a dialect claims is a page, and what none claims is copied
+        // as it is, unless the settings say otherwise; a file a web host
+        // reads is always copied.
+        if matches(&copy) || is_site_file(&file.name) || !(claimed || matches(&as_pages)) {
+            asset_files.push((file.name, file.path));
             continue;
         }
-        match String::from_utf8(bytes) {
-            Ok(text) => {
-                let Some((mut dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name)
-                else {
-                    bail!("no dialect reads {}", file.path);
-                };
-                if dialect.id() == liminal_commonmark::Gfm.id() {
-                    match options.markdown {
-                        Markdown::Gfm => {}
-                        Markdown::CommonMark => dialect = &liminal_commonmark::CommonMark,
-                        Markdown::Gfmx => dialect = &liminal_commonmark::Gfmx,
-                    }
-                }
-                // A file no dialect claims, such as a `.toml` beside the
-                // documents, is a page of plain text and not a problem: a
-                // folder of documents holds such files, and `--strict` would
-                // otherwise fail on almost every real one.
-                let document = !fell_back
-                    && registry
-                        .primary_schema(dialect)
-                        .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
-                sources.push(Source {
-                    page: page_path(&file.name),
-                    name: file.name,
-                    text,
-                    dialect,
-                    document,
-                    lines: std::cell::OnceCell::new(),
-                });
-            }
-            Err(error) => {
-                if registry.for_file_name(&file.name).is_some() {
-                    diagnostics.push(
-                        Problem::new(Code::NotUtf8, "not UTF-8; copied as an asset, not rendered")
-                            .in_file(&file.path),
-                    );
-                    in_file.insert(file.name.clone());
-                }
-                asset_files.push((file.name, error.into_bytes()));
-            }
+        if file.len > MAX_PAGE_BYTES {
+            let says = format!(
+                "{} MiB is more than the {} MiB a page may be; copied as an asset, not rendered",
+                file.len.div_ceil(1 << 20),
+                MAX_PAGE_BYTES >> 20
+            );
+            diagnostics.push(Problem::new(Code::TooLarge, says).in_file(&file.path));
+            in_file.insert(file.name.clone());
+            asset_files.push((file.name, file.path));
+            continue;
+        }
+        if let Some(source) = read_page(&registry, options.markdown, &file)? {
+            sources.push(source);
+        } else {
+            diagnostics.push(
+                Problem::new(Code::NotUtf8, "not UTF-8; copied as an asset, not rendered")
+                    .in_file(&file.path),
+            );
+            in_file.insert(file.name.clone());
+            asset_files.push((file.name, file.path));
         }
     }
 
@@ -442,7 +563,13 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 
     let has_index = sources.iter().any(|source| source.page == "index.html");
     let styles = site_styles(options, &assets, &mut diagnostics);
-    in_no_file += diagnostics.len() - before_styles;
+    for problem in &diagnostics[before_styles..] {
+        if problem.file.is_some() && problem.file == options.config.file {
+            in_file.insert(FILE.to_owned());
+        } else {
+            in_no_file += 1;
+        }
+    }
     let frame = Frame::new(options, styles, &pages, !has_index);
     let counts = shared_counts(&view);
     let mut outputs = Outputs::default();
@@ -486,7 +613,7 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         }
         Frame::end(&mut html);
         ids.push(html_ids(&html));
-        outputs.add(source.page.clone(), html.into_bytes(), &source.name);
+        outputs.add(source.page.clone(), html.into_bytes().into(), &source.name);
         written_pages.push(Utf8PathBuf::from(&source.page));
     }
     if !has_index {
@@ -495,11 +622,15 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         html.push_str("<h1>Index</h1>\n</main>\n");
         index_section(&mut html, &view, &pages);
         Frame::end(&mut html);
-        outputs.add("index.html".to_owned(), html.into_bytes(), "the site index");
+        outputs.add(
+            "index.html".to_owned(),
+            html.into_bytes().into(),
+            "the site index",
+        );
     }
     let mut written_assets = Vec::new();
-    for (name, bytes) in asset_files {
-        outputs.add(name.clone(), bytes, &name);
+    for (name, path) in asset_files {
+        outputs.add(name.clone(), Content::Copy(path), &name);
         written_assets.push(Utf8PathBuf::from(name));
     }
     if options.graph {
@@ -513,10 +644,9 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         let json =
             workspace::serialize_debug_v2_compact(&workspace::to_debug_v2(&graph, debug_sources))
                 .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
-        outputs.add(GRAPH_JSON.to_owned(), json, MERGED_GRAPH);
+        outputs.add(GRAPH_JSON.to_owned(), json.into(), MERGED_GRAPH);
     }
     drop(view);
-    outputs.check()?;
 
     fragments.sort();
     fragments.dedup();
@@ -534,24 +664,18 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
         in_file.insert(source.name.clone());
     }
 
-    let out = &options.out;
-    prepare_out(out)?;
-    fs::write(out.join(MARKER), MARKER_TEXT).with_context(|| format!("write {out}/{MARKER}"))?;
-    for (path, (bytes, _)) in &outputs.files {
-        let target = out.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
-        }
-        fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
-    }
-    Ok(Built {
+    let built = Built {
+        files_read: written_pages.len()
+            + written_assets.len()
+            + usize::from(options.config.file.is_some()),
         pages: written_pages,
         assets: written_assets,
         diagnostics,
         files_with_problems: in_file,
         problems_in_no_file: in_no_file,
         graph,
-    })
+    };
+    Ok((built, outputs))
 }
 
 #[cfg(test)]

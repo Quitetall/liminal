@@ -232,7 +232,7 @@ pub(super) fn resolve_page(
     asked: &mut BTreeSet<String>,
     diagnostics: &mut Vec<Problem>,
 ) -> Result<DerivedGraph> {
-    let display = root.join(&source.name);
+    let display = crate::config::under(root, &source.name);
     let parsed = source.dialect.parse(&source.text);
     let requests = receipts.map(|_| {
         let mut seen = HashSet::new();

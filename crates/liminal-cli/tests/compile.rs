@@ -750,6 +750,7 @@ fn a_second_receipt_for_a_request_is_reported() {
             receipts: Some(file.clone()),
             markdown: Markdown::CommonMark,
             exclude: Vec::new(),
+            config: liminal_cli::Config::default(),
         })
         .unwrap();
         assert_eq!(said(&built.diagnostics), expected);

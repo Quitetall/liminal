@@ -52,6 +52,7 @@ fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
         receipts: None,
         markdown,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap()
 }
@@ -245,6 +246,7 @@ fn graph_json_is_a_valid_v2_graph() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     let text = read(&out, "graph.json");
@@ -343,8 +345,8 @@ fn a_link_back_in_through_the_root_name_finds_its_page() {
     assert!(read(&out, "sub/b.html").contains("Linked from"));
 }
 
-/// An SVG image, a stylesheet or a script is copied as it is, not made a
-/// text page, so `<img src="d.svg">` shows the image.
+/// An SVG image, a stylesheet or a script, which no dialect claims, is
+/// copied as it is, so `<img src="d.svg">` shows the image.
 #[test]
 fn svg_css_and_js_files_are_assets() {
     let root = scratch("web-assets");
@@ -474,6 +476,7 @@ fn an_unmarked_directory_with_files_is_not_written_into() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     assert!(error.to_string().contains("refusing to write"), "{error}");
@@ -501,11 +504,12 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
     let out = root.join("site");
     let built = build(&root, &out);
     let pages: Vec<&str> = built.pages.iter().map(|p| p.as_str()).collect();
-    assert_eq!(pages, ["a.html", "notes.html"]);
+    assert_eq!(pages, ["a.html"]);
     let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
-    assert_eq!(assets, ["img/logo.bin"]);
-    // A file no dialect claims is a page of plain text, and not a problem.
+    assert_eq!(assets, ["img/logo.bin", "notes.xyz"]);
+    // A file no dialect claims is copied as it is, and is not a problem.
     assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+    assert_eq!(read(&out, "notes.xyz"), "plain\n");
     assert_eq!(
         std::fs::read(out.join("img/logo.bin")).unwrap(),
         [0xff, 0x00, 0xfe]
@@ -523,6 +527,7 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
             receipts: None,
             markdown: Markdown::CommonMark,
             exclude: Vec::new(),
+            config: liminal_cli::Config::default(),
         })
         .is_err()
     );
@@ -538,6 +543,7 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     format!("{error:#}")
@@ -922,6 +928,7 @@ fn a_graph_json_input_collides_only_with_graph() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     let error = format!("{error:#}");
@@ -1236,6 +1243,7 @@ fn exclude_leaves_out_what_it_matches() {
             "*.png".to_owned(),
             "nothing/*".to_owned(),
         ],
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
@@ -1333,6 +1341,7 @@ fn style_options_link_stylesheets() {
         receipts: None,
         markdown: Markdown::Gfm,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
@@ -1357,4 +1366,171 @@ fn style_options_link_stylesheets() {
     assert!(
         read(&cli_out, "docs/a.html").contains("<link rel=\"stylesheet\" href=\"../theme.css\">")
     );
+}
+
+fn build_config(root: &Utf8Path, out: &Utf8Path, config: liminal_cli::Config) -> Built {
+    build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
+        root: root.to_owned(),
+        out: out.to_owned(),
+        graph: false,
+        receipts: None,
+        markdown: Markdown::Gfm,
+        exclude: Vec::new(),
+        config,
+    })
+    .unwrap()
+}
+
+/// What no dialect claims is copied as it is: HTML, YAML, TOML, assembly,
+/// images, and files without an extension such as `CNAME` and `LICENSE`.
+/// The files a web host reads are copied though `.txt` is claimed, and
+/// `.nojekyll` and `.well-known` are read though their names start with a
+/// dot. `LICENSE` beside `LICENSE.md` is no collision.
+#[test]
+fn what_no_dialect_claims_is_copied_as_it_is() {
+    let root = scratch("copied");
+    let files: &[(&str, &[u8])] = &[
+        (
+            "index.md",
+            b"# Home\n\n[license](LICENSE) [raw](raw.html)\n",
+        ),
+        ("raw.html", b"<p>as written</p>\n"),
+        ("data.yaml", b"a: 1\n"),
+        ("Other.toml", b"x = 1\n"),
+        ("boot.S", b"mov r0, r1\n"),
+        ("logo.png", b"\x89PNG\r\n"),
+        ("CNAME", b"example.com\n"),
+        ("LICENSE", b"Apache-2.0\n"),
+        ("LICENSE.md", b"# License\n"),
+        ("robots.txt", b"User-agent: *\n"),
+        ("notes.txt", b"a text page\n"),
+        (".nojekyll", b""),
+        (".well-known/security.txt", b"Contact: x\n"),
+        (".hidden", b"left out\n"),
+        ("_redirects", b"/a /b\n"),
+    ];
+    for (name, bytes) in files {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let out = scratch("copied-out");
+    let built = build(&root, &out);
+    assert_eq!(said(&built), Vec::<String>::new());
+    let pages: Vec<&str> = built.pages.iter().map(|p| p.as_str()).collect();
+    assert_eq!(pages, ["LICENSE.html", "index.html", "notes.html"]);
+    let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
+    assert_eq!(
+        assets,
+        [
+            ".nojekyll",
+            ".well-known/security.txt",
+            "CNAME",
+            "LICENSE",
+            "Other.toml",
+            "_redirects",
+            "boot.S",
+            "data.yaml",
+            "logo.png",
+            "raw.html",
+            "robots.txt",
+        ]
+    );
+    for (name, bytes) in files {
+        if ["index.md", "LICENSE.md", "notes.txt", ".hidden"].contains(name) {
+            continue;
+        }
+        assert_eq!(std::fs::read(out.join(name)).unwrap(), *bytes, "{name}");
+    }
+    assert!(!out.join(".hidden").exists());
+    assert!(read(&out, "LICENSE.html").contains("<h1"));
+    let index = read(&out, "index.html");
+    assert!(index.contains("<a href=\"LICENSE\">license</a>"), "{index}");
+    assert!(index.contains("<a href=\"raw.html\">raw</a>"), "{index}");
+}
+
+/// `[build] pages` makes pages of files no dialect claims, as plain text;
+/// `[build] copy` copies files a dialect claims as they are.
+#[test]
+fn pages_and_copy_patterns_choose() {
+    let root = scratch("chosen");
+    std::fs::create_dir_all(root.join("raw")).unwrap();
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    std::fs::write(root.join("build.log"), "line <1>\n").unwrap();
+    std::fs::write(root.join("raw/a.md"), "# Not a page\n").unwrap();
+    std::fs::write(root.join("raw/b.json"), "{}\n").unwrap();
+    let mut config = liminal_cli::Config::default();
+    config.build.pages = vec!["*.log".to_owned()];
+    config.build.copy = vec!["raw/*".to_owned()];
+    let out = scratch("chosen-out");
+    let built = build_config(&root, &out, config);
+    assert_eq!(said(&built), Vec::<String>::new());
+    let pages: Vec<&str> = built.pages.iter().map(|p| p.as_str()).collect();
+    assert_eq!(pages, ["build.html", "index.html"]);
+    let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
+    assert_eq!(assets, ["raw/a.md", "raw/b.json"]);
+    assert!(read(&out, "build.html").contains("line &lt;1&gt;"));
+    assert_eq!(read(&out, "raw/a.md"), "# Not a page\n");
+}
+
+/// A copied file and a page that would be written to one path stop the
+/// build, and `lim check` reports them.
+#[test]
+fn a_copied_file_and_a_page_collide() {
+    let root = scratch("copy-collide");
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    std::fs::write(root.join("a.html"), "<p>a</p>\n").unwrap();
+    let out = scratch("copy-collide-out");
+    let error = build_err(&root, &out);
+    assert!(
+        error.contains("error[L0402]: a.html and a.md would both be written to a.html"),
+        "{error}"
+    );
+    let checked = liminal_cli::check_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
+        root: root.clone(),
+        out: Utf8PathBuf::new(),
+        graph: false,
+        receipts: None,
+        markdown: Markdown::Gfm,
+        exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
+    })
+    .unwrap();
+    assert_eq!(
+        said(&checked),
+        ["error[L0402]: a.html and a.md would both be written to a.html"]
+    );
+}
+
+/// A file a dialect claims that is larger than 8 MiB is copied as it is,
+/// with a warning, not read; a large file no dialect claims is copied
+/// without one, and neither is held in memory.
+#[test]
+fn a_large_file_is_copied_not_rendered() {
+    let root = scratch("large");
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    for name in ["big.md", "big.S"] {
+        let file = std::fs::File::create(root.join(name)).unwrap();
+        file.set_len((8 << 20) + 1).unwrap();
+    }
+    let out = scratch("large-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        said(&built),
+        [format!(
+            "{root}/big.md: warning[L0004]: 9 MiB is more than the 8 MiB a page may be; copied \
+             as an asset, not rendered"
+        )]
+    );
+    let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
+    assert_eq!(assets, ["big.S", "big.md"]);
+    assert_eq!(
+        std::fs::metadata(out.join("big.md")).unwrap().len(),
+        (8 << 20) + 1
+    );
+    assert!(!out.join("big.html").exists());
 }

@@ -46,12 +46,15 @@ fn tree(dir: &Path) -> Vec<String> {
 }
 
 /// The commands of the archived workspace design are gone, and asking for
-/// one changes nothing.
+/// one changes nothing. `lim check` is a new command of the same name, and
+/// writes nothing either.
 #[test]
 fn the_archived_commands_are_gone() {
     let dir = scratch("cli-archived");
+    let output = lim_in(&dir, &["check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(tree(&dir), Vec::<String>::new());
     for command in [
-        "check",
         "overlays",
         "repairs",
         "fmt",
@@ -94,7 +97,8 @@ fn help_describes_the_document_compiler() {
     assert_eq!(
         commands,
         [
-            "compile", "convert", "build", "serve", "make", "dialects", "effects", "help"
+            "compile", "convert", "build", "check", "serve", "init", "make", "dialects", "effects",
+            "help"
         ]
     );
     let compile = stdout(&lim_in(&dir, &["compile", "--help"]));

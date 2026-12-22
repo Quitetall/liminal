@@ -44,15 +44,16 @@ fn org_file_links_are_local_links() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
         said(&built),
         [
             "3:3: error[L0301]: broken local link to nope.org",
-            "5:3: warning[L0304]: Org heading and search links are not resolved; left as written: \
+            "5:3: note[L0304]: Org heading and search links are not resolved; left as written: \
              file:sub/page.org::*Page",
-            "6:3: warning[L0304]: Org heading and search links are not resolved; left as written: *Home",
+            "6:3: note[L0304]: Org heading and search links are not resolved; left as written: *Home",
         ]
         .map(|line| format!("{}:{line}", root.join("a.org")))
     );
@@ -104,6 +105,7 @@ fn searches_are_org_links_only() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
@@ -137,6 +139,7 @@ fn fragments_name_org_heading_ids() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(

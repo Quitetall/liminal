@@ -25,7 +25,7 @@ camino = { version = "1", features = ["serde1"] }          # UTF-8 paths
 uuid = { version = "1", features = ["v5", "v7", "serde"] } # node and relation ids
 blake3 = "1"                                               # content hashes
 clap = { version = "4", features = ["derive"] }
-toml = "0.8"                                               # front matter and config
+toml = { version = "1", default-features = false, features = ["std", "parse"] } # Liminal.toml
 proptest = "1"
 
 # ---- internal ----

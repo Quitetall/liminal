@@ -1,0 +1,827 @@
+//! `Liminal.toml`: the settings of a site, in the directory it is built
+//! from. Every key is optional, and a site without the file builds as it
+//! always has. `docs/guide/config.md` describes each key.
+//!
+//! The file is untrusted input, since a cloned repository carries its own.
+//! [`find`] reads only the one in the directory given, or, given none, the
+//! nearest at or above the current directory and below the home directory,
+//! and on Unix refuses one that others may write. `[build] out` must stay
+//! inside the root ([`check_out`]). A flag on the command line wins over
+//! the file: a flag with one value replaces the file's, and one that may be
+//! given more than once adds to the file's list.
+//!
+//! A key the file should not have, or a value of the wrong type, is a
+//! problem at that key, and the key is left out; a file that is not TOML
+//! stops the command.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use anyhow::{Context, Result};
+use camino::{Utf8Path, Utf8PathBuf};
+use liminal_dialect::line_index::LineIndex;
+use liminal_dialect::{Code, Problem};
+use toml::Spanned;
+use toml::de::{DeTable, DeValue};
+
+use crate::Markdown;
+use crate::report::Problems;
+
+/// The name of the settings file.
+pub const FILE: &str = "Liminal.toml";
+
+/// The settings read from a `Liminal.toml`, or none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Config {
+    /// The file they were read from; `None` when there is none.
+    pub file: Option<Utf8PathBuf>,
+    /// `[site]`: what the site says about itself.
+    pub site: SiteConfig,
+    /// `[build]`: what is read, and how.
+    pub build: BuildConfig,
+    /// `[style]`: the stylesheets of every page.
+    pub style: StyleConfig,
+    /// `[scripts]`: read and kept for a later version.
+    pub scripts: ScriptsConfig,
+    /// `[nav]`: read and kept for a later version.
+    pub nav: NavConfig,
+    /// `[classes]`: a table of any shape, read and kept for a later
+    /// version, as JSON values.
+    pub classes: BTreeMap<String, serde_json::Value>,
+    /// The problems found in reading the file: keys it should not have, and
+    /// values of the wrong type or not allowed.
+    pub problems: Vec<Problem>,
+}
+
+/// `[site]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SiteConfig {
+    /// The site's name, shown in each page's title and its first
+    /// breadcrumb.
+    pub title: Option<String>,
+    /// The URL the site is served from.
+    pub base_url: Option<String>,
+    /// The language of its pages, as a BCP 47 tag such as `en`.
+    pub lang: Option<String>,
+    /// A sentence about the site.
+    pub description: Option<String>,
+    /// Its icon: a path from the root, or a URL.
+    pub favicon: Option<String>,
+}
+
+/// `[build]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildConfig {
+    /// The Markdown that Markdown files are read as.
+    pub markdown: Option<Markdown>,
+    /// Patterns of files and directories not to read. One that matches
+    /// nothing is not a problem.
+    pub exclude: Vec<String>,
+    /// The directory the site is written to, relative to the root.
+    pub out: Option<Utf8PathBuf>,
+    /// Patterns of files to read as pages even though no dialect claims
+    /// them; they are read as plain text.
+    pub pages: Vec<String>,
+    /// Patterns of files to copy as they are, even if a dialect claims them.
+    pub copy: Vec<String>,
+}
+
+/// `[style]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StyleConfig {
+    /// Stylesheets every page links after the default one: a path from the
+    /// root to a `.css` file in it, or a URL.
+    pub css: Vec<String>,
+    /// Whether every page carries the default stylesheet.
+    pub default: Option<bool>,
+}
+
+/// `[scripts]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptsConfig {
+    /// Whether pages may run scripts.
+    pub enabled: Option<bool>,
+}
+
+/// `[nav]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NavConfig {
+    /// Paths of pages, from the root, in the order navigation lists them.
+    pub order: Vec<String>,
+}
+
+/// What a key holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Flag,
+    List,
+    Markdown,
+}
+
+impl Kind {
+    fn wanted(self) -> &'static str {
+        match self {
+            Kind::Text => "a string",
+            Kind::Flag => "true or false",
+            Kind::List => "a list of strings",
+            Kind::Markdown => "one of \"gfm\", \"commonmark\" and \"gfmx\"",
+        }
+    }
+}
+
+/// A key of a section: its name, what it holds and an example.
+type Key = (&'static str, Kind, &'static str);
+
+/// Every section and its keys.
+const SECTIONS: &[(&str, &[Key])] = &[
+    (
+        "site",
+        &[
+            ("title", Kind::Text, "title = \"My notes\""),
+            (
+                "base_url",
+                Kind::Text,
+                "base_url = \"https://example.com/\"",
+            ),
+            ("lang", Kind::Text, "lang = \"en\""),
+            (
+                "description",
+                Kind::Text,
+                "description = \"Notes on chess openings\"",
+            ),
+            ("favicon", Kind::Text, "favicon = \"favicon.ico\""),
+        ],
+    ),
+    (
+        "build",
+        &[
+            ("markdown", Kind::Markdown, "markdown = \"gfm\""),
+            ("exclude", Kind::List, "exclude = [\"drafts\"]"),
+            ("out", Kind::Text, "out = \"site\""),
+            ("pages", Kind::List, "pages = [\"*.log\"]"),
+            ("copy", Kind::List, "copy = [\"downloads/*\"]"),
+        ],
+    ),
+    (
+        "style",
+        &[
+            ("css", Kind::List, "css = [\"style.css\"]"),
+            ("default", Kind::Flag, "default = false"),
+        ],
+    ),
+    ("scripts", &[("enabled", Kind::Flag, "enabled = false")]),
+    (
+        "nav",
+        &[("order", Kind::List, "order = [\"index.md\", \"guide.md\"]")],
+    ),
+    ("classes", &[]),
+];
+
+/// A value read for a key.
+enum Read {
+    Text(String),
+    Flag(bool),
+    List(Vec<String>),
+}
+
+/// What a TOML value is, for a message.
+fn what(value: &DeValue<'_>) -> &'static str {
+    match value {
+        DeValue::String(_) => "a string",
+        DeValue::Integer(_) => "an integer",
+        DeValue::Float(_) => "a float",
+        DeValue::Boolean(_) => "a boolean",
+        DeValue::Datetime(_) => "a date",
+        DeValue::Array(_) => "a list",
+        DeValue::Table(_) => "a table",
+    }
+}
+
+/// A TOML value as JSON. A date is its text; an integer or float that JSON
+/// cannot hold is its text too.
+fn json(value: &DeValue<'_>) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        DeValue::String(text) => Value::String(text.to_string()),
+        DeValue::Integer(integer) => i64::from_str_radix(integer.as_str(), integer.radix())
+            .map_or_else(|_| Value::String(integer.to_string()), Value::from),
+        DeValue::Float(float) => float
+            .as_str()
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map_or_else(|| Value::String(float.as_str().to_owned()), Value::Number),
+        DeValue::Boolean(flag) => Value::Bool(*flag),
+        DeValue::Datetime(datetime) => Value::String(datetime.to_string()),
+        DeValue::Array(items) => {
+            Value::Array(items.iter().map(|item| json(item.get_ref())).collect())
+        }
+        DeValue::Table(table) => Value::Object(
+            table
+                .iter()
+                .map(|(key, value)| (key.get_ref().to_string(), json(value.get_ref())))
+                .collect(),
+        ),
+    }
+}
+
+/// Reads one file's settings, noting problems as they are found.
+struct Reader<'a> {
+    file: &'a Utf8Path,
+    lines: LineIndex,
+    config: Config,
+}
+
+impl Reader<'_> {
+    fn problem(&mut self, code: Code, span: Range<usize>, message: String, help: String) {
+        let problem = Problem::new(code, message)
+            .in_file(self.file)
+            .at(span, &self.lines)
+            .with_help(help);
+        self.config.problems.push(problem);
+    }
+
+    /// The section a key belongs to, if it is a key of any.
+    fn home(key: &str) -> Option<&'static str> {
+        SECTIONS
+            .iter()
+            .find(|(_, keys)| keys.iter().any(|(name, ..)| *name == key))
+            .map(|(section, _)| *section)
+    }
+
+    fn unknown_section(&mut self, key: &Spanned<std::borrow::Cow<'_, str>>) {
+        let name = key.get_ref();
+        let help = match Self::home(name) {
+            Some(section) => format!("put it under [{section}]"),
+            None => "the sections are [site], [build], [style], [scripts], [nav] and [classes]"
+                .to_owned(),
+        };
+        let says = format!("`{name}` is not a section of {FILE}");
+        self.problem(Code::UnknownConfigKey, key.span(), says, help);
+    }
+
+    fn unknown_key(
+        &mut self,
+        section: &str,
+        keys: &[Key],
+        key: &Spanned<std::borrow::Cow<'_, str>>,
+    ) {
+        let name = key.get_ref();
+        let help = match Self::home(name) {
+            Some(home) if home != section => format!("put it under [{home}]"),
+            _ => {
+                let names: Vec<&str> = keys.iter().map(|(name, ..)| *name).collect();
+                format!("the keys of [{section}] are {}", names.join(", "))
+            }
+        };
+        let says = format!("`{name}` is not a key of [{section}]");
+        self.problem(Code::UnknownConfigKey, key.span(), says, help);
+    }
+
+    /// The value of `[section] key`, if it is of `kind`; else a problem at
+    /// `at`, the key.
+    fn read(
+        &mut self,
+        section: &str,
+        (key, kind, example): Key,
+        at: Range<usize>,
+        value: &Spanned<DeValue<'_>>,
+    ) -> Option<Read> {
+        let wrong = |reader: &mut Self, span: Range<usize>, found: &str| {
+            let says = format!("`[{section}] {key}` must be {}, not {found}", kind.wanted());
+            reader.problem(
+                Code::ConfigType,
+                span,
+                says,
+                format!("write it like {example}"),
+            );
+        };
+        match (kind, value.get_ref()) {
+            (Kind::Text | Kind::Markdown, DeValue::String(text)) => {
+                Some(Read::Text(text.to_string()))
+            }
+            (Kind::Flag, DeValue::Boolean(flag)) => Some(Read::Flag(*flag)),
+            (Kind::List, DeValue::Array(items)) => {
+                let mut list = Vec::with_capacity(items.len());
+                for item in &**items {
+                    match item.get_ref() {
+                        DeValue::String(text) => list.push(text.to_string()),
+                        other => wrong(self, item.span(), &format!("a list with {}", what(other))),
+                    }
+                }
+                Some(Read::List(list))
+            }
+            (_, other) => {
+                wrong(self, at, what(other));
+                None
+            }
+        }
+    }
+
+    /// Keep `value`, read for `[section] key`.
+    fn keep(&mut self, section: &str, key: &str, at: Range<usize>, value: Read) {
+        let config = &mut self.config;
+        match (section, key, value) {
+            ("site", "title", Read::Text(text)) => config.site.title = Some(text),
+            ("site", "base_url", Read::Text(text)) => config.site.base_url = Some(text),
+            ("site", "lang", Read::Text(text)) => config.site.lang = Some(text),
+            ("site", "description", Read::Text(text)) => config.site.description = Some(text),
+            ("site", "favicon", Read::Text(text)) => config.site.favicon = Some(text),
+            ("build", "markdown", Read::Text(text)) => match text.as_str() {
+                "gfm" => config.build.markdown = Some(Markdown::Gfm),
+                "commonmark" => config.build.markdown = Some(Markdown::CommonMark),
+                "gfmx" => config.build.markdown = Some(Markdown::Gfmx),
+                _ => self.problem(
+                    Code::ConfigValue,
+                    at,
+                    format!(
+                        "`[build] markdown` must be \"gfm\", \"commonmark\" or \"gfmx\", not {text:?}"
+                    ),
+                    "gfm is GitHub Flavored Markdown, commonmark is strict CommonMark, and \
+                     gfmx is the Markdown superset"
+                        .to_owned(),
+                ),
+            },
+            ("build", "out", Read::Text(text)) if text.is_empty() => self.problem(
+                Code::ConfigValue,
+                at,
+                "`[build] out` is empty".to_owned(),
+                "name the directory the site is written to, such as out = \"site\"".to_owned(),
+            ),
+            ("build", "out", Read::Text(text)) => match leaves_root(Utf8Path::new(&text)) {
+                Some(why) => {
+                    let says = format!("`[build] out` {why}: {text}");
+                    let problem = Problem::new(Code::OutLeavesRoot, says)
+                        .in_file(self.file)
+                        .at(at, &self.lines);
+                    self.config.problems.push(problem);
+                }
+                None => config.build.out = Some(text.into()),
+            },
+            ("build", "exclude", Read::List(list)) => config.build.exclude = list,
+            ("build", "pages", Read::List(list)) => config.build.pages = list,
+            ("build", "copy", Read::List(list)) => config.build.copy = list,
+            ("style", "css", Read::List(list)) => config.style.css = list,
+            ("style", "default", Read::Flag(flag)) => config.style.default = Some(flag),
+            ("scripts", "enabled", Read::Flag(flag)) => config.scripts.enabled = Some(flag),
+            ("nav", "order", Read::List(list)) => config.nav.order = list,
+            _ => {}
+        }
+    }
+
+    fn section(&mut self, key: &Spanned<std::borrow::Cow<'_, str>>, value: &Spanned<DeValue<'_>>) {
+        let name = key.get_ref().as_ref();
+        let Some(&(section, keys)) = SECTIONS.iter().find(|(section, _)| *section == name) else {
+            self.unknown_section(key);
+            return;
+        };
+        let DeValue::Table(table) = value.get_ref() else {
+            let says = format!("`{section}` must be a table, not {}", what(value.get_ref()));
+            let help = format!("write [{section}] on a line of its own, with its keys below it");
+            self.problem(Code::ConfigType, key.span(), says, help);
+            return;
+        };
+        if section == "classes" {
+            self.config.classes = table
+                .iter()
+                .map(|(key, value)| (key.get_ref().to_string(), json(value.get_ref())))
+                .collect();
+            return;
+        }
+        for (key, value) in table {
+            let name = key.get_ref().as_ref();
+            let Some(&entry) = keys.iter().find(|(known, ..)| *known == name) else {
+                self.unknown_key(section, keys, key);
+                continue;
+            };
+            if let Some(read) = self.read(section, entry, key.span(), value) {
+                self.keep(section, name, key.span(), read);
+            }
+        }
+    }
+}
+
+impl Config {
+    /// The settings in `text`, the contents of the file at `file`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`Code::ConfigSyntax`] problem for each place `text` is
+    /// not TOML.
+    pub fn parse(file: &Utf8Path, text: &str) -> Result<Self, Problems> {
+        let lines = LineIndex::new(text);
+        let (table, errors) = DeTable::parse_recoverable(text);
+        if !errors.is_empty() {
+            let problems = errors
+                .iter()
+                .map(|error| {
+                    let problem =
+                        Problem::new(Code::ConfigSyntax, error.message().trim_end()).in_file(file);
+                    match error.span() {
+                        Some(span) => problem.at(span, &lines),
+                        None => problem,
+                    }
+                })
+                .collect();
+            return Err(Problems(problems));
+        }
+        let mut reader = Reader {
+            file,
+            lines,
+            config: Config {
+                file: Some(file.to_owned()),
+                ..Config::default()
+            },
+        };
+        for (key, value) in table.get_ref() {
+            reader.section(key, value);
+        }
+        let mut config = reader.config;
+        let start = |problem: &Problem| problem.span.as_ref().map(|span| span.range.start);
+        config.problems.sort_by_key(|problem| start(problem));
+        Ok(config)
+    }
+
+    /// The settings in the file at `file`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read, is not UTF-8 or is not TOML.
+    pub fn read(file: &Utf8Path) -> Result<Self> {
+        let text = std::fs::read_to_string(file).with_context(|| format!("read {file}"))?;
+        Ok(Self::parse(file, &text)?)
+    }
+}
+
+/// `name`, a path from `root`, as `lim` reads and shows it: `root` joined
+/// with it, or `name` alone when `root` is `.`, so that a site built from
+/// the current directory names its files `a.md`, not `./a.md`.
+#[must_use]
+pub fn under(root: &Utf8Path, name: impl AsRef<Utf8Path>) -> Utf8PathBuf {
+    if root == "." {
+        name.as_ref().to_owned()
+    } else {
+        root.join(name)
+    }
+}
+
+/// `dir` with its last `levels` parts taken off, as written: `docs/notes`
+/// up one is `docs`, and `.` up one is `..`.
+fn up(dir: &Utf8Path, levels: usize) -> Utf8PathBuf {
+    let mut path: Utf8PathBuf = dir
+        .components()
+        .filter(|part| *part != camino::Utf8Component::CurDir)
+        .collect();
+    for _ in 0..levels {
+        match path.components().next_back() {
+            Some(camino::Utf8Component::Normal(_)) => {
+                path.pop();
+            }
+            Some(camino::Utf8Component::RootDir | camino::Utf8Component::Prefix(_)) => {}
+            _ => path.push(".."),
+        }
+    }
+    if path.as_str().is_empty() {
+        Utf8PathBuf::from(".")
+    } else {
+        path
+    }
+}
+
+/// Why `out`, a `[build] out`, would lead out of the root, if it would: it
+/// must be a relative path that names a directory below the root, without
+/// `..`.
+fn leaves_root(out: &Utf8Path) -> Option<&'static str> {
+    use camino::Utf8Component;
+    let mut below = false;
+    for part in out.components() {
+        match part {
+            Utf8Component::Prefix(_) => return Some("names a drive or a share"),
+            Utf8Component::RootDir => return Some("is an absolute path"),
+            Utf8Component::ParentDir => return Some("climbs out of the root with `..`"),
+            Utf8Component::CurDir => {}
+            Utf8Component::Normal(_) => below = true,
+        }
+    }
+    (!below).then_some("names the root itself")
+}
+
+/// Which settings to read, as the command line says.
+#[derive(Debug, Clone, Copy)]
+pub enum Settings<'a> {
+    /// Look for a [`FILE`]: in `dir` alone if one is given, else in the
+    /// current directory and the directories above it.
+    Find(Option<&'a Utf8Path>),
+    /// Read this file, with the root `dir` if one is given, else its
+    /// directory. It is read even if [`find`] would refuse it.
+    File(&'a Utf8Path, Option<&'a Utf8Path>),
+    /// Read none, with the root `dir`, or else the current directory.
+    None(Option<&'a Utf8Path>),
+}
+
+/// The root of a site and its settings, as `settings` asks.
+///
+/// With a directory given, the root is that directory and only the [`FILE`]
+/// in it is read: one above it never widens the site. Without one, the
+/// nearest [`FILE`] in the current directory or above it is read, and its
+/// directory is the root, spelled from the current directory (`..`). The
+/// search stops at the user's home directory, which it does not read, and
+/// where the file system changes, as at a mount point. With none found, the
+/// root is the current directory.
+///
+/// # Errors
+///
+/// Fails if the file cannot be read or is not TOML, or, on Unix, with a
+/// [`Code::UnsafeConfig`] problem if a file found by looking belongs to
+/// another user or others may write to it.
+pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
+    let given = |dir: Option<&Utf8Path>| match dir {
+        Some(dir) if !dir.as_str().is_empty() => dir.to_owned(),
+        _ => Utf8PathBuf::from("."),
+    };
+    match settings {
+        Settings::None(dir) => Ok((given(dir), Config::default())),
+        Settings::File(file, dir) => {
+            let root = match (dir, file.parent()) {
+                (Some(_), _) => given(dir),
+                (None, Some(parent)) if !parent.as_str().is_empty() => parent.to_owned(),
+                (None, _) => Utf8PathBuf::from("."),
+            };
+            Ok((root, Config::read(file)?))
+        }
+        Settings::Find(Some(dir)) => {
+            let root = given(Some(dir));
+            let file = under(&root, FILE);
+            if !root.is_dir() || !file.is_file() {
+                return Ok((root, Config::default()));
+            }
+            safe_to_read(&file)?;
+            Ok((root, Config::read(&file)?))
+        }
+        Settings::Find(None) => {
+            let here = std::env::current_dir().context("read the current directory")?;
+            let home = home();
+            let device = device_of(&here);
+            for (levels, dir) in here.ancestors().enumerate() {
+                let stop = levels > 0
+                    && (home.as_deref() == Some(dir)
+                        || device.is_some() && device != device_of(dir));
+                if stop {
+                    break;
+                }
+                if dir.join(FILE).is_file() {
+                    let root = up(Utf8Path::new("."), levels);
+                    let file = under(&root, FILE);
+                    safe_to_read(&file)?;
+                    return Ok((root, Config::read(&file)?));
+                }
+            }
+            Ok((Utf8PathBuf::from("."), Config::default()))
+        }
+    }
+}
+
+/// The user's home directory, with symbolic links resolved.
+fn home() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    std::fs::canonicalize(home).ok()
+}
+
+/// The device `dir` is on, where the system says.
+fn device_of(dir: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(dir).ok().map(|meta| meta.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// Fail with a [`Code::UnsafeConfig`] problem if another user could have
+/// written `file`: on Unix, if it belongs to another user, or its group or
+/// everyone may write to it.
+fn safe_to_read(file: &Utf8Path) -> Result<(), Problems> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let Ok(meta) = std::fs::metadata(file) else {
+            return Ok(());
+        };
+        let why = if let Some(me) = user_id()
+            && meta.uid() != me
+        {
+            Some(format!("it belongs to another user (uid {})", meta.uid()))
+        } else if meta.mode() & 0o022 != 0 {
+            Some(format!(
+                "other users may write to it (mode {:o})",
+                meta.mode() & 0o777
+            ))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            let help = format!(
+                "check what it says, then pass --config {file} to read it anyway, or \
+                 --no-config to read none; chmod go-w {file} makes it safe to find"
+            );
+            let problem = Problem::new(Code::UnsafeConfig, format!("not read, because {why}"))
+                .in_file(file)
+                .with_help(help);
+            return Err(Problems(vec![problem]));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
+}
+
+/// The id of the user this process runs as: on Linux, the owner of
+/// `/proc/self`; elsewhere, the owner of a file made for the purpose.
+#[cfg(unix)]
+fn user_id() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt as _;
+    if let Ok(meta) = std::fs::metadata("/proc/self") {
+        return Some(meta.uid());
+    }
+    let probe = std::env::temp_dir().join(format!("liminal-uid-{}", std::process::id()));
+    let made = std::fs::File::create_new(&probe).ok()?;
+    let uid = made.metadata().ok().map(|meta| meta.uid());
+    drop(made);
+    let _ = std::fs::remove_file(&probe);
+    uid
+}
+
+/// Fail with a [`Code::OutLeavesRoot`] problem, placed in `file`, unless
+/// `out`, the `[build] out` of the settings joined to `root`, is a
+/// directory inside the root once symbolic links are resolved: the deepest
+/// part of it that exists, resolved, is inside the resolved root, and is
+/// not the root.
+///
+/// # Errors
+///
+/// As above, or if the root cannot be resolved.
+pub fn check_out(file: &Utf8Path, root: &Utf8Path, out: &Utf8Path) -> Result<(), Problems> {
+    let refuse = |why: String| {
+        Problems(vec![
+            Problem::new(Code::OutLeavesRoot, format!("`[build] out` {why}")).in_file(file),
+        ])
+    };
+    let Ok(real_root) = std::fs::canonicalize(root) else {
+        return Err(refuse(format!(
+            "cannot be checked: {root} cannot be resolved"
+        )));
+    };
+    let mut rest = Vec::new();
+    let mut deepest = out;
+    let real = loop {
+        let probe = if deepest.as_str().is_empty() {
+            Utf8Path::new(".")
+        } else {
+            deepest
+        };
+        if let Ok(real) = std::fs::canonicalize(probe) {
+            break real;
+        }
+        if std::fs::symlink_metadata(probe).is_ok() {
+            return Err(refuse(format!(
+                "is {out}, and {probe} is a symbolic link that leads nowhere"
+            )));
+        }
+        match (deepest.file_name(), deepest.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name.to_owned());
+                deepest = parent;
+            }
+            _ => {
+                return Err(refuse(format!(
+                    "cannot be checked: {out} cannot be resolved"
+                )));
+            }
+        }
+    };
+    let real = rest.iter().rev().fold(real, |path, part| path.join(part));
+    if real.starts_with(&real_root) && real != real_root {
+        return Ok(());
+    }
+    Err(refuse(format!(
+        "is {out}, which leads to {}, not inside the root {}",
+        real.display(),
+        real_root.display()
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Config {
+        Config::parse(Utf8Path::new("Liminal.toml"), text).unwrap()
+    }
+
+    fn said(config: &Config) -> Vec<String> {
+        config.problems.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn every_key_is_read() {
+        let config = parse(
+            "[site]\ntitle = \"T\"\nbase_url = \"https://e.com/\"\nlang = \"en\"\n\
+             description = \"D\"\nfavicon = \"f.ico\"\n\
+             [build]\nmarkdown = \"gfmx\"\nexclude = [\"drafts\"]\nout = \"public\"\n\
+             pages = [\"*.log\"]\ncopy = [\"raw/*\"]\n\
+             [style]\ncss = [\"a.css\", \"b.css\"]\ndefault = false\n\
+             [scripts]\nenabled = true\n\
+             [nav]\norder = [\"index.md\"]\n\
+             [classes.decision]\nfields = [\"status\"]\nlevel = 2\n",
+        );
+        assert_eq!(said(&config), Vec::<String>::new());
+        assert_eq!(config.site.title.as_deref(), Some("T"));
+        assert_eq!(config.site.base_url.as_deref(), Some("https://e.com/"));
+        assert_eq!(config.site.lang.as_deref(), Some("en"));
+        assert_eq!(config.site.description.as_deref(), Some("D"));
+        assert_eq!(config.site.favicon.as_deref(), Some("f.ico"));
+        assert_eq!(config.build.markdown, Some(Markdown::Gfmx));
+        assert_eq!(config.build.exclude, ["drafts"]);
+        assert_eq!(config.build.out.as_deref(), Some(Utf8Path::new("public")));
+        assert_eq!(config.build.pages, ["*.log"]);
+        assert_eq!(config.build.copy, ["raw/*"]);
+        assert_eq!(config.style.css, ["a.css", "b.css"]);
+        assert_eq!(config.style.default, Some(false));
+        assert_eq!(config.scripts.enabled, Some(true));
+        assert_eq!(config.nav.order, ["index.md"]);
+        assert_eq!(
+            config.classes["decision"],
+            serde_json::json!({"fields": ["status"], "level": 2})
+        );
+    }
+
+    #[test]
+    fn a_wrong_key_or_type_is_a_problem_at_the_key() {
+        let config = parse(
+            "title = \"x\"\n[site]\ntitel = \"T\"\nlang = 3\n[build]\nmarkdown = \"rst\"\n\
+             exclude = \"drafts\"\npages = [\"a\", 1]\nout = \"\"\n[theme]\n",
+        );
+        assert_eq!(
+            said(&config),
+            [
+                "Liminal.toml:1:1: error[L0702]: `title` is not a section of Liminal.toml",
+                "Liminal.toml:3:1: error[L0702]: `titel` is not a key of [site]",
+                "Liminal.toml:4:1: error[L0703]: `[site] lang` must be a string, not an integer",
+                "Liminal.toml:6:1: error[L0704]: `[build] markdown` must be \"gfm\", \
+                 \"commonmark\" or \"gfmx\", not \"rst\"",
+                "Liminal.toml:7:1: error[L0703]: `[build] exclude` must be a list of strings, \
+                 not a string",
+                "Liminal.toml:8:15: error[L0703]: `[build] pages` must be a list of strings, \
+                 not a list with an integer",
+                "Liminal.toml:9:1: error[L0704]: `[build] out` is empty",
+                "Liminal.toml:10:2: error[L0702]: `theme` is not a section of Liminal.toml",
+            ]
+        );
+        assert_eq!(
+            config.problems[0].help.as_deref(),
+            Some("put it under [site]")
+        );
+        assert_eq!(
+            config.problems[4].help.as_deref(),
+            Some("write it like exclude = [\"drafts\"]")
+        );
+        // What is right is still read.
+        assert_eq!(config.build.pages, ["a"]);
+        assert_eq!(config.build.markdown, None);
+    }
+
+    #[test]
+    fn text_that_is_not_toml_is_refused() {
+        let problems = Config::parse(Utf8Path::new("Liminal.toml"), "[site\ntitle = 1\n")
+            .unwrap_err()
+            .0;
+        assert_ne!(problems, []);
+        assert!(
+            problems
+                .iter()
+                .all(|problem| problem.code == Code::ConfigSyntax),
+            "{problems:?}"
+        );
+        assert!(
+            problems[0].to_string().starts_with("Liminal.toml:1:"),
+            "{}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn up_takes_parts_off_as_written() {
+        assert_eq!(up(Utf8Path::new("docs/notes"), 0), "docs/notes");
+        assert_eq!(up(Utf8Path::new("docs/notes"), 1), "docs");
+        assert_eq!(up(Utf8Path::new("docs"), 1), ".");
+        assert_eq!(up(Utf8Path::new("."), 1), "..");
+        assert_eq!(up(Utf8Path::new("./a"), 2), "..");
+        assert_eq!(up(Utf8Path::new("../a"), 2), "../..");
+        assert_eq!(up(Utf8Path::new("/w/site"), 1), "/w");
+    }
+}

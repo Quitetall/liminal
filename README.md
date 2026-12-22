@@ -186,18 +186,48 @@ plain text written as CommonMark renders the same.
 ## Building a directory
 
 ```sh
-lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [--style CSS]... [--no-default-style] [--receipts FILE] [--graph] [--strict]
+lim init [DIR]
+lim build [DIR] [--out SITE] [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [--style CSS]... [--no-default-style] [--receipts FILE] [--graph] [--strict]
+lim check [DIR] [--markdown ...] [--exclude GLOB]... [--style CSS]... [--no-default-style] [--receipts FILE] [--strict]
 ```
+
+`lim init` starts a site in `DIR`, or the current directory: a commented
+`Liminal.toml`, an `index.md` that links to a second page,
+`notes/first-note.md`, and a `.gitignore` for the output directory, `site`.
+If any of these files is there already it writes nothing, names them and
+exits 1. It prints what it wrote and the command to run next.
+
+Settings come from a `Liminal.toml`: the one in `DIR` if `DIR` is given,
+and never one above it; without `DIR`, the nearest one in the current
+directory or above it, below the home directory, whose directory is then
+the one read (`lim` says so). Without one, nothing changes. The settings
+name the site, its output directory, its Markdown, what to leave out and
+more; a flag given on the command line wins over them. `--config FILE`
+names the file and `--no-config` reads none. On Unix a `Liminal.toml` that
+others may write to is not read. [docs/guide/config.md](docs/guide/config.md)
+lists the settings and these rules. `lim build` needs `--out SITE` or `out`
+under `[build]`, which must be inside the root.
+
+`lim check` reads, resolves and renders the site as `lim build` does, so it
+finds the same problems, but writes nothing. It exits 4 if it found an
+error, such as a broken link, a missing fragment, a duplicate id or a file
+that does not parse, and with `--strict` if it found a warning too.
 
 `lim build` reads every file under `DIR` into one graph and writes a site:
 
-- Files are visited in sorted path order. Dot-files and dot-directories,
-  directories named `target` and `SITE` itself are skipped, and symbolic
-  links are not followed. A UTF-8 file is a page; any other file is copied as
-  an asset, and so is an image, stylesheet or script that no dialect claims
-  (`.svg`, `.css`, `.js`, `.mjs`), so `![diagram](diagram.svg)` shows the
-  image. A UTF-8 file no dialect claims, such as a `.toml` or `.yaml`
-  file, is a page of plain text, and is not a problem.
+- Files are visited in sorted path order. Dot-files and dot-directories
+  (but `.nojekyll` and `.well-known`), directories named `target`, `SITE`
+  itself and the root's `Liminal.toml` are skipped, and symbolic links are
+  not followed. A file a dialect claims (see `lim dialects`) is a page. Any
+  other file, such as an image, a stylesheet, an `.html`, `.yaml` or `.S`
+  file, `CNAME` or `LICENSE`, is copied as it is, so
+  `![diagram](diagram.svg)` shows the image; it is not read. The files a
+  web host reads are always copied: `robots.txt`, `humans.txt`,
+  `security.txt`, `ads.txt`, `.nojekyll`, `_headers`, `_redirects`,
+  `CNAME` and `favicon.ico`. A file that would be a page but is not UTF-8
+  (`L0002`) or is larger than 8 MiB (`L0004`) is copied with a warning.
+  `[build] pages` and `[build] copy` in the settings make pages of other
+  files, read as plain text, or copy claimed ones.
   Markdown files are read as GitHub Flavored Markdown, with
   `--markdown commonmark` as strict CommonMark, or with `--markdown gfmx`
   as the Markdown superset.
@@ -205,9 +235,14 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
   be given more than once. A pattern without `/` matches a name at any
   depth: `*.json`, `drafts`. One with `/` matches the path from `DIR`:
   `docs/*/generated`, `**/generated/*.json`. `*` and `?` match within a
-  name, and `**` matches any number of directories. A pattern that matches
-  nothing is a problem, so a mistyped one is noticed.
-- Each page is written to `SITE/<path>.html` (the extension replaced).
+  name, and `**` matches any number of directories. A pattern given with
+  `--exclude` that matches nothing is a warning, so a mistyped one is
+  noticed; one in `[build] exclude` is not, since the settings serve every
+  tree they are copied to.
+- Each page is written to `SITE/<path>.html` (the extension replaced), and
+  each copied file to `SITE/<path>`, so `LICENSE` and `LICENSE.md` give
+  `LICENSE` and `LICENSE.html`. A copied file and a page that would be
+  written to one path, such as `a.html` and `a.md`, stop the build.
   Files that would write the same page, such as `report.md` beside
   `report.json`, each get one: a document (Markdown, Org or text a dialect
   claims) keeps `report.html`, the first by name if there are several, and
@@ -250,7 +285,10 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
   lists the other pages it shares nodes with, at most 20 for each node (the
   index lists them all), and its backlinks.
 - `index.html` lists every page and every node shared by two or more files.
-- Every page has a bar of links at the top: the index, then each directory
+- A page's title is followed by the site's, `Setup · My notes`, when the
+  settings give one (`[site] title`).
+- Every page has a bar of links at the top: the index, named for the site
+  if the settings give it a title, then each directory
   above the page, linked to that directory's `index.html` page or else its
   README's page. A sidebar lists the pages in the page's own directory (at
   most 100; the index has the rest) and its subdirectories.
@@ -267,13 +305,16 @@ lim build DIR --out SITE [--markdown gfm|commonmark|gfmx] [--exclude GLOB]... [-
   earlier build left its `.liminal-site` marker there.
 
 Problems go to standard error, one line each with its help on an indented
-line after it, and do not stop the build. When
+line after it, and do not stop the build. They are in order of file, then
+of place in the file, so each file's read from top to bottom. When
 there were any, one more line counts them: `3 problems in 2 of 193 files`,
 where 193 is every file read, pages and assets. A problem that is in no one
 file, such as receipts for work no page asks for, is counted apart:
 `3 problems: 2 in 1 of 193 files, 1 not in any one file`. A build without
 problems prints nothing. With `--strict` the build exits 4 when there were
-problems, after writing the site (see [Exit status](#exit-status)).
+errors or warnings, after writing the site; notes, such as that an Org
+heading link was left as written, do not count (see
+[Exit status](#exit-status)).
 
 `examples/site` is a small example: a Markdown note, a PGN game and a FEN
 position that all reach the same mating position.
@@ -281,8 +322,8 @@ position that all reach the same mating position.
 ### Watching and serving
 
 ```sh
-lim build DIR --out SITE --watch
-lim serve DIR [--out SITE] [--port 8000] [--host 127.0.0.1] [--markdown ...] [--exclude GLOB]... [--receipts FILE]
+lim build [DIR] [--out SITE] --watch
+lim serve [DIR] [--out SITE] [--port 8000] [--host 127.0.0.1] [--markdown ...] [--exclude GLOB]... [--receipts FILE]
 ```
 
 With `--watch`, `lim build` builds once and then keeps watching `DIR`.
@@ -296,12 +337,15 @@ prints its error and the watch goes on. It runs until interrupted (Ctrl-C).
 
 `lim serve` does the same and serves the site over HTTP at the address it
 prints, `http://127.0.0.1:8000/` unless that port is taken, in which case
-the next free one of the 19 after it is used. Without `--out` the site is
-written to a new directory in the system's temporary directory, readable
+the next free one of the 19 after it is used. Without `--out`, or `out`
+under `[build]` in the settings, the site is written to a new directory in the system's temporary directory, readable
 only by you, which is not removed when the server is interrupted. Pages
 reload themselves after each build: the server adds a small script to each
 HTML page it sends, which asks `/__lim/version` once a second for the build
-count. The files in `SITE` are not changed.
+count. The files in `SITE` are not changed. Until a build has written
+`SITE` and its `.liminal-site` marker, the server answers 503. An `out`
+from the settings is checked before the server listens; if it leads out of
+the root, the site is served from a temporary directory instead.
 
 The server is for looking at a site on your own machine, not for
 publishing one. It listens on 127.0.0.1 unless `--host` says otherwise,
@@ -328,19 +372,21 @@ its page depends on the names of `DIR` and its parents.
 
 | Status | Meaning |
 |---|---|
-| 0 | Done. Problems printed on standard error do not change this, unless `--strict` is given |
+| 0 | Done. Problems printed on standard error do not change this, except in `lim check` and under `--strict` |
 | 1 | Failed: a file could not be read or written, is not UTF-8, no dialect has that name, or `--readable` was asked of a dialect that has no readable form, for example. The message says why, including when the reader of standard output closed it before all of the output was written, as `head` does: `cannot write the output: standard output was closed before all of it was written` |
 | 2 | The command line is wrong: an unknown option, a missing argument or a value that is not allowed, or `-` (standard input) as `FILE` without `--dialect` |
 | 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, or `lim compile --to canonical` (see [Converting between dialects](#converting-between-dialects)). Nothing is written, except by a streamed PGN or FEN command whose output had already passed 16 MiB (see [Limits](#limits)), which then says on standard error that the output is incomplete; `-o` still writes nothing |
-| 4 | Done, with problems, under `--strict`. The output is written, the same as without `--strict` |
+| 4 | Done, with problems: an error found by `lim check`, or an error or warning under `--strict`. The output is written, the same as without `--strict` |
 | 101 | `lim` itself failed. This is a bug |
 
-`--strict` is an option of `lim compile`, `lim convert` and `lim build`, for
-scripts and CI. It makes the command exit 4 when it printed any problem
-(`path:line:column: severity[code]: message`): an illegal chess move, a ragged CSV row or
+`lim check` exits 4 when it printed an error. `--strict` is an option of
+`lim compile`, `lim convert`, `lim build` and `lim check`, for scripts and
+CI. It makes the command exit 4 when it printed an error or a warning
+(`path:line:column: severity[code]: message`); a note never counts. Errors
+and warnings include an illegal chess move, a ragged CSV row or
 anything else that was not read exactly as written, a problem in an embedded
 block, a file that no dialect claims (in `lim compile` and `lim convert`,
-which were given that file; `lim build` reads such a file as plain text
+which were given that file; `lim build` copies such a file as it is
 without a problem), receipts that could not be used, or, in
 `lim build`, a broken link or a `#fragment` that matches nothing. Lines that
 `lim convert` prints for loss it was told to accept with `--accept-loss` are

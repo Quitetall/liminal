@@ -252,6 +252,10 @@ fn every_code_is_produced() {
             ("src/latin.md", b"# Caf\xe9\n"),
         ],
     );
+    {
+        let big = std::fs::File::create(site.join("src/big.md")).unwrap();
+        big.set_len((8 << 20) + 1).unwrap();
+    }
     let codes = expect(
         &site,
         &[
@@ -268,7 +272,7 @@ fn every_code_is_produced() {
         ],
         0,
         &[
-            "L0002", "L0301", "L0302", "L0303", "L0304", "L0401", "L0403", "L0404",
+            "L0002", "L0004", "L0301", "L0302", "L0303", "L0304", "L0401", "L0403", "L0404",
         ],
     );
     seen.extend(codes);
@@ -311,12 +315,50 @@ fn every_code_is_produced() {
         ));
     }
 
+    // Settings.
+    let settings = scratch(
+        "settings",
+        &[
+            (
+                "Liminal.toml",
+                b"[site]\ntitel = \"x\"\nlang = 1\n[build]\nmarkdown = \"rst\"\n",
+            ),
+            ("a.md", b"# A\n"),
+        ],
+    );
+    #[cfg(unix)]
+    {
+        // Whatever the umask: a file others may write is not read.
+        use std::os::unix::fs::PermissionsExt as _;
+        let file = settings.join("Liminal.toml");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    seen.extend(expect(
+        &settings,
+        &["check"],
+        4,
+        &["L0702", "L0703", "L0704"],
+    ));
+    seen.extend(expect(&settings, &["init"], 1, &["L0705"]));
+    std::fs::write(settings.join("Liminal.toml"), "[build]\nout = \"../x\"\n").unwrap();
+    seen.extend(expect(&settings, &["check"], 4, &["L0706"]));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let file = settings.join("Liminal.toml");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).unwrap();
+        seen.extend(expect(&settings, &["check"], 1, &["L0707"]));
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    std::fs::write(settings.join("Liminal.toml"), "[site\n").unwrap();
+    seen.extend(expect(&settings, &["check"], 1, &["L0701"]));
+
     let elsewhere: BTreeSet<&str> = ELSEWHERE.iter().map(|(code, _)| *code).collect();
     let missing: Vec<&str> = Code::ALL
         .iter()
         .map(|code| code.as_str())
         .filter(|code| !seen.contains(*code) && !elsewhere.contains(code))
-        .filter(|code| cfg!(unix) || *code != "L0003")
+        .filter(|code| cfg!(unix) || !["L0003", "L0707"].contains(code))
         .collect();
     assert!(missing.is_empty(), "no test here produces {missing:?}");
     for code in elsewhere {
