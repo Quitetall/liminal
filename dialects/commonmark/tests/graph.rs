@@ -128,19 +128,24 @@ fn truncated_and_spliced_examples_render_the_same_through_the_graph() {
     assert!(checked > 10_000, "{checked}");
 }
 
-/// Each `examples/commonmark/*.md` renders through the graph to the
-/// `.html` file beside it.
+/// Each `examples/commonmark/*.md` renders through the graph to its
+/// `.html` file in `tests/data/examples`, kept here so that building
+/// `examples/` as a site does not meet it.
 #[test]
 fn repository_examples_render_to_their_html_through_the_graph() {
     let registry = registry();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/commonmark");
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = manifest.join("../../examples/commonmark");
+    let expected_dir = manifest.join("tests/data/examples");
     let mut seen = 0;
     for entry in std::fs::read_dir(&dir).expect("examples directory exists") {
         let path = entry.expect("readable entry").path();
         if path.extension().is_some_and(|ext| ext == "md") {
             let source = std::fs::read_to_string(&path).expect("example is UTF-8");
-            let expected = std::fs::read_to_string(path.with_extension("html"))
-                .expect("example has an .html beside it");
+            let name = path.with_extension("html");
+            let name = name.file_name().expect("a file name");
+            let expected = std::fs::read_to_string(expected_dir.join(name))
+                .expect("example has an .html in tests/data/examples");
             let rendered = graph_html(&registry, &source);
             assert_eq!(rendered.html, expected, "{}", path.display());
             seen += 1;
