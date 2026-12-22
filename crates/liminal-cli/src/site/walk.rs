@@ -1,0 +1,229 @@
+//! Reading the directory: which files are pages and which are assets, and
+//! which page each source writes.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Component;
+
+use anyhow::{Context, Result, bail};
+use camino::{Utf8Path, Utf8PathBuf};
+use liminal_dialect::Dialect;
+
+use super::outputs::MARKER;
+use crate::glob::Glob;
+
+/// One UTF-8 source of the site.
+pub(super) struct Source {
+    /// Path relative to the root, `/`-separated.
+    pub(super) name: String,
+    pub(super) text: String,
+    pub(super) dialect: &'static dyn Dialect,
+    /// Output path of its page, relative to the site root.
+    pub(super) page: String,
+    /// Whether it is a document: read by a dialect that claims it, whose
+    /// primary schema is `prose@1`. Of sources that would share a page, a
+    /// document keeps it.
+    pub(super) document: bool,
+}
+
+/// Give each page to one source. Of the sources that would write the
+/// same page, a document keeps it, the first by name if there are several,
+/// or the first by name if none is a document; the others keep their
+/// extension (`report.json` writes `report.json.html`). Returns the pages
+/// moved, by source name.
+pub(super) fn share_pages(sources: &mut [Source]) -> BTreeMap<String, String> {
+    let mut by_page: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (at, source) in sources.iter().enumerate() {
+        by_page.entry(source.page.clone()).or_default().push(at);
+    }
+    let mut renamed = BTreeMap::new();
+    for sharing in by_page.into_values().filter(|sharing| sharing.len() > 1) {
+        let keeps = sharing
+            .iter()
+            .copied()
+            .min_by(|&a, &b| {
+                sources[b]
+                    .document
+                    .cmp(&sources[a].document)
+                    .then_with(|| sources[a].name.cmp(&sources[b].name))
+            })
+            .unwrap_or(sharing[0]);
+        for at in sharing.into_iter().filter(|&at| at != keeps) {
+            let page = format!("{}.html", sources[at].name);
+            renamed.insert(sources[at].name.clone(), page.clone());
+            sources[at].page = page;
+        }
+    }
+    renamed
+}
+
+/// A file of the root, by relative name.
+pub(super) struct Walked {
+    pub(super) name: String,
+    pub(super) path: Utf8PathBuf,
+}
+
+/// `path` made absolute against the current directory and folded
+/// lexically: `.` dropped and `name/..` removed. Symbolic links are not
+/// resolved.
+pub(super) fn lexical(path: &Utf8Path) -> Result<Vec<String>> {
+    let absolute =
+        std::path::absolute(path).with_context(|| format!("cannot make {path} absolute"))?;
+    let mut parts: Vec<String> = Vec::new();
+    for component in absolute.components() {
+        match component {
+            Component::Prefix(prefix) => {
+                parts.push(prefix.as_os_str().to_string_lossy().into_owned());
+            }
+            Component::RootDir => parts.push("/".to_owned()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if parts
+                    .last()
+                    .is_some_and(|last| last != "/" && !last.ends_with(':'))
+                {
+                    parts.pop();
+                }
+            }
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+        }
+    }
+    Ok(parts)
+}
+
+/// The output directory's name relative to the root, when it is inside
+/// it, as spelled or with symbolic links resolved. Fails when the two are
+/// the same directory, or the root is inside the output directory, because
+/// clearing the output would delete sources.
+pub(super) fn out_within_root(root: &Utf8Path, out: &Utf8Path) -> Result<Option<String>> {
+    let canonical = fs::canonicalize(root).ok().zip(fs::canonicalize(out).ok());
+    let root_parts = lexical(root)?;
+    let out_parts = lexical(out)?;
+    if root_parts.starts_with(&out_parts)
+        || canonical
+            .as_ref()
+            .is_some_and(|(root, out)| root.starts_with(out))
+    {
+        bail!("the output directory {out} holds the directory being built, {root}");
+    }
+    if out_parts.starts_with(&root_parts) {
+        return Ok(Some(out_parts[root_parts.len()..].join("/")));
+    }
+    if let Some((root, out)) = &canonical
+        && let Ok(inside) = out.strip_prefix(root)
+    {
+        let parts: Option<Vec<&str>> = inside
+            .components()
+            .map(|c| c.as_os_str().to_str())
+            .collect();
+        return Ok(parts.map(|parts| parts.join("/")));
+    }
+    Ok(None)
+}
+
+/// Every file under `root`, sorted by relative name in byte order.
+///
+/// A file or directory an `exclude` pattern matches is left out, and the
+/// patterns that matched are marked in `used`.
+pub(super) fn walk(
+    root: &Utf8Path,
+    skip: Option<&str>,
+    exclude: &[Glob],
+    used: &mut [bool],
+    diagnostics: &mut Vec<String>,
+) -> Result<Vec<Walked>> {
+    let mut files = Vec::new();
+    let mut stack = vec![String::new()];
+    while let Some(dir) = stack.pop() {
+        let path = if dir.is_empty() {
+            root.to_owned()
+        } else {
+            root.join(&dir)
+        };
+        let entries = fs::read_dir(&path).with_context(|| format!("read {path}"))?;
+        for entry in entries {
+            let entry = entry.with_context(|| format!("read {path}"))?;
+            let Ok(file_name) = entry.file_name().into_string() else {
+                diagnostics.push(format!(
+                    "{path}: skipped a file whose name is not UTF-8: {}",
+                    entry.file_name().to_string_lossy()
+                ));
+                continue;
+            };
+            if file_name.starts_with('.') {
+                continue;
+            }
+            let name = if dir.is_empty() {
+                file_name.clone()
+            } else {
+                format!("{dir}/{file_name}")
+            };
+            let mut excluded = false;
+            for (glob, used) in exclude.iter().zip(used.iter_mut()) {
+                if glob.matches(&name) {
+                    *used = true;
+                    excluded = true;
+                }
+            }
+            if excluded {
+                continue;
+            }
+            let kind = entry
+                .file_type()
+                .with_context(|| format!("read {path}/{file_name}"))?;
+            if kind.is_dir() {
+                if file_name != "target"
+                    && Some(name.as_str()) != skip
+                    && !root.join(&name).join(MARKER).is_file()
+                {
+                    stack.push(name);
+                }
+            } else if kind.is_file() {
+                files.push(Walked {
+                    path: root.join(&name),
+                    name,
+                });
+            }
+        }
+    }
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(files)
+}
+
+/// Extensions of text files a browser uses as they are: an image in
+/// `<img src="diagram.svg">`, a stylesheet or a script. Unless a dialect
+/// claims one, such a file is copied as an asset, not read as a text page,
+/// so the page that uses it gets the file.
+const WEB_ASSETS: [&str; 4] = ["svg", "css", "js", "mjs"];
+
+/// Whether the file `name` is a [`WEB_ASSETS`] file, by its extension in
+/// any case.
+pub(super) fn is_web_asset(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty()
+            && !stem.ends_with('/')
+            && WEB_ASSETS
+                .iter()
+                .any(|asset| extension.eq_ignore_ascii_case(asset))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_output_may_not_hold_the_root() {
+        let root = Utf8Path::new("/w/site");
+        assert!(out_within_root(root, Utf8Path::new("/w/site")).is_err());
+        assert!(out_within_root(root, Utf8Path::new("/w")).is_err());
+        assert_eq!(
+            out_within_root(root, Utf8Path::new("/w/site/./out/x/..")).unwrap(),
+            Some("out".to_owned())
+        );
+        assert_eq!(
+            out_within_root(root, Utf8Path::new("/w/other")).unwrap(),
+            None
+        );
+    }
+}

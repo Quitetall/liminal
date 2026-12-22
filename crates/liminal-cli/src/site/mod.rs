@@ -1,0 +1,555 @@
+//! `lim build`: every file of a directory through its dialect into one
+//! graph, written out as a site of linked HTML pages.
+//!
+//! The steps, in order:
+//!
+//! 1. Walk the directory in sorted path order. Dot-directories and
+//!    dot-files, directories named `target`, the output directory (however
+//!    the two are spelled, symbolic links resolved) and any directory
+//!    holding the marker of an earlier build are skipped. Symbolic links
+//!    inside the directory are not followed.
+//! 2. A UTF-8 file is a page, read by the dialect that claims its extension
+//!    or else, without a diagnostic, by the fallback dialect; Markdown (`.md`, `.markdown`) is read
+//!    as GitHub Flavored Markdown or, with [`Markdown::CommonMark`], as
+//!    strict CommonMark, or, with [`Markdown::Gfmx`], as the Markdown
+//!    superset.
+//!    Any other file is an asset, copied as it is, with a note when a
+//!    dialect claims its extension, and so is an SVG image, stylesheet or
+//!    script (`.svg`, `.css`, `.js`, `.mjs`) that no dialect claims.
+//! 3. Every page is lowered and resolved against the basis of its own
+//!    source, and the per-page graphs are merged at the workspace basis of
+//!    every source. A shared node, such as a chess position, is one node
+//!    with a `contains` parent in each page that reaches it.
+//! 4. A link to another page becomes a `liminal.links-to` relation to that
+//!    page's document node. A link to a missing file is a diagnostic, and
+//!    so is a `#fragment` that matches no `id` of the page it names. A link
+//!    that leaves the directory and comes back in through its name finds
+//!    its page; one that stays outside is a diagnostic of its own.
+//! 5. Each page is rendered with its links pointing at the target pages'
+//!    `.html` (percent-encoded), with backlinks and the shared nodes it has
+//!    in common with other pages (at most 20 pages per node; the index has
+//!    them all). Headings get ids as GitHub gives them (see
+//!    [`liminal_dialect::html::slug`]), so a `#fragment` can name one. An
+//!    id an author wrote (`{#id}` in the Markdown superset) is written as
+//!    it is and no slug takes it; one given to more than one element of a
+//!    page, or that a footnote also has, is a diagnostic at each element
+//!    that has it. A
+//!    page's title is the `title` of its front matter, or else the text of
+//!    its first heading, or else its path. `index.html` lists every page
+//!    and every node shared across files. With [`BuildOptions::graph`],
+//!    `graph.json` holds the merged graph as compact debug JSON; no page
+//!    refers to it.
+//! 6. Every page is framed alike: the default stylesheet (unless
+//!    [`BuildOptions::default_style`] is off) and the stylesheets of
+//!    [`BuildOptions::styles`], a bar of breadcrumbs to the index and the
+//!    page's directories, and a sidebar of the pages and subdirectories of
+//!    the page's own directory.
+//!
+//! The output depends only on the directory's relative paths and contents,
+//! and on its own name and its parents' names for a link that climbs out of
+//! it and back in (`../../docs/a.md`): no time stamps, and no ordering that
+//! depends on hashing.
+
+mod anchors;
+mod frame;
+mod links;
+mod outputs;
+mod render;
+mod walk;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+
+use anyhow::{Context, Result, bail};
+use camino::Utf8PathBuf;
+use liminal_cir::DerivedGraph;
+use liminal_cir::view::GraphView;
+use liminal_cir::workspace::{self, DebugSourceV2, MergeConflict};
+use liminal_dialect::html::{Links, Page, page_path, render_into};
+use liminal_dialect::{Dialect, pipeline};
+use liminal_hir::reserved;
+use liminal_id::{ContentHash, JurisdictionKey, PathId, SourceId};
+
+use self::anchors::{Places, duplicate_places, html_ids};
+use self::frame::{Frame, site_styles};
+use self::links::{LinkOutcome, find_links, percent_decode};
+use self::outputs::{
+    GRAPH_JSON, MARKER, MARKER_TEXT, MERGED_GRAPH, Outputs, prepare_out, read_receipts,
+};
+use self::render::{
+    PageInfo, first_heading, index_section, page_sections, resolve_page, shared_counts,
+};
+use self::walk::{Source, is_web_asset, lexical, out_within_root, share_pages, walk};
+use crate::compile::dialects;
+use crate::glob::Glob;
+
+/// Which Markdown `lim build` reads `.md` and `.markdown` files as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Markdown {
+    /// `gfm@0.29`, GitHub Flavored Markdown, which claims those extensions.
+    #[default]
+    Gfm,
+    /// `commonmark@0.31.2`, strict CommonMark.
+    CommonMark,
+    /// `gfmx@1`, the Markdown superset: GFM with attributes, fenced divs,
+    /// bracketed spans, definition lists, math and alerts.
+    Gfmx,
+}
+
+/// What `lim build` reads and where it writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildOptions {
+    /// The directory to read.
+    pub root: Utf8PathBuf,
+    /// The directory to write the site to.
+    pub out: Utf8PathBuf,
+    /// Also write the merged graph to `graph.json` in the site, as compact
+    /// debug JSON on one line. No page refers to it.
+    pub graph: bool,
+    /// A receipts file from an effect runner, whose results are recorded.
+    pub receipts: Option<Utf8PathBuf>,
+    /// The Markdown that Markdown files are read as.
+    pub markdown: Markdown,
+    /// Files and directories not to read, as patterns (see the README,
+    /// Building a directory). A pattern that matches nothing is reported.
+    pub exclude: Vec<String>,
+    /// Stylesheets every page links after the default one: a path from
+    /// the directory read to a `.css` file in it, or a URL.
+    pub styles: Vec<String>,
+    /// Whether every page carries the default stylesheet.
+    pub default_style: bool,
+}
+
+/// The result of building a site.
+#[derive(Debug, Clone)]
+pub struct Built {
+    /// The pages written, relative to the site root.
+    pub pages: Vec<Utf8PathBuf>,
+    /// The files copied as they are, relative to the site root.
+    pub assets: Vec<Utf8PathBuf>,
+    /// Problems found, one line each.
+    pub diagnostics: Vec<String>,
+    /// The files the diagnostics are in, by name relative to the directory
+    /// read.
+    pub files_with_problems: BTreeSet<String>,
+    /// How many of the diagnostics are in no one file: a file skipped for
+    /// its name, receipts no page asks for, or a shared node that differs
+    /// between pages.
+    pub problems_in_no_file: usize,
+    /// The merged graph of every page.
+    pub graph: DerivedGraph,
+}
+
+impl Built {
+    /// The line that counts the problems, for after them: `3 problems in 2
+    /// of 193 files`, where 193 is every file read, pages and assets. With
+    /// problems in no one file it is `3 problems: 2 in 1 of 193 files, 1
+    /// not in any one file`, or `1 problem, not in any one file`. `None`
+    /// when there were no problems.
+    #[must_use]
+    pub fn summary(&self) -> Option<String> {
+        summary(
+            self.diagnostics.len(),
+            self.problems_in_no_file,
+            self.files_with_problems.len(),
+            self.pages.len() + self.assets.len(),
+        )
+    }
+}
+
+/// See [`Built::summary`]: `problems`, `in_no_file` of them in no one file,
+/// the rest in `files` of the `read` files.
+fn summary(problems: usize, in_no_file: usize, files: usize, read: usize) -> Option<String> {
+    let counted = |count: usize, noun: &str| {
+        if count == 1 {
+            format!("1 {noun}")
+        } else {
+            format!("{count} {noun}s")
+        }
+    };
+    let in_files = problems.saturating_sub(in_no_file);
+    let all = counted(problems, "problem");
+    let read = counted(read, "file");
+    match (in_files, in_no_file) {
+        (0, 0) => None,
+        (_, 0) => Some(format!("{all} in {files} of {read}")),
+        (0, _) => Some(format!("{all}, not in any one file")),
+        _ => Some(format!(
+            "{all}: {in_files} in {files} of {read}, {in_no_file} not in any one file"
+        )),
+    }
+}
+
+/// Build the site described by `options`.
+///
+/// Nothing is written until every page has been read, resolved and
+/// rendered, so a failed build leaves the output directory as it was.
+///
+/// # Errors
+///
+/// Fails if the root cannot be read, a page cannot be lowered, resolved or
+/// viewed, two sources would be written to the same file, the receipts file
+/// cannot be read, or the output directory is not empty and was not written
+/// by `lim build`, or holds the root.
+#[allow(clippy::too_many_lines)]
+pub fn build_site(options: &BuildOptions) -> Result<Built> {
+    let root = &options.root;
+    match fs::metadata(root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            bail!("{root} does not exist");
+        }
+        Err(error) => return Err(error).with_context(|| format!("read {root}")),
+        Ok(meta) if !meta.is_dir() => bail!("{root} is not a directory"),
+        Ok(_) => {}
+    }
+    let skip = out_within_root(root, &options.out)?;
+    let registry = dialects();
+    let mut diagnostics = Vec::new();
+    let receipts = read_receipts(options.receipts.as_deref())?;
+
+    let mut sources = Vec::new();
+    let mut asset_files = Vec::new();
+    let exclude: Vec<Glob> = options.exclude.iter().map(|g| Glob::new(g)).collect();
+    let mut used = vec![false; exclude.len()];
+    let walked = walk(root, skip.as_deref(), &exclude, &mut used, &mut diagnostics)?;
+    for (glob, used) in exclude.iter().zip(&used) {
+        if !used {
+            diagnostics.push(format!(
+                "{root}: --exclude {} matched no file or directory",
+                glob.written()
+            ));
+        }
+    }
+    let mut in_no_file = diagnostics.len();
+    let mut in_file = BTreeSet::new();
+    for file in walked {
+        let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
+        if is_web_asset(&file.name) && registry.for_file_name(&file.name).is_none() {
+            asset_files.push((file.name, bytes));
+            continue;
+        }
+        match String::from_utf8(bytes) {
+            Ok(text) => {
+                let Some((mut dialect, fell_back)) = registry.for_file_name_or_fallback(&file.name)
+                else {
+                    bail!("no dialect reads {}", file.path);
+                };
+                if dialect.id() == liminal_commonmark::Gfm.id() {
+                    match options.markdown {
+                        Markdown::Gfm => {}
+                        Markdown::CommonMark => dialect = &liminal_commonmark::CommonMark,
+                        Markdown::Gfmx => dialect = &liminal_commonmark::Gfmx,
+                    }
+                }
+                // A file no dialect claims, such as a `.toml` beside the
+                // documents, is a page of plain text and not a problem: a
+                // folder of documents holds such files, and `--strict` would
+                // otherwise fail on almost every real one.
+                let document = !fell_back
+                    && registry
+                        .primary_schema(dialect)
+                        .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
+                sources.push(Source {
+                    page: page_path(&file.name),
+                    name: file.name,
+                    text,
+                    dialect,
+                    document,
+                });
+            }
+            Err(error) => {
+                if registry.for_file_name(&file.name).is_some() {
+                    diagnostics.push(format!(
+                        "{}: not UTF-8; copied as an asset, not rendered",
+                        file.path
+                    ));
+                    in_file.insert(file.name.clone());
+                }
+                asset_files.push((file.name, error.into_bytes()));
+            }
+        }
+    }
+
+    let renamed = share_pages(&mut sources);
+
+    let basis = pipeline::workspace_basis(sources.iter().map(|source| {
+        (
+            source.name.as_str(),
+            ContentHash::of(source.text.as_bytes()),
+        )
+    }));
+    // Each page's graph is folded into the merge as soon as it is made, so
+    // the pages' graphs are not all held beside the merged one.
+    let mut pages_merged = workspace::Merger::default();
+    let mut asked = BTreeSet::new();
+    for source in &sources {
+        let before = diagnostics.len();
+        let graph = resolve_page(
+            &registry,
+            root,
+            source,
+            receipts.as_deref(),
+            &mut asked,
+            &mut diagnostics,
+        )?;
+        if diagnostics.len() > before {
+            in_file.insert(source.name.clone());
+        }
+        pages_merged.add(graph);
+    }
+    if let Some(receipts) = &receipts {
+        let unasked = receipts
+            .iter()
+            .filter(|receipt| !asked.contains(&receipt.request))
+            .count();
+        if unasked > 0 {
+            diagnostics.push(format!(
+                "{root}: receipts for work no page asks for: {unasked}"
+            ));
+            in_no_file += 1;
+        }
+    }
+
+    let merged = pages_merged.finish(basis);
+    let mut graph = merged.graph;
+    for conflict in merged.conflicts {
+        let MergeConflict::SharedPayloadDiffers { node, kept_source } = conflict;
+        let kept = sources
+            .iter()
+            .find(|source| SourceId::from_name(&source.name) == kept_source)
+            .map_or_else(|| kept_source.to_string(), |source| source.name.clone());
+        diagnostics.push(format!(
+            "{root}: shared node {node} differs between pages; the one from {kept} is kept"
+        ));
+        in_no_file += 1;
+    }
+
+    let by_name: BTreeMap<&str, usize> = sources
+        .iter()
+        .enumerate()
+        .map(|(i, source)| (source.name.as_str(), i))
+        .collect();
+    let assets: BTreeSet<&str> = asset_files.iter().map(|(name, _)| name.as_str()).collect();
+    let links = {
+        let view = GraphView::new(&graph).context("view the merged graph")?;
+        find_links(
+            &registry,
+            &view,
+            &sources,
+            &by_name,
+            &assets,
+            &lexical(root)?,
+        )
+    };
+    let mut broken = Vec::new();
+    let mut fragments = Vec::new();
+    let mut links_to = Vec::new();
+    for outcome in links {
+        match outcome {
+            LinkOutcome::To {
+                link,
+                target,
+                provenance,
+            } => links_to.push((link, target, provenance)),
+            LinkOutcome::Broken {
+                page,
+                at,
+                destination,
+                beyond,
+            } => broken.push((
+                page,
+                at,
+                destination,
+                if beyond {
+                    "local link leaves the directory being built: "
+                } else {
+                    "broken local link to "
+                },
+            )),
+            LinkOutcome::Search {
+                page,
+                at,
+                destination,
+            } => broken.push((
+                page,
+                at,
+                destination,
+                "Org heading and search links are not resolved; left as written: ",
+            )),
+            LinkOutcome::Fragment {
+                page,
+                at,
+                target,
+                fragment,
+            } => fragments.push((page, at, target, fragment)),
+        }
+    }
+    workspace::add_relations(&mut graph, reserved::LINKS_TO, links_to);
+    broken.sort();
+    let mut places = Places::new(root, &sources);
+    for (page, at, destination, problem) in broken {
+        diagnostics.push(format!("{}: {problem}{destination}", places.of(page, at)));
+        in_file.insert(sources[page].name.clone());
+    }
+
+    let view = GraphView::new(&graph).context("view the merged graph")?;
+    let before_styles = diagnostics.len();
+    let mut pages = BTreeMap::new();
+    for source in &sources {
+        let document = view.document_at(&source.name);
+        let title = document
+            .and_then(liminal_prose::front_matter_title)
+            .or_else(|| document.and_then(first_heading))
+            .unwrap_or_else(|| source.name.clone());
+        pages.insert(
+            source.name.clone(),
+            PageInfo {
+                name: source.name.clone(),
+                page: source.page.clone(),
+                dialect: source.dialect.id(),
+                title,
+            },
+        );
+    }
+
+    let has_index = sources.iter().any(|source| source.page == "index.html");
+    let styles = site_styles(options, &assets, &mut diagnostics);
+    in_no_file += diagnostics.len() - before_styles;
+    let frame = Frame::new(options, styles, &pages, !has_index);
+    let counts = shared_counts(&view);
+    let mut outputs = Outputs::default();
+    let mut ids = Vec::with_capacity(sources.len());
+    let mut written_pages = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
+        let info = &pages[&source.name];
+        let Some(document) = view.document_at(&source.name) else {
+            bail!("{}: no document in the merged graph", source.name);
+        };
+        let mut page = Page::new(
+            &registry,
+            Links::Site {
+                page: &source.page,
+                renamed: &renamed,
+            },
+        )
+        .with_heading_ids();
+        render_into(document, &mut page);
+        let rendered = page.finish();
+        for (at, id) in duplicate_places(document, &rendered.duplicate_ids) {
+            diagnostics.push(format!(
+                "{}: id #{} is given to more than one element of {}",
+                places.of(index, at),
+                liminal_dialect::html::shown_id(id),
+                source.page
+            ));
+        }
+        let body = rendered.html;
+        let mut html = String::new();
+        frame.start(&mut html, &source.page, &info.title);
+        html.push_str(&body);
+        if !body.is_empty() && !body.ends_with('\n') {
+            html.push('\n');
+        }
+        html.push_str("</main>\n");
+        page_sections(&mut html, document, info, &counts, &pages);
+        if source.page == "index.html" {
+            index_section(&mut html, &view, &pages);
+        }
+        Frame::end(&mut html);
+        ids.push(html_ids(&html));
+        outputs.add(source.page.clone(), html.into_bytes(), &source.name);
+        written_pages.push(Utf8PathBuf::from(&source.page));
+    }
+    if !has_index {
+        let mut html = String::new();
+        frame.start(&mut html, "index.html", "Index");
+        html.push_str("<h1>Index</h1>\n</main>\n");
+        index_section(&mut html, &view, &pages);
+        Frame::end(&mut html);
+        outputs.add("index.html".to_owned(), html.into_bytes(), "the site index");
+    }
+    let mut written_assets = Vec::new();
+    for (name, bytes) in asset_files {
+        outputs.add(name.clone(), bytes, &name);
+        written_assets.push(Utf8PathBuf::from(name));
+    }
+    if options.graph {
+        let debug_sources = sources
+            .iter()
+            .map(|source| DebugSourceV2 {
+                holder: JurisdictionKey::Path(PathId(source.name.clone().into())),
+                source: pipeline::source_basis(&source.name, source.text.as_bytes()),
+            })
+            .collect();
+        let json =
+            workspace::serialize_debug_v2_compact(&workspace::to_debug_v2(&graph, debug_sources))
+                .map_err(|error| anyhow::anyhow!("graph.json: {error}"))?;
+        outputs.add(GRAPH_JSON.to_owned(), json, MERGED_GRAPH);
+    }
+    drop(view);
+    outputs.check()?;
+
+    fragments.sort();
+    fragments.dedup();
+    for (page, at, target, fragment) in fragments {
+        let decoded = percent_decode(&fragment).unwrap_or_else(|| fragment.clone());
+        if ids[target].contains(&decoded) || ids[target].contains(&fragment) {
+            continue;
+        }
+        diagnostics.push(format!(
+            "{}: link fragment #{fragment} matches nothing in {}",
+            places.of(page, at),
+            sources[target].page
+        ));
+        in_file.insert(sources[page].name.clone());
+    }
+
+    let out = &options.out;
+    prepare_out(out)?;
+    fs::write(out.join(MARKER), MARKER_TEXT).with_context(|| format!("write {out}/{MARKER}"))?;
+    for (path, (bytes, _)) in &outputs.files {
+        let target = out.join(path);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).with_context(|| format!("create {parent}"))?;
+        }
+        fs::write(&target, bytes).with_context(|| format!("write {target}"))?;
+    }
+    Ok(Built {
+        pages: written_pages,
+        assets: written_assets,
+        diagnostics,
+        files_with_problems: in_file,
+        problems_in_no_file: in_no_file,
+        graph,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_summary_counts_problems_and_the_files_they_are_in() {
+        assert_eq!(summary(0, 0, 0, 193), None);
+        assert_eq!(
+            summary(3, 0, 2, 193).as_deref(),
+            Some("3 problems in 2 of 193 files")
+        );
+        assert_eq!(
+            summary(1, 0, 1, 1).as_deref(),
+            Some("1 problem in 1 of 1 file")
+        );
+        assert_eq!(
+            summary(3, 1, 1, 193).as_deref(),
+            Some("3 problems: 2 in 1 of 193 files, 1 not in any one file")
+        );
+        assert_eq!(
+            summary(1, 1, 0, 5).as_deref(),
+            Some("1 problem, not in any one file")
+        );
+        assert_eq!(
+            summary(2, 2, 0, 0).as_deref(),
+            Some("2 problems, not in any one file")
+        );
+    }
+}

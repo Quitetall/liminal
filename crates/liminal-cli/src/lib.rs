@@ -1,18 +1,17 @@
 //! The library behind `lim`: compiling, converting, building sites,
 //! serving, programs and effects.
 
-mod build;
 mod compile;
 mod convert;
 mod effects;
 mod glob;
 mod program;
 pub mod serve;
+mod site;
 mod source;
 mod stream;
 pub mod watch;
 
-pub use build::{BuildOptions, Built, Markdown, build_site};
 pub use compile::{
     CompileTarget, Compiled, NoCanonicalForm, Output, Streamed, compile_file, compile_file_with,
     compile_in, compile_streamed, dialects,
@@ -20,6 +19,7 @@ pub use compile::{
 pub use convert::{ConvertOptions, Converted, convert_file, convert_in, convert_with};
 pub use effects::{requests_for, run_directly};
 pub use program::PROGRAM_BUILD;
+pub use site::{BuildOptions, Built, Markdown, build_site};
 pub use stream::{
     HOLD, StreamDone, StreamFailed, StreamOptions, compile_stream, convert_stream,
     take_largest_held,
