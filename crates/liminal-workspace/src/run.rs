@@ -808,54 +808,69 @@ const PAST_BUDGET: &str = "<div class=\"liminal-run\">\n<p class=\"liminal-run-s
 /// `liminal_dialect::html::Page::with_marks`). The places in the HTML
 /// that `rendered` notes after each output move with what follows them.
 pub fn insert_outputs(rendered: &mut Rendered, blocks: &[RunBlock]) {
-    let mut marked: Vec<(usize, &Range<usize>)> = rendered
+    let by_range: HashMap<(usize, usize), &RunBlock> = blocks
+        .iter()
+        .map(|block| ((block.range.start, block.range.end), block))
+        .collect();
+    let mut marked: Vec<(usize, &RunBlock)> = rendered
         .marked
         .iter()
-        .map(|(html, source)| (html.end, source))
+        .filter_map(|(html, source)| Some((html.end, *by_range.get(&(source.start, source.end))?)))
         .collect();
     marked.sort_by_key(|(at, _)| *at);
     let mut budget = MAX_PAGE_OUTPUT;
     let mut inserts: Vec<(usize, String)> = Vec::new();
-    for (at, source) in marked {
-        let Some(block) = blocks.iter().find(|block| block.range == *source) else {
-            continue;
-        };
-        let Some(output) = output_html(block) else {
-            continue;
+    for (at, block) in marked {
+        // Escaping never makes text shorter, so output whose text alone is
+        // past what is left is not rendered at all.
+        let output = if raw_len(block) <= budget {
+            match output_html(block) {
+                None => continue,
+                Some(output) => Some(output).filter(|output| output.len() <= budget),
+            }
+        } else {
+            None
         };
         let mut text = String::from("\n");
-        if output.len() <= budget {
+        if let Some(output) = output {
             budget -= output.len();
             text.push_str(&output);
+            inserts.push((at, text));
         } else {
-            budget = 0;
+            // The rest of the page's blocks show nothing.
             text.push_str(PAST_BUDGET);
+            inserts.push((at, text));
+            break;
         }
-        inserts.push((at, text));
     }
     if inserts.is_empty() {
         return;
     }
-    inserts.sort_by_key(|(at, _)| *at);
     let old = std::mem::take(&mut rendered.html);
     let added: usize = inserts.iter().map(|(_, text)| text.len()).sum();
     let mut html = String::with_capacity(old.len() + added);
     let mut last = 0;
+    // How far the text after each insertion point moves.
+    let mut moved = Vec::with_capacity(inserts.len());
+    let mut total = 0;
     for (at, text) in &inserts {
         html.push_str(&old[last..*at]);
         html.push_str(text);
         last = *at;
+        total += text.len();
+        moved.push(total);
     }
     html.push_str(&old[last..]);
     rendered.html = html;
     // A place at or after an insertion moves past it; the end of what was
     // marked, where its output goes, stays.
     let before = |at: usize, inclusive: bool| -> usize {
-        inserts
-            .iter()
-            .take_while(|(point, _)| if inclusive { *point <= at } else { *point < at })
-            .map(|(_, text)| text.len())
-            .sum()
+        let count = inserts.partition_point(
+            |(point, _)| {
+                if inclusive { *point <= at } else { *point < at }
+            },
+        );
+        count.checked_sub(1).map_or(0, |last| moved[last])
     };
     let shift = |range: &mut Range<usize>| {
         let start = range.start + before(range.start, true);
@@ -868,6 +883,16 @@ pub fn insert_outputs(rendered: &mut Rendered, blocks: &[RunBlock]) {
     for (range, _) in &mut rendered.marked {
         shift(range);
     }
+}
+
+/// The bytes of text a block's output shows before it is escaped.
+fn raw_len(block: &RunBlock) -> usize {
+    block.state.receipt().map_or(0, |receipt| {
+        ["stdout", "stderr", "reason"]
+            .iter()
+            .map(|key| text_field(receipt, key).len())
+            .sum()
+    })
 }
 
 #[cfg(test)]
@@ -1129,7 +1154,7 @@ mod tests {
         };
         insert_outputs(&mut rendered, &blocks);
         assert!(rendered.html.len() <= MAX_PAGE_OUTPUT + 1024);
-        assert_eq!(rendered.html.matches("Output not shown").count(), 2);
+        assert_eq!(rendered.html.matches("Output not shown").count(), 1);
         assert_eq!(
             rendered
                 .html
@@ -1137,5 +1162,53 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn many_blocks_past_the_budget_are_not_rendered() {
+        // 20000 blocks, each 4 KiB of `<`: about 250 fit, one note says the
+        // rest are left out, and the rest show nothing.
+        let shared = Arc::new(receipt(
+            &request("a.md", "1", Language::Sh, "x"),
+            Status::Ok,
+            json!({ "stdout": "<".repeat(4096), "exit": 0 }),
+        ));
+        let count = 20_000;
+        let blocks: Vec<RunBlock> = (0..count)
+            .map(|at| RunBlock {
+                range: at * 10..at * 10 + 5,
+                name: at.to_string(),
+                id: None,
+                language: "sh".to_owned(),
+                request: None,
+                state: RunState::Ran(Arc::clone(&shared)),
+            })
+            .collect();
+        let mut html = String::new();
+        let mut marked = Vec::new();
+        for at in 0..count {
+            let start = html.len();
+            html.push_str("<pre>x</pre>");
+            marked.push((start..html.len(), at * 10..at * 10 + 5));
+        }
+        let mut rendered = Rendered {
+            html,
+            unrendered: std::collections::BTreeSet::new(),
+            duplicate_ids: std::collections::BTreeSet::new(),
+            hrefs: Vec::new(),
+            warnings: Vec::new(),
+            marked,
+        };
+        let started = std::time::Instant::now();
+        insert_outputs(&mut rendered, &blocks);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let shown = rendered.html.matches("liminal-run-stdout").count();
+        assert!((200..300).contains(&shown), "{shown}");
+        assert_eq!(rendered.html.matches("Output not shown").count(), 1);
+        assert!(rendered.html.len() <= MAX_PAGE_OUTPUT + count * 12 + 1024);
+        // Every block is still where its mark says.
+        for (html, _) in &rendered.marked {
+            assert_eq!(&rendered.html[html.clone()], "<pre>x</pre>");
+        }
     }
 }
