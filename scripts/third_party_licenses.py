@@ -75,11 +75,38 @@ def apache(holders: str) -> str:
     return f"Copyright {holders}\n\n{text}"
 
 
+# The LLVM exception to the Apache License 2.0, as the crates that use it
+# (Cranelift's) give it at the end of their LICENSE.
+LLVM_EXCEPTION = """\
+--- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+In addition, if you combine or link compiled forms of this Software with
+software that is licensed under the GPLv2 ("Combined Software") and if a
+court of competent jurisdiction determines that the patent provision (Section
+3), the indemnity provision (Section 9) or other Section of the License
+conflicts with the conditions of the GPLv2, you may retroactively and
+prospectively choose to deem waived or otherwise exclude such Section(s) of
+the License, but only in their entirety and only with respect to the Combined
+Software.
+"""
+
+
+def apache_llvm(holders: str) -> str:
+    """The Apache License 2.0 with the LLVM exception."""
+    return f"{apache(holders)}\n\n{LLVM_EXCEPTION}"
+
+
 # The standard texts this script can fall back to, in the order it
 # prefers them when a crate offers a choice.
 STANDARD = {
     "MIT": lambda holders: MIT.format(holders=holders),
     "Apache-2.0": apache,
+    "Apache-2.0 WITH LLVM-exception": apache_llvm,
 }
 
 
@@ -215,8 +242,7 @@ def spdx_choice(expression: str) -> list[str] | None:
         name = take()
         if peek() == "WITH":
             take()
-            take()
-            return None
+            name = f"{name} WITH {take()}"
         return [name] if name in STANDARD else None
 
     return either()
