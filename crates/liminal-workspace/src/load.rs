@@ -69,6 +69,93 @@ pub fn dialects() -> Registry {
     registry
 }
 
+/// The most bytes of a grammar file a project names that are read.
+const MAX_GRAMMAR_BYTES: u64 = 1 << 20;
+
+/// Every dialect `lim` knows, with the languages the project at `root`
+/// defines in its `[languages]`; and the problems of those that could not
+/// be added.
+#[must_use]
+pub fn dialects_for(root: &Utf8Path, config: &Config) -> (Registry, Vec<Problem>) {
+    let mut registry = dialects();
+    let problems = add_languages(&mut registry, root, config);
+    (registry, problems)
+}
+
+/// Adds to `registry` the languages the project at `root` defines in its
+/// `[languages]`, read from their grammar files: problems, at the key,
+/// for each that cannot be read, does not load, or clashes with a dialect
+/// known.
+pub fn add_languages(registry: &mut Registry, root: &Utf8Path, config: &Config) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for file in &config.languages.grammars {
+        let problem = |message: String, help: String| {
+            config.problem_with(
+                "languages",
+                "grammars",
+                Problem::new(Code::ConfigValue, message).with_help(help),
+            )
+        };
+        let text = match read_grammar(&under(root, file)) {
+            Ok(text) => text,
+            Err(why) => {
+                problems.push(problem(
+                    format!("cannot read the grammar {file}: {why}"),
+                    "name a grammar file inside the project".to_owned(),
+                ));
+                continue;
+            }
+        };
+        match liminal_grammar::intern(&text) {
+            Ok(dialect) => {
+                if let Err(why) = registry.try_register(dialect) {
+                    problems.push(problem(
+                        format!("the language of {file} is not read: {why}"),
+                        "give the language another name, or its files another extension".to_owned(),
+                    ));
+                }
+            }
+            Err(found) => {
+                let first = found.first().map_or_else(String::new, |p| {
+                    let (line, column) = liminal_dialect::line_index::LineIndex::new(&text)
+                        .line_col(p.span.start, liminal_dialect::line_index::Encoding::Utf32)
+                        .one_based();
+                    format!("; the first, at {line}:{column}: {}", p.message)
+                });
+                problems.push(problem(
+                    format!(
+                        "the grammar {file} has {} problem{}, so its language is not read{first}",
+                        found.len(),
+                        if found.len() == 1 { "" } else { "s" }
+                    ),
+                    format!("`lim compile {file}` lists them"),
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// The text of the grammar file at `path`: not a symbolic link, at most
+/// [`MAX_GRAMMAR_BYTES`], and UTF-8.
+fn read_grammar(path: &Utf8Path) -> Result<String, String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err("it is a symbolic link".to_owned());
+    }
+    if !meta.is_file() {
+        return Err("it is not a file".to_owned());
+    }
+    if meta.len() > MAX_GRAMMAR_BYTES {
+        return Err(format!("it is larger than {MAX_GRAMMAR_BYTES} bytes"));
+    }
+    let mut text = String::new();
+    fs::File::open(path)
+        .and_then(|f| f.take(MAX_GRAMMAR_BYTES).read_to_string(&mut text))
+        .map_err(|e| e.to_string())?;
+    Ok(text)
+}
+
 /// The most a file may hold to be read as a page: 8 MiB. A larger one is
 /// copied as it is, with a warning, so that a tree of large generated files
 /// a dialect claims is not all held in memory as text.
@@ -161,6 +248,8 @@ pub struct Loaded {
     /// Problems of the walk: names that are not UTF-8, and patterns given
     /// that matched nothing.
     walk_problems: Vec<Problem>,
+    /// Problems of the languages `[languages]` names.
+    language_problems: Vec<Problem>,
     /// Problems of single files, by name: too large, or not UTF-8.
     file_problems: BTreeMap<String, Problem>,
     /// Whether the last walk stopped at [`LoadOptions::max_files`].
@@ -385,10 +474,12 @@ impl Loaded {
         options: &LoadOptions,
         skip: Option<String>,
     ) -> Self {
-        let registry = options
-            .registry
-            .clone()
-            .unwrap_or_else(|| Arc::new(dialects()));
+        let (registry, language_problems) = if let Some(registry) = &options.registry {
+            (Arc::clone(registry), Vec::new())
+        } else {
+            let (registry, problems) = dialects_for(root, config);
+            (Arc::new(registry), problems)
+        };
         let mut workspace = Workspace::new(
             registry,
             WorkspaceOptions {
@@ -417,6 +508,7 @@ impl Loaded {
             options: options.clone(),
             skip,
             walk_problems: Vec::new(),
+            language_problems,
             file_problems: BTreeMap::new(),
             truncated: false,
             runs_read: false,
@@ -460,8 +552,9 @@ impl Loaded {
     /// among them (see [`Config::problems`]).
     #[must_use]
     pub fn problems(&self) -> Vec<Problem> {
-        self.walk_problems
+        self.language_problems
             .iter()
+            .chain(&self.walk_problems)
             .chain(self.file_problems.values())
             .cloned()
             .collect()

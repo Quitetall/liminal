@@ -57,6 +57,14 @@ pub(crate) struct Folder {
     pub(crate) dirty: BTreeSet<String>,
     /// The diagnostics last published for each file.
     pub(crate) published: HashMap<String, Vec<Diagnostic>>,
+    /// The dialects files are read with: the server's, with the languages
+    /// the settings' `[languages]` define.
+    pub(crate) registry: Arc<Registry>,
+    /// The names of those languages' grammar files, from the root: saving
+    /// one reads the folder again with the language as it now is.
+    pub(crate) languages: BTreeSet<String>,
+    /// Why languages `[languages]` names are not read, a line each.
+    pub(crate) language_problems: Vec<String>,
 }
 
 impl std::fmt::Debug for Folder {
@@ -161,6 +169,28 @@ fn load_options(
     }
 }
 
+/// The dialects of the folder `root` with the settings `config`: `base`,
+/// with the languages its `[languages]` defines; and the problems of those
+/// that could not be added, a line each.
+pub(crate) fn languages_of(
+    root: &Path,
+    config: &Config,
+    base: &Arc<Registry>,
+) -> (Arc<Registry>, Vec<String>) {
+    let Some(root) = Utf8Path::from_path(root) else {
+        return (Arc::clone(base), Vec::new());
+    };
+    if config.languages.grammars.is_empty() {
+        return (Arc::clone(base), Vec::new());
+    }
+    let mut registry = (**base).clone();
+    let problems = liminal_workspace::add_languages(&mut registry, root, config);
+    (
+        Arc::new(registry),
+        problems.iter().map(ToString::to_string).collect(),
+    )
+}
+
 /// An empty directory for the folder `root`, read by nothing yet; one
 /// whose path is not UTF-8 is read as an empty directory.
 pub(crate) fn unread(
@@ -214,9 +244,19 @@ impl Folder {
     ) -> Self {
         let real_root = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
         let canonical = Some(real_root.clone()).filter(|c| *c != root);
+        let (registry, language_problems) = languages_of(&root, config, registry);
+        let languages = config
+            .languages
+            .grammars
+            .iter()
+            .map(|file| config::normal(Utf8Path::new(file)).into_string())
+            .collect();
         Self {
             real_root,
-            loaded: unread(&root, config, registry, shallow),
+            loaded: unread(&root, config, &registry, shallow),
+            registry,
+            languages,
+            language_problems,
             root,
             canonical,
             shallow,

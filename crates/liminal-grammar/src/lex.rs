@@ -41,13 +41,24 @@ pub(crate) fn lex(grammar: &Grammar, source: &str, at: usize) -> (Vec<Tok>, Vec<
             }
         }
         let (len, kind) = best.unwrap_or_else(|| {
-            let ch = rest.chars().next().unwrap_or('\u{FFFD}');
-            problems.push((
-                i..i + ch.len_utf8(),
-                grammar.unknown.replace("{text}", &ch.to_string()),
-            ));
-            (ch.len_utf8(), UNKNOWN)
+            // Characters nothing reads, one after another, are one token
+            // and one problem.
+            let run: usize = rest
+                .char_indices()
+                .take_while(|&(n, _)| n == 0 || !starts_token(grammar, source, i + n))
+                .map(|(_, ch)| ch.len_utf8())
+                .sum();
+            (run.max(1), UNKNOWN)
         });
+        if kind == UNKNOWN {
+            let text = &source[i..i + len];
+            let shown: String = if text.chars().count() > MAX_SHOWN {
+                text.chars().take(MAX_SHOWN).chain(['…']).collect()
+            } else {
+                text.to_owned()
+            };
+            problems.push((i..i + len, grammar.unknown.replace("{text}", &shown)));
+        }
         let end = i + len;
         let text = &source[i..end];
         let class = grammar.kind_class(kind);
@@ -75,4 +86,20 @@ pub(crate) fn lex(grammar: &Grammar, source: &str, at: usize) -> (Vec<Tok>, Vec<
         i = end;
     }
     (tokens, problems)
+}
+
+/// The most characters of a run nothing reads that a problem shows.
+const MAX_SHOWN: usize = 40;
+
+/// Whether some token of `grammar` matches in `source` at `at`, as the
+/// lexer matches them.
+fn starts_token(grammar: &Grammar, source: &str, at: usize) -> bool {
+    grammar
+        .literals
+        .iter()
+        .any(|lit| source[at..].starts_with(lit.text.as_str()))
+        || grammar.tokens.iter().any(|token| {
+            let input = Input::new(source).range(at..).anchored(Anchored::Yes);
+            token.regex.search(&input).is_some_and(|m| m.end() > at)
+        })
 }

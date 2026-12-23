@@ -19,7 +19,7 @@ pub mod watch;
 
 pub use compile::{
     CompileTarget, Compiled, NoCanonicalForm, Output, Streamed, compile_file, compile_file_with,
-    compile_in, compile_streamed, dialects,
+    compile_in, compile_streamed, dialects, dialects_near,
 };
 pub use config::Config;
 pub use convert::{

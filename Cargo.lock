@@ -922,6 +922,7 @@ dependencies = [
  "liminal-commonmark",
  "liminal-data",
  "liminal-dialect",
+ "liminal-grammar",
  "liminal-org",
  "liminal-plaintext",
  "liminal-scratch",

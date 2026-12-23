@@ -14,7 +14,7 @@ use camino::Utf8Path;
 use liminal_effect::{CONTRACT_VERSION, Receipt, Receipts, Request, Requests, Status};
 use serde_json::{Value, json};
 
-use crate::compile::{choose_dialect, dialects};
+use crate::compile::choose_dialect;
 
 /// The effect requests of the file at `path`, without duplicates.
 ///
@@ -22,7 +22,7 @@ use crate::compile::{choose_dialect, dialects};
 ///
 /// Fails if the file cannot be read, is not UTF-8, or no dialect claims it.
 pub fn requests_for(path: &Utf8Path, dialect: Option<&str>) -> Result<Requests> {
-    let registry = dialects();
+    let (registry, _) = crate::compile::dialects_near(path);
     let chosen = choose_dialect(&registry, path, dialect)?;
     let source = crate::source::read(path)?;
     let mut seen = std::collections::HashSet::new();

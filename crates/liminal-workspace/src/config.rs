@@ -54,6 +54,8 @@ pub struct Config {
     pub classes: BTreeMap<String, ClassDecl>,
     /// `[run]`: the limits `lim run` runs code blocks under.
     pub run: RunConfig,
+    /// `[languages]`: the languages the project defines.
+    pub languages: LanguagesConfig,
     /// The problems found in reading the file: keys it should not have, and
     /// values of the wrong type or not allowed.
     pub problems: Vec<Problem>,
@@ -160,6 +162,14 @@ pub struct RunConfig {
     /// The most bytes of each of a block's standard output and standard
     /// error that are kept.
     pub max_output: Option<u64>,
+}
+
+/// `[languages]`: languages the project defines in grammar files, read
+/// with Liminal's own dialects.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LanguagesConfig {
+    /// The grammar files, from the root.
+    pub grammars: Vec<String>,
 }
 
 /// The longest `[run] timeout`, in seconds: a day.
@@ -415,6 +425,14 @@ const SECTIONS: &[(&str, &[Key])] = &[
     ("links", &[("ignore", Kind::List, "ignore = [\"*.html\"]")]),
     ("classes", &[]),
     (
+        "languages",
+        &[(
+            "grammars",
+            Kind::List,
+            "grammars = [\"languages/toy.grammar\"]",
+        )],
+    ),
+    (
         "run",
         &[
             ("timeout", Kind::Count, "timeout = 30"),
@@ -603,6 +621,22 @@ impl Reader<'_> {
         match (section, key, value) {
             ("site", "title", Read::Text(text)) => config.site.title = Some(text),
             ("site", "lang", Read::Text(text)) => config.site.lang = Some(text),
+            ("languages", "grammars", Read::List(list)) => {
+                let (inside, outside): (Vec<_>, Vec<_>) = list
+                    .into_iter()
+                    .partition(|file| outside_root(Utf8Path::new(file)).is_none());
+                config.languages.grammars = inside;
+                for file in outside {
+                    let why = outside_root(Utf8Path::new(&file)).unwrap_or_default();
+                    self.problem(
+                        Code::ConfigValue,
+                        at.clone(),
+                        format!("`[languages] grammars` {why}: {file}"),
+                        "name a grammar file inside the project, such as \"languages/toy.grammar\""
+                            .to_owned(),
+                    );
+                }
+            }
             ("site", "description", Read::Text(text)) => config.site.description = Some(text),
             ("site", "favicon", Read::Text(text)) => config.site.favicon = Some(text),
             ("site", "base_url", Read::Text(text)) if !is_http_url(&text) => self.problem(
@@ -1654,7 +1688,7 @@ mod tests {
             config.problems[7].help.as_deref(),
             Some(
                 "the sections are [site], [build], [style], [scripts], [nav], [links], \
-                 [classes] and [run]"
+                 [classes], [languages] and [run]"
             )
         );
         assert_eq!(

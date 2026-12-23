@@ -677,7 +677,7 @@ impl clap::builder::TypedValueParser for QueryText {
 /// Whether `name` names a dialect, by id or by an extension it claims, as
 /// `--to` and `--dialect` take it.
 fn names_dialect(name: &str) -> bool {
-    let registry = liminal_cli::dialects();
+    let (registry, _) = liminal_cli::dialects_near(Utf8Path::new("."));
     let extension = name.strip_prefix('.').unwrap_or(name);
     registry.by_id(name).is_some()
         || (!extension.is_empty()
@@ -1362,7 +1362,9 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
 fn dialects() -> ExitCode {
     use std::io::Write as _;
     let printed = print::result(|out| {
-        for dialect in liminal_cli::dialects().all() {
+        let (registry, languages) = liminal_cli::dialects_near(Utf8Path::new("."));
+        languages.iter().for_each(print::problem);
+        for dialect in registry.all() {
             let extensions = dialect.extensions();
             let files = if extensions.is_empty() {
                 "-".to_owned()
@@ -1570,7 +1572,7 @@ fn convert(
     {
         return wrote(code, &target, to);
     }
-    let registry = liminal_cli::dialects();
+    let (registry, _) = liminal_cli::dialects_near(file);
     let converted =
         match liminal_cli::convert_with(&registry, workspace, file, to, dialect, options) {
             Ok(converted) => converted,

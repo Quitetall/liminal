@@ -187,6 +187,31 @@ There is no key for the environment a block sees. Only `lim run --env`
 widens it, so a repository's settings cannot pass your secrets to its
 code. See [Running code](run.md#the-environment).
 
+## `[languages]`
+
+Languages the project defines in grammar files. Liminal reads a grammar
+when it runs, so a new or edited language needs no new build of `lim`.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `grammars` | list of paths | Grammar files, from the root. Each defines a language, with its extensions, that `lim` and `lim lsp` read files with as they read their own dialects. |
+
+```toml
+[languages]
+grammars = ["languages/toy.grammar"]
+```
+
+A grammar must be inside the project, not a symbolic link, and at most
+1 MiB. A grammar that does not load is a problem at the key
+([L0704](problems.md#l0704-a-value-that-is-not-allowed-error)) and its
+own problems are in its file
+([L0142](problems.md#l0142-a-grammar-file-that-does-not-read-error)).
+Its language is then not read, and its files are read as text. So is a
+language whose name or extensions a dialect already has.
+
+In the editor, saving a grammar reads its language's files again, with
+their new diagnostics.
+
 ## An example
 
 ```toml

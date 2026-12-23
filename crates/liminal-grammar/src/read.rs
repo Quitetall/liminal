@@ -114,10 +114,12 @@ impl Grammar {
                     pos = end;
                 }
                 Err(failure) => {
-                    let range = tokens
-                        .get(failure.at)
-                        .map_or(source.len()..source.len(), |t| t.start..t.end);
-                    diagnostics.push(Diagnostic::new(Code::CodeSyntax, range, failure.message));
+                    let at = tokens.get(failure.at);
+                    let range = at.map_or(source.len()..source.len(), |t| t.start..t.end);
+                    // Text nothing reads was said already, by the lexer.
+                    if at.is_none_or(|t| t.kind != crate::compile::UNKNOWN) {
+                        diagnostics.push(Diagnostic::new(Code::CodeSyntax, range, failure.message));
+                    }
                     let resume = self.recover_at(&tokens, source, failure.at.max(begin + 1));
                     let span = tokens[begin].start..last_end(&tokens, begin, resume, &skip);
                     unparsed.push(span);

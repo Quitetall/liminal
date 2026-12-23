@@ -129,8 +129,10 @@ fn load(args: &Args) -> Result<Page, ExitCode> {
         fail(format_args!("{file}: {error}"));
         ExitCode::from(1)
     })?;
+    let (registry, languages) = liminal_workspace::dialects_for(&root, &config);
+    languages.iter().for_each(print::problem);
     let mut workspace = Workspace::new(
-        liminal_cli::dialects(),
+        registry,
         WorkspaceOptions {
             root: Some(root.clone()),
             runs: Some(Arc::new(RunReceipts::open(&root))),

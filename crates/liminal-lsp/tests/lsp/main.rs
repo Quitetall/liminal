@@ -6,6 +6,7 @@ mod commands;
 mod diagnostics;
 mod editing;
 mod harness;
+mod languages;
 mod lifecycle;
 mod navigation;
 mod stress;
