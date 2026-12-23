@@ -44,6 +44,8 @@ outputs, the problem codes and the grammar file format may still change.
 - `lim make --target TRIPLE` builds for another machine: x86-64, ARM64 and
   RISC-V 64 on Linux, and x86-64 and ARM64 on macOS and Windows (ARM64
   Windows with `--backend llvm`), with the C compiler you have for it.
+  Windows programs, here or there, are built with a GNU toolchain (MinGW's
+  gcc or `zig cc`), and their Rust parts for Rust's GNU target.
 - Release archives for Linux ARM64 (`aarch64-unknown-linux-gnu`) and
   Intel macOS (`x86_64-apple-darwin`).
 

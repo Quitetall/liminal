@@ -131,6 +131,12 @@ fn a_summary_with_control_characters_is_shown_escaped() {
     assert!(!said.contains('\u{1b}'), "{said:?}");
 }
 
+/// What a program printed, with the `\r\n` a C program prints for each
+/// newline on Windows read as `\n`.
+fn printed(ran: &Output) -> String {
+    String::from_utf8_lossy(&ran.stdout).replace("\r\n", "\n")
+}
+
 /// Whether the C compiler, which links programs, is here.
 fn has_cc() -> bool {
     Command::new("cc")
@@ -207,7 +213,7 @@ fn a_document_links_c_with_a_project_language() {
         let made = project.lim(&["make", "doc.md", "--out", "bin", "--backend", backend]);
         assert!(made.status.success(), "{backend}: {}", said(&made));
         let ran = Command::new(project.0.join("bin/mixed")).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&ran.stdout), "42\n", "{backend}");
+        assert_eq!(printed(&ran), "42\n", "{backend}");
     }
     // A mistake in the block is said at its line in the document.
     project.write(
@@ -270,7 +276,7 @@ fn a_project_in_c_tessel_rust_and_a_defined_language_is_one_program() {
             assert!(said_made.contains(language), "{language}: {said_made}");
         }
         let ran = Command::new(project.0.join("bin/poly")).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&ran.stdout), "24\n", "{backend}");
+        assert_eq!(printed(&ran), "24\n", "{backend}");
     }
     // A mistake is said in its own file, at its own line.
     project.write(
@@ -327,7 +333,7 @@ fn an_interface_that_agrees_builds() {
     let made = project.lim(&["make", "--out", "bin"]);
     assert!(made.status.success(), "{}", said(&made));
     let ran = Command::new(project.0.join("bin/poly")).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&ran.stdout), "8\n");
+    assert_eq!(printed(&ran), "8\n");
 }
 
 #[test]
@@ -437,7 +443,7 @@ fn the_example_programs_build_with_each_backend() {
         );
         let ran = Command::new(out.join("polyglot")).output().unwrap();
         assert_eq!(
-            String::from_utf8_lossy(&ran.stdout),
+            printed(&ran),
             "27 takes 111 steps to reach 1\n\
              below 1000, 871 takes the most: 178\n\
              from 1 to 100, the mean is 31.42\n",
@@ -445,9 +451,9 @@ fn the_example_programs_build_with_each_backend() {
         );
         let ran = Command::new(out.join("geometry")).output().unwrap();
         assert!(
-            String::from_utf8_lossy(&ran.stdout).starts_with("root(2) = 1.414213562\n"),
+            printed(&ran).starts_with("root(2) = 1.414213562\n"),
             "{backend}: {}",
-            String::from_utf8_lossy(&ran.stdout)
+            printed(&ran)
         );
         let _ = std::fs::remove_dir_all(&out);
     }
@@ -497,9 +503,23 @@ fn a_project_builds_for_another_machine() {
             .arg(project.0.join(backend).join("arm"))
             .output()
             .unwrap();
-        assert_eq!(String::from_utf8_lossy(&ran.stdout), "24\n", "{backend}");
+        assert_eq!(printed(&ran), "24\n", "{backend}");
     }
+}
+
+#[test]
+fn a_machine_lim_make_does_not_build_for_is_refused() {
+    let project = Project::new("refused", TOY, "fn 1\n");
     let refused = project.lim(&["make", "--target", "sparc-sun-solaris"]);
     assert_eq!(refused.status.code(), Some(2), "{}", said(&refused));
     assert!(said(&refused).contains("Liminal does not compile for `sparc-sun-solaris`"));
+    // Windows programs are linked by a GNU toolchain, which cannot link
+    // MSVC's libraries.
+    let refused = project.lim(&["make", "--target", "x86_64-pc-windows-msvc"]);
+    assert_eq!(refused.status.code(), Some(2), "{}", said(&refused));
+    assert!(
+        said(&refused).contains("ask for x86_64-pc-windows-gnu instead of x86_64-pc-windows-msvc"),
+        "{}",
+        said(&refused)
+    );
 }

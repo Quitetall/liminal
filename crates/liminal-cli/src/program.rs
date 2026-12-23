@@ -212,7 +212,9 @@ pub fn project_requests(
     config: &crate::Config,
     registry: &Registry,
 ) -> Result<Vec<Request>> {
-    let real_root = std::fs::canonicalize(root)
+    // Absolute, for the C compiler, which runs elsewhere; not canonical,
+    // which on Windows is a verbatim path (`\\?\C:\…`) GCC cannot use.
+    let root_dir = std::path::absolute(root)
         .ok()
         .and_then(|p| Utf8PathBuf::from_path_buf(p).ok())
         .with_context(|| format!("read {root}"))?;
@@ -232,7 +234,7 @@ pub fn project_requests(
                 if language == Language::C {
                     // `#include "x.h"` is looked for beside the file.
                     let dir =
-                        real_root.join(Utf8Path::new(file).parent().unwrap_or(Utf8Path::new("")));
+                        root_dir.join(Utf8Path::new(file).parent().unwrap_or(Utf8Path::new("")));
                     if !include.contains(&dir.to_string()) {
                         include.push(dir.to_string());
                     }
@@ -417,11 +419,66 @@ pub fn with_backend(request: &Request, backend: Backend) -> Request {
     )
 }
 
+/// The machine `lim` runs on, as `lim make` builds for it. On Windows
+/// that is its `-gnu` triple: programs are linked by a GNU toolchain,
+/// MinGW's gcc or `zig cc`, not by MSVC's.
+#[must_use]
+pub fn this_machine() -> Target {
+    let host = Target::host();
+    if host.os == liminal_codegen::Os::Windows {
+        return windows_gnu(host.arch);
+    }
+    host
+}
+
+/// The `-gnu` Windows target of `arch`.
+fn windows_gnu(arch: liminal_codegen::Arch) -> Target {
+    let arch = if arch == liminal_codegen::Arch::Aarch64 {
+        "aarch64"
+    } else {
+        "x86_64"
+    };
+    Target::parse(&format!("{arch}-pc-windows-gnu")).expect("a Windows target Liminal knows")
+}
+
+/// Why `lim make` does not build for `target`, if it does not: a Windows
+/// target of MSVC's, whose libraries the GNU toolchain that links the
+/// program cannot link.
+#[must_use]
+pub fn make_refuses(target: &Target) -> Option<String> {
+    if target.os == liminal_codegen::Os::Windows && target.triple.ends_with("-msvc") {
+        return Some(format!(
+            "lim make builds Windows programs with a GNU toolchain (MinGW's gcc or zig cc), \
+             not MSVC's: ask for {} instead of {}",
+            windows_gnu(target.arch).triple,
+            target.triple
+        ));
+    }
+    None
+}
+
+/// The target rustc builds the Rust part for: `target`, in Rust's name
+/// for it, when it is not this machine or is Windows, where rustc builds
+/// for MSVC unless asked.
+fn rust_target(target: &Target, cross: bool) -> Option<String> {
+    if target.os == liminal_codegen::Os::Windows {
+        return Some(
+            if target.arch == liminal_codegen::Arch::Aarch64 {
+                "aarch64-pc-windows-gnullvm"
+            } else {
+                "x86_64-pc-windows-gnu"
+            }
+            .to_owned(),
+        );
+    }
+    cross.then(|| target.triple.clone())
+}
+
 /// `request` asking that the program be built for `target`, if it is a
 /// program build and `target` is not the machine `lim` runs on.
 #[must_use]
 pub fn with_target(request: &Request, target: &Target) -> Request {
-    if request.kind != PROGRAM_BUILD || *target == Target::host() {
+    if request.kind != PROGRAM_BUILD || *target == this_machine() {
         return request.clone();
     }
     let mut input = request.input.clone();
@@ -440,9 +497,13 @@ pub fn with_target(request: &Request, target: &Target) -> Request {
 
 /// The machine a request asks the program be built for.
 fn target_of(input: &Value) -> Result<Target, Failed> {
-    match input.get("target").and_then(Value::as_str) {
-        None => Ok(Target::host()),
-        Some(triple) => Target::parse(triple).map_err(|e| Failed::new("request", e.to_string())),
+    let target = match input.get("target").and_then(Value::as_str) {
+        None => this_machine(),
+        Some(triple) => Target::parse(triple).map_err(|e| Failed::new("request", e.to_string()))?,
+    };
+    match make_refuses(&target) {
+        Some(why) => Err(Failed::new("request", why)),
+        None => Ok(target),
     }
 }
 
@@ -512,7 +573,7 @@ fn c_tool(target: &Target) -> Result<CTool, Failed> {
         program,
         first: Vec::new(),
     };
-    if *target == Target::host() {
+    if *target == this_machine() {
         return Ok(plain(crate::process::tool("CC", "cc")));
     }
     if let Some(cc) = std::env::var("CC").ok().filter(|v| !v.trim().is_empty()) {
@@ -1172,7 +1233,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     let (c_parts, rust_parts, lean_parts) =
         (of(Language::C), of(Language::Rust), of(Language::Lean));
     let cc = c_tool(&target)?;
-    let cross = target != Target::host();
+    let cross = target != this_machine();
     let rustc = crate::process::tool("RUSTC", "rustc");
     let mut tools = serde_json::Map::new();
     let mut objects: Vec<String> = Vec::new();
@@ -1315,8 +1376,9 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
             "native-static-libs",
             "rust_part.rs",
         ];
-        if cross {
-            rust_args.extend(["--target", &target.triple]);
+        let rust_triple = rust_target(&target, cross);
+        if let Some(triple) = &rust_triple {
+            rust_args.extend(["--target", triple]);
         }
         let log = relocated(
             run("rust", &rustc, &rust_args, &dir),
@@ -1418,6 +1480,33 @@ mod tests {
             names("aarch64-apple-darwin"),
             (String::new(), "aarch64-macos".to_owned())
         );
+    }
+
+    #[test]
+    fn windows_programs_are_built_for_the_gnu_environment() {
+        let target = |triple: &str| Target::parse(triple).unwrap();
+        let msvc = target("x86_64-pc-windows-msvc");
+        assert!(
+            make_refuses(&msvc).is_some_and(|why| why.contains("ask for x86_64-pc-windows-gnu"))
+        );
+        assert_eq!(make_refuses(&this_machine()), None);
+        let gnu = target("x86_64-pc-windows-gnu");
+        assert_eq!(make_refuses(&gnu), None);
+        // rustc builds for MSVC on Windows unless asked, even here.
+        assert_eq!(
+            rust_target(&gnu, false).as_deref(),
+            Some("x86_64-pc-windows-gnu")
+        );
+        assert_eq!(
+            rust_target(&target("aarch64-pc-windows-gnu"), true).as_deref(),
+            Some("aarch64-pc-windows-gnullvm")
+        );
+        let linux = target("aarch64-unknown-linux-gnu");
+        assert_eq!(
+            rust_target(&linux, true).as_deref(),
+            Some("aarch64-unknown-linux-gnu")
+        );
+        assert_eq!(rust_target(&linux, false), None);
     }
 
     #[test]

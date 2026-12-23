@@ -1754,7 +1754,11 @@ impl From<BindingsArg> for liminal_cli::bindings::Bindings {
 
 /// The target `--target` names, if Liminal compiles for it.
 fn target_triple(triple: &str) -> Result<liminal_codegen::Target, String> {
-    liminal_codegen::Target::parse(triple).map_err(|e| e.to_string())
+    let target = liminal_codegen::Target::parse(triple).map_err(|e| e.to_string())?;
+    match liminal_cli::make_refuses(&target) {
+        Some(why) => Err(why),
+        None => Ok(target),
+    }
 }
 
 /// A backend `lim make` may compile with.

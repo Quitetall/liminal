@@ -29,7 +29,10 @@ pub use convert::{
 };
 pub use effects::{requests_for, run_directly};
 pub use init::init;
-pub use program::{PROGRAM_BUILD, interop_check, project_requests, with_backend, with_target};
+pub use program::{
+    PROGRAM_BUILD, interop_check, make_refuses, project_requests, this_machine, with_backend,
+    with_target,
+};
 pub use site::{BuildOptions, Built, Markdown, SiteBuilder, build_site, check_site, read_site};
 pub use stream::{
     HOLD, StreamDone, StreamFailed, StreamOptions, compile_stream, convert_stream,

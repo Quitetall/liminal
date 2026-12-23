@@ -64,6 +64,11 @@ prints `built PATH (BYTES bytes; LANGUAGES)` and exits 0, or prints the
 step that failed with the compiler's messages and exits 1. `--out`
 names the directory to write the program to, the current one by default.
 
+On Windows, `cc` is MinGW's gcc (or `zig cc`, through `$CC`): `lim make`
+builds Windows programs with a GNU toolchain, not with MSVC. Their Rust
+parts are built for Rust's GNU target, which rustup adds with `rustup
+target add x86_64-pc-windows-gnu`.
+
 `examples/program/polyglot.md` in the repository is a program in C, Rust,
 Lean and Tessel. Run with `--doc`, it prints its own document.
 
@@ -119,7 +124,9 @@ else the GNU or MinGW compiler named for the target if it is on `PATH`
 (`aarch64-linux-gnu-gcc`, `x86_64-w64-mingw32-gcc`), or else
 [zig](https://ziglang.org/), as `zig cc -target aarch64-linux-gnu`. Rust
 needs the target's standard library: `rustup target add
-aarch64-unknown-linux-gnu`. Lean is built for this machine only.
+aarch64-unknown-linux-gnu`. A Windows target is a GNU one, such as
+`x86_64-pc-windows-gnu`; `lim make` refuses an MSVC one. Lean is built
+for this machine only.
 
 ## Languages of your own
 
