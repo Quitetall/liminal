@@ -62,6 +62,8 @@ documentation or tests.
 | `workspace_ops` | a run of workspace operations (see `src/ops.rs`) | rename edits sorted and in the text; a move keeps the links to the file; the workspace answers as one made at once from the same files |
 | `math` | TeX in a `gfmx@1` page, rendered with `SiteOptions::math` | no panic; no script, event handler or `javascript:` URL in the math |
 | `query` | a query parsed, run over a few `gfmx@1` pages, and in a `lim-query` block of a page | no panic; the same parse twice; an error's place a slice of the query, with a message and hint; no more than `limit:` found; a block's problem a slice of the page, and its mark in the body at a code block |
+| `lsp_session` | a session with `lim lsp` over the in-memory connection: documents opened, changed at any range, saved and closed, and requests at any place (see `src/session.rs`) | no panic; no request left unanswered or answered late; a clean shutdown. No command that starts a program is sent |
+| `serve_resolve` | a request path for `lim serve`, against a site with symbolic links out of it | a file served is inside the site and is a file; a redirect is a plain path of printable ASCII, so it cannot leave the site or carry a header |
 
 `pipeline` and `analyze` read `\x01` and a byte that picks a dialect (in
 the order `liminal_workspace::dialects` registers them) before the text;
@@ -71,10 +73,11 @@ without it they read `gfmx@1` and GFM.
 
 `fuzz/seeds/` holds inputs from the repository's own examples, guide,
 spec examples and dialect tests, one a file, by family: `markdown`,
-`chess`, `data`, `org`, `text`, `tessel`, `tex`, `workspace`, `query`, and
-`pipeline` (the other dialects behind their selector). The held-out
+`chess`, `data`, `org`, `text`, `tessel`, `tex`, `workspace`, `query`, `lsp`,
+`serve`, and `pipeline` (the other dialects behind their selector). The held-out
 conformance corpus is never used. Keep the directory under 2 MB.
 
 ## Not yet fuzzed
 
-The language server's message handler and `lim serve`'s request parser.
+`lim serve`'s reading of a request's head (`read_head`), which is not
+public; its paths are fuzzed through `serve_resolve`.

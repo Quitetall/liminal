@@ -207,18 +207,20 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
         used: vec![false; options.exclude.len()],
         ..Found::default()
     };
-    let mut stack = vec![String::new()];
-    // What is left to look at. Each name kept (on the stack, left out, a
+    // Breadth first, so that a walk that stops at its limit has read the
+    // files nearest the root (a project's own) before a deep tree in it.
+    let mut queue = std::collections::VecDeque::from([String::new()]);
+    // What is left to look at. Each name kept (queued, left out, a
     // problem or a directory passed over) is an entry looked at, so this
     // bounds them all.
     let mut budget = options.max_entries;
-    'walk: while let Some(dir) = stack.pop() {
+    'walk: while let Some(dir) = queue.pop_front() {
         let path = if dir.is_empty() {
             root.to_owned()
         } else {
             under(root, &dir)
         };
-        let (entries, spent) = match entries(&path, &mut budget) {
+        let (mut entries, spent) = match entries(&path, &mut budget) {
             Ok(entries) => entries,
             // A directory other than the root may be passed over.
             Err(error) if options.keep_going && !dir.is_empty() => {
@@ -227,6 +229,8 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
             }
             Err(error) => return Err(error),
         };
+        // In name order, so a walk that stops finds the same files each time.
+        entries.sort_by_key(|(entry, _)| entry.file_name());
         for (entry, kind) in entries {
             let Ok(file_name) = entry.file_name().into_string() else {
                 let name = entry.file_name();
@@ -239,14 +243,19 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
                     .push(Problem::new(Code::NameNotUtf8, says).in_file(&path));
                 continue;
             };
-            if hidden(&file_name) || (dir.is_empty() && file_name == FILE) {
-                continue;
-            }
             let name = if dir.is_empty() {
                 file_name.clone()
             } else {
                 format!("{dir}/{file_name}")
             };
+            if hidden(&file_name) || (dir.is_empty() && file_name == FILE) {
+                // Left out anyway; a pattern that names it, such as
+                // `--exclude .git`, still matched something.
+                for (glob, used) in options.exclude.iter().zip(found.used.iter_mut()) {
+                    *used |= glob.matches(&name);
+                }
+                continue;
+            }
             let mut excluded = false;
             for (glob, used) in options.exclude.iter().zip(found.used.iter_mut()) {
                 if glob.matches(&name) {
@@ -262,7 +271,7 @@ pub fn walk(root: &Utf8Path, options: &WalkOptions<'_>) -> Result<Found> {
                     && Some(name.as_str()) != options.skip
                     && !root.join(&name).join(MARKER).is_file()
                 {
-                    stack.push(name);
+                    queue.push_back(name);
                 } else {
                     found.left_out.push(name);
                 }

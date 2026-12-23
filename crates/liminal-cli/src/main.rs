@@ -1009,7 +1009,13 @@ fn on_panic(verbose: bool) {
         let place = info
             .location()
             .map_or_else(String::new, |at| format!(" ({}:{})", at.file(), at.line()));
-        fail(format_args!("lim crashed: {what}{place}"));
+        match liminal_workspace::reading::current() {
+            Some(file) => fail(format_args!(
+                "lim crashed while reading {}: {what}{place}",
+                liminal_cli::report::shown(&slashed(&file), false)
+            )),
+            None => fail(format_args!("lim crashed: {what}{place}")),
+        }
         fail(format_args!(
             "this is a bug in lim {}; please report it, with the command you ran, at {ISSUES} \
              (-v or RUST_BACKTRACE=1 shows more)",
@@ -1325,6 +1331,7 @@ fn compile(
     readable: bool,
     started: Instant,
 ) -> ExitCode {
+    let _reading = liminal_workspace::reading::reading(file.as_str());
     let target = match to {
         Target::Canonical if readable => liminal_cli::CompileTarget::ReadableCanonical,
         _ if readable => {
@@ -1428,6 +1435,7 @@ fn convert(
     started: Instant,
 ) -> ExitCode {
     use std::io::Write as _;
+    let _reading = liminal_workspace::reading::reading(file.as_str());
     let workspace = Utf8Path::new(".");
     if let Some(code) = needs_dialect(file, dialect) {
         return code;
