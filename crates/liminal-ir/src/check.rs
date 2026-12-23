@@ -156,6 +156,8 @@ pub struct Provided {
     pub name: String,
     /// What it takes and gives.
     pub sig: Signature,
+    /// The names of its parameters, as the interface gives them.
+    pub param_names: Vec<String>,
     /// Whether it never returns.
     pub noreturn: bool,
     /// Where the interface says so.
@@ -1079,6 +1081,7 @@ impl Checker<'_> {
                             self.provides.push(Provided {
                                 name: name.clone(),
                                 sig,
+                                param_names: param_names.iter().map(|(n, _)| n.clone()).collect(),
                                 noreturn,
                                 span: span.clone(),
                             });

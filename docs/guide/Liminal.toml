@@ -21,6 +21,7 @@ order = [
   "editors.md",
   "dialects.md",
   "programs.md",
+  "make-a-language.md",
   "github-differences.md",
   "config.md",
   "problems.md",

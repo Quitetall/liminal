@@ -216,6 +216,23 @@ Examples:
   lim convert notes.org --to md -o notes.md
   lim convert data.csv --to json";
 
+const BINDINGS_ABOUT: &str = "\
+Declare the functions code Liminal compiles defines, for a language
+Liminal does not read: a C header, a Rust `unsafe extern \"C\"` block, or
+Lean `@[extern]` declarations.
+
+The files are in the languages grammars define (Tessel's among them, and
+those a project's [languages] names), whose `export` functions are
+declared, and interface files (.iface), whose functions are. Lean cannot
+declare a function that gives no value or takes none; those are named in
+a comment.";
+
+const BINDINGS_EXAMPLES: &str = "\
+Examples:
+  lim bindings steps.tessel -o steps.h
+  lim bindings steps.tessel mean.plumb --for rust
+  lim bindings bridge.iface --for lean";
+
 const MAKE_ABOUT: &str = "\
 Build the program a document asks for from its code blocks.
 
@@ -443,6 +460,23 @@ enum Cmd {
         /// grammars define
         #[arg(long, value_enum, default_value_t = BackendArg::Cranelift)]
         backend: BackendArg,
+    },
+    #[command(
+        about = "Declare the functions code Liminal compiles defines, for C, Rust or Lean",
+        long_about = BINDINGS_ABOUT,
+        after_help = BINDINGS_EXAMPLES,
+    )]
+    Bindings {
+        /// Files in the languages grammars define, Tessel's among them, and
+        /// interface files (.iface)
+        #[arg(required = true)]
+        files: Vec<Utf8PathBuf>,
+        /// The language to declare them in
+        #[arg(long = "for", value_enum, default_value_t = BindingsArg::C, value_name = "LANGUAGE")]
+        to: BindingsArg,
+        /// Write the declarations to this file, not standard output
+        #[arg(short = 'o', long, value_name = "FILE")]
+        out: Option<Utf8PathBuf>,
     },
     #[command(
         about = "Run the code blocks a page marks `run`, and keep their output",
@@ -1362,6 +1396,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Cmd::Bindings { files, to, out } => bindings(&files, to, out.as_deref()),
         Cmd::Dialects => dialects(),
         Cmd::Completions { shell } => {
             use std::io::Write as _;
@@ -1370,6 +1405,42 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
             print::result(|out| out.write_all(&script))
         }
         Cmd::Man { out } => man(&out),
+    }
+}
+
+/// `lim bindings`: the declarations of the functions `files` define or
+/// describe, in `to`, on standard output or in `out`.
+fn bindings(files: &[Utf8PathBuf], to: BindingsArg, out: Option<&Utf8Path>) -> ExitCode {
+    let files: Vec<&Utf8Path> = files.iter().map(Utf8PathBuf::as_path).collect();
+    match liminal_cli::bindings::bindings(&files, to.into()) {
+        Ok(Ok(text)) => match out {
+            None => {
+                use std::io::Write as _;
+                print::result(|o| o.write_all(text.as_bytes()))
+            }
+            Some(out) => match std::fs::write(out, &text) {
+                Ok(()) => {
+                    note(format_args!(
+                        "declared for {} in {}",
+                        to.name(),
+                        slashed(out.as_str())
+                    ));
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    fail(format_args!("write {out}: {error}"));
+                    ExitCode::from(1)
+                }
+            },
+        },
+        Ok(Err(problems)) => {
+            problems.iter().for_each(print::problem);
+            ExitCode::from(PROBLEMS)
+        }
+        Err(error) => {
+            print::error(&error);
+            ExitCode::from(1)
+        }
     }
 }
 
@@ -1628,8 +1699,37 @@ fn convert(
     )
 }
 
-/// `lim make`: build the programs `file` asks for into `out`, and say
-/// where each one is.
+/// The language `lim bindings` declares functions in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum BindingsArg {
+    /// A C header
+    C,
+    /// A Rust `unsafe extern "C"` block
+    Rust,
+    /// Lean `@[extern]` declarations
+    Lean,
+}
+
+impl BindingsArg {
+    fn name(self) -> &'static str {
+        match self {
+            Self::C => "C",
+            Self::Rust => "Rust",
+            Self::Lean => "Lean",
+        }
+    }
+}
+
+impl From<BindingsArg> for liminal_cli::bindings::Bindings {
+    fn from(arg: BindingsArg) -> Self {
+        match arg {
+            BindingsArg::C => Self::C,
+            BindingsArg::Rust => Self::Rust,
+            BindingsArg::Lean => Self::Lean,
+        }
+    }
+}
+
 /// A backend `lim make` may compile with.
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 enum BackendArg {
@@ -1684,6 +1784,8 @@ fn project_programs(dir: Option<&Utf8Path>) -> Result<Vec<liminal_effect::Reques
     })
 }
 
+/// `lim make`: build the programs `file` asks for into `out`, and say
+/// where each one is.
 fn make(
     file: Option<&Utf8Path>,
     out: &Utf8Path,

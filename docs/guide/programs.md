@@ -111,7 +111,64 @@ in the repository is Tessel's own grammar.
 
 A language calls others, and they call it, through the C ABI: an IR
 function with `export` is a global symbol, and one with `import` is
-defined elsewhere.
+defined elsewhere. `examples/languages` in the repository is a project
+with a language of its own, Plumb, and a program in C, Tessel, Plumb and
+Rust; [Make a language](make-a-language.md) builds one step by step.
+
+## Calls between languages
+
+Liminal reads the code it compiles, so it knows the functions each part
+of a program defines and imports. Before `lim make` compiles anything,
+and whenever `lim check` checks a project's `[programs]`, it compares
+them:
+
+- a call with the wrong number of values is
+  [L0143](problems.md#l0143-a-call-across-languages-with-the-wrong-number-of-values-error);
+- a call with values of the wrong types, or a function whose value has
+  the wrong type, is
+  [L0144](problems.md#l0144-a-call-across-languages-with-the-wrong-types-error);
+- a function two parts define is
+  [L0145](problems.md#l0145-a-function-two-parts-of-a-program-define-error).
+
+```text
+polyglot/mean.plumb:5:1: error[L0144]: `steps` is fn(i64) -> i64 at polyglot/steps.tessel:3, but this part imports it as fn(f64) -> f64
+```
+
+Liminal does not read C, Rust or Lean. An interface file says what such
+a part defines, so that the calls to it are checked too. List it among
+the program's sources; it adds no code.
+
+```text
+# bridge.iface: what bridge.rs defines.
+fn longest(limit: i64) -> i64
+fn steps_real(x: f64) -> f64
+fn report(value: f64, count: u32)
+fn stop(code: i32) -> never
+```
+
+Each line is one function: its name, its parameters and their types, and
+after `->` the type of its value. A function with no `->` gives no value,
+and `-> never` says it does not return. The types are the IR's: `i8` to
+`i64`, `u8` to `u64`, `f32`, `f64`, `bool` and `ptr`.
+
+The other way, `lim bindings` declares the functions code Liminal
+compiles defines, for the languages that call them:
+
+```sh
+lim bindings steps.tessel mean.plumb -o parts.h     # a C header
+lim bindings steps.tessel --for rust                # an unsafe extern "C" block
+lim bindings steps.tessel --for lean                # @[extern] declarations
+```
+
+```c
+/* steps.tessel */
+int64_t steps(int64_t n);
+```
+
+It declares an interface file's functions too, so one interface file can
+describe a C library for both Liminal and Rust. Lean cannot declare a
+function that gives no value or takes none; `lim bindings` names those
+in a comment, to be called through C.
 
 ## Effects
 

@@ -135,6 +135,7 @@ and footer, and a page for missing addresses.
 | [Queries](query.md) | `lim query`, classes, and query blocks in pages |
 | [Running code](run.md) | `lim run`, and code blocks that keep their output |
 | [Programs and effects](programs.md) | `lim make` and `lim effects` |
+| [Make a language](make-a-language.md) | A language of your own, in one grammar file |
 | [Settings](config.md) | Every key of `Liminal.toml` |
 | [Problems](problems.md) | Every problem code, and the JSON format |
 | [Differences from GitHub](github-differences.md) | Where a page differs from GitHub's rendering |

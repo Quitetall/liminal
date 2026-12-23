@@ -1,11 +1,12 @@
-/* The C in the polyglot program: it calls Tessel, Rust and Plumb. */
+/* The C in the polyglot program: it calls Tessel, Rust and Plumb.
+ * parts.h declares their functions; `lim bindings` wrote it:
+ *
+ *     lim bindings steps.tessel mean.plumb bridge.iface -o parts.h
+ */
 
-#include <stdint.h>
 #include <stdio.h>
 
-int64_t steps(int64_t n);       /* steps.tessel */
-int64_t longest(int64_t limit); /* bridge.rs */
-double mean_steps(double n);    /* mean.plumb */
+#include "parts.h"
 
 int main(void) {
     printf("27 takes %lld steps to reach 1\n", (long long)steps(27));

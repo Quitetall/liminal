@@ -28,11 +28,23 @@ fn the_grammar_loads_and_describes_functions() {
 fn mistakes_are_diagnostics() {
     let dialect = liminal_grammar::interface();
     for (text, said) in [
-        ("fn f(x) -> i64\n", "expected `:` and the type of `x`, found `)`"),
-        ("fn f(x: int) -> i64\n", "expected the type of `x`, such as `i64`, found `int`"),
-        ("fn f(x: i64) -> \n", "expected the type of the value, such as `i64`, or `never`"),
+        (
+            "fn f(x) -> i64\n",
+            "expected `:` and the type of `x`, found `)`",
+        ),
+        (
+            "fn f(x: int) -> i64\n",
+            "expected the type of `x`, such as `i64`, found `int`",
+        ),
+        (
+            "fn f(x: i64) -> \n",
+            "expected the type of the value, such as `i64`, or `never`",
+        ),
         ("f(x: i64)\n", "expected `fn` and a function, found `f`"),
-        ("fn f(x: i64) i64\n", "expected the end of the line, found `i64`"),
+        (
+            "fn f(x: i64) i64\n",
+            "expected the end of the line, found `i64`",
+        ),
     ] {
         let reading = dialect.grammar().read(text);
         let messages: Vec<&str> = reading

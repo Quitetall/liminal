@@ -3,6 +3,7 @@
 
 mod compile;
 pub use liminal_workspace::config;
+pub mod bindings;
 mod convert;
 mod effects;
 mod init;

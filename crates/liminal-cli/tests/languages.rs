@@ -405,6 +405,18 @@ fn the_example_programs_build_with_each_backend() {
         .output()
         .unwrap();
     assert!(checked.status.success(), "{}", said(&checked));
+    // The header the C includes is the one `lim bindings` writes now.
+    let declared = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .args(["bindings", "steps.tessel", "mean.plumb", "bridge.iface"])
+        .current_dir(example.join("polyglot"))
+        .output()
+        .unwrap();
+    assert!(declared.status.success(), "{}", said(&declared));
+    assert_eq!(
+        String::from_utf8_lossy(&declared.stdout),
+        std::fs::read_to_string(example.join("polyglot/parts.h")).unwrap(),
+        "write polyglot/parts.h again with lim bindings"
+    );
     for backend in backends() {
         let out = Utf8PathBuf::from_path_buf(std::env::temp_dir())
             .unwrap()
