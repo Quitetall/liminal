@@ -72,8 +72,8 @@ A dialect is a Rust crate under `dialects/` that implements the traits in
    does not cover is reported as loss.
 5. **Register it** in `dialects()`, in
    `crates/liminal-workspace/src/load.rs`, the list of every dialect `lim`
-   and the language server read, and add the crate to
-   `crates/liminal-workspace/Cargo.toml`.
+   and the language server read. Add the crate to `[workspace.dependencies]`
+   in the root `Cargo.toml` and to `crates/liminal-workspace/Cargo.toml`.
 
 A dialect can also say that a document calls for outside work (`requests`).
 `dialects/chess` uses `links`, `embedded` and `requests`;

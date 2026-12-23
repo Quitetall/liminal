@@ -91,9 +91,9 @@ this order:
 }
 ```
 
-Zed shows the lenses a language server offers only when its `code_lens`
-setting is on, and it is off by default. To run code blocks from the
-editor, turn it on:
+Zed asks a language server for lenses only when its `code_lens` setting
+is `"on"` or `"menu"`, and it is `"off"` by default. To run code blocks
+from the editor, turn it on:
 
 ```json
 {
