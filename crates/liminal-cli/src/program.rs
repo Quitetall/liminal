@@ -1142,9 +1142,10 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
         objects.push("c_part.o".to_owned());
     }
     for group in &groups {
-        languages.push(group.step.clone());
-        tools.insert(group.step.clone(), json!(backend.name()));
+        // An interface file describes code; it has none of its own.
         if let Some(object) = compile_group(group, (backend, &target), &dir)? {
+            languages.push(group.step.clone());
+            tools.insert(group.step.clone(), json!(backend.name()));
             objects.push(object);
         }
     }

@@ -342,7 +342,7 @@ As L0143, but the parts agree on how many values the function takes and
 disagree on their types, or on the type of its value.
 
 ```text
-quad.tessel:1:1: error[L0144]: `twice` takes (f64) -> f64 at twice.iface:1, but this part imports it as taking (i64) -> i64
+quad.tessel:1:1: error[L0144]: `twice` is fn(f64) -> f64 at twice.iface:1, but this part imports it as fn(i64) -> i64
 ```
 
 To fix it, make the types agree. An interface file's types are the IR's:

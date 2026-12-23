@@ -42,12 +42,12 @@ struct Known<'a> {
     span: Range<usize>,
 }
 
-/// `sig` as a reader would write it: `(i64, f64) -> i64`.
+/// `sig` as an interface file writes it: `fn(i64, f64) -> i64`.
 fn shown(sig: &Signature) -> String {
     let params: Vec<String> = sig.params.iter().map(ToString::to_string).collect();
     match &sig.ret {
-        Some(ret) => format!("({}) -> {ret}", params.join(", ")),
-        None => format!("({}) and gives nothing", params.join(", ")),
+        Some(ret) => format!("fn({}) -> {ret}", params.join(", ")),
+        None => format!("fn({})", params.join(", ")),
     }
 }
 
@@ -131,7 +131,7 @@ fn compare(
         (
             Code::CallTypes,
             format!(
-                "`{name}` takes {} at {there}, but {what} it as taking {}",
+                "`{name}` is {} at {there}, but {what} it as {}",
                 shown(with.sig),
                 shown(sig)
             ),

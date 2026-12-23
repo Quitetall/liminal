@@ -1,0 +1,3 @@
+# What bridge.rs defines, so that Liminal can check the calls to it.
+fn longest(limit: i64) -> i64
+fn steps_real(x: f64) -> f64

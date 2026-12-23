@@ -362,8 +362,8 @@ fn a_call_across_languages_with_the_wrong_types_is_refused_before_compiling() {
     assert_eq!(checked.status.code(), Some(4), "{said_checked}");
     assert!(
         said_checked.contains(
-            "quad.tessel:1:1: error[L0144]: `twice` takes (f64) -> f64 at twice.iface:1, \
-             but this part imports it as taking (i64) -> i64"
+            "quad.tessel:1:1: error[L0144]: `twice` is fn(f64) -> f64 at twice.iface:1, \
+             but this part imports it as fn(i64) -> i64"
         ),
         "{said_checked}"
     );
@@ -387,4 +387,56 @@ fn a_function_two_parts_define_is_refused() {
             .contains("quad.scale:1:1: error[L0145]: `quad` is defined here and at quad.tessel:2"),
         "{said_checked}"
     );
+}
+
+/// The example project, `examples/languages`: Plumb, a language of its
+/// own, and a program in C, Tessel, Plumb and Rust, built into one
+/// executable by each backend.
+#[test]
+fn the_example_programs_build_with_each_backend() {
+    if !has_cc() || !has_rustc() {
+        eprintln!("note: no cc or rustc; skipped");
+        return;
+    }
+    let example = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/languages");
+    let checked = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .args(["check", "--strict", "."])
+        .current_dir(&example)
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{}", said(&checked));
+    for backend in backends() {
+        let out = Utf8PathBuf::from_path_buf(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "lim-languages-example-{backend}-{}",
+                std::process::id()
+            ));
+        let made = Command::new(env!("CARGO_BIN_EXE_lim"))
+            .args(["make", "--backend", backend, "--out", out.as_str()])
+            .current_dir(&example)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{backend}: {}", said(&made));
+        assert!(
+            said(&made).contains("polyglot (") && said(&made).contains("; c, tessel, plumb, rust)"),
+            "{}",
+            said(&made)
+        );
+        let ran = Command::new(out.join("polyglot")).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&ran.stdout),
+            "27 takes 111 steps to reach 1\n\
+             below 1000, 871 takes the most: 178\n\
+             from 1 to 100, the mean is 31.42\n",
+            "{backend}"
+        );
+        let ran = Command::new(out.join("geometry")).output().unwrap();
+        assert!(
+            String::from_utf8_lossy(&ran.stdout).starts_with("root(2) = 1.414213562\n"),
+            "{backend}: {}",
+            String::from_utf8_lossy(&ran.stdout)
+        );
+        let _ = std::fs::remove_dir_all(&out);
+    }
 }
