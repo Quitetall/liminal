@@ -43,7 +43,12 @@ rendering is listed in
 
 ## Install
 
-You need Rust 1.100 or later, which [rustup](https://rustup.rs) installs.
+Each [GitHub release](https://github.com/Quitetall/liminal/releases) has
+`lim` built for Linux (x86-64), macOS (Apple silicon) and Windows
+(x86-64). On Arch Linux, the AUR has `liminal` and `liminal-bin`.
+
+To build it from source, you need Rust 1.100 or later, which
+[rustup](https://rustup.rs) installs.
 
 ```sh
 cargo install --git https://github.com/Quitetall/liminal liminal-cli --locked
@@ -51,9 +56,8 @@ lim --version
 ```
 
 From a clone, run `cargo install --path crates/liminal-cli --locked`.
-Release binaries for Linux, macOS and Windows come with 0.2.0.
-[Install](docs/guide/install.md) covers both, with shell completions and
-manual pages.
+[Install](docs/guide/install.md) covers each way, with shell completions
+and manual pages.
 
 ## Five minutes with `lim`
 
@@ -138,7 +142,7 @@ The user guide is at <https://quitetall.github.io/liminal/>, built by
 
 | Page | What it covers |
 |---|---|
-| [Install](docs/guide/install.md) | From source, release binaries, completions |
+| [Install](docs/guide/install.md) | Release binaries, Arch Linux, from source, completions |
 | [Writing](docs/guide/writing.md) | Markdown flavours, the superset, code, math, chess |
 | [Linking](docs/guide/linking.md) | Links, heading ids, footnotes, what `lim check` reports |
 | [Sites](docs/guide/sites.md) | `lim build`, front matter, search, styles, `lim serve`, publishing |
@@ -162,9 +166,12 @@ are recorded one line each in [`docs/decisions.md`](docs/decisions.md).
 ## License
 
 Apache-2.0; see [`LICENSE`](LICENSE). A few files keep their own
-licenses, such as the specification examples the tests use, and
+licences, such as the specification examples the tests use, and
 `integrations/blut-cookbook` is AGPL-3.0-only because it links BLUT. They
-are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The
+licences of the crates built into `lim` are in
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md), which each release
+archive holds too.
 
 Unless you say otherwise, anything you contribute is licensed as
 Apache-2.0.
