@@ -157,6 +157,14 @@ codes! {
     CodeCheck = "L0141", Error, None;
     /// A grammar file that does not read.
     Grammar = "L0142", Error, None;
+    /// A function one part of a program calls with a different number of
+    /// values than the part that defines or describes it takes.
+    CallArity = "L0143", Error, None;
+    /// A function one part of a program calls with types other than the
+    /// part that defines or describes it takes or gives.
+    CallTypes = "L0144", Error, None;
+    /// A function two parts of a program both define.
+    DefinedTwice = "L0145", Error, None;
     /// A Markdown footnote definition the page leaves out: no reference
     /// uses it, or another with its label comes first.
     FootnoteLeftOut = "L0150", Warning, Some(

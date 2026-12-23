@@ -322,6 +322,43 @@ bad.grammar:3:8: error[L0142]: no rule or token `value`
 To fix it, correct the grammar at the place given; files of the language
 are read again when it is saved.
 
+### L0143: a call across languages with the wrong number of values (error)
+
+One part of a program imports a function that another part defines, or
+that an interface file describes, and they disagree on how many values
+it takes. `lim make` says so before it compiles anything, and `lim check`
+says so for a project's `[programs]`.
+
+```text
+quad.tessel:1:1: error[L0143]: `twice` takes 2 values at twice.iface:2, but this part imports it as taking 1 value
+```
+
+To fix it, make the two agree: the part that defines the function, its
+interface file, and every part that uses it.
+
+### L0144: a call across languages with the wrong types (error)
+
+As L0143, but the parts agree on how many values the function takes and
+disagree on their types, or on the type of its value.
+
+```text
+quad.tessel:1:1: error[L0144]: `twice` takes (f64) -> f64 at twice.iface:1, but this part imports it as taking (i64) -> i64
+```
+
+To fix it, make the types agree. An interface file's types are the IR's:
+`i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool` and `ptr`.
+
+### L0145: a function two parts of a program define (error)
+
+Two parts of a program export a function of the same name, so the linker
+could not tell which one a call means.
+
+```text
+quad.scale:1:1: error[L0145]: `quad` is defined here and at quad.tessel:2: a program has one function of a name
+```
+
+To fix it, rename one of them, or keep one of them to its own part.
+
 ### L0150: a footnote the page leaves out (warning)
 
 In GFM and the superset, a page shows only the footnotes its references

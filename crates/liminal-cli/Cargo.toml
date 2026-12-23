@@ -42,6 +42,7 @@ liminal-effect.workspace = true
 liminal-grammar.workspace = true
 liminal-hir.workspace = true
 liminal-id.workspace = true
+liminal-ir.workspace = true
 liminal-lsp.workspace = true
 liminal-org.workspace = true
 liminal-plaintext.workspace = true

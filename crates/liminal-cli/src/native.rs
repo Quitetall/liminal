@@ -55,7 +55,21 @@ pub fn object(
     if !reading.diagnostics.is_empty() {
         return Err(Refused::Problems(reading.diagnostics));
     }
-    let module = &reading.checked.module;
+    compile(&reading.checked.module, target, backend, scratch)
+}
+
+/// The checked `module` as an object file for `target`, compiled by
+/// `backend`; `scratch` holds what the LLVM backend writes on the way.
+///
+/// # Errors
+///
+/// Why the backend could not compile it.
+pub fn compile(
+    module: &liminal_ir::checked::Module,
+    target: &Target,
+    backend: Backend,
+    scratch: &Path,
+) -> Result<Vec<u8>, Refused> {
     match backend {
         Backend::Cranelift => liminal_codegen::cranelift::object(module, target)
             .map_err(|e| Refused::Backend(e.to_string())),

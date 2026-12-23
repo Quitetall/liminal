@@ -38,6 +38,7 @@
 //! run code too (`#eval`, macros): build only documents you trust, as you
 //! would run only their programs.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -47,7 +48,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use liminal_codegen::{Backend, Target};
 use liminal_dialect::pipeline;
 use liminal_dialect::view::{GraphView, NodeRef};
-use liminal_dialect::{Dialect, Registry};
+use liminal_dialect::{Dialect, Problem, Registry};
 use liminal_effect::{Declared, Receipt, Request, Status};
 use liminal_grammar::{Grammar, GrammarDialect};
 use liminal_id::ContentHash;
@@ -791,78 +792,259 @@ fn relocated<T>(result: Result<T, Failed>, assembled: &Assembled, file: &str) ->
     })
 }
 
-/// Compiles `parts`, in the language `grammar` defines, to an object file
-/// for `target` in `dir` whose name starts with `file_stem`, and names it.
-/// `step` names the step, and `label` the language in what is said.
-fn compile_defined(
+/// The parts of a program in one language Liminal compiles, joined and
+/// read into checked IR.
+struct ReadGroup {
+    /// The step that reads and compiles it, as receipts name it.
+    step: String,
+    /// The start of its object file's name.
+    file_stem: String,
+    /// The language, as messages name it.
+    label: String,
+    program: Assembled,
+    lines: liminal_grammar::Lines,
+    reading: liminal_grammar::Reading,
+    /// The name of a place in a part with no file of its own.
+    doc_name: String,
+    /// The text of each file a part came from, by name, to give a place's
+    /// byte offset in it.
+    texts: BTreeMap<String, String>,
+}
+
+impl ReadGroup {
+    /// The file, line and column, from 1, of byte `at` of the joined code.
+    fn place(&self, at: usize) -> crate::interop::Place {
+        let line = self.lines.line_of(at);
+        let text = &self.program.text;
+        let at = at.min(text.len());
+        let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let column = text[start..at].chars().count() + 1;
+        let (file, line) = match usize::try_from(line)
+            .ok()
+            .and_then(|l| self.program.place(l))
+        {
+            Some((file, from)) => (file.to_owned(), from),
+            None => (
+                self.doc_name.clone(),
+                usize::try_from(line).unwrap_or(usize::MAX),
+            ),
+        };
+        // The same line, and the same bytes into it, in the file.
+        let byte = self.texts.get(&file).map_or(0, |text| {
+            let line_start = if line <= 1 {
+                0
+            } else {
+                text.match_indices('\n')
+                    .nth(line - 2)
+                    .map_or(text.len(), |(i, _)| i + 1)
+            };
+            (line_start + (at - start)).min(text.len())
+        });
+        crate::interop::Place {
+            file,
+            line,
+            column,
+            byte,
+        }
+    }
+}
+
+/// `parts`, in the language `grammar` defines, joined and read: refused
+/// with their problems, a line each, if they have any. `step` names the
+/// step and `file_stem` its object file; `label` names the language.
+fn read_defined(
     (step, file_stem): (&str, &str),
     label: &str,
     grammar: &Grammar,
     parts: &[&Part],
-    doc_name: &str,
+    (doc_name, doc_text): (&str, &str),
+) -> Result<ReadGroup, Failed> {
+    let mut texts = BTreeMap::new();
+    for part in parts {
+        match &part.file {
+            Some(file) => texts.insert(file.clone(), part.source.clone()),
+            None => texts.insert(doc_name.to_owned(), doc_text.to_owned()),
+        };
+    }
+    let program = Assembled::new(parts, doc_name, None, &|_| false);
+    let lines = liminal_grammar::Lines::new(&program.text);
+    let line_of = |at: usize| -> u64 {
+        let line = lines.line_of(at);
+        usize::try_from(line)
+            .ok()
+            .and_then(|l| program.place(l))
+            .map_or(line, |(_, from)| from as u64)
+    };
+    let reading = grammar.read_with_lines(&program.text, &line_of);
+    let group = ReadGroup {
+        step: step.to_owned(),
+        file_stem: file_stem.to_owned(),
+        label: label.to_owned(),
+        program,
+        lines,
+        reading,
+        doc_name: doc_name.to_owned(),
+        texts,
+    };
+    if group.reading.diagnostics.is_empty() {
+        return Ok(group);
+    }
+    let mut log = String::new();
+    for d in group.reading.diagnostics.iter().take(20) {
+        let _ = writeln!(log, "{}: {}", group.place(d.range.start), d.message);
+    }
+    Err(Failed {
+        step: step.to_owned(),
+        reason: format!("the {label} code has problems"),
+        log,
+    })
+}
+
+/// The object file of `group` for `target`, compiled by `backend` in
+/// `dir`, and its name; none if it defines nothing, as an interface file
+/// does.
+fn compile_group(
+    group: &ReadGroup,
     (backend, target): (Backend, &Target),
     dir: &Utf8Path,
-) -> Result<String, Failed> {
-    let program = Assembled::new(parts, doc_name, None, &|_| false);
-    let source = &program.text;
-    let lines = liminal_grammar::Lines::new(source);
-    let place = |at: usize| -> (String, u64) {
-        let line = lines.line_of(at);
-        match usize::try_from(line).ok().and_then(|l| program.place(l)) {
-            Some((file, from)) => (file.to_owned(), from as u64),
-            None => (doc_name.to_owned(), line),
-        }
-    };
-    let line_of = |at: usize| place(at).1;
-    let object = crate::native::object(
-        grammar,
-        source,
-        &line_of,
-        target,
-        backend,
-        dir.as_std_path(),
-    )
-    .map_err(|refused| Failed {
-        step: step.to_owned(),
-        reason: match refused {
-            crate::native::Refused::Problems(_) => format!("the {label} code has problems"),
-            crate::native::Refused::Backend(_) => {
-                format!("the {backend} backend could not compile the {label} code")
+) -> Result<Option<String>, Failed> {
+    let module = &group.reading.checked.module;
+    if module.functions.iter().all(|f| f.body.is_none()) && module.globals.is_empty() {
+        return Ok(None);
+    }
+    let object =
+        crate::native::compile(module, target, backend, dir.as_std_path()).map_err(|refused| {
+            Failed {
+                step: group.step.clone(),
+                reason: format!(
+                    "the {backend} backend could not compile the {} code",
+                    group.label
+                ),
+                log: refused.describe(&|at| group.place(at).to_string()),
             }
-        },
-        log: refused.describe(&|at| {
-            let (file, line) = place(at);
-            format!("{file}:{line}")
-        }),
-    })?;
-    let file = format!("{file_stem}_part.{}", target.object_extension());
+        })?;
+    let file = format!("{}_part.{}", group.file_stem, target.object_extension());
     std::fs::write(dir.join(&file), object)
-        .map_err(|e| Failed::new(step, format!("write {file}: {e}")))?;
-    Ok(file)
+        .map_err(|e| Failed::new(&group.step, format!("write {file}: {e}")))?;
+    Ok(Some(file))
+}
+
+/// The parts of `program` in languages Liminal compiles, each language
+/// read, then checked against the others for the functions they share.
+fn read_groups(program: &Program) -> Result<Vec<ReadGroup>, Failed> {
+    let mut groups = Vec::new();
+    let tessel: Vec<&Part> = program
+        .parts
+        .iter()
+        .filter(|p| p.language == Language::Tessel)
+        .collect();
+    if !tessel.is_empty() {
+        groups.push(read_defined(
+            ("tessel", "tessel"),
+            "Tessel",
+            liminal_tessel::dialect().grammar(),
+            &tessel,
+            (&program.doc_name, &program.text),
+        )?);
+    }
+    for (index, (language, grammar)) in program.languages.iter().enumerate() {
+        let of_language: Vec<&Part> = program
+            .parts
+            .iter()
+            .filter(|p| matches!(p.language, Language::Defined(i) if usize::from(i) == index))
+            .collect();
+        if of_language.is_empty() {
+            continue;
+        }
+        let dialect = liminal_grammar::intern(grammar).map_err(|problems| Failed {
+            step: language.clone(),
+            reason: format!("the grammar of {language} does not load"),
+            log: problems.iter().take(20).fold(String::new(), |mut log, p| {
+                let _ = writeln!(log, "{}", p.message);
+                log
+            }),
+        })?;
+        if dialect.grammar().language() != language {
+            return Err(Failed::new(
+                language,
+                format!(
+                    "the grammar given for {language} defines {}",
+                    dialect.grammar().language()
+                ),
+            ));
+        }
+        groups.push(read_defined(
+            (language, &format!("defined_{index}")),
+            language,
+            dialect.grammar(),
+            &of_language,
+            (&program.doc_name, &program.text),
+        )?);
+    }
+    Ok(groups)
+}
+
+/// The problems of `groups` with the functions they share.
+fn interop_problems(groups: &[ReadGroup]) -> Vec<Problem> {
+    let places: Vec<Box<dyn Fn(usize) -> crate::interop::Place + '_>> = groups
+        .iter()
+        .map(|g| Box::new(move |at| g.place(at)) as Box<dyn Fn(usize) -> _>)
+        .collect();
+    let units: Vec<crate::interop::Unit<'_>> = groups
+        .iter()
+        .zip(&places)
+        .map(|(g, place)| crate::interop::Unit {
+            checked: &g.reading.checked,
+            place: place.as_ref(),
+        })
+        .collect();
+    crate::interop::check(&units)
+}
+
+/// The problems of the functions the parts of the program `request` asks
+/// for share across languages, as `lim make` finds them before it
+/// compiles anything. Problems within a part are not among them.
+#[must_use]
+pub fn interop_check(request: &Request) -> Vec<Problem> {
+    let Ok(program) = read_parts(&request.input) else {
+        return Vec::new();
+    };
+    read_groups(&program).map_or_else(|_| Vec::new(), |groups| interop_problems(&groups))
 }
 
 #[allow(clippy::too_many_lines)] // One build, step by step, reads best in one place.
 fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
+    let program = read_parts(&request.input)?;
+    let backend = backend_of(&request.input)?;
+    let target = Target::host();
+    // Before anything is compiled: the code Liminal compiles, read and
+    // checked, and the functions the parts share.
+    let groups = read_groups(&program)?;
+    let problems = interop_problems(&groups);
+    if !problems.is_empty() {
+        return Err(Failed {
+            step: "interop".to_owned(),
+            reason: "the parts of the program do not agree on the functions they share".to_owned(),
+            log: problems.iter().take(20).fold(String::new(), |mut log, p| {
+                let _ = writeln!(log, "{}", crate::report::human(p));
+                log
+            }),
+        });
+    }
     let Program {
         name,
         doc_name,
         text,
         parts,
-        languages: defined,
-    } = read_parts(&request.input)?;
-    let backend = backend_of(&request.input)?;
-    let target = Target::host();
+        languages: _,
+    } = program;
     let scratch = Scratch::new()?;
     let dir = scratch.0.path().to_owned();
     let of = |language: Language| -> Vec<&Part> {
         parts.iter().filter(|p| p.language == language).collect()
     };
-    let (c_parts, rust_parts, lean_parts, tessel_parts) = (
-        of(Language::C),
-        of(Language::Rust),
-        of(Language::Lean),
-        of(Language::Tessel),
-    );
+    let (c_parts, rust_parts, lean_parts) =
+        (of(Language::C), of(Language::Rust), of(Language::Lean));
     let cc = crate::process::tool("CC", "cc");
     let rustc = crate::process::tool("RUSTC", "rustc");
     let mut tools = serde_json::Map::new();
@@ -959,61 +1141,16 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
         compile_c("c", "c_part.c", "c_part.o")?;
         objects.push("c_part.o".to_owned());
     }
-    if !tessel_parts.is_empty() {
-        languages.push("tessel".to_owned());
-        tools.insert("tessel".to_owned(), json!(backend.name()));
-        objects.push(compile_defined(
-            ("tessel", "tessel"),
-            "Tessel",
-            liminal_tessel::dialect().grammar(),
-            &tessel_parts,
-            &doc_name,
-            (backend, &target),
-            &dir,
-        )?);
-    }
-    let defined_before = languages.len();
-    for (index, (language, grammar)) in defined.iter().enumerate() {
-        let of_language: Vec<&Part> = parts
-            .iter()
-            .filter(|p| matches!(p.language, Language::Defined(i) if usize::from(i) == index))
-            .collect();
-        if of_language.is_empty() {
-            continue;
+    for group in &groups {
+        languages.push(group.step.clone());
+        tools.insert(group.step.clone(), json!(backend.name()));
+        if let Some(object) = compile_group(group, (backend, &target), &dir)? {
+            objects.push(object);
         }
-        let dialect = liminal_grammar::intern(grammar).map_err(|problems| Failed {
-            step: language.clone(),
-            reason: format!("the grammar of {language} does not load"),
-            log: problems.iter().take(20).fold(String::new(), |mut log, p| {
-                let _ = writeln!(log, "{}", p.message);
-                log
-            }),
-        })?;
-        if dialect.grammar().language() != language {
-            return Err(Failed::new(
-                language,
-                format!(
-                    "the grammar given for {language} defines {}",
-                    dialect.grammar().language()
-                ),
-            ));
-        }
-        languages.push(language.clone());
-        tools.insert(language.clone(), json!(backend.name()));
-        objects.push(compile_defined(
-            (language, &format!("defined_{index}")),
-            language,
-            dialect.grammar(),
-            &of_language,
-            &doc_name,
-            (backend, &target),
-            &dir,
-        )?);
     }
     // What Liminal compiles may call the C library's maths, such as
     // `fmod` for the remainder of floats.
-    let maths = (!tessel_parts.is_empty() || languages.len() > defined_before)
-        && target.os == liminal_codegen::Os::Linux;
+    let maths = !groups.is_empty() && target.os == liminal_codegen::Os::Linux;
     let mut native: Vec<String> = Vec::new();
     if !rust_parts.is_empty() {
         languages.push("rust".to_owned());

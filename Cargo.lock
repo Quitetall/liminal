@@ -784,6 +784,7 @@ dependencies = [
  "liminal-grammar",
  "liminal-hir",
  "liminal-id",
+ "liminal-ir",
  "liminal-lsp",
  "liminal-org",
  "liminal-plaintext",

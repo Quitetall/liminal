@@ -104,6 +104,26 @@ pub use compile::Grammar;
 pub use dialect::{GrammarDialect, GrammarFile, intern};
 pub use read::{Item, ItemKind, Reading};
 
+/// The grammar of interface files, `interface@1`.
+pub const INTERFACE_GRAMMAR: &str = include_str!("../languages/interface.grammar");
+
+/// The dialect of interface files, `interface@1` (`.iface`): the functions
+/// a part of a program in another language defines, with their types, as
+/// the IR's `provide` items, so that calls to them are checked before
+/// anything is compiled.
+///
+/// # Panics
+///
+/// If its grammar, which is part of Liminal, does not load: a bug its
+/// tests catch.
+#[must_use]
+pub fn interface() -> &'static GrammarDialect {
+    match intern(INTERFACE_GRAMMAR) {
+        Ok(dialect) => dialect,
+        Err(problems) => panic!("the interface grammar does not load: {problems:?}"),
+    }
+}
+
 /// The deepest nesting a file is read to: rules that make nodes or read
 /// operators, inside each other, and operators applied.
 pub const MAX_LEVELS: usize = 512;

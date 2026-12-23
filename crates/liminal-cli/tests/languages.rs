@@ -289,3 +289,102 @@ fn a_project_without_programs_says_how_to_declare_one() {
     assert_eq!(made.status.code(), Some(1));
     assert!(said(&made).contains("[programs.NAME]"), "{}", said(&made));
 }
+
+/// A project whose Tessel calls `twice`, which Rust defines and
+/// `twice.iface` describes as `interface`.
+fn interop_project(name: &str, interface: &str) -> Project {
+    let project = Project::new(name, TOY, "fn 1\n");
+    project.write(
+        "Liminal.toml",
+        "[programs.poly]\nsources = [\"main.c\", \"quad.tessel\", \"twice.rs\", \"twice.iface\"]\n",
+    );
+    project.write(
+        "main.c",
+        "#include <stdio.h>\nlong long quad(long long);\n\
+         int main(void) { printf(\"%lld\\n\", quad(2)); return 0; }\n",
+    );
+    project.write(
+        "quad.tessel",
+        "extern fn twice(x)\nexport fn quad(x) = twice(twice(x))\n",
+    );
+    project.write(
+        "twice.rs",
+        "#[unsafe(no_mangle)]\npub extern \"C\" fn twice(x: i64) -> i64 {\n    x * 2\n}\n",
+    );
+    project.write("twice.iface", interface);
+    project
+}
+
+#[test]
+fn an_interface_that_agrees_builds() {
+    if !has_cc() || !has_rustc() {
+        eprintln!("note: no cc or rustc; skipped");
+        return;
+    }
+    let project = interop_project("agrees", "# twice.rs\nfn twice(x: i64) -> i64\n");
+    let checked = project.lim(&["check", "."]);
+    assert!(checked.status.success(), "{}", said(&checked));
+    let made = project.lim(&["make", "--out", "bin"]);
+    assert!(made.status.success(), "{}", said(&made));
+    let ran = Command::new(project.0.join("bin/poly")).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "8\n");
+}
+
+#[test]
+fn a_call_across_languages_with_the_wrong_number_of_values_is_refused_before_compiling() {
+    let project = interop_project("arity", "# twice.rs\nfn twice(x: i64, y: i64) -> i64\n");
+    let made = project.lim(&["make", "--out", "bin"]);
+    let said_made = said(&made);
+    assert_eq!(made.status.code(), Some(1), "{said_made}");
+    assert!(said_made.contains("(interop)"), "{said_made}");
+    assert!(
+        said_made.contains(
+            "quad.tessel:1:1: error[L0143]: `twice` takes 2 values at twice.iface:2, \
+             but this part imports it as taking 1 value"
+        ),
+        "{said_made}"
+    );
+    assert!(!project.0.join("bin/poly").exists());
+    let checked = project.lim(&["check", "."]);
+    assert_eq!(checked.status.code(), Some(4), "{}", said(&checked));
+    assert!(
+        said(&checked).contains("quad.tessel:1:1: error[L0143]"),
+        "{}",
+        said(&checked)
+    );
+}
+
+#[test]
+fn a_call_across_languages_with_the_wrong_types_is_refused_before_compiling() {
+    let project = interop_project("types", "fn twice(x: f64) -> f64\n");
+    let checked = project.lim(&["check", "."]);
+    let said_checked = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{said_checked}");
+    assert!(
+        said_checked.contains(
+            "quad.tessel:1:1: error[L0144]: `twice` takes (f64) -> f64 at twice.iface:1, \
+             but this part imports it as taking (i64) -> i64"
+        ),
+        "{said_checked}"
+    );
+}
+
+#[test]
+fn a_function_two_parts_define_is_refused() {
+    let project = interop_project("twice", "fn twice(x: i64) -> i64\n");
+    project.write("scale.grammar", SCALE);
+    project.write(
+        "Liminal.toml",
+        "[languages]\ngrammars = [\"scale.grammar\"]\n\n\
+         [programs.poly]\nsources = [\"main.c\", \"quad.tessel\", \"quad.scale\"]\n",
+    );
+    project.write("quad.scale", "scale quad by 4\n");
+    let checked = project.lim(&["check", "."]);
+    let said_checked = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{said_checked}");
+    assert!(
+        said_checked
+            .contains("quad.scale:1:1: error[L0145]: `quad` is defined here and at quad.tessel:2"),
+        "{said_checked}"
+    );
+}

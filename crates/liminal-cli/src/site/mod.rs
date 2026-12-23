@@ -849,6 +849,15 @@ impl SiteBuilder {
         if !diagnostics.is_empty() {
             in_file.insert(FILE.to_owned());
         }
+        // The programs of the project: the functions their parts share,
+        // checked across languages as `lim make` checks them.
+        for mut problem in program_problems(root, &options.config) {
+            if let Some(name) = problem.file.take() {
+                problem.file = Some(crate::config::under(root, &name));
+                in_file.insert(name.into_string());
+            }
+            diagnostics.push(problem);
+        }
         let read = self.loaded.problems();
         let mut in_no_file = read.len() - self.loaded.problem_files().count();
         in_file.extend(self.loaded.problem_files().map(str::to_owned));
@@ -1090,6 +1099,20 @@ fn read_partial(root: &Utf8Path, path: &str) -> Result<String, &'static str> {
         .read_to_string(&mut text)
         .map_err(|_| "which cannot be read as UTF-8 text")?;
     Ok(text)
+}
+
+/// The problems of the functions the parts of each of the project's
+/// `[programs]` share, with each file named from the root. Problems in a
+/// single file are its own, found when it is read.
+fn program_problems(root: &Utf8Path, config: &Config) -> Vec<Problem> {
+    if config.programs.is_empty() {
+        return Vec::new();
+    }
+    let (registry, _) = liminal_workspace::dialects_for(root, config);
+    crate::project_requests(root, config, &registry).map_or_else(
+        |_| Vec::new(),
+        |requests| requests.iter().flat_map(crate::interop_check).collect(),
+    )
 }
 
 /// The search index of `pages`: each page's entry made again only when

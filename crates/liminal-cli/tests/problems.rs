@@ -264,6 +264,38 @@ fn every_code_is_produced() {
     run(&["compile", "ruby.md"], 0, &["L0606"]);
     run(&["compile", "twice.md"], 0, &["L0607"]);
 
+    // Programs whose parts disagree on the functions they share.
+    let programs = scratch(
+        "programs",
+        &[
+            (
+                "Liminal.toml",
+                b"[programs.few]\nsources = [\"few.tessel\", \"two.iface\"]\n\n\
+                  [programs.kind]\nsources = [\"kind.tessel\", \"real.iface\"]\n\n\
+                  [programs.both]\nsources = [\"one.tessel\", \"other.same\"]\n\n\
+                  [languages]\ngrammars = [\"same.grammar\"]\n",
+            ),
+            (
+                "same.grammar",
+                b"language same 1\nextensions same\ntoken space /[ \\t\\r\\n]+/ skip\n\
+                  token name /[a-z]+/ name \"a name\"\nitems item\n\
+                  item = \"export\" ~ f:name => (func $f export ((x i64)) i64 x)\n",
+            ),
+            ("few.tessel", b"extern fn two(x)\nfn main() = two(1)\n"),
+            ("two.iface", b"fn two(x: i64, y: i64) -> i64\n"),
+            ("kind.tessel", b"extern fn real(x)\nfn main() = real(1)\n"),
+            ("real.iface", b"fn real(x: f64) -> f64\n"),
+            ("one.tessel", b"export fn same(x) = x\n"),
+            ("other.same", b"export same\n"),
+        ],
+    );
+    seen.extend(expect(
+        &programs,
+        &["check", "."],
+        4,
+        &["L0143", "L0144", "L0145"],
+    ));
+
     // A site.
     let site = scratch(
         "site",

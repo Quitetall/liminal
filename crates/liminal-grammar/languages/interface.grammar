@@ -1,0 +1,49 @@
+# Interface files: the functions a part of a program in another language
+# defines, with their types, so that Liminal can check the calls to them
+# before anything is compiled.
+#
+#     # twice.rs
+#     fn twice(x: i64) -> i64
+#     fn report(value: f64, count: u32)
+#     fn stop(code: i32) -> never
+#
+# Each line describes one function: its name, its parameters with their
+# types, and the type of its value after `->`. A function with no `->`
+# gives no value; `-> never` says it does not return. The types are the
+# IR's: `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool` and `ptr`.
+
+language interface 1
+summary "Interface files: the functions another language defines, and their types"
+extensions iface
+
+token space /[ \t]+/ skip
+token comment /#[^\r\n]*/ comment
+token newline /\r\n|\n|\r/ "the end of the line"
+token name /[A-Za-z_][A-Za-z0-9_]*/ name "a name"
+unknown "`{text}` has no meaning in an interface file"
+
+items _item skip newline
+recover "fn"
+
+_item = function | fail("expected `fn` and a function, found {found}")
+
+# `fn name(param: type, …) -> type`
+function = "fn" ~ name:expect(name, "expected the name of a function, found {found}")
+    expect("(", "expected `(`, found {found}") _params
+    ("->" ~ (never:"never" | ret:expect(type, "expected the type of the value, such as `i64`, or `never`, found {found}")))?
+    expect(newline | eof, "expected the end of the line, found {found}")
+  => (provide $name ($params...) (@if $ret $ret void) (@if $never noreturn))
+
+_params
+  = ")"
+  | params:param ("," params:param)* expect(")", "expected `,` or `)`, found {found}")
+
+param = name:expect(name, "expected a parameter name, found {found}")
+    expect(":", "expected `:` and the type of `{name}`, found {found}")
+    type:expect(type, "expected the type of `{name}`, such as `i64`, found {found}")
+  => ($name $type)
+
+type
+  = "i8" => i8 | "i16" => i16 | "i32" => i32 | "i64" => i64
+  | "u8" => u8 | "u16" => u16 | "u32" => u32 | "u64" => u64
+  | "f32" => f32 | "f64" => f64 | "bool" => bool | "ptr" => ptr
