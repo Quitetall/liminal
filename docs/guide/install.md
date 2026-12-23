@@ -44,22 +44,22 @@ cargo binstall --git https://github.com/Quitetall/liminal liminal-cli
 
 ### Arch Linux
 
-Two packages are on the [AUR](https://aur.archlinux.org): `liminal`,
-which builds from the release's source, and `liminal-bin`, which installs
-the release binary. Each installs `lim`, its manual pages and its shell
-completions, and makepkg refuses a download that does not match the
-release's checksum. Install one with an AUR helper, or with makepkg:
+Two Arch packages are kept in
+[`packaging/aur`](https://github.com/Quitetall/liminal/tree/main/packaging/aur):
+`liminal`, which builds from the release's source, and `liminal-bin`,
+which installs the release binary. Each installs `lim`, its manual pages
+and its shell completions, and makepkg refuses a download that does not
+match the release's checksum. They are not on the
+[AUR](https://aur.archlinux.org) yet. Until they are, build `liminal-bin`
+from a clone of the repository:
 
 ```sh
-git clone https://aur.archlinux.org/liminal-bin.git
-cd liminal-bin
+cd packaging/aur/liminal-bin
 makepkg --syncdeps --install
 ```
 
-The repository keeps their PKGBUILDs in
-[`packaging/aur`](https://github.com/Quitetall/liminal/tree/main/packaging/aur).
-There, a release's checksums are filled in after it is published; until
-then, makepkg refuses the download.
+A release's checksums are filled in after it is published; until then,
+makepkg refuses the download.
 
 ## From source
 
