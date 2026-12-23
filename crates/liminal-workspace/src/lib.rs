@@ -109,7 +109,7 @@ pub use index::{Item, PositionIndex};
 pub use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
 pub use load::{
     ENTRIES_PER_FILE, LoadOptions, Loaded, MAX_PAGE_BYTES, Markdown, Reading, add_languages,
-    dialects, dialects_for, load, load_with,
+    dialects, dialects_for, load, load_with, read_inside,
 };
 pub use query::{Match, Query, QueryError};
 pub use rename::{Edits, Rename, RenameError, TextEdit};

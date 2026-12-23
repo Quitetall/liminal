@@ -96,7 +96,7 @@ pub fn add_languages(registry: &mut Registry, root: &Utf8Path, config: &Config) 
                 Problem::new(Code::ConfigValue, message).with_help(help),
             )
         };
-        let text = match read_grammar(root, file) {
+        let text = match read_inside(root, file, MAX_GRAMMAR_BYTES) {
             Ok(text) => text,
             Err(why) => {
                 problems.push(problem(
@@ -136,11 +136,15 @@ pub fn add_languages(registry: &mut Registry, root: &Utf8Path, config: &Config) 
     problems
 }
 
-/// The text of the grammar file `file`, under `root`: where it leads,
-/// with every symbolic link followed, must be inside the root, by no name
-/// that starts with `.`; and it must be a regular file of at most
-/// [`MAX_GRAMMAR_BYTES`], in UTF-8.
-fn read_grammar(root: &Utf8Path, file: &str) -> Result<String, String> {
+/// The text of the file `file`, under `root`, that the project's settings
+/// name: where it leads, with every symbolic link followed, must be inside
+/// the root, by no name that starts with `.`; and it must be a regular
+/// file of at most `max_bytes`, in UTF-8.
+///
+/// # Errors
+///
+/// Says why it cannot be read.
+pub fn read_inside(root: &Utf8Path, file: &str, max_bytes: u64) -> Result<String, String> {
     let root = fs::canonicalize(root).map_err(|_| "the project cannot be read".to_owned())?;
     let path = fs::canonicalize(root.join(file)).map_err(|_| "there is no such file".to_owned())?;
     let inside = path
@@ -159,11 +163,11 @@ fn read_grammar(root: &Utf8Path, file: &str) -> Result<String, String> {
     }
     let mut bytes = Vec::new();
     opened
-        .take(MAX_GRAMMAR_BYTES + 1)
+        .take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_GRAMMAR_BYTES {
-        return Err(format!("it is larger than {MAX_GRAMMAR_BYTES} bytes"));
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!("it is larger than {max_bytes} bytes"));
     }
     String::from_utf8(bytes).map_err(|_| "it is not UTF-8".to_owned())
 }

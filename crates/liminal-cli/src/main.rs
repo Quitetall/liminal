@@ -429,8 +429,10 @@ enum Cmd {
         after_help = MAKE_EXAMPLES,
     )]
     Make {
-        /// The document
-        file: Utf8PathBuf,
+        /// The document, or the project's directory (by default the one
+        /// with the Liminal.toml at or above this one), whose [programs]
+        /// are built
+        file: Option<Utf8PathBuf>,
         /// The directory to write the program to
         #[arg(short = 'o', long, default_value = ".", value_name = "DIR")]
         out: Utf8PathBuf,
@@ -1338,7 +1340,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
             out,
             dialect,
             backend,
-        } => make(&file, &out, dialect.as_deref(), backend.into()),
+        } => make(file.as_deref(), &out, dialect.as_deref(), backend.into()),
         Cmd::Run {
             file,
             blocks,
@@ -1646,22 +1648,67 @@ impl From<BackendArg> for liminal_codegen::Backend {
     }
 }
 
+/// The programs the project at `dir`, or the one at or above the current
+/// directory, declares in its `[programs]`; or why there are none.
+fn project_programs(dir: Option<&Utf8Path>) -> Result<Vec<liminal_effect::Request>, ExitCode> {
+    use liminal_cli::config::Settings;
+    let settings = match dir {
+        Some(dir) => Settings::Find(Some(dir)),
+        None => Settings::FindAbove(Utf8Path::new(".")),
+    };
+    let (root, config) = liminal_cli::config::find(settings).map_err(|error| {
+        print::error(&error);
+        ExitCode::from(1)
+    })?;
+    config.problems.iter().for_each(print::problem);
+    if config.programs.is_empty() {
+        fail(format_args!(
+            "{} declares no programs: give it [programs.NAME] with sources = [ … ], or give \
+             lim make a document",
+            config.file.as_deref().map_or_else(
+                || format!(
+                    "{} has no {} that",
+                    slashed(root.as_str()),
+                    liminal_cli::config::FILE
+                ),
+                |file| slashed(file.as_str()).into_owned()
+            )
+        ));
+        return Err(ExitCode::from(1));
+    }
+    let (registry, languages) = liminal_workspace::dialects_for(&root, &config);
+    languages.iter().for_each(print::problem);
+    liminal_cli::project_requests(&root, &config, &registry).map_err(|error| {
+        fail(format_args!("{error:#}"));
+        ExitCode::from(1)
+    })
+}
+
 fn make(
-    file: &Utf8Path,
+    file: Option<&Utf8Path>,
     out: &Utf8Path,
     dialect: Option<&str>,
     backend: liminal_codegen::Backend,
 ) -> ExitCode {
     use std::io::Write as _;
-    let requests = match liminal_cli::requests_for(file, dialect) {
-        Ok(requests) => requests,
-        Err(error) => {
-            fail(format_args!("{error:#}"));
-            return ExitCode::from(1);
+    let project = file.is_none_or(Utf8Path::is_dir);
+    let requests = if project {
+        match project_programs(file) {
+            Ok(requests) => requests,
+            Err(code) => return code,
+        }
+    } else {
+        let file = file.unwrap_or(Utf8Path::new("."));
+        match liminal_cli::requests_for(file, dialect) {
+            Ok(requests) => requests.requests,
+            Err(error) => {
+                fail(format_args!("{error:#}"));
+                return ExitCode::from(1);
+            }
         }
     };
+    let file = file.unwrap_or(Utf8Path::new("."));
     let programs: Vec<_> = requests
-        .requests
         .into_iter()
         .filter(|r| r.kind == liminal_cli::PROGRAM_BUILD)
         .map(|r| liminal_cli::with_backend(&r, backend))

@@ -222,3 +222,70 @@ fn a_document_links_c_with_a_project_language() {
         said(&made)
     );
 }
+
+/// Whether rustc, which builds the Rust part, is here.
+fn has_rustc() -> bool {
+    Command::new("rustc")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+#[test]
+fn a_project_in_c_tessel_rust_and_a_defined_language_is_one_program() {
+    if !has_cc() || !has_rustc() {
+        eprintln!("note: no cc or rustc; skipped");
+        return;
+    }
+    let project = Project::new("project", TOY, "fn 1\n");
+    project.write("scale.grammar", SCALE);
+    project.write(
+        "Liminal.toml",
+        "[languages]\ngrammars = [\"scale.grammar\"]\n\n\
+         [programs.poly]\nsources = [\"main.c\", \"quad.tessel\", \"triple.scale\", \"twice.rs\"]\n",
+    );
+    project.write(
+        "main.c",
+        "#include <stdio.h>\n#include \"parts.h\"\n\
+         int main(void) { printf(\"%lld\\n\", triple(quad(2))); return 0; }\n",
+    );
+    project.write(
+        "parts.h",
+        "long long quad(long long);\nlong long triple(long long);\n",
+    );
+    project.write(
+        "quad.tessel",
+        "extern fn twice(x)\nexport fn quad(x) = twice(twice(x))\n",
+    );
+    project.write("triple.scale", "scale triple by 3\n");
+    project.write(
+        "twice.rs",
+        "#[unsafe(no_mangle)]\npub extern \"C\" fn twice(x: i64) -> i64 {\n    x * 2\n}\n",
+    );
+    for backend in backends() {
+        let made = project.lim(&["make", "--out", "bin", "--backend", backend]);
+        assert!(made.status.success(), "{backend}: {}", said(&made));
+        let said_made = said(&made);
+        for language in ["c", "tessel", "scale", "rust"] {
+            assert!(said_made.contains(language), "{language}: {said_made}");
+        }
+        let ran = Command::new(project.0.join("bin/poly")).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "24\n", "{backend}");
+    }
+    // A mistake is said in its own file, at its own line.
+    project.write(
+        "quad.tessel",
+        "extern fn twice(x)\n\nexport fn quad(x) = twice(twice(y))\n",
+    );
+    let made = project.lim(&["make", "--out", "bin"]);
+    assert!(!made.status.success());
+    assert!(said(&made).contains("quad.tessel:3: "), "{}", said(&made));
+}
+
+#[test]
+fn a_project_without_programs_says_how_to_declare_one() {
+    let project = Project::new("noprograms", TOY, "fn 1\n");
+    let made = project.lim(&["make"]);
+    assert_eq!(made.status.code(), Some(1));
+    assert!(said(&made).contains("[programs.NAME]"), "{}", said(&made));
+}

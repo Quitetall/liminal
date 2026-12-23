@@ -51,6 +51,7 @@ use liminal_dialect::{Dialect, Registry};
 use liminal_effect::{Declared, Receipt, Request, Status};
 use liminal_grammar::{Grammar, GrammarDialect};
 use liminal_id::ContentHash;
+use liminal_workspace::config::program_name_ok;
 use serde_json::{Value, json};
 
 /// The kind of request that builds a program.
@@ -138,17 +139,6 @@ impl Language {
     }
 }
 
-/// Whether `name` may name a program: letters, digits, `-` and `_`, not
-/// starting with `-`.
-fn program_name_ok(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && !name.starts_with('-')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
 /// The 1-based line of byte `at` in `source`.
 fn line_of(source: &str, at: usize) -> usize {
     1 + source[..at.min(source.len())].matches('\n').count()
@@ -204,6 +194,84 @@ pub(crate) fn request_for(
         &found.parts,
         &found.defined,
     )))
+}
+
+/// The most bytes of a source file of a project's program that are read.
+const MAX_SOURCE_BYTES: u64 = 8 << 20;
+
+/// The programs the project at `root` declares in its `[programs]`, read
+/// with the dialects of `registry`: each from its source files, in the
+/// order given.
+///
+/// # Errors
+///
+/// Fails if a source cannot be read, or is in no language Liminal builds.
+pub fn project_requests(
+    root: &Utf8Path,
+    config: &crate::Config,
+    registry: &Registry,
+) -> Result<Vec<Request>> {
+    let real_root = std::fs::canonicalize(root)
+        .ok()
+        .and_then(|p| Utf8PathBuf::from_path_buf(p).ok())
+        .with_context(|| format!("read {root}"))?;
+    let mut requests = Vec::new();
+    for (name, program) in &config.programs {
+        let mut parts = Vec::new();
+        let mut defined: Vec<&'static GrammarDialect> = Vec::new();
+        let mut include: Vec<String> = Vec::new();
+        for file in &program.sources {
+            let source = liminal_workspace::read_inside(root, file, MAX_SOURCE_BYTES)
+                .map_err(|why| anyhow::anyhow!("[programs.{name}] {file}: {why}"))?;
+            let extension = Utf8Path::new(file)
+                .extension()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let language = if let Some(language) = Language::of_word(&extension) {
+                if language == Language::C {
+                    // `#include "x.h"` is looked for beside the file.
+                    let dir =
+                        real_root.join(Utf8Path::new(file).parent().unwrap_or(Utf8Path::new("")));
+                    if !include.contains(&dir.to_string()) {
+                        include.push(dir.to_string());
+                    }
+                }
+                language.name().to_owned()
+            } else if let Some(dialect) = registry.for_file_name(file).and_then(GrammarDialect::of)
+            {
+                if !defined.iter().any(|d| std::ptr::eq(*d, dialect)) {
+                    defined.push(dialect);
+                }
+                dialect.grammar().language().to_owned()
+            } else {
+                anyhow::bail!(
+                    "[programs.{name}] {file}: Liminal builds C, Rust, Lean, Tessel and the \
+                     languages of the grammars [languages] names, not .{extension} files"
+                );
+            };
+            parts.push(json!({
+                "language": language,
+                "source": source,
+                "line": 1,
+                "file": file,
+            }));
+        }
+        let mut request = request(name, crate::config::FILE, "", &parts, &defined);
+        if !include.is_empty() {
+            let mut input = request.input.clone();
+            input["include"] = json!(include);
+            request = Request::new(
+                &request.kind,
+                request.subject.clone(),
+                input,
+                request.declared.clone(),
+                &request.result_kind,
+                &request.relation,
+            );
+        }
+        requests.push(request);
+    }
+    Ok(requests)
 }
 
 /// The code blocks of a document a program is built from.
@@ -442,6 +510,20 @@ fn read_parts(input: &Value) -> Result<Program, Failed> {
         let (Some(name), Some(grammar)) = (field("name"), field("grammar")) else {
             return Err(bad());
         };
+        // A grammar names its language with a word.
+        let word = name
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+        if !word || name.len() > 64 {
+            return Err(Failed::new(
+                "request",
+                format!("`{name}` cannot name a language"),
+            ));
+        }
         languages.push((name.to_owned(), grammar.to_owned()));
     }
     let mut parts = Vec::new();
@@ -710,11 +792,10 @@ fn relocated<T>(result: Result<T, Failed>, assembled: &Assembled, file: &str) ->
 }
 
 /// Compiles `parts`, in the language `grammar` defines, to an object file
-/// for `target` in `dir`, and names it. `step` names the step and the
-/// file; `label` names the language in what is said.
-#[allow(clippy::too_many_arguments)]
+/// for `target` in `dir` whose name starts with `file_stem`, and names it.
+/// `step` names the step, and `label` the language in what is said.
 fn compile_defined(
-    step: &str,
+    (step, file_stem): (&str, &str),
     label: &str,
     grammar: &Grammar,
     parts: &[&Part],
@@ -754,7 +835,7 @@ fn compile_defined(
             format!("{file}:{line}")
         }),
     })?;
-    let file = format!("{step}_part.{}", target.object_extension());
+    let file = format!("{file_stem}_part.{}", target.object_extension());
     std::fs::write(dir.join(&file), object)
         .map_err(|e| Failed::new(step, format!("write {file}: {e}")))?;
     Ok(file)
@@ -788,9 +869,19 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     let mut objects: Vec<String> = Vec::new();
     let mut libraries: Vec<String> = Vec::new();
     let mut languages: Vec<String> = Vec::new();
-    let c_flags = ["-c", "-O2", "-std=gnu11"];
+    let mut c_flags = vec!["-c", "-O2", "-std=gnu11"];
+    for dir in request
+        .input
+        .get("include")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .filter_map(Value::as_str)
+    {
+        c_flags.extend(["-iquote", dir]);
+    }
     let compile_c = |step: &str, file: &str, object: &str| -> Result<(), Failed> {
-        let mut args: Vec<&str> = c_flags.to_vec();
+        let mut args: Vec<&str> = c_flags.clone();
         args.extend(["-o", object, file]);
         run(step, &cc, &args, &dir).map(|_| ())
     };
@@ -872,7 +963,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
         languages.push("tessel".to_owned());
         tools.insert("tessel".to_owned(), json!(backend.name()));
         objects.push(compile_defined(
-            "tessel",
+            ("tessel", "tessel"),
             "Tessel",
             liminal_tessel::dialect().grammar(),
             &tessel_parts,
@@ -898,10 +989,19 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
                 log
             }),
         })?;
+        if dialect.grammar().language() != language {
+            return Err(Failed::new(
+                language,
+                format!(
+                    "the grammar given for {language} defines {}",
+                    dialect.grammar().language()
+                ),
+            ));
+        }
         languages.push(language.clone());
         tools.insert(language.clone(), json!(backend.name()));
         objects.push(compile_defined(
-            &format!("{language}_{index}"),
+            (language, &format!("defined_{index}")),
             language,
             dialect.grammar(),
             &of_language,
