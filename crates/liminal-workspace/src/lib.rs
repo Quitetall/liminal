@@ -54,6 +54,7 @@ pub mod config;
 mod element;
 pub mod glob;
 mod index;
+pub mod interop;
 mod load;
 pub mod query;
 pub mod reading;

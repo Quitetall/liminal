@@ -8,7 +8,7 @@ use std::ops::Range;
 use liminal_dialect::Dialect;
 use liminal_grammar::GrammarDialect;
 use liminal_ir::SymbolKind;
-use liminal_ir::checked::Linkage;
+use liminal_ir::checked::{Linkage, Signature};
 
 /// The most names a file's code keeps; a file with more keeps the first.
 pub const MAX_CODE_SYMBOLS: usize = 1 << 16;
@@ -34,6 +34,8 @@ pub struct CodeSymbol {
     /// What it is, as a reader would write it: a signature such as
     /// `fn gcd(a: i64, b: i64) -> i64`, or a type.
     pub detail: String,
+    /// What it takes and gives, if it is a function.
+    pub sig: Option<Signature>,
 }
 
 /// What a name of code stands for.
@@ -118,12 +120,24 @@ impl Code {
                 SymbolKind::Param => CodeKind::Param,
                 SymbolKind::Local => CodeKind::Local,
             };
+            let sig = match symbol.kind {
+                SymbolKind::Function | SymbolKind::Import => {
+                    checked.module.function(&symbol.name).map(|f| f.sig.clone())
+                }
+                SymbolKind::Provide => checked
+                    .provides
+                    .iter()
+                    .find(|p| p.name == symbol.name)
+                    .map(|p| p.sig.clone()),
+                _ => None,
+            };
             kept[index] = Some(code.symbols.len());
             code.symbols.push(CodeSymbol {
                 name: symbol.name.clone(),
                 kind,
                 range: symbol.span.clone(),
                 detail: symbol.detail.clone(),
+                sig,
             });
         }
         for reference in &checked.references {

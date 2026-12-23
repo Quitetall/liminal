@@ -513,6 +513,17 @@ impl Loaded {
                     .map(String::as_str)
                     .map(Glob::new)
                     .collect(),
+                programs: config
+                    .programs
+                    .values()
+                    .map(|program| {
+                        program
+                            .sources
+                            .iter()
+                            .map(|source| source.trim_start_matches("./").replace('\\', "/"))
+                            .collect()
+                    })
+                    .collect(),
             },
         );
         if options.markdown != Markdown::Gfm {

@@ -150,7 +150,7 @@ them:
   [L0145](problems.md#l0145-a-function-two-parts-of-a-program-define-error).
 
 ```text
-polyglot/mean.plumb:5:1: error[L0144]: `steps` is fn(i64) -> i64 at polyglot/steps.tessel:3, but this part imports it as fn(f64) -> f64
+polyglot/mean.plumb:5:17: error[L0144]: `steps` is fn(i64) -> i64 at polyglot/steps.tessel:3, but this part imports it as fn(f64) -> f64
 ```
 
 Liminal does not read C, Rust or Lean. An interface file says what such

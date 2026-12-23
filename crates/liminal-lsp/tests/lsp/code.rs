@@ -160,3 +160,37 @@ fn hover_and_symbols_say_what_a_name_is() {
     );
     client.shutdown();
 }
+
+#[test]
+fn calls_across_the_files_of_a_program_are_checked_as_you_type() {
+    let mut client = Client::new(&[
+        (
+            "Liminal.toml",
+            "[programs.calc]\nsources = [\"main.tessel\", \"lib.iface\"]\n",
+        ),
+        ("main.tessel", USE),
+        ("lib.iface", IFACE),
+    ]);
+    client.wait_loaded();
+    assert_eq!(client.codes("main.tessel"), Vec::<String>::new());
+    // The interface now says `clamp` takes two values: the call that
+    // imports it with three is the mistake.
+    client.open("lib.iface");
+    client.change(
+        "lib.iface",
+        2,
+        json!([{ "text": "fn clamp(x: i64, hi: i64) -> i64\n" }]),
+    );
+    assert_eq!(client.codes("main.tessel"), ["L0143"]);
+    let problems = client.problems("main.tessel");
+    assert!(
+        problems[0]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("`clamp` takes 2 values at")),
+        "{problems:?}"
+    );
+    // And back.
+    client.change("lib.iface", 3, json!([{ "text": IFACE }]));
+    assert_eq!(client.codes("main.tessel"), Vec::<String>::new());
+    client.shutdown();
+}

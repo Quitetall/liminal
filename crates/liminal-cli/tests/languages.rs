@@ -339,7 +339,7 @@ fn a_call_across_languages_with_the_wrong_number_of_values_is_refused_before_com
     assert!(said_made.contains("(interop)"), "{said_made}");
     assert!(
         said_made.contains(
-            "quad.tessel:1:1: error[L0143]: `twice` takes 2 values at twice.iface:2, \
+            "quad.tessel:1:11: error[L0143]: `twice` takes 2 values at twice.iface:2, \
              but this part imports it as taking 1 value"
         ),
         "{said_made}"
@@ -348,7 +348,7 @@ fn a_call_across_languages_with_the_wrong_number_of_values_is_refused_before_com
     let checked = project.lim(&["check", "."]);
     assert_eq!(checked.status.code(), Some(4), "{}", said(&checked));
     assert!(
-        said(&checked).contains("quad.tessel:1:1: error[L0143]"),
+        said(&checked).contains("quad.tessel:1:11: error[L0143]"),
         "{}",
         said(&checked)
     );
@@ -362,7 +362,7 @@ fn a_call_across_languages_with_the_wrong_types_is_refused_before_compiling() {
     assert_eq!(checked.status.code(), Some(4), "{said_checked}");
     assert!(
         said_checked.contains(
-            "quad.tessel:1:1: error[L0144]: `twice` is fn(f64) -> f64 at twice.iface:1, \
+            "quad.tessel:1:11: error[L0144]: `twice` is fn(f64) -> f64 at twice.iface:1, \
              but this part imports it as fn(i64) -> i64"
         ),
         "{said_checked}"
@@ -384,7 +384,7 @@ fn a_function_two_parts_define_is_refused() {
     assert_eq!(checked.status.code(), Some(4), "{said_checked}");
     assert!(
         said_checked
-            .contains("quad.scale:1:1: error[L0145]: `quad` is defined here and at quad.tessel:2"),
+            .contains("quad.scale:1:7: error[L0145]: `quad` is defined here and at quad.tessel:2"),
         "{said_checked}"
     );
 }
