@@ -104,6 +104,9 @@ jobs:
         with:
           tool: just,cargo-deny
       - run: just deny
+      # THIRD_PARTY_LICENSES.md, which every release archive carries, must
+      # hold the licence texts of the crates Cargo.lock now names.
+      - run: just third-party-check
 
   # liminal.nvim's test drives `lim lsp` from a real Neovim: diagnostics,
   # definition and rename end to end.

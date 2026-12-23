@@ -68,6 +68,11 @@ jobs:
             echo "::error::a broken link should make lim check exit 4, not ${status}"
             exit 1
           fi
+      # The licence texts of the crates lim is built from, which every
+      # archive carries, must match the Cargo.lock just built from.
+      - name: Check THIRD_PARTY_LICENSES.md
+        if: runner.os == 'Linux'
+        run: python3 -I scripts/third_party_licenses.py --check
       - name: Package
         id: package
         run: |
@@ -87,7 +92,7 @@ jobs:
           "${lim}" completions elvish > "dist/${name}/completions/lim.elv"
           "${lim}" completions powershell > "dist/${name}/completions/_lim.ps1"
           test -s "dist/${name}/man/lim.1"
-          cp README.md THIRD_PARTY_NOTICES.md "dist/${name}/"
+          cp README.md THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.md "dist/${name}/"
           cp LICENSE "dist/${name}/"
           cp -R LICENSES "dist/${name}/LICENSES"
           cd dist
