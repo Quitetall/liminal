@@ -6,7 +6,9 @@ pkgrel=1
 pkgdesc='A compiler for your own writing: check, query and build plain-text notes into a site (release binary)'
 arch=('x86_64')
 url='https://github.com/Quitetall/liminal'
-license=('Apache-2.0')
+# lim is Apache-2.0, with MIT, BSD-3-Clause and Unicode-3.0 material built
+# in; THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.md list it.
+license=('Apache-2.0' 'MIT' 'BSD-3-Clause' 'Unicode-3.0')
 depends=('gcc-libs' 'glibc')
 provides=('lim' 'liminal')
 conflicts=('liminal')
