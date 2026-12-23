@@ -1,0 +1,4 @@
+; status: trap
+; The smallest i8 over -1 traps, as the smallest i64 does.
+(func id ((x i64)) i64 x)
+(func main entry () i32 (cast i32 (div (cast i8 (call id -128)) (cast i8 (call id -1)))))

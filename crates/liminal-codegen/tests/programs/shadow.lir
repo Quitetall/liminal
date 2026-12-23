@@ -1,0 +1,15 @@
+; status: 0
+; rename: my_puts puts
+; stdout: from the C library
+; stdout: 42
+; An internal function with the name of an import, as when a language's
+; runtime imports `puts` and the file defines a `puts` of its own. The
+; checker keeps a file's names apart, so the test renames `my_puts` to
+; `puts` after checking (`; rename:`): each call must reach its own.
+(import puts ((s ptr)) i32)
+(import print_i64 ((x i64)) void)
+(func my_puts ((s ptr)) i32 (call print_i64 42) 0)
+(func main entry () i32
+  (call puts "from the C library")
+  (call my_puts "not printed")
+  0)

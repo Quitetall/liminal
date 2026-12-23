@@ -1,0 +1,90 @@
+; status: 0
+; stdout: -100
+; stdout: -30000
+; stdout: -2000000000
+; stdout: -9000000000000000000
+; stdout: 200
+; stdout: 60000
+; stdout: 4000000000
+; stdout: 18000000000000000000
+; stdout: 1.25
+; stdout: -0.0025000000000000001
+; stdout: true
+; stdout: true
+; stdout: 7
+; stdout: 1234
+; stdout: 8
+; stdout: 0
+; stdout: 0
+; stdout: 8
+; stdout: 0
+; stdout: 9
+; stdout: 513
+; stdout: 0
+; stdout: false
+; stdout: true
+; stdout: -1
+; stdout: -100 123 5 1 1.25 60000 42
+; Globals of every type, exported (and read by globals.c), internal,
+; read-only and imported, and arrays whose first contents are shorter
+; than they are.
+(import print_i64 ((x i64)) void)
+(import print_u64 ((x u64)) void)
+(import print_f64 ((x f64)) void)
+(import print_bool ((b bool)) void)
+(import c_reads_globals () void)
+(global c_counter i64 import)
+(global g_i8 i8 export -100)
+(global g_i16 i16 export -30000)
+(global g_i32 i32 export -2000000000)
+(global g_i64 i64 export -9000000000000000000)
+(global g_u8 u8 export 200)
+(global g_u16 u16 export 60000)
+(global g_u32 u32 export 4000000000)
+(global g_u64 u64 export 18000000000000000000)
+(global g_f32 f32 export 1.25)
+(global g_f64 f64 export -0.0025)
+(global g_bool bool export true)
+(global g_ptr ptr export null)
+(struct pair (tag u8) (value i32))
+; pairs[0] is {7, 1234}, pairs[1].tag is 8, and the rest is zero.
+(global pairs (array pair 4) const (bytes "\x07\x00\x00\x00\xd2\x04\x00\x00\x08"))
+(global big (array u8 4096))
+(global words (array u16 5) (bytes "\x01\x02"))
+(global flag bool)
+(global ro i64 const -1)
+(func main entry () i32
+  (call print_i64 (cast i64 (load i8 (addr g_i8))))
+  (call print_i64 (cast i64 (load i16 (addr g_i16))))
+  (call print_i64 (cast i64 (load i32 (addr g_i32))))
+  (call print_i64 (load i64 (addr g_i64)))
+  (call print_u64 (cast u64 (load u8 (addr g_u8))))
+  (call print_u64 (cast u64 (load u16 (addr g_u16))))
+  (call print_u64 (cast u64 (load u32 (addr g_u32))))
+  (call print_u64 (load u64 (addr g_u64)))
+  (call print_f64 (cast f64 (load f32 (addr g_f32))))
+  (call print_f64 (load f64 (addr g_f64)))
+  (call print_bool (load bool (addr g_bool)))
+  (call print_bool (eq (load ptr (addr g_ptr)) null))
+  (call print_i64 (cast i64 (load u8 (field (index (addr pairs) pair 0) pair tag))))
+  (call print_i64 (cast i64 (load i32 (field (index (addr pairs) pair 0) pair value))))
+  (call print_i64 (cast i64 (load u8 (field (index (addr pairs) pair 1) pair tag))))
+  (call print_i64 (cast i64 (load i32 (field (index (addr pairs) pair 1) pair value))))
+  (call print_i64 (cast i64 (load i32 (field (index (addr pairs) pair 3) pair value))))
+  (call print_i64 (size pair))
+  (call print_i64 (cast i64 (load u8 (index (addr big) u8 4095))))
+  (store u8 (index (addr big) u8 4095) 9)
+  (call print_i64 (cast i64 (load u8 (index (addr big) u8 4095))))
+  (call print_i64 (cast i64 (load u16 (index (addr words) u16 0))))
+  (call print_i64 (cast i64 (load u16 (index (addr words) u16 4))))
+  (call print_bool (load bool (addr flag)))
+  (store bool (addr flag) true)
+  (call print_bool (load bool (addr flag)))
+  (call print_i64 (load i64 (addr ro)))
+  ; What C sees after these writes, and its own global, written here.
+  (store i32 (addr g_i32) 123)
+  (store u64 (addr g_u64) 5)
+  (store ptr (addr g_ptr) (addr g_u64))
+  (store i64 (addr c_counter) (add (load i64 (addr c_counter)) 1))
+  (call c_reads_globals)
+  0)
