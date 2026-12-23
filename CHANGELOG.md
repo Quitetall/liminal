@@ -3,6 +3,14 @@
 All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- The install guide, README and 0.2.0 notes said the Arch packages were on
+  the AUR. They are not yet; the guide says how to build `liminal-bin` from
+  `packaging/aur`.
+
 ## [0.2.0] - 2026-12-23
 
 The first published release. Version 0.1.0 was prepared and never
@@ -123,8 +131,8 @@ the problem codes may still change.
   completions and the licences, among them `THIRD_PARTY_LICENSES.md` for
   the crates `lim` is built from, and a `SHA256SUMS`.
 - `cargo binstall --git https://github.com/Quitetall/liminal liminal-cli`,
-  and the Arch Linux packages `liminal` and `liminal-bin` (in
-  `packaging/aur`, and on the AUR).
+  and the Arch Linux packages `liminal` and `liminal-bin` in
+  `packaging/aur` (not yet on the AUR).
 
 ### Removed
 
