@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use liminal_cir::view::GraphView;
+use liminal_cir::view::{GraphView, NodeRef};
 use liminal_cir::{DerivedGraph, ResolveDiagnosticCode};
-use liminal_dialect::html::{Links, Page, SiteOptions, render_into};
+use liminal_dialect::html::{Links, Page, Rendered, SiteOptions, render_into};
 use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, pipeline};
 use liminal_hir::reserved;
@@ -115,6 +115,8 @@ pub struct FileAnalysis {
     /// The text of the first paragraph, as plain text on one line, cut
     /// after about [`SUMMARY_CHARS`] characters.
     pub summary: Option<String>,
+    /// What the front matter says about the page beyond its title.
+    pub front: FrontMatter,
     /// The ids of the effect requests the file makes, when receipts were
     /// given.
     pub requests: Vec<String>,
@@ -132,6 +134,23 @@ pub struct FileAnalysis {
     pub shared: Vec<SharedNode>,
     /// The anchors' indices, sorted by id.
     by_id: Vec<u32>,
+}
+
+/// What a page's front matter says about it for a site, each value as
+/// written: a YAML string, or the text of another scalar, such as `true`.
+/// The site reads them; a page without front matter has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FrontMatter {
+    /// `description`: a sentence about the page.
+    pub description: Option<String>,
+    /// `date`: when it was written, such as `2026-12-22`.
+    pub date: Option<String>,
+    /// `order`: where navigation lists it among its directory's pages.
+    pub order: Option<String>,
+    /// `draft`: whether it is left out of the site.
+    pub draft: Option<String>,
+    /// `toc`: whether it shows a table of contents.
+    pub toc: Option<String>,
 }
 
 /// How many characters of the first paragraph [`FileAnalysis::summary`]
@@ -416,11 +435,14 @@ fn analyze_untimed(
                 if let Some(document) = view.document_at(name) {
                     walked = crate::anchors::walk(registry, &text, document);
                     if let Some(site) = options.body {
-                        let mut page = Page::new(registry, Links::Verbatim)
-                            .with_heading_ids()
-                            .with_site(site);
-                        render_into(document, &mut page);
-                        rendered = Some(page.finish());
+                        rendered = Some(render_body(
+                            registry,
+                            name,
+                            document,
+                            site,
+                            &lines,
+                            &mut problems,
+                        ));
                     }
                     shared = shared_nodes(graph, &view, document);
                 }
@@ -436,22 +458,7 @@ fn analyze_untimed(
     }
     let org = dialect.id().split('@').next() == Some("org");
     let (found_links, definitions) = find_links(&text, org, &walked);
-    let body = rendered.map(|rendered| {
-        let at: std::collections::HashMap<(usize, usize), usize> = found_links
-            .iter()
-            .enumerate()
-            .map(|(at, link)| ((link.range.start, link.range.end), at))
-            .collect();
-        let hrefs = rendered
-            .hrefs
-            .into_iter()
-            .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
-            .collect();
-        Arc::new(Body {
-            html: rendered.html,
-            hrefs,
-        })
-    });
+    let body = rendered.map(|rendered| body_of(rendered, &found_links));
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
@@ -473,6 +480,7 @@ fn analyze_untimed(
         duplicate_ids: walked.duplicate_ids,
         title: walked.title,
         summary: walked.summary,
+        front: walked.front,
         requests,
         index: PositionIndex::default(),
         graph: graph.filter(|_| options.keep_graph).map(Arc::new),
@@ -494,15 +502,59 @@ fn analyze_untimed(
     analysis
 }
 
+/// The page of `document`, rendered for a site with `site`, its warnings
+/// added to `problems` in the file `name`, whose lines are `lines`.
+fn render_body(
+    registry: &Registry,
+    name: &str,
+    document: NodeRef<'_>,
+    site: SiteOptions,
+    lines: &LineIndex,
+    problems: &mut Vec<Problem>,
+) -> Rendered {
+    let mut page = Page::new(registry, Links::Verbatim)
+        .with_heading_ids()
+        .with_site(site);
+    render_into(document, &mut page);
+    let rendered = page.finish();
+    for (range, code, why) in &rendered.warnings {
+        problems.push(
+            Problem::new(*code, why.clone())
+                .in_file(name)
+                .at(range.clone(), lines),
+        );
+    }
+    rendered
+}
+
+/// The body of a page rendered as `rendered`, each link it writes tied to
+/// the link of `links` it was written from.
+fn body_of(rendered: Rendered, links: &[Link]) -> Arc<Body> {
+    let at: std::collections::HashMap<(usize, usize), usize> = links
+        .iter()
+        .enumerate()
+        .map(|(at, link)| ((link.range.start, link.range.end), at))
+        .collect();
+    let hrefs = rendered
+        .hrefs
+        .into_iter()
+        .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
+        .collect();
+    Arc::new(Body {
+        html: rendered.html,
+        hrefs,
+    })
+}
+
 /// The shared nodes of `graph`, whose view is `view`, that the page
 /// `document` holds: those it holds directly in its order, then the others
 /// by id.
 fn shared_nodes(
     graph: &DerivedGraph,
     view: &GraphView<'_>,
-    document: liminal_cir::view::NodeRef<'_>,
+    document: NodeRef<'_>,
 ) -> Vec<SharedNode> {
-    let make = |node: liminal_cir::view::NodeRef<'_>, top: bool| SharedNode {
+    let make = |node: NodeRef<'_>, top: bool| SharedNode {
         id: node.id(),
         name: node.str_attr("id").map(str::to_owned),
         kind: node.kind().to_owned(),

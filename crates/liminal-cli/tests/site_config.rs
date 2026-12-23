@@ -285,7 +285,8 @@ fn a_wrong_setting_is_a_problem_at_its_key() {
     assert_eq!(
         stderr(&output),
         "Liminal.toml:2:1: error[L0702]: `titel` is not a key of [site]\n  \
-         help: the keys of [site] are title, base_url, lang, description, favicon\n\
+         help: the keys of [site] are title, base_url, lang, description, favicon, head, \
+         footer, index, feed\n\
          Liminal.toml:5:1: error[L0703]: `[build] exclude` must be a list of strings, not a \
          string\n  help: write it like exclude = [\"drafts\"]\n\
          2 problems in 1 of 2 files\n"
@@ -589,7 +590,9 @@ fn out_from_the_settings_stays_inside_the_root() {
         assert_eq!(tree(&dir), ["Liminal.toml", "a.md"], "{out}");
         let check = lim_in(&dir, &["check"]);
         assert_eq!(check.status.code(), Some(4), "{out}: {}", stderr(&check));
-        // `--out` may name a directory anywhere.
+        // `--out` may name a directory anywhere; a fresh one, whatever an
+        // earlier run left there.
+        let _ = std::fs::remove_dir_all(dir.join("../given"));
         let given = lim_in(&dir, &["build", "--out", "../given"]);
         assert_eq!(given.status.code(), Some(0), "{}", stderr(&given));
         assert!(dir.join("../given/a.html").is_file());
@@ -735,4 +738,52 @@ fn a_found_file_and_its_directory_must_be_safe() {
         "{}",
         stderr(&output)
     );
+}
+
+/// `--drafts` builds the pages that say `draft: true`, which are left out
+/// without it; `--no-scripts` writes pages without the script and the
+/// search index.
+#[test]
+fn drafts_and_scripts_follow_the_flags() {
+    let dir = scratch(
+        "drafts-scripts",
+        &[
+            ("index.md", "# Home\n"),
+            ("wip.md", "---\ndraft: true\n---\n# Work in progress\n"),
+        ],
+    );
+    let built = |args: &[&str], out: &str| {
+        let mut all = vec!["build", "--no-config", "--out", out];
+        all.extend_from_slice(args);
+        let output = lim_in(&dir, &all);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        tree(&dir.join(out))
+    };
+    let plain = built(&[], "plain");
+    assert!(!plain.iter().any(|file| file == "wip.html"), "{plain:?}");
+    assert!(
+        plain.iter().any(|file| file
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension == "js")),
+        "{plain:?}"
+    );
+    assert!(
+        plain.iter().any(|file| file == "search-index.json"),
+        "{plain:?}"
+    );
+    let drafts = built(&["--drafts"], "drafts");
+    assert!(drafts.iter().any(|file| file == "wip.html"), "{drafts:?}");
+    let bare = built(&["--no-scripts"], "bare");
+    assert!(
+        !bare.iter().any(|file| file
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension == "js")),
+        "{bare:?}"
+    );
+    assert!(
+        !bare.iter().any(|file| file == "search-index.json"),
+        "{bare:?}"
+    );
+    let page = read(&dir.join("bare/index.html"));
+    assert!(!page.contains("<script"), "{page}");
 }

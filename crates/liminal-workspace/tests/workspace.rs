@@ -28,18 +28,20 @@ fn workspace(files: &[(&str, &str)]) -> Workspace {
 }
 
 /// Every problem of the workspace, as `lim` prints it.
-/// Every problem as printed, with Windows' path separators written as `/`
-/// so one expectation serves every system.
+/// Every problem as printed, with Windows' path separators in its file
+/// name written as `/` so one expectation serves every system. The message
+/// is left as it is: it may hold escapes such as `\u{1b}`.
 fn said(workspace: &Workspace) -> Vec<String> {
     workspace
         .all_problems()
         .iter()
         .map(|problem| {
             let text = problem.to_string();
-            if cfg!(windows) {
-                text.replace('\\', "/")
-            } else {
-                text
+            match text.split_once(": ") {
+                Some((place, rest)) if cfg!(windows) => {
+                    format!("{}: {rest}", place.replace('\\', "/"))
+                }
+                _ => text,
             }
         })
         .collect()
@@ -242,8 +244,8 @@ fn an_unmatched_fragment_is_a_problem() {
     assert_eq!(
         said(&workspace),
         [
-            "src/a.md:5:64: error[L0302]: link fragment #nowhere matches nothing in a.html",
-            "src/a.md:5:78: error[L0302]: link fragment #Part matches nothing in b.html",
+            "src/a.md:5:64: error[L0302]: link fragment #nowhere matches nothing in a.md",
+            "src/a.md:5:78: error[L0302]: link fragment #Part matches nothing in b.md",
         ]
     );
 }
@@ -270,6 +272,15 @@ fn org_links_and_written_ids_have_the_builders_problems() {
              written: *Home",
         ]
     );
+    // A control character, encoded in the link, is shown escaped.
+    let escape = workspace(&[("a.org", "* Home\n- [[*Home%1b%5B2J%07][heading]]\n")]);
+    assert_eq!(
+        said(&escape),
+        [
+            "a.org:2:3: note[L0304]: Org heading and search links are not resolved; left as \
+          written: *Home\\u{1b}[2J\\u{7}"
+        ]
+    );
     let mut gfmx = Workspace::new(common::registry(), WorkspaceOptions::default());
     gfmx.read_as("gfm@0.29", &liminal_commonmark::Gfmx);
     gfmx.update(
@@ -287,7 +298,7 @@ fn org_links_and_written_ids_have_the_builders_problems() {
             "a.md:9:1: error[L0401]: id #twice is given to more than one element of a.html",
             "a.md:9:17: error[L0401]: id #twice is given to more than one element of a.html",
             "a.md:9:33: error[L0401]: id #fn-1 is given to more than one element of a.html",
-            "c.md:1:36: error[L0302]: link fragment #nope matches nothing in a.html",
+            "c.md:1:36: error[L0302]: link fragment #nope matches nothing in a.md",
         ]
     );
 }
@@ -330,7 +341,7 @@ fn percent_encoded_and_query_fragments_match() {
     ]);
     assert_eq!(
         said(&workspace),
-        ["b.md:1:56: error[L0302]: link fragment #caf%C3%A9%20au%20lait matches nothing in a.html"]
+        ["b.md:1:56: error[L0302]: link fragment #caf%C3%A9%20au%20lait matches nothing in a.md"]
     );
 }
 
@@ -383,9 +394,11 @@ fn updates_say_what_changed() {
     assert_eq!(changed.anchors_changed, set(&["b.md"]));
     assert!(changed.problems_changed.contains("a.md"));
     assert!(!changed.names_changed);
-    assert!(said(&workspace).contains(
-        &"a.md:3:1: error[L0302]: link fragment #x matches nothing in b.html".to_owned()
-    ));
+    assert!(
+        said(&workspace).contains(
+            &"a.md:3:1: error[L0302]: link fragment #x matches nothing in b.md".to_owned()
+        )
+    );
 
     let changed = workspace.update("a.md", "# A\n\n[c](c.md)\n");
     assert_eq!(changed.backlinks_changed, set(&["b.md"]));

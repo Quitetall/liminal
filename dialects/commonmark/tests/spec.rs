@@ -102,17 +102,22 @@ fn truncated_and_spliced_examples_parse_and_lower() {
     }
 }
 
-/// Each `examples/commonmark/*.md` compiles to the `.html` file beside it.
+/// Each `examples/commonmark/*.md` compiles to its `.html` file in
+/// `tests/data/examples`.
 #[test]
 fn repository_examples_compile_to_their_html() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/commonmark");
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = manifest.join("../../examples/commonmark");
+    let expected_dir = manifest.join("tests/data/examples");
     let mut seen = 0;
     for entry in std::fs::read_dir(&dir).expect("examples directory exists") {
         let path = entry.expect("readable entry").path();
         if path.extension().is_some_and(|ext| ext == "md") {
             let source = std::fs::read_to_string(&path).expect("example is UTF-8");
-            let expected = std::fs::read_to_string(path.with_extension("html"))
-                .expect("example has an .html beside it");
+            let name = path.with_extension("html");
+            let name = name.file_name().expect("a file name");
+            let expected = std::fs::read_to_string(expected_dir.join(name))
+                .expect("example has an .html in tests/data/examples");
             let html = liminal_commonmark::to_html(&liminal_commonmark::parse(&source));
             assert_eq!(html, expected, "{}", path.display());
             seen += 1;
