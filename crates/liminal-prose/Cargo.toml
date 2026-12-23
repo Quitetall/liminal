@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 liminal-dialect.workspace = true
 liminal-hir.workspace = true
+pulldown-latex.workspace = true
+syntect.workspace = true
 
 [lints]
 workspace = true

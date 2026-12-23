@@ -1,0 +1,140 @@
+# liminal-workspace timings
+
+`tests/bench.rs` builds a synthetic workspace of 1,000 Markdown pages of
+about 2.7 KB each (2.69 MB in all), in 20 directories. Each page has a
+title in front matter (one in three), an `h1`, six `h2` parts, two `## Notes`
+headings (so duplicate slugs), 12 inline links and 6 reference-style links
+to other pages in four styles (relative, root-relative, `.html`, and to
+pages that do not exist), fragments that match and that do not, a table with
+links in its cells, a code block, and two footnotes. The workspace reports
+12,442 problems.
+
+Run each test on its own, in release, so its peak memory is its own:
+
+```sh
+cargo test --release -p liminal-workspace --test bench -- --ignored \
+    --nocapture --exact cold_load_update_and_memory
+cargo test --release -p liminal-workspace --test bench -- --ignored \
+    --nocapture --exact cold_load_update_and_memory_keeping_graphs
+```
+
+Peak memory is `VmHWM` from `/proc/self/status`, reset through
+`/proc/self/clear_refs` just before the load, less the resident size at that
+moment (the input texts are already in memory).
+
+## Results
+
+Measured on 2026-12-22 on a 32-thread machine that other builds were using
+(load average 50 to 70), so the times are upper bounds. Five runs of the
+default options and two with `keep_graphs`; the rename and move rows are
+from two runs of each. The update times are the best of 20.
+
+| Measure | Budget | Default | `keep_graphs` |
+|---|---|---|---|
+| Cold load and analysis, then all problems | < 3 s | 173 to 347 ms | 226 to 251 ms |
+| One-file edit, then all problems | < 150 ms | 23 to 75 ms | 29 to 63 ms |
+| One-file edit renaming a heading, then all problems | < 150 ms | 23 to 72 ms | 30 to 58 ms |
+| Peak memory, as a multiple of the input | < 50x | 17.3x to 17.5x (47 MB) | 65.5x (176 MB) |
+| A new file that links name, then all problems | none | 100 to 222 ms | 95 to 129 ms |
+| All problems alone | none | 23 to 75 ms | 37 to 44 ms |
+| Rename a heading (2 edits) | none | 0.5 to 1.0 ms | 0.6 to 0.9 ms |
+| Move a file (19 edits) | none | 0.6 to 5.7 ms | 0.6 to 0.7 ms |
+| One page's graph | none | 0.6 to 0.7 ms (made again) | 0 (kept) |
+
+## Memory: graphs are not kept
+
+Each file's resolved graph is decoded once, read for links, anchors,
+headings, footnotes and its summary, and dropped. What stays is the text
+(shared through an `Arc`), the analysis tables, the position index and the
+line index: 17.4x the input at its peak, under the builder's ~20x.
+
+Keeping every graph (`WorkspaceOptions::keep_graphs`) costs 65.5x the
+input, over the 50x budget, so it is off by default. `Workspace::graph`
+makes one page's graph again in under a millisecond, which is fast enough
+for a request that needs it, such as hover or rendering one page.
+
+## Where the time goes
+
+- An edit analyses one file again and resolves only its links, unless it
+  adds, removes or renames a file, a page or a directory's index page.
+  Then every link of every file is resolved again (the "new file" row),
+  on several threads since 2b3c58ee.
+- `all_problems` builds every file's problems each time it is called, and
+  most of the 12,442 problems here are deliberate broken links. A caller
+  that holds problems per file can use `Changed::problems_changed` and
+  `Workspace::problems` for one file instead (well under 0.1 ms).
+
+# lim build timings
+
+`crates/liminal-cli/tests/site_bench.rs` builds the same 1,000 pages as a
+site, through `SiteBuilder`, the code `lim build`, `lim build --watch` and
+`lim serve` share:
+
+```sh
+cargo test --release -p liminal-cli --test site_bench -- --ignored --nocapture
+```
+
+- **Cold build**: `lim build`, the program, start to exit, best of five.
+- **Edit to disk**: the file is changed, then the watcher's fingerprint of
+  the tree is taken and compared, then `SiteBuilder::rebuild` re-reads the
+  changed files, renders the affected pages and writes the changed files.
+  Best and median of 20. The watcher's 300 ms poll and settling poll come
+  on top, and are not counted.
+- **Peak memory**: as for the workspace, around the cold build in process.
+
+## Results
+
+Measured on 2026-12-22, before and after polish pass 2, under the same
+load: a load average of 70 to 80 on 32 threads. Both runs of each are
+shown.
+
+| Measure | Budget | Before (8408ad73) | After (b101ceed) |
+|---|---|---|---|
+| Cold `lim build` | < 3 s | 704, 878 ms | 395, 408 ms |
+| Edit one page's text, to disk | < 150 ms | 21.7 / 26.4, 21.9 / 31.1 ms | 19.1 / 24.8, 14.0 / 22.1 ms |
+| Rename a heading | none | 26.1 / 34.7, 22.8 / 31.1 ms | 21.6 / 29.4, 16.9 / 24.6 ms |
+| Change a title (75 files written) | none | 35.5 / 72.2, 30.6 / 39.2 ms | 29.3 / 32.3, 19.9 / 27.1 ms |
+| Add or remove a page (51 files) | none | 222 / 438, 233 / 268 ms | 47.8 / 62.8, 45.6 / 55.1 ms |
+| Peak memory over the input | < 50x | 46.6x (125 MB) | 34.3x (92 MB) |
+
+Edit rows give best / median. Earlier, at a load average of 24, the
+version before polish built cold in 219 to 303 ms and took 5.4 to 15 ms
+for an edit and 85 to 235 ms to add or remove a page.
+
+An edit writes one file: the page. A title change writes the 50 pages of
+its directory, whose sidebars show it, the pages it links to, whose
+backlinks show it, and the index.
+
+## Polish pass 2
+
+Timed by phase (perf's call graphs do not unwind on this machine), on
+the cold build: CPU time summed over threads, then the wall time.
+
+| Phase | CPU before | Notes |
+|---|---|---|
+| Render page bodies | 1,083 ms | Highlighting code was 1,074 ms of it |
+| Resolve | 566 ms | Inside `liminal-cir`: ids are SHA-1 UUIDs |
+| `GraphView::new` | 118 ms | Decodes every payload: 6% of the CPU |
+| Anchors, parse, lower | 106, 94, 72 ms | |
+| Assemble all pages, in memory | 43 ms wall | All 1,001 held at once (~25 MB) |
+| Resolve every link again (page set changed) | 22 ms wall | |
+
+Fixed, by measured cost and nearness to budget:
+
+1. **Highlighting** (f766c2f0): highlighted code is kept by language and
+   code, up to 8 MB. An edit no longer re-highlights a page's unchanged
+   blocks. The synthetic pages share one code block, so the cold gain here
+   is larger than a real site's.
+2. **Peak memory** (b101ceed): a page is rendered when it is written and
+   dropped, not held with the whole site; `lim check` renders no page.
+   46.6x to 34.3x.
+3. **Adding or removing a page** (2b3c58ee, b101ceed): links are resolved
+   again on several threads; only the pages in directories whose sidebar or
+   breadcrumbs changed, and those whose links, backlinks or shared nodes
+   changed, are rendered again, not every page. Median 268 to 438 ms down
+   to 55 to 63 ms.
+
+`GraphView::new` was not changed. It is 6% of the cold CPU and under
+0.1 ms an edit, and decoding lazily would change `liminal-cir`'s view
+API, which the language server also uses.
+

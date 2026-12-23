@@ -1,63 +1,17 @@
-//! Each page's graph, and what a page says beyond its own text: its title,
-//! its backlinks, the nodes it shares and the site index.
+//! What a page says beyond its own text: its title, its body with links
+//! pointing at the site's pages, its backlinks, the nodes it shares and
+//! the site index.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::ops::Range;
 
-use anyhow::{Context, Result};
-use camino::Utf8Path;
-use liminal_cir::view::{GraphView, NodeRef};
-use liminal_cir::{DerivedGraph, ResolveDiagnosticCode};
-use liminal_dialect::html::{encode_path, escape_html, page_path};
-use liminal_dialect::{Problem, Registry, pipeline};
-use liminal_hir::reserved;
-use liminal_id::{ContentHash, NodeId};
-
-use super::links::relative_url;
-use super::walk::Source;
-use crate::compile::receipt_problems;
-
-/// The text of a heading: its literals in order, a soft or hard line break
-/// as a space and raw inline HTML left out (the text between tags is
-/// kept), with runs of white space collapsed to one space.
-fn heading_text(heading: NodeRef<'_>) -> String {
-    let mut text = String::new();
-    let mut stack = vec![heading];
-    while let Some(node) = stack.pop() {
-        if node.is("html-inline") {
-            continue;
-        }
-        if node.is("soft-break") || node.is("hard-break") {
-            text.push(' ');
-            continue;
-        }
-        if let Some(literal) = node.literal() {
-            text.push_str(literal);
-        }
-        stack.extend(node.children().rev());
-    }
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The text of the first heading of a document, in reading order.
-pub(super) fn first_heading(document: NodeRef<'_>) -> Option<String> {
-    let mut stack: Vec<NodeRef<'_>> = document.children().rev().collect();
-    while let Some(node) = stack.pop() {
-        if node.is_shared() {
-            continue;
-        }
-        if node.is("heading") {
-            let text = heading_text(node);
-            if !text.is_empty() {
-                return Some(text);
-            }
-        }
-        stack.extend(node.children().rev());
-    }
-    None
-}
+use liminal_dialect::html::{encode_path, escape_href, escape_html, page_path, relative_url};
+use liminal_id::NodeId;
+use liminal_workspace::{FileAnalysis, Link, SharedNode, Target, Via, Workspace};
 
 /// The page facts the site's pages and index are written from.
+#[derive(Debug)]
 pub(super) struct PageInfo {
     /// Source name.
     pub(super) name: String,
@@ -67,22 +21,74 @@ pub(super) struct PageInfo {
     pub(super) title: String,
 }
 
-/// The documents, other than `except`, that are parents of the shared node
-/// `node`.
-fn other_documents(node: NodeRef<'_>, except: Option<NodeId>) -> impl Iterator<Item = NodeRef<'_>> {
-    node.parents()
-        .filter(move |parent| parent.is(reserved::DOCUMENT) && Some(parent.id()) != except)
+impl PageInfo {
+    /// The facts of the page `file` writes to `page`: its title is the
+    /// `title` of its front matter, or else the text of its first heading,
+    /// or else its name.
+    pub(super) fn of(file: &FileAnalysis, page: &str) -> Self {
+        Self {
+            name: file.name.clone(),
+            page: page.to_owned(),
+            dialect: file.dialect,
+            title: file.title.clone().unwrap_or_else(|| file.name.clone()),
+        }
+    }
 }
 
-/// Write `<a href="…">title</a>` for the page of `document`, relative to
+/// The destination the site writes for `link`, on the page at `page`, that
+/// points at `target`, if it is not the destination as written: a link to
+/// a page's source points at the page, a link to a directory whose landing
+/// page is a README points at that page, and a link to a file with a
+/// `:LINE` suffix points at the file. Each keeps its `?query` and
+/// `#fragment`.
+fn site_href(workspace: &Workspace, page: &str, link: &Link, target: &Target) -> Option<String> {
+    let Target::File { name, via } = target else {
+        return None;
+    };
+    let to = match (via, workspace.page_of(name)) {
+        (Via::Source | Via::LineSuffix, Some(to)) => to,
+        (Via::Directory, Some(to)) if to.rsplit('/').next().is_none_or(|f| f != "index.html") => to,
+        (Via::LineSuffix, None) => name.as_str(),
+        _ => return None,
+    };
+    let mut url = encode_path(&relative_url(page, to));
+    if let Some(at) = link.destination.find(['?', '#']) {
+        url.push_str(&link.destination[at..]);
+    }
+    Some(url)
+}
+
+/// The body of the page `name` writes to `page`, with each link that
+/// points at a page of the site written as the site has it (see
+/// [`site_href`]).
+pub(super) fn body(workspace: &Workspace, name: &str, page: &str) -> String {
+    let Some(file) = workspace.file(name) else {
+        return String::new();
+    };
+    let Some(body) = &file.body else {
+        return String::new();
+    };
+    let mut html = String::with_capacity(body.html.len() + 64);
+    let mut at = 0;
+    for (range, link) in &body.hrefs {
+        let Some(target) = workspace.target(name, *link) else {
+            continue;
+        };
+        let Some(href) = site_href(workspace, page, &file.links[*link], target) else {
+            continue;
+        };
+        let Range { start, end } = range.clone();
+        html.push_str(&body.html[at..start]);
+        escape_href(&href, &mut html);
+        at = end;
+    }
+    html.push_str(&body.html[at..]);
+    html
+}
+
+/// Write `<a href="…">title</a>` for the page of source `name`, relative to
 /// `from`.
-fn page_link(
-    out: &mut String,
-    from: &str,
-    document: NodeRef<'_>,
-    pages: &BTreeMap<String, PageInfo>,
-) {
-    let name = document.str_attr(reserved::PATH).unwrap_or("");
+fn page_link(out: &mut String, from: &str, name: &str, pages: &BTreeMap<String, PageInfo>) {
     let (target, title) = pages.get(name).map_or((page_path(name), name), |info| {
         (info.page.clone(), info.title.as_str())
     });
@@ -98,15 +104,51 @@ fn page_link(
 /// node would hold N² links.
 const LISTED_PAGES: usize = 20;
 
-/// The number of documents each shared node is in, if more than one.
-pub(super) type SharedCounts = HashMap<NodeId, usize>;
+/// The nodes shared across pages: for each, what the site calls it, and
+/// the pages that hold it directly, by name.
+#[derive(Debug, Default)]
+pub(super) struct Shared {
+    nodes: BTreeMap<NodeId, (String, String, BTreeSet<String>)>,
+}
 
-pub(super) fn shared_counts(view: &GraphView<'_>) -> SharedCounts {
-    view.nodes()
-        .filter(|node| node.is_shared())
-        .map(|node| (node.id(), other_documents(node, None).count()))
-        .filter(|&(_, count)| count > 1)
-        .collect()
+impl Shared {
+    /// The shared nodes of every page of `workspace`.
+    pub(super) fn of(workspace: &Workspace) -> Self {
+        let mut shared = Self::default();
+        for file in workspace.files() {
+            for node in file.shared.iter().filter(|node| node.top) {
+                shared
+                    .nodes
+                    .entry(node.id)
+                    .or_insert_with(|| (sort_key(node), label(node), BTreeSet::new()))
+                    .2
+                    .insert(file.name.clone());
+            }
+        }
+        shared.nodes.retain(|_, (_, _, pages)| pages.len() > 1);
+        shared
+    }
+
+    /// The pages other than `name` that hold a node `name` holds.
+    pub(super) fn partners(&self, name: &str) -> BTreeSet<String> {
+        let mut partners = BTreeSet::new();
+        for (_, _, pages) in self.nodes.values() {
+            if pages.contains(name) {
+                partners.extend(pages.iter().filter(|page| *page != name).cloned());
+            }
+        }
+        partners
+    }
+}
+
+/// How the index orders a shared node: by its `id`, then by its node id.
+fn sort_key(node: &SharedNode) -> String {
+    node.name.clone().unwrap_or_default()
+}
+
+/// What the site calls a shared node: its `id`, or else its kind.
+fn label(node: &SharedNode) -> String {
+    node.name.clone().unwrap_or_else(|| node.kind.clone())
 }
 
 /// A list item naming a shared node and the pages it appears in; `more`
@@ -114,19 +156,19 @@ pub(super) fn shared_counts(view: &GraphView<'_>) -> SharedCounts {
 fn shared_item(
     out: &mut String,
     from: &str,
-    node: NodeRef<'_>,
-    documents: &[NodeRef<'_>],
+    label: &str,
+    names: &[&str],
     more: usize,
     pages: &BTreeMap<String, PageInfo>,
 ) {
     out.push_str("<li><code>");
-    escape_html(node.str_attr("id").unwrap_or(node.kind()), out);
+    escape_html(label, out);
     out.push_str("</code>: ");
-    for (i, document) in documents.iter().enumerate() {
+    for (i, name) in names.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        page_link(out, from, *document, pages);
+        page_link(out, from, name, pages);
     }
     if more > 0 {
         out.push_str(" and <a href=\"");
@@ -137,11 +179,7 @@ fn shared_item(
 }
 
 /// The site index: every page, then every node shared across files.
-pub(super) fn index_section(
-    out: &mut String,
-    view: &GraphView<'_>,
-    pages: &BTreeMap<String, PageInfo>,
-) {
+pub(super) fn index_section(out: &mut String, shared: &Shared, pages: &BTreeMap<String, PageInfo>) {
     out.push_str("<section class=\"liminal-index\">\n<h2>Pages</h2>\n<table>\n");
     out.push_str("<thead><tr><th>Path</th><th>Dialect</th><th>Title</th></tr></thead>\n<tbody>\n");
     for info in pages.values() {
@@ -156,182 +194,75 @@ pub(super) fn index_section(
         out.push_str("</td></tr>\n");
     }
     out.push_str("</tbody>\n</table>\n");
-    let mut shared: Vec<(&str, NodeRef<'_>, Vec<NodeRef<'_>>)> = view
-        .nodes()
-        .filter(|node| node.is_shared())
-        .filter_map(|node| {
-            let documents: Vec<_> = other_documents(node, None).collect();
-            (documents.len() >= 2).then(|| (node.str_attr("id").unwrap_or(""), node, documents))
-        })
+    let mut listed: Vec<(&str, NodeId, &str, &BTreeSet<String>)> = shared
+        .nodes
+        .iter()
+        .map(|(id, (key, label, names))| (key.as_str(), *id, label.as_str(), names))
         .collect();
-    shared.sort_by(|a, b| (a.0, a.1.id()).cmp(&(b.0, b.1.id())));
-    if !shared.is_empty() {
+    listed.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    if !listed.is_empty() {
         out.push_str("<h2>Shared across files</h2>\n<ul>\n");
-        for (_, node, documents) in &shared {
-            shared_item(out, "index.html", *node, documents, 0, pages);
+        for (_, _, label, names) in listed {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            shared_item(out, "index.html", label, &names, 0, pages);
         }
         out.push_str("</ul>\n");
     }
     out.push_str("</section>\n");
 }
 
-/// Backlinks and shared nodes of one page.
+/// Backlinks and shared nodes of the page of `file`.
 pub(super) fn page_sections(
     out: &mut String,
-    document: NodeRef<'_>,
+    workspace: &Workspace,
+    file: &FileAnalysis,
     info: &PageInfo,
-    counts: &SharedCounts,
+    shared: &Shared,
     pages: &BTreeMap<String, PageInfo>,
 ) {
-    let mut from: Vec<NodeRef<'_>> = document
-        .incoming(reserved::LINKS_TO)
-        .filter_map(|relation| relation.source().document())
-        .filter(|source| source.id() != document.id())
+    let from: Vec<&str> = workspace
+        .backlinks(&file.name)
+        .into_iter()
+        .filter(|name| *name != file.name && workspace.file(name).is_some())
         .collect();
-    from.sort_by(|a, b| {
-        (a.str_attr(reserved::PATH), a.id()).cmp(&(b.str_attr(reserved::PATH), b.id()))
-    });
-    from.dedup_by_key(|d| d.id());
     if !from.is_empty() {
         out.push_str("<nav class=\"liminal-backlinks\">\n<h2>Linked from</h2>\n<ul>\n");
-        for source in from {
+        for name in from {
             out.push_str("<li>");
-            page_link(out, &info.page, source, pages);
+            page_link(out, &info.page, name, pages);
             out.push_str("</li>\n");
         }
         out.push_str("</ul>\n</nav>\n");
     }
-    let shared: Vec<(NodeRef<'_>, usize)> = document
-        .children()
-        .filter_map(|node| Some((node, counts.get(&node.id())? - 1)))
+    let listed: Vec<(&str, Vec<&str>)> = file
+        .shared
+        .iter()
+        .filter(|node| node.top)
+        .filter_map(|node| {
+            let (_, label, names) = shared.nodes.get(&node.id)?;
+            let others: Vec<&str> = names
+                .iter()
+                .map(String::as_str)
+                .filter(|name| *name != file.name)
+                .collect();
+            Some((label.as_str(), others))
+        })
         .collect();
-    if !shared.is_empty() {
+    if !listed.is_empty() {
         out.push_str(
             "<section class=\"liminal-shared\">\n<h2>Shared with other pages</h2>\n<ul>\n",
         );
-        for &(node, count) in &shared {
-            let others: Vec<_> = other_documents(node, Some(document.id()))
-                .take(LISTED_PAGES)
-                .collect();
-            let more = count - others.len();
-            shared_item(out, &info.page, node, &others, more, pages);
+        for (label, others) in &listed {
+            let shown = &others[..others.len().min(LISTED_PAGES)];
+            shared_item(
+                out,
+                &info.page,
+                label,
+                shown,
+                others.len() - shown.len(),
+                pages,
+            );
         }
         out.push_str("</ul>\n</section>\n");
-    }
-}
-
-/// Lower and resolve one page against the basis of its own source. The
-/// merge puts the workspace basis of every source on the merged graph, so
-/// a page's graph need not carry it: with N pages, that would be N² basis
-/// entries held until the merge.
-pub(super) fn resolve_page(
-    registry: &Registry,
-    root: &Utf8Path,
-    source: &Source,
-    receipts: Option<&[liminal_effect::Receipt]>,
-    asked: &mut BTreeSet<String>,
-    diagnostics: &mut Vec<Problem>,
-) -> Result<DerivedGraph> {
-    let display = crate::config::under(root, &source.name);
-    let parsed = source.dialect.parse(&source.text);
-    let requests = receipts.map(|_| {
-        let mut seen = HashSet::new();
-        parsed
-            .requests(&|name, text| registry.requests_embedded(name, text))
-            .into_iter()
-            .filter(|request| seen.insert(request.id.clone()))
-            .collect::<Vec<_>>()
-    });
-    if let Some(requests) = &requests {
-        asked.extend(requests.iter().map(|request| request.id.clone()));
-    }
-    let answered = requests.as_deref().zip(receipts);
-    // The syntax tree is lowered once and dropped before the page is
-    // resolved, so a long file's tree and graph are not held together.
-    let pipeline::Lowered {
-        parsed,
-        hir,
-        diagnostics: found,
-        effects,
-    } = pipeline::lower_parsed(registry, parsed, &source.name, &source.text, answered)
-        .with_context(|| format!("lower {display}"))?;
-    drop(parsed);
-    for diagnostic in &found {
-        diagnostics.push(Problem::of_diagnostic(&display, source.lines(), diagnostic));
-    }
-    drop(found);
-    // Receipts no page asks for are counted for the whole site.
-    if let Some(outcome) = effects {
-        diagnostics.extend(receipt_problems(&display, &outcome, false));
-    }
-    let basis = pipeline::workspace_basis([(
-        source.name.as_str(),
-        ContentHash::of(source.text.as_bytes()),
-    )]);
-    let resolved = pipeline::resolve(source.dialect, &source.name, &hir, &basis)
-        .with_context(|| format!("resolve {display}"))?;
-    // An author's id given twice is reported where the page is rendered,
-    // with the place of each element that has it.
-    let shared = |subject: Option<liminal_hir::HirId>| {
-        subject
-            .and_then(|id| {
-                let items = &hir.items;
-                items
-                    .binary_search_by_key(&id, |item| item.id)
-                    .ok()
-                    .map(|at| &items[at])
-            })
-            .is_some_and(|item| {
-                matches!(
-                    item.attributes.get(reserved::SHARED),
-                    Some(liminal_hir::HirValue::Bool(true))
-                )
-            })
-    };
-    diagnostics.extend(
-        resolved
-            .diagnostics
-            .iter()
-            .filter(|diagnostic| {
-                diagnostic.code != ResolveDiagnosticCode::DuplicateExplicitId
-                    || shared(diagnostic.subject)
-            })
-            .map(|diagnostic| Problem::of_resolving(&display, source.lines(), diagnostic)),
-    );
-    Ok(resolved.graph)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::compile::dialects;
-
-    /// Finding 95: a page's graph carries the basis of its own source, not
-    /// of every source of the site, so N pages hold N basis entries before
-    /// the merge and not N².
-    #[test]
-    fn a_page_graph_holds_only_its_own_basis() {
-        let registry = dialects();
-        let sources: Vec<Source> = ["a.md", "b.md", "c.md"]
-            .into_iter()
-            .map(|name| Source {
-                name: name.to_owned(),
-                text: format!("# {name}\n"),
-                dialect: registry.for_file_name(name).unwrap(),
-                page: page_path(name),
-                document: true,
-                lines: std::cell::OnceCell::new(),
-            })
-            .collect();
-        let graph = resolve_page(
-            &registry,
-            Utf8Path::new("/w"),
-            &sources[1],
-            None,
-            &mut BTreeSet::new(),
-            &mut Vec::new(),
-        )
-        .unwrap();
-        assert_eq!(graph.basis.components.len(), 1);
     }
 }

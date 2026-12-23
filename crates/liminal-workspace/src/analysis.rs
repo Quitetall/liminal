@@ -1,0 +1,830 @@
+//! One file's analysis: what the workspace keeps of a file once it has
+//! been read, lowered and resolved.
+
+use std::collections::HashSet;
+use std::ops::Range;
+use std::sync::Arc;
+
+use liminal_cir::view::GraphView;
+use liminal_cir::{DerivedGraph, ResolveDiagnosticCode};
+use liminal_dialect::html::{Links, Page, SiteOptions, render_into};
+use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
+use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, pipeline};
+use liminal_hir::reserved;
+use liminal_id::{ContentHash, NodeId};
+
+use crate::index::{Item, PositionIndex};
+use crate::syntax;
+use crate::target::{has_scheme, is_org_search, percent_decode};
+
+/// How [`analyze`] reads a file.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AnalyzeOptions<'a> {
+    /// Keep the file's resolved graph in [`FileAnalysis::graph`]. The site
+    /// builder renders from it; the language server does not need it. A
+    /// graph takes about 10 to 20 times the size of its text, so it is not
+    /// kept unless asked for: [`crate::Workspace::graph`] makes it again.
+    pub keep_graph: bool,
+    /// Receipts from an effect runner, whose results the file's requests
+    /// are given (see `lim build --receipts`).
+    pub receipts: Option<&'a [Receipt]>,
+    /// Render the page's body as `lim build` does, with heading ids and
+    /// these site options, into [`FileAnalysis::body`].
+    pub body: Option<SiteOptions>,
+}
+
+/// A page's body as the site renders it, with its links as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Body {
+    /// The HTML.
+    pub html: String,
+    /// Where each link's destination is written in [`Body::html`], with
+    /// the index of the link in [`FileAnalysis::links`], in order: a site
+    /// builder writes the destination a link resolves to there.
+    pub hrefs: Vec<(Range<usize>, usize)>,
+}
+
+/// A node shared across pages that the page holds, such as a chess
+/// position: one node, by id, in every page that has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedNode {
+    /// Its id.
+    pub id: NodeId,
+    /// Its `id` attribute, if it has one, as the site lists it.
+    pub name: Option<String>,
+    /// Its kind.
+    pub kind: String,
+    /// The hash of its payload: pages that hold it with different payloads
+    /// disagree.
+    pub payload: ContentHash,
+    /// Whether the document holds it directly, not inside another node:
+    /// the site lists only those.
+    pub top: bool,
+}
+
+/// What the workspace keeps of one file: its text, problems, links,
+/// anchors, outline, footnotes, title and first paragraph, and an index
+/// from a byte offset to what is there.
+///
+/// Every range is a byte range of [`FileAnalysis::text`].
+#[derive(Debug, Clone)]
+pub struct FileAnalysis {
+    /// The file's name, relative to the workspace root and `/`-separated.
+    pub name: String,
+    /// The id of the dialect it was read with, such as `gfm@0.29`.
+    pub dialect: &'static str,
+    /// Whether the dialect's primary schema is `prose@1`: the file is a
+    /// document, whose links, headings and footnotes mean what they do in
+    /// Markdown.
+    pub prose: bool,
+    /// The hash of its text.
+    pub hash: ContentHash,
+    /// Its text.
+    pub text: Arc<str>,
+    /// Lines and columns of its text.
+    pub lines: LineIndex,
+    /// Problems found in the file alone: its dialect's, its embedded
+    /// regions', resolving's, and receipts'. Problems of its links, which
+    /// depend on other files, are the workspace's (see
+    /// [`crate::Workspace::problems`]). Each names the file by
+    /// [`FileAnalysis::name`].
+    pub problems: Vec<Problem>,
+    /// Every link and image, in source order.
+    pub links: Vec<Link>,
+    /// The link reference definitions the links use, in source order.
+    pub definitions: Vec<LinkDefinition>,
+    /// Every id the page has, in source order: what a `#fragment` can
+    /// name.
+    pub anchors: Vec<Anchor>,
+    /// The headings, in source order: the outline.
+    pub headings: Vec<Heading>,
+    /// The footnote definitions, in source order.
+    pub footnotes: Vec<FootnoteDefinition>,
+    /// The footnote references, in source order.
+    pub footnote_references: Vec<FootnoteReference>,
+    /// The byte range of each code block, in source order.
+    pub code_blocks: Vec<Range<usize>>,
+    /// Ids given to more than one element of the page, each with the range
+    /// of every element that has it, in source order.
+    pub duplicate_ids: Vec<(Range<usize>, String)>,
+    /// The title: the front matter's `title`, or else the text of the
+    /// first heading.
+    pub title: Option<String>,
+    /// The text of the first paragraph, as plain text on one line, cut
+    /// after about [`SUMMARY_CHARS`] characters.
+    pub summary: Option<String>,
+    /// The ids of the effect requests the file makes, when receipts were
+    /// given.
+    pub requests: Vec<String>,
+    /// From a byte offset to the links, headings, anchors, footnotes and
+    /// code blocks there.
+    pub index: PositionIndex,
+    /// The resolved graph, when [`AnalyzeOptions::keep_graph`] asked for
+    /// it.
+    pub graph: Option<Arc<DerivedGraph>>,
+    /// The body as the site renders it, when [`AnalyzeOptions::body`]
+    /// asked for it.
+    pub body: Option<Arc<Body>>,
+    /// The nodes shared across pages that the page holds: those it holds
+    /// directly, in order, then the others, by id.
+    pub shared: Vec<SharedNode>,
+    /// The anchors' indices, sorted by id.
+    by_id: Vec<u32>,
+}
+
+/// How many characters of the first paragraph [`FileAnalysis::summary`]
+/// keeps.
+pub const SUMMARY_CHARS: usize = 400;
+
+/// One link or image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// The whole link: `[text](a.md#x)`, `<https://…>`, `[[file:a.org]]`.
+    pub range: Range<usize>,
+    /// The destination as the graph holds it: escapes and character
+    /// references decoded and percent-encoded as CommonMark does, so
+    /// `<my file.md>` is `my%20file.md`.
+    pub destination: String,
+    /// The bytes of the source that spell the destination, if they could
+    /// be found: inside `<…>`, after an Org `file:`, or in the reference
+    /// definition of a reference link. Writing a new destination there,
+    /// escaped for the link's syntax, makes the link point elsewhere.
+    pub destination_range: Option<Range<usize>>,
+    /// How the link is written.
+    pub syntax: LinkSyntax,
+    /// Whether it is an image.
+    pub image: bool,
+    /// What kind of destination it has.
+    pub kind: LinkKind,
+    /// The destination's path, percent-decoded, when it has one: `a b.md`
+    /// for `a%20b.md?x#y`. `None` for a fragment alone and for a URL with
+    /// a scheme.
+    pub path: Option<String>,
+    /// The destination's query, without its `?`.
+    pub query: Option<String>,
+    /// The destination's fragment as written, without its `#`.
+    pub fragment: Option<String>,
+}
+
+/// How a link is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkSyntax {
+    /// `[text](destination "title")` or `![alt](destination)`.
+    Inline,
+    /// `[text][label]`, `[label][]` or `[label]`, whose destination is in a
+    /// link reference definition.
+    Reference {
+        /// The label as written, without its brackets.
+        label: String,
+        /// The index in [`FileAnalysis::definitions`] of the definition the
+        /// link uses, if it could be found.
+        definition: Option<usize>,
+    },
+    /// `<https://…>` or `<a@b.c>`.
+    Autolink,
+    /// A GFM extended autolink: `https://…`, `www.…` or an email address
+    /// written bare.
+    Bare,
+    /// An Org link: `[[destination][description]]` or `[[destination]]`.
+    Org,
+    /// Some other syntax.
+    Other,
+}
+
+/// What kind of destination a link has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LinkKind {
+    /// A path to a file, maybe with a query and a fragment.
+    Local,
+    /// A fragment of the same page alone: `#section`.
+    SamePage,
+    /// A URL with a scheme, such as `https:` or `mailto:`, or a `//host`.
+    External,
+    /// An Org heading or search link (`*Heading`, `file:a.org::text`),
+    /// which names no file as it stands.
+    OrgSearch,
+    /// Nothing to follow: an empty destination, or a query alone.
+    Empty,
+}
+
+/// A link reference definition: `[label]: destination "title"`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkDefinition {
+    /// The label as written, without its brackets.
+    pub label: String,
+    /// The whole definition.
+    pub range: Range<usize>,
+    /// The bytes that spell its destination, inside `<…>` if it has them.
+    pub destination_range: Range<usize>,
+}
+
+/// An id the page has: what a link's `#fragment` can name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Anchor {
+    /// The id, as the HTML has it.
+    pub id: String,
+    /// What gives it.
+    pub kind: AnchorKind,
+    /// The element that has it: the heading, the footnote, the tag.
+    pub range: Range<usize>,
+    /// The bytes that spell the id, where an author wrote it: inside
+    /// `{#…}` or `id="…"`. `None` for an id made from text, such as a
+    /// heading's slug or a footnote's.
+    pub id_range: Option<Range<usize>>,
+    /// The index in [`FileAnalysis::headings`] of the heading that has it.
+    pub heading: Option<usize>,
+}
+
+/// What gives an [`Anchor`] its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AnchorKind {
+    /// A heading's slug, made from its text as GitHub makes it
+    /// ([`liminal_dialect::html::slug`]), made unique on the page.
+    Slug,
+    /// An id an author wrote, such as `{#choice}` in the Markdown
+    /// superset.
+    Explicit,
+    /// A footnote definition's id, `fn-LABEL`.
+    Footnote,
+    /// A footnote reference's id, `fnref-LABEL` or `fnref-LABEL-N`.
+    FootnoteReference,
+    /// An `id` or `name` attribute of raw HTML.
+    Html,
+    /// An id another dialect's HTML gives, such as Tessel's `tessel-NAME`.
+    Other,
+}
+
+/// A heading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heading {
+    /// 1 to 6.
+    pub level: u8,
+    /// Its text on one line, as a title shows it.
+    pub text: String,
+    /// The whole heading, markers and all.
+    pub range: Range<usize>,
+    /// The bytes of its text, without the `#` markers, the closing
+    /// sequence, an Org heading's stars or keyword, or attributes. `None`
+    /// for an empty heading.
+    pub text_range: Option<Range<usize>>,
+    /// Its id: its slug or the id its author gave it. `None` when the slug
+    /// is empty.
+    pub id: Option<String>,
+    /// Whether its author gave it its id.
+    pub explicit_id: bool,
+}
+
+/// A footnote definition: `[^label]: text`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FootnoteDefinition {
+    /// The label as the definition writes it.
+    pub label: String,
+    /// Its number: the order of its first reference, from 1.
+    pub number: i64,
+    /// The whole definition.
+    pub range: Range<usize>,
+    /// Its text, as plain text on one line.
+    pub text: String,
+}
+
+/// A footnote reference: `[^label]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FootnoteReference {
+    /// The label of the definition it refers to.
+    pub label: String,
+    /// Which reference to the footnote it is, from 1.
+    pub occurrence: i64,
+    /// The reference.
+    pub range: Range<usize>,
+}
+
+impl FileAnalysis {
+    /// The line and column of byte offset `offset`, the column counted in
+    /// `encoding`.
+    #[must_use]
+    pub fn position(&self, offset: usize, encoding: Encoding) -> LineCol {
+        self.lines.line_col(offset, encoding)
+    }
+
+    /// The byte offset of a line and column counted in `encoding`.
+    #[must_use]
+    pub fn offset(&self, at: LineCol, encoding: Encoding) -> usize {
+        self.lines.offset(at, encoding)
+    }
+
+    /// What is at byte offset `offset`, innermost first: a footnote
+    /// reference inside a link inside a heading gives the reference, then
+    /// the link, then the heading. An item covers `start..end`, so the
+    /// offset just past its end is not in it.
+    #[must_use]
+    pub fn at(&self, offset: usize) -> Vec<Item> {
+        self.index.at(offset)
+    }
+
+    /// The anchor with id `id`: the first, if more than one element has it.
+    #[must_use]
+    pub fn anchor(&self, id: &str) -> Option<&Anchor> {
+        self.anchors.iter().find(|anchor| anchor.id == id)
+    }
+
+    /// Whether a link's `#fragment`, as written, names an id of this page:
+    /// the fragment itself or its percent-decoding.
+    #[must_use]
+    pub fn has_fragment(&self, fragment: &str) -> bool {
+        self.anchor_for(fragment).is_some()
+    }
+
+    /// The anchor a link's `#fragment`, as written, names: the one whose
+    /// id is the fragment, or else its percent-decoding.
+    #[must_use]
+    pub fn anchor_for(&self, fragment: &str) -> Option<&Anchor> {
+        let find = |id: &str| {
+            let at = self
+                .by_id
+                .partition_point(|&at| self.anchors[at as usize].id.as_str() < id);
+            self.by_id
+                .get(at)
+                .map(|&at| &self.anchors[at as usize])
+                .filter(|anchor| anchor.id == id)
+        };
+        find(fragment).or_else(|| {
+            percent_decode(fragment)
+                .filter(|decoded| decoded != fragment)
+                .and_then(|decoded| find(&decoded))
+        })
+    }
+
+    /// The set of anchor ids.
+    pub(crate) fn anchor_ids(&self) -> impl Iterator<Item = &str> {
+        self.by_id
+            .iter()
+            .map(|&at| self.anchors[at as usize].id.as_str())
+    }
+}
+
+/// Analyse the file `name` (relative to the workspace root,
+/// `/`-separated) whose text is `text`, read with `dialect`, whose regions
+/// in other dialects are read with the dialects of `registry`.
+///
+/// Analysis never fails: what keeps the file from being lowered or
+/// resolved is a problem of the file, which then has no links or anchors.
+#[must_use]
+pub fn analyze(
+    registry: &Registry,
+    name: &str,
+    text: Arc<str>,
+    dialect: &'static dyn Dialect,
+    options: &AnalyzeOptions<'_>,
+) -> FileAnalysis {
+    let lines = LineIndex::new(&text);
+    let hash = ContentHash::of(text.as_bytes());
+    let mut problems = Vec::new();
+    let mut requests = Vec::new();
+    let graph = resolve_file(
+        registry,
+        name,
+        &text,
+        hash,
+        dialect,
+        options.receipts,
+        &lines,
+        &mut problems,
+        &mut requests,
+    );
+    let mut walked = crate::anchors::Walked::default();
+    let mut rendered = None;
+    let mut shared = Vec::new();
+    if let Some(graph) = &graph {
+        match GraphView::new(graph) {
+            Ok(view) => {
+                if let Some(document) = view.document_at(name) {
+                    walked = crate::anchors::walk(registry, &text, document);
+                    if let Some(site) = options.body {
+                        let mut page = Page::new(registry, Links::Verbatim)
+                            .with_heading_ids()
+                            .with_site(site);
+                        render_into(document, &mut page);
+                        rendered = Some(page.finish());
+                    }
+                    shared = shared_nodes(graph, &view, document);
+                }
+            }
+            Err(error) => problems.push(
+                Problem::new(
+                    Code::Parse,
+                    format!("the graph of {name} cannot be read: {error}"),
+                )
+                .in_file(name),
+            ),
+        }
+    }
+    let org = dialect.id().split('@').next() == Some("org");
+    let (found_links, definitions) = find_links(&text, org, &walked);
+    let body = rendered.map(|rendered| {
+        let at: std::collections::HashMap<(usize, usize), usize> = found_links
+            .iter()
+            .enumerate()
+            .map(|(at, link)| ((link.range.start, link.range.end), at))
+            .collect();
+        let hrefs = rendered
+            .hrefs
+            .into_iter()
+            .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
+            .collect();
+        Arc::new(Body {
+            html: rendered.html,
+            hrefs,
+        })
+    });
+    let prose = registry
+        .primary_schema(dialect)
+        .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
+    let mut analysis = FileAnalysis {
+        name: name.to_owned(),
+        dialect: dialect.id(),
+        prose,
+        hash,
+        lines,
+        problems,
+        links: found_links,
+        definitions,
+        anchors: walked.anchors,
+        headings: walked.headings,
+        footnotes: walked.footnotes,
+        footnote_references: walked.footnote_references,
+        code_blocks: walked.code_blocks,
+        duplicate_ids: walked.duplicate_ids,
+        title: walked.title,
+        summary: walked.summary,
+        requests,
+        index: PositionIndex::default(),
+        graph: graph.filter(|_| options.keep_graph).map(Arc::new),
+        body,
+        shared,
+        by_id: Vec::new(),
+        text,
+    };
+    analysis.index = index(&analysis);
+    let mut by_id: Vec<u32> = (0..analysis.anchors.len())
+        .map(|at| u32::try_from(at).unwrap_or(u32::MAX))
+        .collect();
+    by_id.sort_by(|&a, &b| {
+        analysis.anchors[a as usize]
+            .id
+            .cmp(&analysis.anchors[b as usize].id)
+    });
+    analysis.by_id = by_id;
+    analysis
+}
+
+/// The shared nodes of `graph`, whose view is `view`, that the page
+/// `document` holds: those it holds directly in its order, then the others
+/// by id.
+fn shared_nodes(
+    graph: &DerivedGraph,
+    view: &GraphView<'_>,
+    document: liminal_cir::view::NodeRef<'_>,
+) -> Vec<SharedNode> {
+    let make = |node: liminal_cir::view::NodeRef<'_>, top: bool| SharedNode {
+        id: node.id(),
+        name: node.str_attr("id").map(str::to_owned),
+        kind: node.kind().to_owned(),
+        payload: ContentHash::of(b""),
+        top,
+    };
+    let mut shared: Vec<SharedNode> = document
+        .children()
+        .filter(|node| node.is_shared())
+        .map(|node| make(node, true))
+        .collect();
+    let top: HashSet<NodeId> = shared.iter().map(|node| node.id).collect();
+    let mut nested: Vec<SharedNode> = view
+        .nodes()
+        .filter(|node| node.is_shared() && !top.contains(&node.id()))
+        .map(|node| make(node, false))
+        .collect();
+    nested.sort_by_key(|node| node.id);
+    shared.append(&mut nested);
+    if shared.is_empty() {
+        return shared;
+    }
+    let ids: HashSet<NodeId> = shared.iter().map(|node| node.id).collect();
+    let payloads: std::collections::HashMap<NodeId, ContentHash> = graph
+        .nodes
+        .iter()
+        .filter(|node| ids.contains(&node.id))
+        .map(|node| {
+            let hash = match &node.payload {
+                liminal_graph::PayloadRef::None => ContentHash::of(b""),
+                liminal_graph::PayloadRef::Text(text) => ContentHash::of(text.as_bytes()),
+                liminal_graph::PayloadRef::Bytes(bytes) => ContentHash::of(bytes),
+                liminal_graph::PayloadRef::Object(hash) => *hash,
+            };
+            (node.id, hash)
+        })
+        .collect();
+    for node in &mut shared {
+        if let Some(hash) = payloads.get(&node.id) {
+            node.payload = *hash;
+        }
+    }
+    shared
+}
+
+/// The index of an analysis's items. A heading's or footnote's anchor is
+/// found as the heading or the footnote.
+fn index(analysis: &FileAnalysis) -> PositionIndex {
+    let mut items = Vec::new();
+    items.extend(
+        analysis
+            .links
+            .iter()
+            .enumerate()
+            .map(|(at, link)| (link.range.clone(), Item::Link(at))),
+    );
+    items.extend(
+        analysis
+            .definitions
+            .iter()
+            .enumerate()
+            .map(|(at, definition)| (definition.range.clone(), Item::LinkDefinition(at))),
+    );
+    items.extend(
+        analysis
+            .headings
+            .iter()
+            .enumerate()
+            .map(|(at, heading)| (heading.range.clone(), Item::Heading(at))),
+    );
+    items.extend(
+        analysis
+            .anchors
+            .iter()
+            .enumerate()
+            .filter(|(_, anchor)| {
+                anchor.heading.is_none()
+                    && matches!(
+                        anchor.kind,
+                        AnchorKind::Explicit | AnchorKind::Html | AnchorKind::Other
+                    )
+            })
+            .map(|(at, anchor)| {
+                (
+                    anchor.id_range.clone().unwrap_or(anchor.range.clone()),
+                    Item::Anchor(at),
+                )
+            }),
+    );
+    items.extend(
+        analysis
+            .footnotes
+            .iter()
+            .enumerate()
+            .map(|(at, footnote)| (footnote.range.clone(), Item::FootnoteDefinition(at))),
+    );
+    items.extend(
+        analysis
+            .footnote_references
+            .iter()
+            .enumerate()
+            .map(|(at, reference)| (reference.range.clone(), Item::FootnoteReference(at))),
+    );
+    items.extend(
+        analysis
+            .code_blocks
+            .iter()
+            .enumerate()
+            .map(|(at, range)| (range.clone(), Item::CodeBlock(at))),
+    );
+    PositionIndex::new(items)
+}
+
+/// The kind, path, query and fragment of a destination written in a file
+/// (`org` when it is an Org file).
+fn split(
+    destination: &str,
+    org: bool,
+) -> (LinkKind, Option<String>, Option<String>, Option<String>) {
+    if org && is_org_search(destination) {
+        return (LinkKind::OrgSearch, None, None, None);
+    }
+    let (before, fragment) = match destination.split_once('#') {
+        Some((before, fragment)) => (before, Some(fragment.to_owned())),
+        None => (destination, None),
+    };
+    let (path, query) = match before.split_once('?') {
+        Some((path, query)) => (path, Some(query.to_owned())),
+        None => (before, None),
+    };
+    if has_scheme(destination) || destination.starts_with("//") {
+        return (LinkKind::External, None, query, fragment);
+    }
+    if path.is_empty() {
+        let kind = if destination.starts_with('#') {
+            LinkKind::SamePage
+        } else {
+            LinkKind::Empty
+        };
+        return (kind, None, query, fragment);
+    }
+    let path = percent_decode(path).unwrap_or_else(|| path.to_owned());
+    (LinkKind::Local, Some(path), query, fragment)
+}
+
+/// The links of a walked document, with where each destination is
+/// spelled, and the reference definitions they use.
+fn find_links(
+    text: &str,
+    org: bool,
+    walked: &crate::anchors::Walked,
+) -> (Vec<Link>, Vec<LinkDefinition>) {
+    let mut links = Vec::with_capacity(walked.links.len());
+    let mut definitions: Vec<LinkDefinition> = Vec::new();
+    let mut found: Option<Vec<(String, LinkDefinition)>> = None;
+    for (range, destination, image) in &walked.links {
+        let source = text.get(range.clone()).unwrap_or("");
+        let mut spelling = if source.starts_with("[[") {
+            syntax::org(text, range.clone(), destination)
+        } else {
+            syntax::markdown(text, range.clone(), destination)
+        };
+        if let LinkSyntax::Reference { label, definition } = &mut spelling.syntax {
+            let all = found.get_or_insert_with(|| {
+                let mut skip: Vec<Range<usize>> = walked
+                    .code_blocks
+                    .iter()
+                    .chain(&walked.opaque)
+                    .cloned()
+                    .collect();
+                skip.sort_by_key(|range| (range.start, range.end));
+                syntax::definitions(text, &skip)
+            });
+            let wanted = syntax::normalize_label(label);
+            if let Some((_, used)) = all.iter().find(|(label, _)| *label == wanted)
+                && syntax::spells(&text[used.destination_range.clone()], destination)
+            {
+                let at = definitions
+                    .iter()
+                    .position(|known| known.range == used.range)
+                    .unwrap_or_else(|| {
+                        definitions.push(used.clone());
+                        definitions.len() - 1
+                    });
+                *definition = Some(at);
+                spelling.destination_range = Some(used.destination_range.clone());
+            }
+        }
+        let (kind, path, query, fragment) = split(destination, org);
+        links.push(Link {
+            range: range.clone(),
+            destination: destination.clone(),
+            destination_range: spelling.destination_range,
+            syntax: spelling.syntax,
+            image: *image,
+            kind,
+            path,
+            query,
+            fragment,
+        });
+    }
+    let mut order: Vec<usize> = (0..definitions.len()).collect();
+    order.sort_by_key(|&at| definitions[at].range.start);
+    if order.iter().enumerate().any(|(i, &at)| i != at) {
+        let mut moved = vec![0; definitions.len()];
+        for (new, &old) in order.iter().enumerate() {
+            moved[old] = new;
+        }
+        for link in &mut links {
+            if let LinkSyntax::Reference {
+                definition: Some(at),
+                ..
+            } = &mut link.syntax
+            {
+                *at = moved[*at];
+            }
+        }
+        let mut sorted: Vec<Option<LinkDefinition>> = definitions.into_iter().map(Some).collect();
+        definitions = order.iter().filter_map(|&at| sorted[at].take()).collect();
+    }
+    (links, definitions)
+}
+
+/// Lower and resolve one file against the basis of its own source, as
+/// `lim build` resolves each page, with its problems.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_file(
+    registry: &Registry,
+    name: &str,
+    text: &str,
+    hash: ContentHash,
+    dialect: &'static dyn Dialect,
+    receipts: Option<&[Receipt]>,
+    lines: &LineIndex,
+    problems: &mut Vec<Problem>,
+    requests: &mut Vec<String>,
+) -> Option<DerivedGraph> {
+    let parsed = dialect.parse(text);
+    let asked = receipts.map(|_| {
+        let mut seen = HashSet::new();
+        parsed
+            .requests(&|name, text| registry.requests_embedded(name, text))
+            .into_iter()
+            .filter(|request| seen.insert(request.id.clone()))
+            .collect::<Vec<_>>()
+    });
+    if let Some(asked) = &asked {
+        requests.extend(asked.iter().map(|request| request.id.clone()));
+    }
+    let answered = asked.as_deref().zip(receipts);
+    let lowered = match pipeline::lower_parsed(registry, parsed, name, text, answered) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            problems.push(
+                Problem::new(Code::Parse, format!("{name} cannot be lowered: {error}"))
+                    .in_file(name),
+            );
+            return None;
+        }
+    };
+    let pipeline::Lowered {
+        parsed,
+        hir,
+        diagnostics,
+        effects,
+    } = lowered;
+    drop(parsed);
+    problems.extend(
+        diagnostics
+            .iter()
+            .map(|diagnostic| Problem::of_diagnostic(name, lines, diagnostic)),
+    );
+    if let Some(outcome) = effects {
+        problems.extend(receipt_problems(name, &outcome));
+    }
+    let basis = pipeline::workspace_basis([(name, hash)]);
+    let resolved = match pipeline::resolve(dialect, name, &hir, &basis) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            problems.push(
+                Problem::new(Code::Parse, format!("{name} cannot be resolved: {error}"))
+                    .in_file(name),
+            );
+            return None;
+        }
+    };
+    // An author's id given twice is reported with the place of each
+    // element that has it (see `FileAnalysis::duplicate_ids`), unless the
+    // elements are shared nodes.
+    let shared = |subject: Option<liminal_hir::HirId>| {
+        subject
+            .and_then(|id| {
+                hir.items
+                    .binary_search_by_key(&id, |item| item.id)
+                    .ok()
+                    .map(|at| &hir.items[at])
+            })
+            .is_some_and(|item| {
+                matches!(
+                    item.attributes.get(reserved::SHARED),
+                    Some(liminal_hir::HirValue::Bool(true))
+                )
+            })
+    };
+    problems.extend(
+        resolved
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                diagnostic.code != ResolveDiagnosticCode::DuplicateExplicitId
+                    || shared(diagnostic.subject)
+            })
+            .map(|diagnostic| Problem::of_resolving(name, lines, diagnostic)),
+    );
+    Some(resolved.graph)
+}
+
+/// The receipts of `outcome` that could not be used, counted, as problems
+/// of the file `name`, as `lim build` counts them.
+fn receipt_problems(name: &str, outcome: &liminal_effect::Attached) -> Vec<Problem> {
+    [
+        (
+            Code::NoReceipt,
+            outcome.missing,
+            "requests with no receipt yet",
+        ),
+        (
+            Code::FailedReceipt,
+            outcome.failed,
+            "receipts that report a failure",
+        ),
+        (
+            Code::ConflictingReceipts,
+            outcome.conflicting,
+            "receipts not used, because an earlier one answers the same request differently",
+        ),
+    ]
+    .into_iter()
+    .filter(|&(_, count, _)| count > 0)
+    .map(|(code, count, what)| Problem::new(code, format!("{what}: {count}")).in_file(name))
+    .collect()
+}

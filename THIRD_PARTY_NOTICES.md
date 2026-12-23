@@ -3,7 +3,7 @@
 Liminal's own source code and documentation are licensed under the Apache
 License 2.0 ([`LICENSE`](LICENSE), ADR-0001).
 
-**There are two exceptions**, both listed below, and one separately licensed
+**There are three exceptions**, all listed below, and one separately licensed
 crate. They contain material taken
 from other projects and remain under those projects' licenses. This repository
 does not relicense them under Apache-2.0.
@@ -12,6 +12,7 @@ does not relicense them under Apache-2.0.
    Markdown specifications' examples, commonmark-extensions' examples and
    the HTML entity table, and the Unicode tables in `liminal-dialect`.
 2. Eight corpus files used by the conformance suite.
+3. Two blocks of the default site stylesheet, `crates/liminal-cli/src/site.css`.
 
 ## The CommonMark dialect (`dialects/commonmark`)
 
@@ -108,6 +109,19 @@ and is not compiled into the crate.
 The CommonMark examples and the two tables were checked against upstream on
 2026-12-03, the GFM files on 2026-12-10, and the commonmark-extensions
 examples on 2026-12-11.
+
+## The default site stylesheet (`crates/liminal-cli/src/site.css`)
+
+- **MathML layout.** The rules after the comment "MathML layout" are adapted
+  from `styles.css` of pulldown-latex 0.8.0 (<https://github.com/carloskiki/pulldown-latex>),
+  Copyright 2024 Charles Edward Gagnon, under the MIT License
+  ([`LICENSES/MIT-pulldown-latex.txt`](LICENSES/MIT-pulldown-latex.txt)).
+  **Changes:** the font faces and the equation-number rules are left out,
+  and the selectors drop the MathML namespace prefix.
+- **Highlighted code.** The block at the end is written by
+  `liminal_prose::theme_css()` from the InspiredGitHub and base16-ocean.dark
+  themes that syntect 5.3 bundles (syntect: MIT). Each text colour is darkened
+  or lightened until it is readable on the page's code panel.
 
 ## The BLUT cookbook (`integrations/blut-cookbook`)
 

@@ -93,10 +93,83 @@ pub(crate) fn nag_glyph(code: u16) -> Option<&'static str> {
     })
 }
 
-/// A board diagram for the piece placement of `fen`.
+/// The names of the pieces, in the order a position is told in words.
+const PIECE_NAMES: [(char, &str, &str); 6] = [
+    ('k', "king", "kings"),
+    ('q', "queen", "queens"),
+    ('r', "rook", "rooks"),
+    ('b', "bishop", "bishops"),
+    ('n', "knight", "knights"),
+    ('p', "pawn", "pawns"),
+];
+
+/// The position of `fen` in words, for a board's `aria-label`: whose move
+/// it is, each side's pieces by kind with their squares, and the FEN:
+/// `Chess position, White to move. White: king e1; rooks a1, h1. Black:
+/// king e8. FEN: 4k3/8/8/8/8/8/8/R3K2R w - - 0 1`.
+fn board_label(fen: &str) -> String {
+    let mut fields = fen.split(' ');
+    let placement = fields.next().unwrap_or_default();
+    // (piece letter, file, rank) of every piece.
+    let mut pieces: Vec<(char, u8, u8)> = Vec::new();
+    for (rank, row) in (b'1'..=b'8').rev().zip(placement.split('/')) {
+        let mut file = b'a';
+        for c in row.chars() {
+            if let Some(empty) = c.to_digit(10) {
+                file = file.saturating_add(u8::try_from(empty).unwrap_or(8));
+            } else {
+                if file <= b'h' {
+                    pieces.push((c, file, rank));
+                }
+                file = file.saturating_add(1);
+            }
+        }
+    }
+    let mut label = String::from("Chess position");
+    match fields.next() {
+        Some("w") => label.push_str(", White to move"),
+        Some("b") => label.push_str(", Black to move"),
+        _ => {}
+    }
+    label.push('.');
+    for (side, white) in [("White", true), ("Black", false)] {
+        let mut kinds = Vec::new();
+        for (letter, one, many) in PIECE_NAMES {
+            let mut squares: Vec<(u8, u8)> = pieces
+                .iter()
+                .filter(|(c, _, _)| {
+                    c.to_ascii_lowercase() == letter && c.is_ascii_uppercase() == white
+                })
+                .map(|&(_, file, rank)| (file, rank))
+                .collect();
+            squares.sort_unstable();
+            if squares.is_empty() {
+                continue;
+            }
+            let names: Vec<String> = squares
+                .iter()
+                .map(|&(file, rank)| format!("{}{}", char::from(file), char::from(rank)))
+                .collect();
+            let name = if names.len() == 1 { one } else { many };
+            kinds.push(format!("{name} {}", names.join(", ")));
+        }
+        if !kinds.is_empty() {
+            let _ = write!(label, " {side}: {}.", kinds.join("; "));
+        }
+    }
+    let _ = write!(label, " FEN: {fen}");
+    label
+}
+
+/// A board diagram for the piece placement of `fen`: an image to
+/// assistive technology, labelled with the position in words. Its colours
+/// are CSS variables (`--chess-light`, `--chess-dark`, `--chess-piece`)
+/// with the classic colours as fallbacks, so a page can theme it.
 pub(crate) fn board(fen: &str, out: &mut String) {
     let placement = fen.split(' ').next().unwrap_or_default();
-    out.push_str("<table class=\"chess-board\">\n");
+    out.push_str("<table class=\"chess-board\" role=\"img\" aria-label=\"");
+    escape(&board_label(fen), out);
+    out.push_str("\">\n");
     for (row, rank) in placement.split('/').enumerate() {
         out.push_str("<tr>");
         let mut file = 0;
@@ -143,10 +216,10 @@ pub(crate) fn board(fen: &str, out: &mut String) {
 pub(crate) const STYLE: &str = "<style>\n\
 .chess-board { border-collapse: collapse; font-size: 2em; line-height: 1; }\n\
 .chess-board td { width: 1.2em; height: 1.2em; text-align: center; padding: 0; }\n\
-.chess-board .light { background: #f0d9b5; color: #000; }\n\
-.chess-board .dark { background: #b58863; color: #000; }\n\
-.chess-comment { color: #666; font-style: italic; }\n\
-.chess-variation { color: #555; }\n\
+.chess-board .light { background: var(--chess-light, #f0d9b5); color: var(--chess-piece, #000); }\n\
+.chess-board .dark { background: var(--chess-dark, #b58863); color: var(--chess-piece, #000); }\n\
+.chess-comment { color: var(--chess-muted, #666); font-style: italic; }\n\
+.chess-variation { color: var(--chess-muted, #555); }\n\
 .chess-evaluation { font-size: 0.9em; }\n\
 </style>\n";
 
@@ -457,4 +530,43 @@ pub(crate) fn canonical(nodes: &[Node]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_board_is_labelled_with_its_position_in_words() {
+        assert_eq!(
+            board_label("4k3/8/8/8/8/8/8/R3K2R w - - 0 1"),
+            "Chess position, White to move. White: king e1; rooks a1, h1. Black: king e8. \
+             FEN: 4k3/8/8/8/8/8/8/R3K2R w - - 0 1"
+        );
+        let start = board_label(START_FEN);
+        assert!(start.starts_with(
+            "Chess position, White to move. White: king e1; queen d1; rooks a1, h1; \
+             bishops c1, f1; knights b1, g1; pawns a2, b2, c2, d2, e2, f2, g2, h2. \
+             Black: king e8; queen d8;"
+        ));
+        assert!(start.ends_with(&format!("FEN: {START_FEN}")));
+        // A placement alone, or one that overflows a rank, still reads.
+        assert_eq!(
+            board_label("8/8/8/8/8/8/8/K7Q"),
+            "Chess position. White: king a1. FEN: 8/8/8/8/8/8/8/K7Q"
+        );
+    }
+
+    #[test]
+    fn a_board_is_an_image_with_themeable_squares() {
+        let mut out = String::new();
+        board("4k3/8/8/8/8/8/8/4K3 b - - 0 1", &mut out);
+        assert!(out.starts_with(
+            "<table class=\"chess-board\" role=\"img\" aria-label=\"Chess position, Black to move. \
+             White: king e1. Black: king e8. FEN: 4k3/8/8/8/8/8/8/4K3 b - - 0 1\">\n<tr>"
+        ));
+        assert!(STYLE.contains("background: var(--chess-light, #f0d9b5)"));
+        assert!(STYLE.contains("background: var(--chess-dark, #b58863)"));
+        assert!(STYLE.contains("color: var(--chess-piece, #000)"));
+    }
 }

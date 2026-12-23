@@ -88,7 +88,8 @@ fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 fn the_mate_position_is_one_node_in_three_documents() {
     let out = scratch("mate");
     let built = build(&site_root(), &out);
-    let view = GraphView::new(&built.graph).unwrap();
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
     let spelling = format!("chess.position:{MATE}");
     let same: Vec<_> = view
         .nodes()
@@ -117,7 +118,8 @@ fn each_local_link_is_a_links_to_relation() {
     let out = scratch("links");
     let built = build(&site_root(), &out);
     assert_eq!(said(&built), Vec::<String>::new());
-    let view = GraphView::new(&built.graph).unwrap();
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
     let mut links: Vec<(String, String)> = view
         .relations()
         .filter(|relation| relation.kind() == reserved::LINKS_TO)
@@ -187,7 +189,7 @@ fn pages_link_to_pages_and_back() {
         "<nav class=\"liminal-backlinks\">\n<h2>Linked from</h2>\n<ul>\n\
          <li><a href=\"../index.html\">A small chess site</a></li>\n</ul>\n</nav>"
     ));
-    assert!(opening.contains("<table class=\"chess-board\">"));
+    assert!(opening.contains("<table class=\"chess-board\" role=\"img\""));
 
     let mate = read(&out, "positions/mate.html");
     assert!(mate.contains("<a href=\"../index.html\">A small chess site</a>"));
@@ -256,9 +258,10 @@ fn graph_json_is_a_valid_v2_graph() {
     assert_eq!(validate_debug_graph_v2(&graph), Ok(()));
     assert_eq!(graph.schema_version, 2);
     assert_eq!(graph.sources.len(), 5);
-    assert_eq!(graph.nodes, built.graph.nodes);
-    assert_eq!(graph.relations, built.graph.relations);
-    assert_eq!(graph.basis, built.graph.basis);
+    let merged = built.graph().unwrap();
+    assert_eq!(graph.nodes, merged.nodes);
+    assert_eq!(graph.relations, merged.relations);
+    assert_eq!(graph.basis, merged.basis);
 }
 
 /// Without `--graph` the site has no `graph.json`, and nothing else in it
@@ -363,7 +366,10 @@ fn svg_css_and_js_files_are_assets() {
     assert_eq!(read(&out, "d.svg"), svg);
     assert!(!out.join("d.svg.html").exists());
     let a = read(&out, "a.html");
-    assert!(a.contains("<img src=\"d.svg\" alt=\"d\" />"), "{a}");
+    assert!(
+        a.contains("<img src=\"d.svg\" alt=\"d\" loading=\"lazy\" decoding=\"async\" />"),
+        "{a}"
+    );
     assert!(a.contains("<a href=\"S.CSS\">s</a>"), "{a}");
 }
 
@@ -776,7 +782,10 @@ fn front_matter_titles_gfm_pages() {
     }
     let fm = read(&out, "fm.html");
     assert!(
-        fm.contains("<main>\n<h1 id=\"real\">Real</h1>\n</main>"),
+        fm.contains(
+            "<main>\n<div class=\"liminal-heading\"><h1 id=\"real\">Real</h1>\
+             <a class=\"liminal-anchor\" href=\"#real\" aria-label=\"Link to this section: Real\">#</a></div>\n</main>"
+        ),
         "{fm}"
     );
     assert!(!fm.contains("tags"), "{fm}");
@@ -1031,7 +1040,8 @@ fn links_are_added_without_moving_the_other_relations() {
     let before = liminal_cir::workspace::relations_moved();
     let built = build(&root, &root.with_extension("out"));
     let moved = liminal_cir::workspace::relations_moved() - before;
-    let view = GraphView::new(&built.graph).unwrap();
+    let graph = built.graph().unwrap();
+    let view = GraphView::new(&graph).unwrap();
     let links = view
         .relations()
         .filter(|relation| relation.kind() == reserved::LINKS_TO)
@@ -1114,7 +1124,10 @@ fn explicit_ids_in_a_gfmx_site() {
     );
     let page = read(&out, "a.html");
     assert!(
-        page.contains("<h1 id=\"b-1\">B</h1>\n<h1 id=\"b\">X</h1>\n"),
+        page.contains(
+            "<h1 id=\"b-1\">B</h1><a class=\"liminal-anchor\" href=\"#b-1\" aria-label=\"Link to this section: B\">#</a></div>\n\
+             <div class=\"liminal-heading\"><h1 id=\"b\">X</h1>"
+        ),
         "{page}"
     );
     assert!(

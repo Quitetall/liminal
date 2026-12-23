@@ -17,13 +17,21 @@
 //! an alert with GitHub's markup, a definition list as `<dl>`, math as
 //! `<span class="math inline">\(…\)</span>`, and an author's pairs as
 //! `data-KEY` unless the key is on a short safe list.
+//!
+//! On a page of a built site ([`liminal_dialect::html::SiteOptions`]),
+//! code is highlighted with classes that [`theme_css`] colours, a code
+//! block can name its file as a caption, math is MathML, headings link to
+//! themselves, tables scroll sideways and images load lazily.
 
 pub mod footnotes;
 mod front_matter;
+mod highlight;
 mod html;
+mod math;
 mod tagfilter;
 
 pub use front_matter::{front_matter_string, front_matter_title};
+pub use highlight::theme_css;
 pub use html::{PROSE_HTML, ProseHtml, alert_title, math_html, span_element};
 pub use liminal_dialect::html::{encode_uri, escape_href, escape_html};
 pub use tagfilter::{mark_tagfilter, tagfilter_block, tagfilter_inline};

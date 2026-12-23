@@ -1,0 +1,614 @@
+//! The ids a page has, found by walking its graph as the site renderer
+//! walks it, with headings, footnotes, code blocks and links on the way.
+//!
+//! The site renderer (`liminal_dialect::html::render_into` with heading
+//! ids) first keeps every id the document's backend gives other elements
+//! (`HtmlBackend::ids`: an author's ids and footnotes' ids) from the
+//! headings, then gives each heading it renders, in order, the next unique
+//! slug of its text. The walk here does the same with the same `Page`, so
+//! the ids agree; the test `anchors_oracle` checks them against the ids of
+//! the rendered HTML.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::ops::Range;
+
+use liminal_cir::view::NodeRef;
+use liminal_dialect::html::{Links, Page, encode_uri};
+use liminal_dialect::schema::Role;
+use liminal_dialect::{Registry, author};
+use liminal_hir::reserved;
+use liminal_prose::kinds::{
+    ALERT, CODE, CODE_BLOCK, DIV, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FRONT_MATTER, HEADING,
+    HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH, SPAN, TABLE,
+};
+
+use crate::analysis::{
+    Anchor, AnchorKind, FootnoteDefinition, FootnoteReference, Heading, SUMMARY_CHARS,
+};
+use crate::text::{cut, plain_text, slug_text};
+
+/// The prose kinds whose HTML carries the id an author gave them.
+const AUTHOR_KINDS: [&str; 9] = [
+    HEADING, CODE_BLOCK, CODE, LINK, IMAGE, TABLE, DIV, SPAN, ALERT,
+];
+
+/// What a walk of a document found.
+#[derive(Debug, Default)]
+pub(crate) struct Walked {
+    /// Each link node: its range, destination and whether it is an image.
+    pub(crate) links: Vec<(Range<usize>, String, bool)>,
+    pub(crate) headings: Vec<Heading>,
+    pub(crate) anchors: Vec<Anchor>,
+    pub(crate) footnotes: Vec<FootnoteDefinition>,
+    pub(crate) footnote_references: Vec<FootnoteReference>,
+    pub(crate) code_blocks: Vec<Range<usize>>,
+    /// Raw HTML blocks and front matter, where no link definition is.
+    pub(crate) opaque: Vec<Range<usize>>,
+    pub(crate) duplicate_ids: Vec<(Range<usize>, String)>,
+    pub(crate) title: Option<String>,
+    pub(crate) summary: Option<String>,
+}
+
+/// The byte range of the source a node was read from, or `0..0`.
+pub(crate) fn node_range(node: NodeRef<'_>) -> Range<usize> {
+    node.provenance().map_or(0..0, |p| {
+        usize::try_from(p.range.start).unwrap_or(usize::MAX)
+            ..usize::try_from(p.range.end).unwrap_or(usize::MAX)
+    })
+}
+
+/// The part a node's kind plays; kinds no schema declares are content.
+fn role(registry: &Registry, node: NodeRef<'_>) -> Role {
+    registry
+        .schema_for_kind(node.kind())
+        .and_then(|schema| schema.kind(node.kind()))
+        .map_or(Role::Content, |decl| decl.role)
+}
+
+/// The attribute holding the URI a node points at, if its kind has one.
+fn href_attribute(registry: &Registry, node: NodeRef<'_>) -> Option<&'static str> {
+    registry
+        .schema_for_kind(node.kind())?
+        .kind(node.kind())?
+        .href
+}
+
+/// Whether the page renders a node's children as content: not those of a
+/// code block whose text is shown (one with no region in another dialect
+/// that has a schema), nor front matter's.
+fn renders_children(registry: &Registry, node: NodeRef<'_>) -> bool {
+    if node.is(FRONT_MATTER) {
+        return false;
+    }
+    if node.is(CODE_BLOCK) {
+        return node
+            .str_attr(reserved::EMBEDDED)
+            .and_then(|name| registry.for_embed_name(name))
+            .and_then(|guest| registry.primary_schema(guest))
+            .is_some();
+    }
+    true
+}
+
+/// The bytes of a node's content: the hull of its children's ranges.
+fn content_range(node: NodeRef<'_>) -> Option<Range<usize>> {
+    let mut hull: Option<Range<usize>> = None;
+    let mut stack: Vec<NodeRef<'_>> = node.children().collect();
+    while let Some(child) = stack.pop() {
+        if child.is_shared() {
+            continue;
+        }
+        let range = node_range(child);
+        if range.is_empty() {
+            stack.extend(child.children());
+            continue;
+        }
+        hull = Some(match hull {
+            Some(hull) => hull.start.min(range.start)..hull.end.max(range.end),
+            None => range,
+        });
+    }
+    hull
+}
+
+/// Walk `document`, read from `text`, as the site renders it.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Walked {
+    let mut page = Page::new(registry, Links::Verbatim).with_heading_ids();
+    let mut found = Walked::default();
+    let mut headings: Vec<NodeRef<'_>> = Vec::new();
+    let mut first_paragraph = None;
+    // (node, rendered as content, inside a footnote)
+    let mut stack: Vec<(NodeRef<'_>, bool, bool)> = document
+        .children()
+        .rev()
+        .map(|node| (node, role(registry, node) == Role::Content, false))
+        .collect();
+    while let Some((node, content, in_footnote)) = stack.pop() {
+        if node.is_shared() {
+            continue;
+        }
+        let range = node_range(node);
+        if let Some(attribute) = href_attribute(registry, node)
+            && let Some(destination) = node.str_attr(attribute)
+        {
+            found
+                .links
+                .push((range.clone(), destination.to_owned(), node.is(IMAGE)));
+        }
+        let mut in_footnote = in_footnote;
+        if content {
+            match node.kind() {
+                HEADING => headings.push(node),
+                FOOTNOTE_DEFINITION => {
+                    in_footnote = true;
+                    found.footnotes.push(FootnoteDefinition {
+                        label: node.str_attr("label").unwrap_or("").to_owned(),
+                        number: node.int_attr("number").unwrap_or(0),
+                        range: range.clone(),
+                        text: plain_text(node),
+                    });
+                }
+                FOOTNOTE_REFERENCE => found.footnote_references.push(FootnoteReference {
+                    label: node.str_attr("label").unwrap_or("").to_owned(),
+                    occurrence: node.int_attr("occurrence").unwrap_or(1),
+                    range: range.clone(),
+                }),
+                CODE_BLOCK => found.code_blocks.push(range.clone()),
+                HTML_BLOCK | HTML_INLINE => {
+                    if node.is(HTML_BLOCK) {
+                        found.opaque.push(range.clone());
+                    }
+                    raw_html_anchors(text, node, &range, &mut found.anchors);
+                }
+                FRONT_MATTER => found.opaque.push(range.clone()),
+                PARAGRAPH if first_paragraph.is_none() && !in_footnote => {
+                    let words = plain_text(node);
+                    if !words.is_empty() {
+                        first_paragraph = Some(words);
+                    }
+                }
+                _ => {}
+            }
+            if !node.is(HEADING)
+                && AUTHOR_KINDS.contains(&node.kind())
+                && let Some(id) = node.str_attr(author::ID).filter(|id| !id.is_empty())
+            {
+                found.anchors.push(Anchor {
+                    id: id.to_owned(),
+                    kind: AnchorKind::Explicit,
+                    id_range: explicit_id(text, &range, id, false),
+                    range: range.clone(),
+                    heading: None,
+                });
+            }
+        }
+        let children_content = content && renders_children(registry, node);
+        for child in node.children().rev() {
+            let content = children_content && role(registry, child) == Role::Content;
+            stack.push((child, content, in_footnote));
+        }
+    }
+
+    // The ids kept from headings, as `render_into` keeps them.
+    let nodes = page.content_children(document);
+    let schema = document
+        .str_attr(reserved::DIALECT)
+        .and_then(|id| registry.by_id(id))
+        .and_then(|dialect| registry.primary_schema(dialect));
+    let mut duplicates = BTreeSet::new();
+    if let Some(schema) = schema {
+        let mut seen = BTreeSet::new();
+        for id in schema.html.ids(&nodes, &page) {
+            if seen.contains(&id) {
+                duplicates.insert(id);
+            } else {
+                seen.insert(id.clone());
+                page.reserve_id(id);
+            }
+        }
+        if schema.id == liminal_prose::PROSE.id {
+            footnote_anchors(
+                &found.footnotes,
+                &found.footnote_references,
+                &mut found.anchors,
+            );
+        } else {
+            // Another dialect's ids, such as Tessel's, at the top-level
+            // node that gives each.
+            for node in &nodes {
+                for id in schema.html.ids(std::slice::from_ref(node), &page) {
+                    found.anchors.push(Anchor {
+                        id,
+                        kind: AnchorKind::Other,
+                        range: node_range(*node),
+                        id_range: None,
+                        heading: None,
+                    });
+                }
+            }
+        }
+    }
+
+    for node in headings {
+        let range = node_range(node);
+        let written = node.str_attr(author::ID);
+        let id = match written {
+            Some(id) => (!id.is_empty()).then(|| id.to_owned()),
+            None => page.heading_id(&slug_text(node, &page)),
+        };
+        let index = found.headings.len();
+        if let Some(id) = &id {
+            found.anchors.push(Anchor {
+                id: id.clone(),
+                kind: if written.is_some() {
+                    AnchorKind::Explicit
+                } else {
+                    AnchorKind::Slug
+                },
+                id_range: written.and_then(|id| explicit_id(text, &range, id, true)),
+                range: range.clone(),
+                heading: Some(index),
+            });
+        }
+        found.headings.push(Heading {
+            level: u8::try_from(node.int_attr("level").unwrap_or(1).clamp(1, 6)).unwrap_or(1),
+            text: plain_text(node),
+            text_range: content_range(node),
+            range,
+            id,
+            explicit_id: written.is_some(),
+        });
+    }
+    found
+        .anchors
+        .sort_by_key(|anchor| (anchor.range.start, anchor.range.end));
+    found.duplicate_ids = duplicate_places(document, &duplicates);
+    found.title = liminal_prose::front_matter_title(document).or_else(|| first_heading(document));
+    found.summary = first_paragraph.map(|text| cut(text, SUMMARY_CHARS));
+    found
+}
+
+/// The ids footnotes give: each definition's `fn-LABEL`, and each
+/// reference's `fnref-LABEL` or `fnref-LABEL-N`, at the reference, or at
+/// the definition when no reference was found for it.
+fn footnote_anchors(
+    definitions: &[FootnoteDefinition],
+    references: &[FootnoteReference],
+    anchors: &mut Vec<Anchor>,
+) {
+    let mut given = BTreeSet::new();
+    for reference in references {
+        let mut id = format!("fnref-{}", encode_uri(&reference.label));
+        if reference.occurrence > 1 {
+            let _ = write!(id, "-{}", reference.occurrence);
+        }
+        if given.insert(id.clone()) {
+            anchors.push(Anchor {
+                id,
+                kind: AnchorKind::FootnoteReference,
+                range: reference.range.clone(),
+                id_range: None,
+                heading: None,
+            });
+        }
+    }
+    for definition in definitions {
+        let count = references
+            .iter()
+            .filter(|reference| reference.label == definition.label)
+            .count();
+        let mut ids = Vec::new();
+        liminal_prose::footnotes::ids(
+            &definition.label,
+            i64::try_from(count.max(1)).unwrap_or(1),
+            &mut ids,
+        );
+        for id in ids {
+            if given.insert(id.clone()) {
+                anchors.push(Anchor {
+                    kind: if id.starts_with("fn-") {
+                        AnchorKind::Footnote
+                    } else {
+                        AnchorKind::FootnoteReference
+                    },
+                    id,
+                    range: definition.range.clone(),
+                    id_range: None,
+                    heading: None,
+                });
+            }
+        }
+    }
+}
+
+/// The ids of the raw HTML of `node`, as the page writes it (GFM's tag
+/// filter applied), each at the place its value is spelled when it can be
+/// found.
+fn raw_html_anchors(
+    text: &str,
+    node: NodeRef<'_>,
+    range: &Range<usize>,
+    anchors: &mut Vec<Anchor>,
+) {
+    let literal = node.own_literal().unwrap_or("");
+    let written = if node.bool_attr("tagfilter") == Some(true) {
+        if node.is(HTML_BLOCK) {
+            liminal_prose::tagfilter_block(literal)
+        } else {
+            liminal_prose::tagfilter_inline(literal)
+        }
+    } else {
+        std::borrow::Cow::Borrowed(literal)
+    };
+    let source = text.get(range.clone()).unwrap_or("");
+    let same = source == written.as_ref();
+    let mut from = 0;
+    for (id, spelled) in html_ids(&written) {
+        let id_range = if same {
+            Some(range.start + spelled.start..range.start + spelled.end)
+        } else {
+            let value = &written[spelled];
+            source
+                .get(from..)
+                .and_then(|rest| rest.find(value))
+                .map(|at| {
+                    from += at + value.len();
+                    range.start + from - value.len()..range.start + from
+                })
+        };
+        anchors.push(Anchor {
+            id,
+            kind: AnchorKind::Html,
+            range: range.clone(),
+            id_range,
+            heading: None,
+        });
+    }
+}
+
+/// `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#x27;` or `&#39;` decoded.
+fn unescape_attribute(value: &str) -> String {
+    value
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// The values of every `id` and `name` attribute of the tags of `html`,
+/// each with the range of its value as written. Tags are read as the site
+/// builder read them from rendered pages: from each `<` and a letter.
+pub(crate) fn html_ids(html: &str) -> Vec<(String, Range<usize>)> {
+    let b = html.as_bytes();
+    let skip_space = |mut i: usize| {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    };
+    let mut ids = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'<' || !b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'>' | b'/') {
+            i += 1;
+        }
+        loop {
+            while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'/') {
+                i += 1;
+            }
+            if i >= b.len() || b[i] == b'>' {
+                break;
+            }
+            let start = i;
+            while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/')
+            {
+                i += 1;
+            }
+            let name = &html[start..i];
+            let mut j = skip_space(i);
+            if j >= b.len() || b[j] != b'=' {
+                i = j;
+                continue;
+            }
+            j = skip_space(j + 1);
+            let value = if j < b.len() && matches!(b[j], b'"' | b'\'') {
+                let quote = char::from(b[j]);
+                let from = j + 1;
+                let end = html[from..].find(quote).map_or(b.len(), |n| from + n);
+                i = (end + 1).min(b.len());
+                from..end
+            } else {
+                let from = j;
+                while j < b.len() && !b[j].is_ascii_whitespace() && b[j] != b'>' {
+                    j += 1;
+                }
+                i = j;
+                from..j
+            };
+            if name.eq_ignore_ascii_case("id") || name.eq_ignore_ascii_case("name") {
+                ids.push((unescape_attribute(&html[value.clone()]), value));
+            }
+        }
+    }
+    ids
+}
+
+/// Where `id` is written in an attribute block (`{#id}`, `{id=id}`,
+/// `{id="id"}`) inside `range` of `text`: the last such place for a
+/// heading, whose attributes end it, else the first.
+fn explicit_id(text: &str, range: &Range<usize>, id: &str, last: bool) -> Option<Range<usize>> {
+    let b = text.as_bytes();
+    let end = range.end.min(b.len());
+    let space = |c: u8| c.is_ascii_whitespace();
+    let mut found = None;
+    let mut i = range.start;
+    while i < end {
+        if b[i] != b'{' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        loop {
+            while j < end && space(b[j]) {
+                j += 1;
+            }
+            if j >= end || b[j] == b'}' || b[j] == b'{' {
+                break;
+            }
+            if b[j] == b'#' {
+                let start = j + 1;
+                while j < end && !space(b[j]) && b[j] != b'}' {
+                    j += 1;
+                }
+                if &text[start..j] == id {
+                    found = Some(start..j);
+                    if !last {
+                        return found;
+                    }
+                }
+                continue;
+            }
+            let start = j;
+            while j < end && !space(b[j]) && !matches!(b[j], b'}' | b'=') {
+                j += 1;
+            }
+            if j >= end || b[j] != b'=' {
+                continue;
+            }
+            let key = &text[start..j];
+            j += 1;
+            let value = if j < end && matches!(b[j], b'"' | b'\'') {
+                let quote = b[j];
+                let from = j + 1;
+                j = from;
+                while j < end && b[j] != quote {
+                    j += 1;
+                }
+                let value = from..j;
+                j = (j + 1).min(end);
+                value
+            } else {
+                let from = j;
+                while j < end && !space(b[j]) && b[j] != b'}' {
+                    j += 1;
+                }
+                from..j
+            };
+            if key == "id" && &text[value.clone()] == id {
+                found = Some(value);
+                if !last {
+                    return found;
+                }
+            }
+        }
+        i = j.max(i + 1);
+    }
+    found
+}
+
+/// Where each content node of `document` whose author's id is one of
+/// `duplicates` starts, with the id, in source order.
+fn duplicate_places(
+    document: NodeRef<'_>,
+    duplicates: &BTreeSet<String>,
+) -> Vec<(Range<usize>, String)> {
+    let mut found = Vec::new();
+    if duplicates.is_empty() {
+        return found;
+    }
+    let mut stack: Vec<NodeRef<'_>> = document.children().collect();
+    while let Some(node) = stack.pop() {
+        if node.is_shared() {
+            continue;
+        }
+        if let Some(id) = node.str_attr(author::ID)
+            && duplicates.contains(id)
+        {
+            found.push((node_range(node), id.to_owned()));
+        }
+        stack.extend(node.children());
+    }
+    found.sort_by(|(a, x), (b, y)| (a.start, a.end, x).cmp(&(b.start, b.end, y)));
+    found
+}
+
+/// The text of the first heading of a document, in reading order, as the
+/// site titles a page.
+fn first_heading(document: NodeRef<'_>) -> Option<String> {
+    let mut stack: Vec<NodeRef<'_>> = document.children().rev().collect();
+    while let Some(node) = stack.pop() {
+        if node.is_shared() {
+            continue;
+        }
+        if node.is(HEADING) {
+            let text = plain_text(node);
+            if !text.is_empty() {
+                return Some(text);
+            }
+        }
+        stack.extend(node.children().rev());
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_read_from_tags_only() {
+        let html = "<h2 id=\"a&amp;b\">x</h2><a name='n' href=\"#q\">id=\"no\"</a>\
+                    <p>id=&quot;no&quot;</p><span\nID=bare>";
+        let ids: Vec<(String, &str)> = html_ids(html)
+            .into_iter()
+            .map(|(id, range)| (id, &html[range]))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("a&b".to_owned(), "a&amp;b"),
+                ("n".to_owned(), "n"),
+                ("bare".to_owned(), "bare")
+            ]
+        );
+        assert_eq!(html_ids("<p id=\"open")[0].0, "open");
+        assert_eq!(html_ids("<"), Vec::new());
+    }
+
+    #[test]
+    fn written_ids_are_found_in_attribute_blocks() {
+        let text = "# A [b]{#x} {#x .c id=y}";
+        let at = |id: &str, last: bool| {
+            explicit_id(text, &(0..text.len()), id, last).map(|range| &text[range])
+        };
+        assert_eq!(at("x", true), Some("x"));
+        assert_eq!(
+            explicit_id(text, &(0..text.len()), "x", true)
+                .unwrap()
+                .start,
+            14
+        );
+        assert_eq!(
+            explicit_id(text, &(0..text.len()), "x", false)
+                .unwrap()
+                .start,
+            9
+        );
+        assert_eq!(at("y", false), Some("y"));
+        assert_eq!(at("z", false), None);
+        let quoted = "::: {id=\"q r\"}";
+        assert_eq!(
+            explicit_id(quoted, &(0..quoted.len()), "q r", false).map(|r| &quoted[r]),
+            Some("q r")
+        );
+    }
+}
