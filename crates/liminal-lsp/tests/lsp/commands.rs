@@ -306,7 +306,12 @@ mod run {
             ),
         );
         let mut client = client(lim, &[("Liminal.toml", ""), ("a.md", PAGE)]);
-        assert!(hover(&mut client).contains("Not run yet"));
+        // The command it gives runs as written: it names the page.
+        assert!(
+            hover(&mut client).contains("Not run yet. Run it with `lim run a.md --block t`."),
+            "{}",
+            hover(&mut client)
+        );
         assert_eq!(lenses(&mut client), ["Run: t"]);
         let uri = client.uri("a.md");
         let lens = client.request(
@@ -363,6 +368,25 @@ mod run {
             .expect_err("unsaved");
         assert!(
             error.message.contains("save a.md first"),
+            "{}",
+            error.message
+        );
+        // Text without the final line ending the file has is the page on
+        // disk: an editor may send it so and write the file with one, as
+        // Neovim does with 'fixeol'.
+        client.change(
+            "a.md",
+            2,
+            json!([{ "text": PAGE.strip_suffix('\n').expect("a line ending") }]),
+        );
+        let error = client
+            .try_request(
+                "workspace/executeCommand",
+                json!({ "command": "liminal.run", "arguments": [a] }),
+            )
+            .expect_err("the stand-in fails");
+        assert!(
+            error.message.contains("no block marked run"),
             "{}",
             error.message
         );

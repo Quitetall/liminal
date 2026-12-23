@@ -319,14 +319,36 @@ impl crate::server::Server {
 }
 
 /// Whether the file at `path` holds `text`, reading no more of it than
-/// that.
+/// that. Text without a final line ending matches a file with one after
+/// it: an editor may send its text so and write the file with one, as
+/// Neovim does with 'fixeol'.
 fn on_disk(path: &Path, text: &str) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
     };
-    let mut bytes = Vec::with_capacity(text.len());
-    let limit = u64::try_from(text.len()).map_or(u64::MAX, |length| length.saturating_add(1));
-    file.take(limit).read_to_end(&mut bytes).is_ok() && bytes == text.as_bytes()
+    let mut bytes = Vec::with_capacity(text.len() + 2);
+    let limit = u64::try_from(text.len()).map_or(u64::MAX, |length| length.saturating_add(3));
+    if file.take(limit).read_to_end(&mut bytes).is_err() {
+        return false;
+    }
+    match bytes.strip_prefix(text.as_bytes()) {
+        Some([]) => true,
+        Some(b"\n" | b"\r\n") => !text.ends_with('\n'),
+        _ => false,
+    }
+}
+
+/// `word` as a shell reads it back: as it is if that is safe, else in
+/// single quotes.
+fn shell_word(word: &str) -> String {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '-' | '_' | '+' | ':' | '@' | ',')
+    };
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
 }
 
 /// The most bytes of each stream a hover shows.
@@ -359,16 +381,23 @@ fn fenced(text: &str) -> String {
     format!("{fence}text\n{shown}{cut}{newline}{fence}\n")
 }
 
-/// What a hover over `block` says: the output `lim run` kept for it, or
-/// that it has none. `None` for a block `lim run` cannot run.
-pub(crate) fn hover_text(block: &RunBlock) -> Option<String> {
+/// What a hover over `block` of the page `name`, by path from its
+/// folder, says: the output `lim run` kept for it, or that it has none and
+/// how to run it. `None` for a block `lim run` cannot run.
+pub(crate) fn hover_text(block: &RunBlock, name: &str) -> Option<String> {
     let receipt = match &block.state {
         RunState::Unsupported => return None,
         RunState::NotRun => {
-            return Some(format!(
-                "Not run yet. Run it with `lim run --block {}`, or the Run lens.",
-                block.name
-            ));
+            let page = shell_word(name);
+            // `--block` refuses a name another block has too.
+            return Some(if block.shared {
+                format!("Not run yet. Run the page with `lim run {page}`.")
+            } else {
+                format!(
+                    "Not run yet. Run it with `lim run {page} --block {}`.",
+                    shell_word(&block.name)
+                )
+            });
         }
         RunState::Ran(receipt) | RunState::Stale(receipt) => receipt,
     };

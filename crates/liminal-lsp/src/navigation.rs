@@ -312,7 +312,7 @@ impl Server {
             .iter()
             .find(|block| block.range.contains(&spot.offset));
         if let Some(block) = block
-            && let Some(text) = crate::run::hover_text(block)
+            && let Some(text) = crate::run::hover_text(block, &spot.name)
         {
             return hover(text, &block.range);
         }
