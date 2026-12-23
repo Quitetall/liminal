@@ -1,0 +1,33 @@
+; status: 0
+; stdout: 16
+; stdout: 100
+; stdout: 2
+; stdout: 5
+; stdout: 6
+; stdout: 12
+; stdout: 3
+; stdout: 55
+(import print_i64 ((x i64)) void)
+(func side ((x i64)) bool (call print_i64 x) true)
+(func pick ((c bool)) i64
+  (if c (return 3))
+  4)
+(func fib ((n i64)) i64
+  (if (lt n 2) n (add (call fib (sub n 1)) (call fib (sub n 2)))))
+(func main entry () i32
+  (let i 0)
+  (let sum 0)
+  (while (lt i 10)
+    (set i (add i 1))
+    (if (eq (rem i 2) 0) (continue))
+    (if (gt i 7) (break))
+    (set sum (add sum i)))
+  (call print_i64 sum)
+  (call print_i64 (if (gt sum 10) 100 200))
+  (if (|| true (call side 1)) (call print_i64 2))
+  (if (&& false (call side 3)) (call print_i64 4))
+  (if (&& true (call side 5)) (call print_i64 6))
+  (call print_i64 (do (let a 3) (let b 4) (mul a b)))
+  (call print_i64 (call pick true))
+  (call print_i64 (call fib 10))
+  0)

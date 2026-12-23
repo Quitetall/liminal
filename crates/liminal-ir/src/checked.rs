@@ -160,8 +160,8 @@ pub struct Global {
     pub size: u64,
     /// Its alignment, a power of two.
     pub align: u64,
-    /// Its first contents, `size` bytes, or `None` for all zeros. Imported
-    /// data has none.
+    /// Its first contents: at most `size` bytes, followed by zeros up to
+    /// `size`; `None` for all zeros. Imported data has none.
     pub init: Option<Vec<u8>>,
     /// Whether code may write to it. Data that is never written may be put
     /// in read-only memory.

@@ -253,13 +253,27 @@ fn check_here(units: &[Unit<'_>], options: &Options<'_>) -> Checked {
         provides,
         ..
     } = checker;
+    let module = Module {
+        name: options.name.clone(),
+        functions,
+        globals,
+        strings,
+    };
+    let mut problems = problems;
+    if problems.is_empty()
+        && let Some(span) = find_poison(&module)
+    {
+        // Every refused expression comes with a problem; should one not,
+        // the module must still not be compiled.
+        problems.push(Problem::new(
+            Kind::Check,
+            span,
+            "internal",
+            "Liminal refused this without saying why; please report it".to_owned(),
+        ));
+    }
     Checked {
-        module: Module {
-            name: options.name.clone(),
-            functions,
-            globals,
-            strings,
-        },
+        module,
         problems,
         symbols,
         references,
@@ -275,17 +289,35 @@ enum MemTy {
     Array(Box<MemTy>, u64),
 }
 
+/// How far a struct's layout has been worked out.
+#[derive(Debug, Clone)]
+enum LayoutState {
+    /// Not yet.
+    Unvisited,
+    /// Being laid out: a struct met again now holds itself.
+    Busy,
+    /// Laid out.
+    Done(Layout),
+    /// It has no layout, and a problem says why.
+    Failed,
+}
+
 #[derive(Debug)]
 struct StructInfo {
     name: String,
     /// The definition, read in a second step.
     def: Option<Sexpr>,
     fields: Vec<(String, MemTy)>,
-    layout: Option<Layout>,
-    /// Being laid out: a struct that holds itself is refused.
-    busy: bool,
+    state: LayoutState,
     symbol: usize,
 }
+
+/// The largest a type may be: 1 TiB. Larger sizes are refused, so no
+/// arithmetic on them can overflow.
+const MAX_SIZE: u64 = 1 << 40;
+
+/// The largest one stack slot may be: 1 GiB.
+const MAX_STACK: u64 = 1 << 30;
 
 /// What a module-level name stands for.
 #[derive(Debug, Clone, Copy)]
@@ -633,46 +665,71 @@ impl Checker<'_> {
     }
 
     /// The size and alignment of a memory type, laying out structs as
-    /// needed.
-    fn layout(&mut self, ty: &MemTy, depth: usize) -> Option<(u64, u64)> {
+    /// needed. A type with no layout gives `None`, and a problem says why:
+    /// at `span` for an array too large, at the struct's definition for a
+    /// struct that holds itself or is too large (reported once).
+    fn layout(&mut self, ty: &MemTy, depth: usize, span: &Range<usize>) -> Option<(u64, u64)> {
         match ty {
             MemTy::Value(t) => Some((t.size(), t.size())),
             MemTy::Array(elem, count) => {
-                let (size, align) = self.layout(elem, depth)?;
-                Some((size.checked_mul(*count)?, align))
+                let (size, align) = self.layout(elem, depth, span)?;
+                let Some(total) = size.checked_mul(*count).filter(|&n| n <= MAX_SIZE) else {
+                    self.problem(
+                        span.clone(),
+                        "type-too-large",
+                        format!("this type is larger than {MAX_SIZE} bytes"),
+                    );
+                    return None;
+                };
+                Some((total, align))
             }
             MemTy::Struct(id) => {
                 let id = *id;
-                if let Some(layout) = &self.structs[id].layout {
-                    return Some((layout.size, layout.align));
+                match &self.structs[id].state {
+                    LayoutState::Done(layout) => return Some((layout.size, layout.align)),
+                    LayoutState::Failed => return None,
+                    LayoutState::Busy | LayoutState::Unvisited => {}
                 }
-                if self.structs[id].busy || depth > 64 {
-                    let name = self.structs[id].name.clone();
-                    let span = self.structs[id]
-                        .def
-                        .as_ref()
-                        .map_or(0..0, |d| d.span.clone());
+                let name = self.structs[id].name.clone();
+                let def_span = self.structs[id]
+                    .def
+                    .as_ref()
+                    .map_or_else(|| span.clone(), |d| d.span.clone());
+                if matches!(self.structs[id].state, LayoutState::Busy) || depth > 64 {
+                    self.structs[id].state = LayoutState::Failed;
                     self.problem(
-                        span,
+                        def_span,
                         "struct-cycle",
                         format!("`{name}` holds itself, so it has no size; hold a `ptr` instead"),
                     );
                     return None;
                 }
-                self.structs[id].busy = true;
+                self.structs[id].state = LayoutState::Busy;
                 let fields = self.structs[id].fields.clone();
                 let mut parts = Vec::with_capacity(fields.len());
                 let mut ok = true;
                 for (_, field) in &fields {
-                    match self.layout(field, depth + 1) {
+                    match self.layout(field, depth + 1, &def_span) {
                         Some(part) => parts.push(part),
                         None => ok = false,
                     }
                 }
-                self.structs[id].busy = false;
-                let layout = if ok { Layout::of_fields(&parts) } else { None }?;
+                if !ok {
+                    // A field's problem is reported where it was found.
+                    self.structs[id].state = LayoutState::Failed;
+                    return None;
+                }
+                let Some(layout) = Layout::of_fields(&parts).filter(|l| l.size <= MAX_SIZE) else {
+                    self.structs[id].state = LayoutState::Failed;
+                    self.problem(
+                        def_span,
+                        "type-too-large",
+                        format!("`{name}` is larger than {MAX_SIZE} bytes"),
+                    );
+                    return None;
+                };
                 let result = (layout.size, layout.align);
-                self.structs[id].layout = Some(layout);
+                self.structs[id].state = LayoutState::Done(layout);
                 Some(result)
             }
         }
@@ -714,8 +771,7 @@ impl Checker<'_> {
                     name: text,
                     def: Some(item.clone()),
                     fields: Vec::new(),
-                    layout: None,
-                    busy: false,
+                    state: LayoutState::Unvisited,
                     symbol,
                 });
             }
@@ -748,7 +804,11 @@ impl Checker<'_> {
             self.structs[id].fields = fields;
         }
         for id in 0..self.structs.len() {
-            let _ = self.layout(&MemTy::Struct(id), 0);
+            let span = self.structs[id]
+                .def
+                .as_ref()
+                .map_or(0..0, |d| d.span.clone());
+            let _ = self.layout(&MemTy::Struct(id), 0, &span);
         }
     }
 
@@ -1001,7 +1061,7 @@ impl Checker<'_> {
             }
             return;
         };
-        let Some((size, align)) = self.layout(&ty, 0) else {
+        let Some((size, align)) = self.layout(&ty, 0, &item.span) else {
             return;
         };
         let mut linkage = Linkage::Internal;
@@ -1043,8 +1103,10 @@ impl Checker<'_> {
     }
 
     /// A global's first contents.
+    /// A global's first contents: at most `size` bytes, the rest zeros.
+    /// Only constants are read, never code, as no function runs them.
     fn global_init(&mut self, s: &Sexpr, ty: &MemTy, size: u64) -> Option<Vec<u8>> {
-        let len = usize::try_from(size).ok()?;
+        let len = usize::try_from(size).unwrap_or(usize::MAX);
         if s.head() == Some("bytes") {
             let items = s.as_list().unwrap_or_default();
             let Some(SexprKind::Str(bytes)) = items.get(1).map(|b| &b.kind) else {
@@ -1059,9 +1121,7 @@ impl Checker<'_> {
                 );
                 return None;
             }
-            let mut data = bytes.clone();
-            data.resize(len, 0);
-            return Some(data);
+            return Some(bytes.clone());
         }
         let MemTy::Value(t) = ty else {
             self.syntax(
@@ -1070,8 +1130,17 @@ impl Checker<'_> {
             );
             return None;
         };
+        if !is_constant(s) {
+            self.problem(
+                s.span.clone(),
+                "init-const",
+                "a global starts as a number written here, or as `(bytes \"…\")`".to_owned(),
+            );
+            return None;
+        }
         let value = self.expr(s, Want::Type(*t));
-        let bytes = match value.kind {
+        let folded = fold(&value, *t);
+        let bytes = match folded {
             ExprKind::Int(bits) => bits.to_le_bytes()[..len].to_vec(),
             #[allow(clippy::cast_possible_truncation)]
             ExprKind::Float(f) if *t == Type::F32 => (f as f32).to_le_bytes().to_vec(),
@@ -1326,7 +1395,10 @@ impl Checker<'_> {
         if value.as_ref().is_some_and(|v| v.ty == Ty::Void) {
             self.no_value(&value.as_ref().expect("checked").span);
         }
-        let scope = self.f.scopes.last().expect("a scope");
+        let Some(scope) = self.f.scopes.last() else {
+            self.syntax(s.span.clone(), "`let` is for inside a function");
+            return Stmt::Expr(poison(s.span.clone()));
+        };
         if scope.iter().any(|(n, _)| *n == name) {
             self.problem(
                 name_atom.span.clone(),
@@ -1349,7 +1421,9 @@ impl Checker<'_> {
             span: name_atom.span.clone(),
         });
         self.f.local_symbols.push(symbol);
-        self.f.scopes.last_mut().expect("a scope").push((name, id));
+        if let Some(scope) = self.f.scopes.last_mut() {
+            scope.push((name, id));
+        }
         Stmt::Let(id, value)
     }
 
@@ -1610,9 +1684,20 @@ impl Checker<'_> {
             self.syntax(span.clone(), "expected `(stack TYPE)`");
             return poison(span);
         }
-        let Some((size, align)) = self.mem_type(&args[0]).and_then(|t| self.layout(&t, 0)) else {
+        let Some((size, align)) = self
+            .mem_type(&args[0])
+            .and_then(|t| self.layout(&t, 0, &span))
+        else {
             return poison(span);
         };
+        if size > MAX_STACK {
+            self.problem(
+                span.clone(),
+                "stack-too-large",
+                format!("{size} bytes is more than a stack holds; the most is {MAX_STACK}"),
+            );
+            return poison(span);
+        }
         self.f.slots.push(Slot { size, align });
         let e = Expr {
             kind: ExprKind::Slot(self.f.slots.len() - 1),
@@ -1635,7 +1720,10 @@ impl Checker<'_> {
         }
         let base = self.expr(&args[0], Want::Type(Type::Ptr));
         let stride = if head == "index" {
-            match self.mem_type(&args[1]).and_then(|t| self.layout(&t, 0)) {
+            match self
+                .mem_type(&args[1])
+                .and_then(|t| self.layout(&t, 0, &span))
+            {
                 Some((stride, _)) => stride,
                 None => return poison(span),
             }
@@ -1661,7 +1749,10 @@ impl Checker<'_> {
             self.syntax(span.clone(), "expected `(size TYPE)`");
             return poison(span);
         }
-        let Some((size, _)) = self.mem_type(&args[0]).and_then(|t| self.layout(&t, 0)) else {
+        let Some((size, _)) = self
+            .mem_type(&args[0])
+            .and_then(|t| self.layout(&t, 0, &span))
+        else {
             return poison(span);
         };
         let t = match want {
@@ -1895,9 +1986,10 @@ impl Checker<'_> {
         }
         let base = self.expr(&args[0], Want::Type(Type::Ptr));
         let Some(MemTy::Struct(id)) = self.mem_type(&args[1]) else {
+            // `mem_type` reported a name that is no type; report the rest.
             if args[1]
                 .as_atom()
-                .is_some_and(|a| Type::from_name(a).is_some())
+                .is_none_or(|a| Type::from_name(a).is_some())
             {
                 self.syntax(args[1].span.clone(), "expected the name of a struct");
             }
@@ -1913,10 +2005,11 @@ impl Checker<'_> {
             );
             return poison(span);
         };
-        let offset = self.structs[id]
-            .layout
-            .as_ref()
-            .map_or(0, |layout| layout.offsets[index]);
+        let LayoutState::Done(layout) = &self.structs[id].state else {
+            // The struct has no layout, and a problem says why.
+            return poison(span);
+        };
+        let offset = layout.offsets[index];
         let e = Expr {
             kind: ExprKind::Offset(Box::new(base), offset),
             ty: Ty::Value(Type::Ptr),
@@ -2180,6 +2273,100 @@ fn want_value(want: Want) -> Want {
     match want {
         Want::Nothing => Want::Any,
         other => other,
+    }
+}
+
+/// The constant `e` comes to, if it is one: negations worked out.
+fn fold(e: &Expr, t: Type) -> ExprKind {
+    match &e.kind {
+        ExprKind::Unary(UnOp::Neg, inner) => match fold(inner, t) {
+            ExprKind::Int(bits) => {
+                // Two's complement negation, in the type's width.
+                let negated = bits.wrapping_neg();
+                ExprKind::Int(if t.is_signed() || t.bits() == 64 {
+                    let shift = 64 - t.bits();
+                    // Sign-extend from the type's width.
+                    #[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
+                    let extended = (((negated << shift) as i64) >> shift) as u64;
+                    extended
+                } else {
+                    negated & ((1u64 << t.bits()) - 1)
+                })
+            }
+            ExprKind::Float(f) => ExprKind::Float(-f),
+            other => other,
+        },
+        other => other.clone(),
+    }
+}
+
+/// Whether `s` is a constant a global may start as: a number, `true`,
+/// `false`, `null`, or one of those negated, typed or sized.
+fn is_constant(s: &Sexpr) -> bool {
+    match &s.kind {
+        SexprKind::Atom(_) => true,
+        SexprKind::Str(_) => false,
+        SexprKind::List(items) => match items.first().and_then(Sexpr::as_atom) {
+            Some("size") => items.len() == 2,
+            Some(head) if head == "neg" || Type::from_name(head).is_some() => {
+                items.len() == 2 && is_constant(&items[1])
+            }
+            _ => false,
+        },
+    }
+}
+
+/// Where an expression that stands in for a refused one is, if the module
+/// has one. Such an expression is an `Int` that never gives a value.
+fn find_poison(module: &Module) -> Option<Range<usize>> {
+    let mut exprs: Vec<&Expr> = Vec::new();
+    let mut blocks: Vec<&Block> = module
+        .functions
+        .iter()
+        .filter_map(|f| f.body.as_ref().map(|b| &b.block))
+        .collect();
+    loop {
+        if let Some(e) = exprs.pop() {
+            match &e.kind {
+                ExprKind::Int(_) if e.ty == Ty::Never => return Some(e.span.clone()),
+                ExprKind::Call { args, .. } => exprs.extend(args),
+                ExprKind::Unary(_, a)
+                | ExprKind::Cast(a)
+                | ExprKind::Load(a)
+                | ExprKind::Offset(a, _) => exprs.push(a),
+                ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) => {
+                    exprs.extend([a.as_ref(), b.as_ref()]);
+                }
+                ExprKind::Index { base, index, .. } => {
+                    exprs.extend([base.as_ref(), index.as_ref()]);
+                }
+                ExprKind::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    exprs.push(cond);
+                    blocks.extend([then, otherwise]);
+                }
+                ExprKind::Block(b) => blocks.push(b),
+                _ => {}
+            }
+        } else {
+            let b = blocks.pop()?;
+            exprs.extend(b.value.as_deref());
+            for stmt in &b.stmts {
+                match stmt {
+                    Stmt::Let(_, value) | Stmt::Return(value) => exprs.extend(value),
+                    Stmt::Set(_, e) | Stmt::Expr(e) => exprs.push(e),
+                    Stmt::Store { addr, value, .. } => exprs.extend([addr, value]),
+                    Stmt::While { cond, body } => {
+                        exprs.push(cond);
+                        blocks.push(body);
+                    }
+                    Stmt::Break | Stmt::Continue => {}
+                }
+            }
+        }
     }
 }
 

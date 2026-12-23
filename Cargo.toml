@@ -46,6 +46,8 @@ liminal-source = { path = "crates/liminal-source" }
 liminal-cst = { path = "crates/liminal-cst" }
 liminal-hir = { path = "crates/liminal-hir" }
 liminal-cir = { path = "crates/liminal-cir" }
+liminal-ir = { path = "crates/liminal-ir" }
+liminal-codegen = { path = "crates/liminal-codegen" }
 liminal-commonmark = { path = "dialects/commonmark" }
 liminal-chess = { path = "dialects/chess" }
 liminal-plaintext = { path = "dialects/plaintext" }

@@ -1,0 +1,52 @@
+; status: 0
+; stdout: 6
+; stdout: 7
+; stdout: 200
+; stdout: 2.5
+; stdout: -3
+; stdout: 24
+; stdout: abcde
+; stdout: hello
+; stdout: tab	quote"
+; stdout: 66
+; stdout: 5
+(import print_i64 ((x i64)) void)
+(import print_f64 ((x f64)) void)
+(import print_str ((s ptr)) void)
+(struct point (tag u8) (x f64) (y i32))
+(global counter i64 export 5)
+(global grid (array point 3))
+(global message (array u8 6) const (bytes "hello"))
+(func bump () i64
+  (store i64 (addr counter) (add (load i64 (addr counter)) 1))
+  (load i64 (addr counter)))
+(func main entry () i32
+  (call print_i64 (call bump))
+  (call print_i64 (call bump))
+  (let p (index (addr grid) point 2))
+  (store u8 (field p point tag) 200)
+  (store f64 (field p point x) 2.5)
+  (store i32 (field p point y) -3)
+  (call print_i64 (cast i64 (load u8 (field (index (addr grid) point 2) point tag))))
+  (call print_f64 (load f64 (field p point x)))
+  (call print_i64 (cast i64 (load i32 (field p point y))))
+  (call print_i64 (size point))
+  (let buf (stack (array u8 8)))
+  (let j 0)
+  (while (lt j 5)
+    (store u8 (index buf u8 j) (add (u8 97) (cast u8 j)))
+    (set j (add j 1)))
+  (store u8 (index buf u8 5) 0)
+  (call print_str buf)
+  (call print_str (addr message))
+  (call print_str "tab\tquote\"")
+  (call print_i64 (cast i64 (load u8 (offset "AB" 1))))
+  ; A slot is the same memory each time round a loop.
+  (let k 0)
+  (while (lt k 5)
+    (let cell (stack i64))
+    (if (eq k 0) (store i64 cell 0))
+    (store i64 cell (add (load i64 cell) 1))
+    (set k (add k 1))
+    (if (eq k 5) (call print_i64 (load i64 cell))))
+  0)

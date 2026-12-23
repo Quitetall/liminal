@@ -157,12 +157,6 @@ pub struct Layout {
     pub offsets: Vec<u64>,
 }
 
-/// `at`, rounded up to a multiple of `align` (a power of two).
-#[must_use]
-pub fn align_to(at: u64, align: u64) -> u64 {
-    at.div_ceil(align.max(1)) * align.max(1)
-}
-
 impl Layout {
     /// The layout of fields with these sizes and alignments, in order:
     /// each at the next offset its alignment allows, and the whole padded
@@ -175,7 +169,7 @@ impl Layout {
         let mut offsets = Vec::with_capacity(fields.len());
         for &(size, field_align) in fields {
             align = align.max(field_align);
-            at = align_to(at, field_align);
+            at = at.checked_next_multiple_of(field_align.max(1))?;
             offsets.push(at);
             at = at.checked_add(size)?;
         }

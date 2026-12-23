@@ -1,6 +1,8 @@
 //! The checker: what it accepts, what it gives backends, and what it
 //! reports, at the place it came from.
 
+use std::fmt::Write as _;
+
 use liminal_ir::checked::{BinOp, ExprKind, Linkage, Stmt, Ty};
 use liminal_ir::{Kind, SymbolKind, Type, check_text};
 
@@ -334,4 +336,46 @@ fn hostile_nesting_stays_on_the_stack() {
         .join()
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[test]
+fn hostile_types_and_globals_are_refused_not_a_crash() {
+    // Too large to lay out: reported, never allocated.
+    has_problem(
+        "(global g (array u8 1000000000000000) (bytes \"x\"))",
+        "type-too-large",
+        "(global g (array u8 1000000000000000) (bytes \"x\"))",
+    );
+    has_problem(
+        "(func f () ptr (stack (array u8 2000000000)))",
+        "stack-too-large",
+        "(stack (array u8 2000000000))",
+    );
+    // A global starts as a constant, never as code.
+    has_problem("(global g i64 (let x 1))", "init-const", "(let x 1)");
+    has_problem("(global g i64 (call f))", "init-const", "(call f)");
+    ok("(global g i64 (neg 5)) (global h u8 (u8 7)) (global s i64 (size i32))");
+    // A big global that starts with a few bytes keeps only those.
+    let checked = ok("(global g (array u8 1000000) (bytes \"ab\"))");
+    assert_eq!(checked.module.globals[0].init.as_deref(), Some(&b"ab"[..]));
+    // Every way `field` can miss a struct is reported.
+    has_problem(
+        "(func f ((p ptr)) ptr (field p (array u8 2) x))",
+        "form",
+        "(array u8 2)",
+    );
+    // A struct that fails is reported once and costs no more after that.
+    let mut chain = String::from("(struct s0 (a s0))");
+    for i in 1..60 {
+        let _ = write!(chain, "(struct s{i} (a s{}) (b s{}))", i - 1, i - 1);
+    }
+    let checked = check_text(&chain, "t");
+    assert_eq!(
+        checked
+            .problems
+            .iter()
+            .filter(|p| p.key == "struct-cycle")
+            .count(),
+        1
+    );
 }
