@@ -35,7 +35,8 @@ pub enum SexprKind {
     /// white space, parentheses, `"` and `;`.
     Atom(String),
     /// A name, written `|text|`: always a name, never a word of the IR.
-    /// `\|` and `\\` stand for `|` and `\` in it.
+    /// `\|` and `\\` stand for `|` and `\` in it. A name is never empty:
+    /// `||` is an atom, the operator.
     Name(String),
     /// A string, its escapes read: the bytes it stands for.
     Str(Vec<u8>),
@@ -278,7 +279,8 @@ impl Reader<'_> {
                     Sexpr::list(items, self.span(begin, self.at))
                 }
                 b'"' => self.string(),
-                b'|' => self.name(),
+                // `||` is the operator; a name is never empty.
+                b'|' if self.bytes.get(self.at + 1) != Some(&b'|') => self.name(),
                 _ => self.atom(),
             };
             match open.last_mut() {

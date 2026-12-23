@@ -400,6 +400,8 @@ fn a_name_is_a_name_however_it_is_spelled() {
     assert_eq!(items[0].to_string(), "(f |a\\|b| |x|)");
     assert_eq!(items[0].as_list().unwrap()[1].as_name(), Some("a|b"));
     has_problem("(func f () i64 |nope|)", "unknown-variable", "|nope|");
+    // `||` is still the operator.
+    ok("(func f ((|a| bool) (b bool)) bool (|| |a| b))");
 }
 
 #[test]
