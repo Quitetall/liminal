@@ -2,7 +2,7 @@
 
 - `aur/liminal`: an Arch Linux package that builds `lim` from the release's
   source archive, with its manual pages and shell completions.
-- `aur/liminal-bin`: the same, from the release's Linux binary.
+- `aur/liminal-bin`: the same, from the release's Linux binary, for x86-64 and ARM64.
 
 Both are updated for each release; see [docs/releasing.md](../docs/releasing.md).
 Their `sha256sums` are filled in once a release is published, so between a
