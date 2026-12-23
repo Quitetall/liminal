@@ -316,7 +316,7 @@ token it names does not exist, a pattern does not read, a template names
 a field its rule does not have.
 
 ```text
-toy.grammar:12:5: error[L0142]: no rule or token `expresion`
+bad.grammar:3:8: error[L0142]: no rule or token `expresion`
 ```
 
 To fix it, correct the grammar at the place given; files of the language

@@ -24,7 +24,8 @@
 //! - the Rust blocks are one crate, built as a static library;
 //! - the Lean blocks are one module, compiled to C by `lean`, with a
 //!   constructor that starts the Lean runtime before `main`;
-//! - the Tessel blocks are one program, translated to C by Liminal;
+//! - the Tessel blocks are one program, compiled by Liminal (Cranelift,
+//!   or LLVM with `--backend llvm`) to an object file;
 //! - the document itself is in the program as the bytes `liminal_document`
 //!   (and `liminal_document_size`), which any of the languages can read.
 //!
@@ -43,6 +44,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use camino::{Utf8Path, Utf8PathBuf};
+use liminal_codegen::{Backend, Target};
 use liminal_dialect::Dialect;
 use liminal_dialect::pipeline;
 use liminal_dialect::view::{GraphView, NodeRef};
@@ -218,6 +220,40 @@ fn request(program: &str, name: &str, source: &str, parts: &[Value]) -> Request 
         "program.binary",
         "program.built-from",
     )
+}
+
+/// `request`, a program to build, built with `backend`: the default
+/// backend leaves it as it is.
+#[must_use]
+pub fn with_backend(request: &Request, backend: Backend) -> Request {
+    if request.kind != PROGRAM_BUILD || backend == Backend::default() {
+        return request.clone();
+    }
+    let mut input = request.input.clone();
+    if let Some(fields) = input.as_object_mut() {
+        fields.insert("backend".to_owned(), json!(backend.name()));
+    }
+    Request::new(
+        &request.kind,
+        request.subject.clone(),
+        input,
+        request.declared.clone(),
+        &request.result_kind,
+        &request.relation,
+    )
+}
+
+/// The backend a request asks for.
+fn backend_of(input: &Value) -> Result<Backend, Failed> {
+    match input.get("backend").and_then(Value::as_str) {
+        None => Ok(Backend::default()),
+        Some(name) => Backend::from_name(name).ok_or_else(|| {
+            Failed::new(
+                "tessel",
+                format!("no backend `{name}`: Liminal has `cranelift` and `llvm`"),
+            )
+        }),
+    }
 }
 
 /// One part of a program as the runner reads it from a request.
@@ -621,25 +657,40 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     }
     if !tessel_parts.is_empty() {
         languages.push("tessel");
+        let backend = backend_of(&request.input)?;
+        tools.insert("tessel".to_owned(), json!(backend.name()));
         let program = Assembled::new(&tessel_parts, &doc_name, "--", &|_| false);
         let source = &program.text;
-        let to_document = |line: usize| program.document_line(line).unwrap_or(line);
-        let c = liminal_tessel::to_c_with_lines(source, &to_document).map_err(|diagnostics| {
-            let mut log = String::new();
-            for d in diagnostics.iter().take(20) {
-                let line = line_of(source, d.range.start);
-                let line = program.document_line(line).unwrap_or(line);
-                let _ = writeln!(log, "{doc_name}:{line}: {}", d.message);
-            }
-            Failed {
-                step: "tessel".to_owned(),
-                reason: "the Tessel code has problems".to_owned(),
-                log,
-            }
+        let lines = liminal_grammar::Lines::new(source);
+        let to_document = |at: usize| -> u64 {
+            let line = lines.line_of(at);
+            usize::try_from(line)
+                .ok()
+                .and_then(|l| program.document_line(l))
+                .map_or(line, |l| l as u64)
+        };
+        let object = crate::native::object(
+            liminal_tessel::dialect().grammar(),
+            source,
+            &to_document,
+            &Target::host(),
+            backend,
+            dir.as_std_path(),
+        )
+        .map_err(|refused| Failed {
+            step: "tessel".to_owned(),
+            reason: match refused {
+                crate::native::Refused::Problems(_) => "the Tessel code has problems".to_owned(),
+                crate::native::Refused::Backend(_) => {
+                    format!("the {backend} backend could not compile the Tessel code")
+                }
+            },
+            log: refused.describe(source, &doc_name, &to_document),
         })?;
-        scratch.write("tessel_part.c", &c)?;
-        compile_c("tessel", "tessel_part.c", "tessel_part.o")?;
-        objects.push("tessel_part.o".to_owned());
+        let file = format!("tessel_part.{}", Target::host().object_extension());
+        std::fs::write(dir.join(&file), object)
+            .map_err(|e| Failed::new("tessel", format!("write {file}: {e}")))?;
+        objects.push(file);
     }
     let mut native: Vec<String> = Vec::new();
     if !rust_parts.is_empty() {

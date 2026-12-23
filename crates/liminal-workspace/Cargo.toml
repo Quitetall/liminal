@@ -18,6 +18,7 @@ liminal-commonmark.workspace = true
 liminal-data.workspace = true
 liminal-dialect.workspace = true
 liminal-effect.workspace = true
+liminal-grammar.workspace = true
 liminal-graph.workspace = true
 liminal-hir.workspace = true
 liminal-id.workspace = true

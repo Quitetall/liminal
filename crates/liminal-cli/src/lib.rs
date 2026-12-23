@@ -6,6 +6,7 @@ pub use liminal_workspace::config;
 mod convert;
 mod effects;
 mod init;
+pub mod native;
 pub mod process;
 mod program;
 pub mod report;
@@ -26,7 +27,7 @@ pub use convert::{
 };
 pub use effects::{requests_for, run_directly};
 pub use init::init;
-pub use program::PROGRAM_BUILD;
+pub use program::{PROGRAM_BUILD, with_backend};
 pub use site::{BuildOptions, Built, Markdown, SiteBuilder, build_site, check_site, read_site};
 pub use stream::{
     HOLD, StreamDone, StreamFailed, StreamOptions, compile_stream, convert_stream,

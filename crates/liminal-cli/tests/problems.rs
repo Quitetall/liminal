@@ -174,6 +174,10 @@ fn every_code_is_produced() {
             ("deep.org", b"******* deep\n"),
             ("syntax.tessel", b"fn main( { 1 }\n"),
             ("check.tessel", b"fn main() { y }\n"),
+            (
+                "bad.grammar",
+                b"language toy 1\nitems item\nitem = expresion\n",
+            ),
             ("left.md", b"Text.\n\n[^n]: A note.\n"),
             ("ids.md", b"# X {#b}\n\n# Y {#b}\n"),
             ("code.md", b"`a`/`b`\n"),
@@ -211,6 +215,7 @@ fn every_code_is_produced() {
     run(&["compile", "deep.org"], 0, &["L0130"]);
     run(&["compile", "syntax.tessel"], 0, &["L0140"]);
     run(&["compile", "check.tessel"], 0, &["L0141"]);
+    run(&["compile", "bad.grammar"], 0, &["L0142"]);
     run(&["compile", "left.md", "--dialect", "gfm"], 0, &["L0150"]);
     // Resolving, and ids in a page.
     run(

@@ -325,7 +325,14 @@ fn source_name(language: Language) -> &'static str {
     match language {
         Language::Sh | Language::Bash => "block.sh",
         Language::Python => "block.py",
-        Language::C | Language::Tessel => "block.c",
+        Language::C => "block.c",
+        Language::Tessel => {
+            if cfg!(windows) {
+                "block.obj"
+            } else {
+                "block.o"
+            }
+        }
         Language::Rust => "block.rs",
         Language::Lean => "Block.lean",
     }
@@ -423,18 +430,31 @@ fn step(
     })
 }
 
-/// The C that `code`, in Tessel, translates to; or its problems, a line
-/// each.
-fn tessel_to_c(code: &str) -> Result<String, String> {
-    use std::fmt::Write as _;
-    liminal_tessel::to_c_with_lines(code, &|line| line).map_err(|diagnostics| {
-        let mut said = String::new();
-        for diagnostic in diagnostics.iter().take(20) {
-            let before = &code[..diagnostic.range.start.min(code.len())];
-            let line = before.matches('\n').count() + 1;
-            let _ = writeln!(said, "line {line}: {}", diagnostic.message);
+/// The object file `code`, in Tessel, compiles to, in `scratch`; or its
+/// problems, a line each.
+fn tessel_object(code: &str, scratch: &Utf8Path) -> Result<Vec<u8>, String> {
+    use liminal_cli::native::{self, Refused};
+    let lines = liminal_grammar::Lines::new(code);
+    let line_of = |at: usize| lines.line_of(at);
+    native::object(
+        liminal_tessel::dialect().grammar(),
+        code,
+        &line_of,
+        &liminal_codegen::Target::host(),
+        liminal_codegen::Backend::default(),
+        scratch.as_std_path(),
+    )
+    .map_err(|refused| match &refused {
+        Refused::Problems(diagnostics) => {
+            use std::fmt::Write as _;
+            let mut said = String::new();
+            for diagnostic in diagnostics.iter().take(20) {
+                let line = line_of(diagnostic.range.start.min(code.len()));
+                let _ = writeln!(said, "line {line}: {}", diagnostic.message);
+            }
+            said
         }
-        said
+        Refused::Backend(_) => refused.describe(code, "", &line_of),
     })
 }
 
@@ -449,7 +469,9 @@ fn compiler(
     program: &Utf8Path,
 ) -> Option<(String, Vec<String>)> {
     let (tool, flags): (String, &[&str]) = match language {
-        Language::C | Language::Tessel => (process::tool("CC", "cc"), &["-O2", "-std=gnu11"]),
+        Language::C => (process::tool("CC", "cc"), &["-O2", "-std=gnu11"]),
+        // Liminal compiles Tessel; the C compiler links it.
+        Language::Tessel => (process::tool("CC", "cc"), &[]),
         Language::Rust => (
             process::tool("RUSTC", "rustc"),
             &["--edition", "2024", "-O"],
@@ -485,8 +507,8 @@ fn execute(
         Err(reason) => return not_run(&request, output, reason, "lim"),
     };
     let source = if language == Language::Tessel {
-        match tessel_to_c(code) {
-            Ok(c) => c,
+        match tessel_object(code, scratch.path()) {
+            Ok(object) => object,
             Err(said) => {
                 output.insert("stdout".to_owned(), Value::from(""));
                 output.insert("stderr".to_owned(), Value::String(said));
@@ -501,10 +523,10 @@ fn execute(
             }
         }
     } else {
-        code.to_owned()
+        code.as_bytes().to_vec()
     };
     let path = scratch.path().join(source_name(language));
-    if let Err(reason) = Output::at(&path).and_then(|out| out.write(source.as_bytes())) {
+    if let Err(reason) = Output::at(&path).and_then(|out| out.write(&source)) {
         return not_run(&request, output, reason, "lim");
     }
     let program_path = scratch
