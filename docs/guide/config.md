@@ -61,9 +61,9 @@ A key the file should not have, or a value of the wrong type, is a problem
 at that key, with its line and column (codes `L0702` to `L0704`, and
 `L0706` for an `out` outside the root; see
 [problems](problems.md#l07xx-settings)). The key is left out and the rest of
-the file is used. A file that is not TOML stops the command with `L0701`,
-and so does one that is not safe to read, with `L0707`. These are errors:
-`lim check` exits 4 on them.
+the file is used. These are errors: `lim check` exits 4 on them. A file
+that is not TOML stops the command with `L0701` and exit status 1, and so
+does one that is not safe to read, with `L0707`.
 
 ## `[site]`
 
