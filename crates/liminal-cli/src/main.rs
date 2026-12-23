@@ -150,7 +150,7 @@ Examples:
   lim run notes/stats.md --block tally
   lim run notes/stats.md --env PYTHONPATH";
 
-const BUILD_ABOUT: &str = "\"
+const BUILD_ABOUT: &str = "\
 Build a directory into a site of linked HTML pages.
 
 Each file a dialect reads becomes a page, with backlinks and an index;

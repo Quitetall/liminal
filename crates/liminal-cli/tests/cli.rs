@@ -127,6 +127,14 @@ fn help_describes_the_document_compiler() {
         let help = stdout(&lim_in(&dir, &[command, "--help"]));
         assert!(help.contains("Examples:\n  lim "), "{command}: {help}");
     }
+    // Each command's help, and so its manual page, starts with a sentence.
+    for &command in &commands[..commands.len() - 1] {
+        let help = stdout(&lim_in(&dir, &[command, "--help"]));
+        assert!(
+            help.starts_with(|c: char| c.is_ascii_uppercase()),
+            "{command}: {help}"
+        );
+    }
     let compile = stdout(&lim_in(&dir, &["compile", "--help"]));
     assert!(!compile.contains("CommonMark specification"), "{compile}");
     assert!(compile.contains("board"), "{compile}");
