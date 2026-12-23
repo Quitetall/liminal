@@ -20,10 +20,10 @@ older system, build `lim` [from source](#from-source).
 
 Each archive holds `lim` (or `lim.exe`), its manual pages in `man/`, shell
 completions in `completions/`, the README and the licences: `LICENSE` for
-Liminal itself, `THIRD_PARTY_NOTICES.md` and `LICENSES/` for the material
-it takes from other projects, and `THIRD_PARTY_LICENSES.md` for the crates
-built into `lim`. The release's `SHA256SUMS` file lists a checksum for
-each archive. Check the one you downloaded before you unpack it:
+Liminal itself, and `THIRD_PARTY_NOTICES.md` and `LICENSES/` for the
+material it takes from other projects. The release's `SHA256SUMS` file
+lists a checksum for each archive. Check the one you downloaded before you
+unpack it:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -57,8 +57,8 @@ makepkg --syncdeps --install
 
 The repository keeps their PKGBUILDs in
 [`packaging/aur`](https://github.com/Quitetall/liminal/tree/main/packaging/aur).
-There, a release's checksums are filled in after it is published. Until
-then they are zeros, and makepkg refuses the download.
+There, a release's checksums are filled in after it is published; until
+then, makepkg refuses the download.
 
 ## From source
 

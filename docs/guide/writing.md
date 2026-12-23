@@ -206,8 +206,8 @@ TeX that does not parse, that defines a macro, or that is too long or
 nested too deeply, is shown as its source in a `<code class="math-error">`,
 with the reason as its tooltip. `lim check` and `lim build` report it as
 a warning,
-[`L0408`](problems.md#l0408-math-that-is-not-rendered-warning), which
-`--strict` makes fail.
+[`L0408`](problems.md#l0408-math-that-is-not-rendered-warning); with
+`--strict`, they exit 4.
 
 `lim compile` does not make MathML. It writes `gfmx` math as
 `<span class="math inline">\(x^2\)</span>`, which MathJax and KaTeX's
