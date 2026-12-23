@@ -39,8 +39,10 @@ document it was built from.
 - A Markdown document asks for a program with `program: NAME` in its front
   matter. The name is letters, digits, `-` and `_`.
 - Its parts are the fenced blocks whose language is `c`, `rust` (or `rs`),
-  `lean` (or `lean4`) or `tessel`, in document order. A block whose info
-  string says `ignore` or `nobuild` after the language is left out.
+  `lean` (or `lean4`), `tessel`, or a language the project's grammars
+  define (see [Languages of your own](#languages-of-your-own)), in
+  document order. A block whose info string says `ignore` or `nobuild`
+  after the language is left out.
 - The blocks of one language are one unit: one C file, one Rust crate, one
   Lean module, one Tessel program.
 - They call each other through the C ABI: Rust's
@@ -52,10 +54,12 @@ document it was built from.
 - A compiler's messages name the document's lines, such as
   `hello.md:9:5`.
 - A Tessel file that defines `main` is a program too, named after the
-  file.
+  file. So is a file in a defined language that has an entry.
 
 `lim make` uses `cc`, `rustc`, and `lean` with its `leanc`. `$CC`, `$RUSTC`
-and `$LEAN` choose others. Each step may take ten minutes. `lim make`
+and `$LEAN` choose others. Liminal compiles Tessel and the defined
+languages itself, through its IR, with Cranelift. `--backend llvm`
+compiles them with LLVM instead, through `clang` (or `$CLANG`). Each step may take ten minutes. `lim make`
 prints `built PATH (BYTES bytes; LANGUAGES)` and exits 0, or prints the
 step that failed with the compiler's messages and exits 1. `--out`
 names the directory to write the program to, the current one by default.
@@ -66,6 +70,48 @@ Lean and Tessel. Run with `--doc`, it prints its own document.
 **Building runs compilers on the document's code, and Lean can run code
 while it compiles.** Build only documents you trust, as you would run only
 programs you trust.
+
+## Programs of a project
+
+A project can build programs from its files, in place of a document's
+blocks. Declare each in `Liminal.toml`:
+
+```toml
+[programs.poly]
+sources = ["main.c", "quad.tessel", "triple.scale", "twice.rs"]
+```
+
+```sh
+lim make --out bin
+```
+
+```text
+built bin/poly (16360 bytes; c, tessel, scale, rust)
+```
+
+With no file, `lim make` builds every program of the project at or above
+the current directory; given a directory, that project's. A source's
+extension says its language: `.c`, `.rs`, `.lean`, `.tessel`, or one a
+grammar of `[languages]` claims.
+
+- The files of one language are one unit, joined in the order given, as
+  a document's blocks are. A Rust program is one crate, so list every
+  Rust file; `mod` does not find others.
+- A C file finds `#include "x.h"` beside it.
+- Messages name each file and its lines, such as `quad.tessel:3:`.
+- The program holds no document: `liminal_document` is empty.
+
+## Languages of your own
+
+A grammar file defines a language: its tokens, its rules, and what each
+construct means in Liminal's IR. Name it in `[languages]` (see
+[Configuration](config.md#languages)), and its files and code blocks are
+read, checked and built as Tessel's are. `dialects/tessel/tessel.grammar`
+in the repository is Tessel's own grammar.
+
+A language calls others, and they call it, through the C ABI: an IR
+function with `export` is a global symbol, and one with `import` is
+defined elsewhere.
 
 ## Effects
 
