@@ -14,5 +14,9 @@ liminal-dialect.workspace = true
 liminal-ir.workspace = true
 regex-automata.workspace = true
 
+[dev-dependencies]
+# Plumb's tests compile its programs with both backends and run them.
+liminal-codegen.workspace = true
+
 [lints]
 workspace = true
