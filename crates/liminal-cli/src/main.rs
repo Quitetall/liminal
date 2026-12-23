@@ -282,7 +282,7 @@ enum Cmd {
     Query {
         /// What to find, such as 'class:task attr.status=open'
         // A query may start with a negated term: `-path:archive`.
-        #[arg(allow_hyphen_values = true)]
+        #[arg(allow_hyphen_values = true, value_parser = QueryText)]
         query: String,
         #[command(flatten)]
         site: SiteArgs,
@@ -641,6 +641,36 @@ impl clap::builder::TypedValueParser for CompileTo {
                 .iter()
                 .filter_map(clap::ValueEnum::to_possible_value),
         ))
+    }
+}
+
+/// `lim query`'s QUERY. It may start with a negated term, as in
+/// `-path:archive`, so it takes a word that starts with `-`. Clap also
+/// gives it an option it does not know, so a word that starts with `--`,
+/// such as `--formt`, is refused as such an option is: as a usage error.
+#[derive(Clone)]
+struct QueryText;
+
+impl clap::builder::TypedValueParser for QueryText {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        cmd: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<String, clap::Error> {
+        let query = clap::builder::StringValueParser::new().parse_ref(cmd, arg, value)?;
+        if query.starts_with("--") {
+            return Err(cmd.clone().error(
+                clap::error::ErrorKind::UnknownArgument,
+                format!(
+                    "unexpected argument '{query}' found\n\n  tip: one `-` before a term \
+                     negates it, as in `-path:archive`"
+                ),
+            ));
+        }
+        Ok(query)
     }
 }
 

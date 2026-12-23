@@ -180,7 +180,7 @@ fn exit_statuses_say_whether_anything_was_found() {
 }
 
 /// A query may start with a negated term; a flag before it is still a
-/// flag.
+/// flag, and a mistyped option before it is a usage error, not the query.
 #[test]
 fn a_query_may_start_with_a_negated_term() {
     let dir = site("negated");
@@ -192,6 +192,25 @@ fn a_query_may_start_with_a_negated_term() {
     let quiet = lim(&dir, &["query", "-q", "class:task"]);
     assert_eq!(quiet.status.code(), Some(0), "{}", stderr(&quiet));
     assert_eq!(stderr(&quiet), "");
+    for args in [
+        &["query", "--no-confg", "class:task"][..],
+        &["query", "--formt"],
+        &["query", "--formt", "json", "class:task"],
+    ] {
+        let typo = lim(&dir, args);
+        assert_eq!(typo.status.code(), Some(2), "{args:?}: {}", stderr(&typo));
+        assert_eq!(stdout(&typo), "", "{args:?}");
+        let said = stderr(&typo);
+        assert!(
+            said.starts_with(&format!(
+                "error: unexpected argument '{}' found\n\n  tip: one `-` before a term \
+                 negates it",
+                args[1]
+            )),
+            "{args:?}: {said}"
+        );
+        assert!(said.contains("Usage: lim query "), "{args:?}: {said}");
+    }
 }
 
 const PAGE: &str = "\
