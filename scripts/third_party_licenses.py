@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "THIRD_PARTY_LICENSES.md"
@@ -82,7 +83,7 @@ STANDARD = {
 }
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     print(f"third_party_licenses: {message}", file=sys.stderr)
     sys.exit(2)
 
@@ -154,14 +155,14 @@ def notice_files(package: dict) -> list[tuple[str, str]]:
     if package.get("license_file"):
         named = top / package["license_file"]
         if not named.is_file():
-            fail(f"{crate_name(package)}: no file {package['license_file']}")
+            fail(f"{package['name']} {package['version']}: no file {package['license_file']}")
         paths.setdefault(f"`{package['license_file']}`", named)
     found = []
     for label in sorted(paths, key=str.lower):
         try:
             text = paths[label].read_bytes().decode("utf-8")
         except UnicodeDecodeError:
-            fail(f"{crate_name(package)}: {label} is not UTF-8")
+            fail(f"{package['name']} {package['version']}: {label} is not UTF-8")
         if text.strip():
             found.append((label, clean(text)))
     return found
@@ -323,7 +324,7 @@ def render(packages: list[dict]) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument(
         "--check", action="store_true", help="fail if the file is not current"
     )
