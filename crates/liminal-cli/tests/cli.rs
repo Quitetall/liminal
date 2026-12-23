@@ -111,6 +111,7 @@ fn help_describes_the_document_compiler() {
             "compile",
             "convert",
             "make",
+            "run",
             "dialects",
             "effects",
             "lsp",
@@ -120,7 +121,7 @@ fn help_describes_the_document_compiler() {
     );
     // Every command has examples or says what it does at length.
     for command in [
-        "init", "check", "query", "build", "serve", "fmt", "compile", "convert", "make",
+        "init", "check", "query", "build", "serve", "fmt", "compile", "convert", "make", "run",
     ] {
         let help = stdout(&lim_in(&dir, &[command, "--help"]));
         assert!(help.contains("Examples:\n  lim "), "{command}: {help}");

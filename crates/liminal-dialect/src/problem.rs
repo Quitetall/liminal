@@ -244,6 +244,21 @@ codes! {
     ConflictingReceipts = "L0604", Warning, Some(
         "keep one receipt for each request in the receipts file"
     );
+    /// A code block marked `run` whose code changed since it was run: the
+    /// output shown is from before.
+    StaleRun = "L0605", Warning, Some(
+        "run it again with `lim run`, or the editor's Run command"
+    );
+    /// A code block marked `run` in a language `lim run` cannot run.
+    UnrunnableBlock = "L0606", Warning, Some(
+        "lim run runs sh, bash, python, c, rust, lean and tessel blocks; take `run` out of \
+         the info string to show the block as code alone"
+    );
+    /// Two code blocks marked `run` on one page with one name.
+    SharedRunName = "L0607", Warning, Some(
+        "give each block marked run an id of its own, such as {#tally}; an id of digits \
+         alone may be another block's place"
+    );
 
     /// A `Liminal.toml` that is not TOML.
     ConfigSyntax = "L0701", Error, Some(

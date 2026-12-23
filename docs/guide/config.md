@@ -167,6 +167,23 @@ these, is a problem in `Liminal.toml`
 [L0703](problems.md#l0703-a-value-of-the-wrong-type-error),
 [L0704](problems.md#l0704-a-value-that-is-not-allowed-error)).
 
+## `[run]`
+
+Limits on the code blocks [`lim run`](run.md) runs.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `timeout` | integer | Seconds a block may take, compiling included, before it is stopped. 30 by default; at most 86400. |
+| `max_output` | integer | Bytes of a block's standard output that are kept, and as many of its standard error. 65536 by default; at most 1048576. Longer output is cut, and says so. |
+
+A value of 0, or above the most, is a problem
+([L0704](problems.md#l0704-a-value-that-is-not-allowed-error)), and the
+default is used.
+
+There is no key for the environment a block sees. Only `lim run --env`
+widens it, so a repository's settings cannot pass your secrets to its
+code. See [Running code](run.md#the-environment).
+
 ## An example
 
 ```toml

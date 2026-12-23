@@ -307,6 +307,15 @@ impl Server {
                 _ => {}
             }
         }
+        let block = file
+            .run_blocks
+            .iter()
+            .find(|block| block.range.contains(&spot.offset));
+        if let Some(block) = block
+            && let Some(text) = crate::run::hover_text(block)
+        {
+            return hover(text, &block.range);
+        }
         Ok(Value::Null)
     }
 
@@ -478,13 +487,10 @@ impl Server {
                 }
             }
             "liminal.query" => self.query(params.arguments.first()),
+            // Answered when the run ends (see `Server::start_run`).
             "liminal.run" => Err(failure(
-                ErrorCode::RequestFailed,
-                format!(
-                    "{} is not available yet: it comes with `lim {}` in a later release",
-                    params.command,
-                    params.command.trim_start_matches("liminal.")
-                ),
+                ErrorCode::InternalError,
+                "liminal.run is answered when its run ends",
             )),
             command => Err(failure(
                 ErrorCode::InvalidParams,

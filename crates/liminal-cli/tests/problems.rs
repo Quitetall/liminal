@@ -177,8 +177,26 @@ fn every_code_is_produced() {
             ("ids.md", b"# X {#b}\n\n# Y {#b}\n"),
             ("code.md", b"`a`/`b`\n"),
             ("start.fen", START.as_bytes()),
+            ("ruby.md", b"```ruby run\nputs 1\n```\n"),
+            (
+                "twice.md",
+                b"```sh run {#t}\ntrue\n```\n\n```sh run {#t}\nfalse\n```\n",
+            ),
+            ("stale.md", b"```sh run\necho 1\n```\n"),
         ],
     );
+    // A block run, then changed.
+    let ran = std::process::Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(&files)
+        .args(["run", "stale.md"])
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    std::fs::write(files.join("stale.md"), "```sh run\necho 2\n```\n").unwrap();
     let mut run = |args: &[&str], status: i32, expected: &[&str]| {
         seen.extend(expect(&files, args, status, expected));
     };
@@ -238,6 +256,9 @@ fn every_code_is_produced() {
         0,
         &["L0604"],
     );
+    run(&["compile", "stale.md"], 0, &["L0605"]);
+    run(&["compile", "ruby.md"], 0, &["L0606"]);
+    run(&["compile", "twice.md"], 0, &["L0607"]);
 
     // A site.
     let site = scratch(

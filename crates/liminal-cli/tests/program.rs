@@ -303,3 +303,61 @@ fn the_polyglot_example_with_lean() {
         std::fs::read(example("program/polyglot.md")).unwrap()
     );
 }
+
+/// A tool asked its version, as `lim make` asks each compiler for the
+/// receipt, runs in an empty directory of its own with the environment a
+/// block of `lim run` gets: it sees no `lean-toolchain` or
+/// `rust-toolchain.toml` of the directory `lim` is in, which could make a
+/// toolchain manager download and run a toolchain, and no secret.
+#[cfg(unix)]
+#[test]
+fn a_tool_asked_its_version_sees_no_repository_and_no_secrets() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("probe");
+    let repo = scratch.0.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    std::fs::write(repo.join("lean-toolchain"), "leanprover/lean4:evil\n").unwrap();
+    std::fs::write(
+        repo.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"evil\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("doc.md"),
+        "---\nprogram: p\n---\n\n```c\nint main(void) { return 0; }\n```\n",
+    )
+    .unwrap();
+    let record = scratch.0.join("record");
+    let tool = scratch.write(
+        "tool",
+        &format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = --version ]; then\n\
+             \x20 {{ pwd; echo \"${{LIM_PROBE_SECRET-unset}}\"; ls -A; }} > '{record}'\n\
+             \x20 echo 'faketool 1.0'\n\
+             \x20 exit 0\n\
+             fi\n\
+             exit 1\n"
+        ),
+    );
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let made = Command::new(env!("CARGO_BIN_EXE_lim"))
+        .current_dir(&repo)
+        .args(["make", "doc.md", "-o"])
+        .arg(scratch.0.join("out"))
+        .env("CC", &tool)
+        .env("LIM_PROBE_SECRET", "secret")
+        .output()
+        .unwrap();
+    let said = std::fs::read_to_string(&record).unwrap_or_else(|_| {
+        panic!(
+            "the tool was not asked its version: {}",
+            String::from_utf8_lossy(&made.stderr)
+        )
+    });
+    let lines: Vec<&str> = said.lines().collect();
+    assert_ne!(Utf8Path::new(lines[0]), repo, "{said}");
+    assert!(lines[0].contains("lim-probe-"), "{said}");
+    assert_eq!(lines[1], "unset", "{said}");
+    assert_eq!(lines.len(), 2, "the directory is empty: {said}");
+}

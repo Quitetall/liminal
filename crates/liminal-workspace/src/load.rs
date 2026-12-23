@@ -21,6 +21,7 @@ use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry};
 
 use crate::config::{Config, FILE, under};
 use crate::glob::Glob;
+use crate::run::RunReceipts;
 use crate::walk::{Found, WalkOptions, Walked, hidden, is_site_file, out_within_root, walk};
 use crate::{Changed, Workspace, WorkspaceOptions};
 
@@ -163,6 +164,14 @@ pub struct Loaded {
     file_problems: BTreeMap<String, Problem>,
     /// Whether the last walk stopped at [`LoadOptions::max_files`].
     truncated: bool,
+    /// Whether the receipts of `lim run` have been read.
+    runs_read: bool,
+}
+
+/// Whether a change to the file or directory `name`, from the root, may
+/// change the receipts of `lim run` (see [`crate::run::RECEIPTS`]).
+fn touches_runs(name: &str) -> bool {
+    name == ".liminal" || name.starts_with(".liminal/")
 }
 
 /// What a file of the root is.
@@ -266,7 +275,7 @@ fn open_file(file: &Walked) -> Result<fs::File> {
 }
 
 /// At most `cap` bytes of `reader`, or `None` if it holds more.
-fn read_capped(
+pub(crate) fn read_capped(
     reader: impl std::io::Read,
     cap: u64,
     expected: u64,
@@ -376,6 +385,7 @@ impl Loaded {
                 root: Some(root.to_owned()),
                 keep_graphs: options.keep_graphs,
                 receipts: options.receipts.clone(),
+                runs: None,
                 bodies: options.bodies,
                 classes: config.classes.clone(),
                 ignore_links: config
@@ -399,6 +409,7 @@ impl Loaded {
             walk_problems: Vec::new(),
             file_problems: BTreeMap::new(),
             truncated: false,
+            runs_read: false,
         }
     }
 
@@ -460,11 +471,14 @@ impl Loaded {
     }
 
     /// Whether a file or directory `name`, from the root, could be one the
-    /// walk reads, by its name alone: a change to one that could not, such
-    /// as a file under `.git` or an excluded directory, needs no
-    /// [`Loaded::refresh`].
+    /// walk reads, by its name alone, or could hold the receipts of `lim
+    /// run`: a change to one that could not, such as a file under `.git`
+    /// or an excluded directory, needs no [`Loaded::refresh`].
     #[must_use]
     pub fn may_hold(&self, name: &str) -> bool {
+        if touches_runs(name) {
+            return !name.split('/').any(|part| part.is_empty() || part == "..");
+        }
         let parts: Vec<&str> = name.split('/').collect();
         if name == FILE
             || (self.options.shallow && parts.len() > 1)
@@ -495,8 +509,9 @@ impl Loaded {
     /// Walk the root again, and read the files of `changed` (names from
     /// the root, of files added, changed or removed) and every file not
     /// seen before. Files that are gone are removed, and a page that
-    /// became an asset, or an asset a page, is moved. What changed in the
-    /// workspace is returned.
+    /// became an asset, or an asset a page, is moved. The receipts of `lim
+    /// run` are read the first time, and again when `changed` names one.
+    /// What changed in the workspace is returned.
     ///
     /// # Errors
     ///
@@ -516,6 +531,14 @@ impl Loaded {
         changed: &BTreeSet<String>,
         reading: Reading<'_>,
     ) -> Result<Changed> {
+        let mut changed_runs = Changed::default();
+        if !self.runs_read || changed.iter().any(|name| touches_runs(name)) {
+            self.runs_read = true;
+            let runs = RunReceipts::open(&self.root);
+            changed_runs = self
+                .workspace
+                .set_runs(runs.is_present().then(|| Arc::new(runs)));
+        }
         let (found, left_out) = walk_root(
             &self.root,
             &self.config,
@@ -595,9 +618,13 @@ impl Loaded {
             .cloned()
             .collect();
         self.file_problems.retain(|name, _| seen.contains(name));
-        Ok(self
-            .workspace
-            .change_analysed(analysed, assets, removed, Some(left_out)))
+        changed_runs.merge(self.workspace.change_analysed(
+            analysed,
+            assets,
+            removed,
+            Some(left_out),
+        ));
+        Ok(changed_runs)
     }
 }
 

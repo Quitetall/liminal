@@ -337,6 +337,19 @@ fn a_built_site_is_served_over_tcp() {
         exchange(port, b"GET /a.html HTTP/1.1\r\nHost: [::1]:80\r\n\r\n")
             .starts_with("HTTP/1.1 200 ")
     );
+    // A large file is sent whole, from disk.
+    let big: Vec<u8> = (0..5_000_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(out.join("big.bin"), &big).unwrap();
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .write_all(format!("GET /big.bin HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n").as_bytes())
+        .unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    let at = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let head = String::from_utf8_lossy(&response[..at]);
+    assert!(head.contains("\r\nContent-Length: 5000000\r\n"), "{head}");
+    assert!(response[at..] == big[..], "the body is the file");
     let huge = format!("GET / HTTP/1.1\r\nX-Big: {}\r\n\r\n", "a".repeat(16 * 1024));
     assert!(exchange(port, huge.as_bytes()).starts_with("HTTP/1.1 431 "));
     std::fs::remove_dir_all(&dir).unwrap();

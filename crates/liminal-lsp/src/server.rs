@@ -47,6 +47,8 @@ pub(crate) enum Event {
     Analyzed(Box<Analyzed>),
     /// How far a load is, for the progress `token`.
     Progress(String, Progress),
+    /// A `lim run` the client asked for ended.
+    Ran(Box<crate::run::RunDone>),
 }
 
 /// An analysis of an open buffer, made on a thread of its own.
@@ -176,6 +178,7 @@ fn capabilities(caps: Caps) -> Value {
         "documentLinkProvider": { "resolveProvider": false },
         "foldingRangeProvider": true,
         "selectionRangeProvider": true,
+        "codeLensProvider": { "resolveProvider": false },
         "executeCommandProvider": { "commands": COMMANDS },
         "workspace": {
             "workspaceFolders": { "supported": true, "changeNotifications": true },
@@ -239,6 +242,8 @@ pub(crate) struct Server {
     pub(crate) first_pending: Option<Instant>,
     pub(crate) next_id: i32,
     pub(crate) previews: preview::Previews,
+    /// The runs of `lim run` the client asked for, going on.
+    pub(crate) runs: crate::run::Runs,
     /// The dialects, made once and shared by every folder.
     pub(crate) registry: Arc<Registry>,
     /// The ticket of the last analysis started on a thread of its own.
@@ -287,6 +292,7 @@ pub(crate) fn run(connection: Connection, config: &Config) -> Result<(), Error> 
         first_pending: None,
         next_id: 0,
         previews: preview::Previews::default(),
+        runs: crate::run::Runs::default(),
         registry: Arc::new((config.dialects)()),
         next_ticket: 0,
     };
@@ -371,6 +377,7 @@ impl Server {
                         ));
                     } else if request.method == "shutdown" {
                         self.previews.stop_all();
+                        self.runs.stop_all();
                         shut_down = true;
                         self.respond(Response::new_ok(request.id, Value::Null));
                     } else {
@@ -380,6 +387,7 @@ impl Server {
                 Event::Message(Message::Notification(notification)) => {
                     if notification.method == "exit" {
                         self.previews.stop_all();
+                        self.runs.stop_all();
                         return if shut_down {
                             Ok(())
                         } else {
@@ -399,8 +407,10 @@ impl Server {
                     self.guarded("analysing", |server| server.analyzed(*analyzed));
                 }
                 Event::Progress(token, progress) => self.report(&token, progress),
+                Event::Ran(done) => self.guarded("running", |server| server.ran(*done)),
                 Event::Disconnected => {
                     self.previews.stop_all();
+                    self.runs.stop_all();
                     return Err(Error(
                         "the client closed the connection without exit".to_owned(),
                     ));
@@ -423,7 +433,7 @@ impl Server {
         let _ = self.connection.sender.send(message);
     }
 
-    fn respond(&self, response: Response) {
+    pub(crate) fn respond(&self, response: Response) {
         self.send(response.into());
     }
 
@@ -460,6 +470,29 @@ impl Server {
     }
 
     fn request(&mut self, request: Request) {
+        // `liminal.run` is answered when the run ends.
+        if request.method == "workspace/executeCommand"
+            && request.params.get("command").and_then(Value::as_str) == Some("liminal.run")
+        {
+            self.flush();
+            let id = request.id.clone();
+            let started = catch_unwind(AssertUnwindSafe(|| {
+                self.start_run(id.clone(), &request.params)
+            }))
+            .unwrap_or_else(|panic| {
+                Err(failure(
+                    ErrorCode::InternalError,
+                    format!("liminal.run failed: {}", panic_message(&*panic)),
+                ))
+            });
+            if let Err(error) = started {
+                self.respond(Response {
+                    id,
+                    response_result: Err(error),
+                });
+            }
+            return;
+        }
         let id = request.id.clone();
         let method = request.method.clone();
         let answer = match catch_unwind(AssertUnwindSafe(|| self.answer(request))) {
@@ -494,6 +527,7 @@ impl Server {
             "textDocument/documentLink" => self.document_links(&params(value)?),
             "textDocument/foldingRange" => self.folding_ranges(&params(value)?),
             "textDocument/selectionRange" => self.selection_ranges(&params(value)?),
+            "textDocument/codeLens" => Ok(self.code_lenses(&params(value)?)),
             "workspace/executeCommand" => self.execute_command(&params(value)?),
             method => Err(failure(
                 ErrorCode::MethodNotFound,
@@ -1063,6 +1097,14 @@ impl Server {
         if folder.loading {
             folder.dirty.extend(names.iter().cloned());
             return;
+        }
+        // The output `lim run` keeps changed: what pages show and their
+        // problems change, so an analysis made before is of no use.
+        if names
+            .iter()
+            .any(|name| name == ".liminal" || name.starts_with(".liminal/"))
+        {
+            folder.generation += 1;
         }
         let names: BTreeSet<String> = names.iter().cloned().collect();
         match folder.sync(&names, &|name| open.contains(name)) {
