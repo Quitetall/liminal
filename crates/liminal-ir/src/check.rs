@@ -2183,9 +2183,14 @@ impl Checker<'_> {
             (Some(value), _) if target.is_int() => {
                 self.int_literal(value, text, target, span, want)
             }
-            #[allow(clippy::cast_precision_loss)]
+            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
             (Some(value), _) if target.is_float() => Expr {
-                kind: ExprKind::Float(value as f64),
+                // Rounded to the type, so that an `f32` is exact.
+                kind: ExprKind::Float(if target == Type::F32 {
+                    f64::from(value as f32)
+                } else {
+                    value as f64
+                }),
                 ty: Ty::Value(target),
                 span,
             },

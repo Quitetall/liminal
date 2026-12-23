@@ -100,6 +100,16 @@ fn numbers_take_the_type_they_are_used_as() {
     assert_eq!(value.as_ref().unwrap().kind, ExprKind::Int(u64::MAX));
     ok("(func f () u64 0xffff_ffff_ffff_ffff)");
     ok("(func f () i64 (add 1_000 0b101))");
+    // An integer where an `f32` is wanted is rounded to one, as a float
+    // written there is: 2^24 + 1 is no `f32`.
+    let checked = ok("(func f () f32 16777217)");
+    let value = &checked.module.functions[0]
+        .body
+        .as_ref()
+        .unwrap()
+        .block
+        .value;
+    assert_eq!(value.as_ref().unwrap().kind, ExprKind::Float(16_777_216.0));
 }
 
 #[test]
