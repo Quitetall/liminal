@@ -27,7 +27,9 @@ outputs, the problem codes and the grammar file format may still change.
   the same programs, output and messages.
 - In code of these languages the editor offers go to definition (across
   files, for a function another part exports), references, hover and an
-  outline, from the names the IR's checker resolves.
+  outline, from the names the IR's checker resolves. liminal.nvim starts
+  the server for Tessel, interface and grammar files, and for the
+  extensions of a project's languages given in its `languages` option.
 - `examples/languages`: Plumb, a second language, of real numbers written
   in words, and a program in C, Tessel, Plumb and Rust.
 

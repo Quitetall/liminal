@@ -91,7 +91,10 @@ Liminal:
 2. Open the command palette and run `zed: install dev extension`.
 3. Pick the `integrations/zed` directory.
 
-The extension runs `lim lsp` on Markdown files. Zed starts no language
+The extension runs `lim lsp` on Markdown files. It does not yet run it on
+Tessel, interface files or the languages of a project's grammars, which
+Zed has no language for: for those, use Neovim or another editor below.
+Zed starts no language
 server in a folder it has not been told to trust: if it opens your notes
 in Restricted Mode, choose *Trust and Continue*. It looks for `lim` in
 this order:
@@ -150,18 +153,26 @@ return {
   {
     "Quitetall/liminal",
     name = "liminal.nvim",
-    ft = { "markdown", "org" },
+    -- Before a file's type is known: Neovim learns Tessel's and the
+    -- others' from the plugin.
+    event = { "BufReadPre", "BufNewFile" },
     cmd = { "LimPreview", "LimCheck", "LimQuery", "LimRun" },
     config = function(plugin)
       vim.opt.rtp:append(plugin.dir .. "/integrations/nvim")
       vim.cmd("runtime plugin/liminal.lua")
-      require("liminal").setup({})
+      require("liminal").setup({
+        -- The extensions of your projects' own languages, such as { "plumb" }.
+        languages = {},
+      })
     end,
   },
 }
 ```
 
-The plugin starts `lim lsp` for Markdown and Org buffers, and adds these
+The plugin starts `lim lsp` for Markdown and Org buffers, Tessel
+(`.tessel`), interface files (`.iface`) and grammar files (`.grammar`),
+which it tells Neovim about, and for the languages named in `languages`:
+a file ending `.plumb` is then of filetype `plumb`. It adds these
 commands:
 
 | Command | What it does |
@@ -177,16 +188,18 @@ Its options, with their defaults:
 require("liminal").setup({
   cmd = { "lim", "lsp" }, -- how to start the server
   lim = "lim",            -- the program :LimCheck runs
-  enable = true,          -- start the server for markdown and org
+  enable = true,          -- start the server for Liminal's files
+  languages = {},         -- the extensions of your own languages
 })
 ```
 
 Without a plugin manager, the server alone needs no plugin:
 
 ```lua
+vim.filetype.add({ extension = { tessel = "tessel", iface = "iface", grammar = "grammar" } })
 vim.lsp.config("liminal", {
   cmd = { "lim", "lsp" },
-  filetypes = { "markdown", "org" },
+  filetypes = { "markdown", "org", "tessel", "iface", "grammar" },
   root_markers = { "Liminal.toml", ".git" },
 })
 vim.lsp.enable("liminal")

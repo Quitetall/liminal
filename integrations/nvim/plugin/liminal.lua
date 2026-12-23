@@ -3,6 +3,10 @@ if vim.g.loaded_liminal then
 end
 vim.g.loaded_liminal = true
 
+-- Neovim does not know Liminal's languages: Tessel, interface files, and
+-- the grammar files that define a project's own.
+vim.filetype.add({ extension = { tessel = 'tessel', iface = 'iface', grammar = 'grammar' } })
+
 vim.api.nvim_create_user_command('LimPreview', function()
   require('liminal').preview()
 end, { desc = 'Preview the Liminal site in a browser' })

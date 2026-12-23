@@ -20,13 +20,22 @@ end
 
 local root = vim.fn.tempname()
 vim.fn.mkdir(root, 'p')
-write(root .. '/Liminal.toml', '')
+write(root .. '/Liminal.toml', '[languages]\ngrammars = ["toy.grammar"]\n')
+write(
+  root .. '/toy.grammar',
+  'language toy 1\nextensions toy\ntoken space /[ \\t\\r\\n]+/ skip\n'
+    .. 'token number /[0-9]+/ number "a number"\nitems item\n'
+    .. 'item = "fn" ~ body:e => (func main entry () i64 $body)\ne = n:number => $n\n'
+)
+write(root .. '/a.toy', 'fn x\n')
+write(root .. '/bad.tessel', 'fn main() = missing\n')
+write(root .. '/lib.iface', 'fn clamp(x: i64) -> i64\n')
 write(root .. '/a.md', '# A\n\nSee [the real part](b.md#real) and [nothing](c.md).\n')
 write(root .. '/b.md', '# B\n\n## Real\n\nText.\n\n- [ ] Write it\n- [x] Read it\n')
 write(root .. '/r.md', '# R\n\n```sh run {#hello}\necho kept\n```\n')
 
 local function main()
-  require('liminal').setup({ cmd = { vim.env.LIM or 'lim', 'lsp' } })
+  require('liminal').setup({ cmd = { vim.env.LIM or 'lim', 'lsp' }, languages = { 'toy' } })
 
   vim.cmd.edit(root .. '/a.md')
   local a = vim.api.nvim_get_current_buf()
@@ -166,6 +175,32 @@ local function main()
     end, 50),
     'a hover shows the output'
   )
+
+  -- Code: Tessel, interface files, grammars and a project's own language.
+  local function opened(name)
+    vim.cmd.edit(root .. '/' .. name)
+    local buffer = vim.api.nvim_get_current_buf()
+    local attached = vim.wait(10000, function()
+      return #vim.lsp.get_clients({ bufnr = buffer, name = 'liminal' }) > 0
+    end, 20)
+    check(attached, 'the server starts for ' .. name .. ' (' .. vim.bo[buffer].filetype .. ')')
+    return buffer
+  end
+  local function problem(buffer, text, what)
+    check(
+      vim.wait(10000, function()
+        local found = vim.diagnostic.get(buffer)
+        return #found == 1 and found[1].message:find(text, 1, true) ~= nil
+      end, 20),
+      what .. ' (got ' .. vim.inspect(vim.tbl_map(function(d)
+        return d.message
+      end, vim.diagnostic.get(buffer))) .. ')'
+    )
+  end
+  problem(opened('bad.tessel'), '`missing` is not a variable', 'a Tessel buffer has its problem')
+  opened('lib.iface')
+  opened('toy.grammar')
+  problem(opened('a.toy'), '`x` has no meaning here', "a buffer of the project's language has its problem")
 end
 
 local ok, err = pcall(main)
