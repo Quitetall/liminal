@@ -4,10 +4,14 @@ local M = {}
 ---@class liminal.Options
 ---@field cmd? string[] how to start the server (default { 'lim', 'lsp' })
 ---@field lim? string the lim binary for :LimCheck (default 'lim')
----@field enable? boolean start the server for markdown and org (default true)
+---@field enable? boolean start the server for Liminal's files (default true)
+---@field languages? string[] the extensions of a project's own languages, such as { 'plumb' }
 
 ---@type liminal.Options
-M.options = { lim = 'lim', enable = true }
+M.options = { lim = 'lim', enable = true, languages = {} }
+
+--- The filetypes the server starts for, before a project's own languages.
+M.filetypes = { 'markdown', 'org', 'tessel', 'iface', 'grammar' }
 
 --- The running Liminal client for a buffer, if any.
 ---@param bufnr? integer
@@ -174,9 +178,17 @@ end
 ---@param opts? liminal.Options
 function M.setup(opts)
   M.options = vim.tbl_deep_extend('force', M.options, opts or {})
-  if M.options.cmd then
-    vim.lsp.config('liminal', { cmd = M.options.cmd })
+  local filetypes = vim.list_extend({}, M.filetypes)
+  -- Each language of a project's own is a filetype named for its extension.
+  for _, extension in ipairs(M.options.languages or {}) do
+    vim.filetype.add({ extension = { [extension] = extension } })
+    table.insert(filetypes, extension)
   end
+  local config = { filetypes = filetypes }
+  if M.options.cmd then
+    config.cmd = M.options.cmd
+  end
+  vim.lsp.config('liminal', config)
   if M.options.enable then
     vim.lsp.enable('liminal')
   end

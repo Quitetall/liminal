@@ -1,0 +1,5 @@
+; status: trap
+; And an unsigned remainder by zero.
+(func id ((x i64)) i64 x)
+(func main entry () i64
+  (cast i64 (rem (cast u16 (call id 7)) (cast u16 (call id 65536)))))

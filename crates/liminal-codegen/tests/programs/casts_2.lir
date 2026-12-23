@@ -1,0 +1,112 @@
+; status: 0
+; stdout: 0 1 0 1 1 0 1 0 1
+; stdout: 255
+; stdout: 65535
+; stdout: 4294967295
+; stdout: -56
+; stdout: -25536
+; stdout: -1294967296
+; stdout: 18446744073709551615
+; stdout: 4294967295
+; stdout: 4464
+; stdout: 255
+; stdout: 127 -128 -5 255 0 200
+; stdout: 32767 -32768 65535 0 0 0
+; stdout: 2147483647 -2147483648 4294967295 0 0 0
+; stdout: -9223372036854775808
+; stdout: 18446744073709551615
+; stdout: 0
+; stdout: 0 0 0 0 0 0
+; stdout: 2147483647 255 0 0 0 0
+; stdout: 1.8446744073709552e+19
+; stdout: 1.844674407370955e+19
+; stdout: 4294967295
+; stdout: 255
+; stdout: -1
+; stdout: -25536
+; stdout: 9007199254740992
+; stdout: 16777216
+; stdout: 1.8446744073709552e+19
+; stdout: 1 0 1 0 1 1
+; stdout: 1 0 1 0 0 0
+; Comparisons and casts at every width: unsigned against signed, extension
+; by the operand's sign, floats to integers (toward zero, saturating, NaN
+; as 0), integers to floats, and `bool`. casts.c prints rows of values.
+(import print_i64 ((x i64)) void)
+(import print_u64 ((x u64)) void)
+(import print_f64 ((x f64)) void)
+(import print_row ((a i64) (b i64) (c i64) (d i64) (e i64) (f i64)) void)
+(import print_bools ((a bool) (b bool) (c bool) (d bool) (e bool) (f bool) (g bool) (h bool) (i bool)) void)
+(func id ((x i64)) i64 x)
+(func fid ((x f64)) f64 x)
+(func main entry () i32
+  (let m1 (call id -1))
+  (let one (call id 1))
+  ; All ones is the largest unsigned value and -1 the smallest here.
+  (call print_bools
+    (lt (cast u8 m1) (cast u8 one))
+    (gt (cast u16 m1) (cast u16 one))
+    (le (cast u32 m1) (cast u32 one))
+    (ge (cast u64 m1) (cast u64 one))
+    (lt (cast i8 m1) (cast i8 one))
+    (gt (cast i16 m1) (cast i16 one))
+    (le (cast i32 m1) (cast i32 one))
+    (ge m1 one)
+    (lt (cast ptr one) (cast ptr m1)))          ; addresses are unsigned
+  (call print_u64 (cast u64 (cast u8 m1)))
+  (call print_u64 (cast u64 (cast u16 m1)))
+  (call print_u64 (cast u64 (cast u32 m1)))
+  (call print_i64 (cast i64 (cast i8 (call id 200))))
+  (call print_i64 (cast i64 (cast i16 (call id 40000))))
+  (call print_i64 (cast i64 (cast i32 (call id 3000000000))))
+  (call print_u64 (cast u64 (cast i8 m1)))                    ; by the i8's sign
+  (call print_i64 (cast i64 (cast u32 (cast i8 m1))))         ; then by the u32's
+  (call print_i64 (cast i64 (cast u16 (cast i32 (call id 70000)))))
+  (call print_i64 (cast i64 (cast i16 (cast u8 (call id 255)))))
+  (let nan (div (call fid 0.0) (call fid 0.0)))
+  (let huge (call fid 1e300))
+  (let tiny (call fid -1e300))
+  (call print_row
+    (cast i64 (cast i8 (call fid 300.7)))
+    (cast i64 (cast i8 (call fid -300.7)))
+    (cast i64 (cast i8 (call fid -5.9)))
+    (cast i64 (cast u8 (call fid 300.7)))
+    (cast i64 (cast u8 (call fid -5.9)))
+    (cast i64 (cast u8 (call fid 200.9))))
+  (call print_row
+    (cast i64 (cast i16 huge)) (cast i64 (cast i16 tiny))
+    (cast i64 (cast u16 huge)) (cast i64 (cast u16 tiny)) 0 0)
+  (call print_row
+    (cast i64 (cast i32 huge)) (cast i64 (cast i32 tiny))
+    (cast i64 (cast u32 huge)) (cast i64 (cast u32 tiny)) 0 0)
+  (call print_i64 (cast i64 tiny))
+  (call print_u64 (cast u64 huge))
+  (call print_u64 (cast u64 (call fid -0.9)))
+  (call print_row
+    (cast i64 (cast i8 nan)) (cast i64 (cast u16 nan))
+    (cast i64 (cast u32 nan)) (cast i64 (cast u64 nan)) 0 0)
+  (call print_row
+    (cast i64 (cast i32 (cast f32 (call fid 3e9))))
+    (cast i64 (cast u8 (cast f32 (call fid 255.5)))) 0 0 0 0)
+  (call print_f64 (cast f64 (cast u64 m1)))
+  (call print_f64 (cast f64 (cast u64 (call id -1025))))      ; rounds to nearest
+  (call print_f64 (cast f64 (cast u32 m1)))
+  (call print_f64 (cast f64 (cast u8 m1)))
+  (call print_f64 (cast f64 (cast i8 m1)))
+  (call print_f64 (cast f64 (cast i16 (call id 40000))))
+  (call print_f64 (cast f64 (call id 9007199254740993)))      ; to even
+  (call print_f64 (cast f64 (cast f32 (call id 16777217))))
+  (call print_f64 (cast f64 (cast f32 (cast u64 m1))))
+  ; To `bool`: not zero, and NaN is not zero; from `bool`: 0 or 1.
+  (call print_row
+    (cast i64 (cast bool nan))
+    (cast i64 (cast bool (call fid -0.0)))
+    (cast i64 (cast bool (call fid 0.5)))
+    (cast i64 (cast bool (cast u8 (call id 256))))
+    (cast i64 (cast bool (call id 256)))
+    (cast i64 (cast bool (cast f32 (call fid 1e-40)))))
+  (call print_row
+    (cast i64 (cast f64 (cast bool (call id -7))))
+    (cast i64 (cast u8 (cast bool (call id 0))))
+    (cast i64 (add (cast u32 true) (cast u32 false))) 0 0 0)
+  0)

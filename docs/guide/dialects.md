@@ -14,7 +14,8 @@ text@1               .txt .text      Plain text: paragraphs separated by blank l
 org@0.1              .org            A subset of Org mode: headings, lists, blocks, markup and links
 json@rfc8259         .json           JSON, as specified by RFC 8259
 csv@rfc4180          .csv            Comma-separated values with a header row, as specified by RFC 4180
-tessel@1             .tessel         Tessel, a small language made for Liminal: integer functions that compile to C
+tessel@1             .tessel         Tessel, a small language made for Liminal: integer functions that compile to native code
+grammar@1            .grammar        Grammar files, which define a language: its tokens, its rules, and the IR its constructs mean
 ```
 
 Each format `lim` reads is a *dialect*. Its id is a name and a version,
@@ -33,7 +34,8 @@ such as `gfm@0.29`. A file's extension picks its dialect.
 | `csv@rfc4180` | `.csv` | CSV with a header row. Renders as a table |
 | `chess.pgn@1` | `.pgn` | Chess games with tags, comments, annotations and variations. Every move is checked; Chess960 too |
 | `chess.fen@1` | `.fen`, `.epd` | Chess positions, one a line. Each renders as a board |
-| `tessel@1` | `.tessel` | Tessel, a small language of functions over 64-bit integers that compile to C. Renders as highlighted code |
+| `tessel@1` | `.tessel` | Tessel, a small language of functions over 64-bit integers, compiled to native code. Defined by a grammar file, `dialects/tessel/tessel.grammar`. Renders as highlighted code |
+| `grammar@1` | `.grammar` | A grammar file, which defines a language Liminal reads at run time. Its problems are L0142. Renders as code |
 
 To read a file as another dialect, name it with `--dialect`. It takes an
 id, with or without its version (`commonmark`, `chess.pgn@1`), or an

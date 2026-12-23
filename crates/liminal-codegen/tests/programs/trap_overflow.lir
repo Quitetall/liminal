@@ -1,0 +1,5 @@
+; status: trap
+; So does the smallest i64 divided by -1.
+(func min () i64 -9223372036854775808)
+(func minus_one () i64 -1)
+(func main entry () i64 (div (call min) (call minus_one)))

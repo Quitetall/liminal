@@ -1,0 +1,64 @@
+; status: 0
+; stdout: -9223372036854775808
+; stdout: -3
+; stdout: -1
+; stdout: 9223372036854775807
+; stdout: -4
+; stdout: 1152921504606846960
+; stdout: 2
+; stdout: 200
+; stdout: -56
+; stdout: -1
+; stdout: 4294967295
+; stdout: 9223372036854775807
+; stdout: 0
+; stdout: -2
+; stdout: 0.33333333333333331
+; stdout: 0.10000000149011612
+; stdout: 0
+; stdout: 1
+; stdout: -9223372036854775808
+; stdout: 1
+; stdout: 0
+; stdout: -2147483648
+; stdout: 255
+; stdout: 44
+; stdout: 1.5
+; stdout: -0.5
+; stdout: 6
+(import print_i64 ((x i64)) void)
+(import print_u64 ((x u64)) void)
+(import print_f64 ((x f64)) void)
+; Values come through a function, so no backend can fold them away.
+(func id ((x i64)) i64 x)
+(func fid ((x f64)) f64 x)
+(func main entry () i32
+  (call print_i64 (add (call id 9223372036854775807) 1))       ; wraps
+  (call print_i64 (div (call id -7) 2))                         ; toward zero
+  (call print_i64 (rem (call id -7) 2))
+  (call print_u64 (div (cast u64 (call id -1)) 2))             ; unsigned
+  (call print_i64 (shr (call id -16) 2))                        ; arithmetic
+  (call print_u64 (shr (cast u64 (call id -256)) 4))           ; logical
+  (call print_i64 (shl (call id 1) (call id 65)))               ; by 65 mod 64
+  (call print_i64 (cast i64 (u8 200)))
+  (call print_i64 (cast i64 (cast i8 (cast u8 (call id 200))))) ; sign of i8
+  (call print_i64 (cast i64 (cast i32 (call id -1))))
+  (call print_u64 (cast u64 (cast u32 (call id -1))))
+  (call print_i64 (cast i64 (call fid 1e30)))                   ; saturates
+  (call print_i64 (cast i64 (div (call fid 0.0) (call fid 0.0)))) ; NaN is 0
+  (call print_i64 (cast i64 (call fid -2.9)))                   ; toward zero
+  (call print_f64 (div (call fid 1.0) 3.0))
+  (call print_f64 (cast f64 (cast f32 (call fid 0.1))))
+  (call print_i64 (cast i64 (lt (cast u8 (call id 200)) (u8 100))))  ; unsigned
+  (call print_i64 (cast i64 (lt (cast i8 (call id 200)) (i8 100))))  ; signed
+  (call print_i64 (neg (call id -9223372036854775808)))         ; wraps
+  (let nan (div (call fid 0.0) (call fid 0.0)))
+  (call print_i64 (cast i64 (ne nan nan)))
+  (call print_i64 (cast i64 (eq nan nan)))
+  (call print_i64 (cast i64 (shl (cast i32 (call id 1)) (i32 31))))
+  (call print_i64 (cast i64 (not (cast u8 (call id 0)))))
+  (call print_i64 (cast i64 (add (cast u8 (call id 200)) (u8 100))))  ; wraps in u8
+  (call print_f64 (cast f64 (add (cast f32 (call fid 1.0)) (f32 0.5))))
+  (call print_f64 (neg (call fid 0.5)))
+  (call print_i64 (cast i64 (xor (call id 5) 3)))
+  0)

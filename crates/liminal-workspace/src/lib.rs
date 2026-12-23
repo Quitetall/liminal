@@ -49,10 +49,12 @@
 
 mod analysis;
 mod anchors;
+pub mod code;
 pub mod config;
 mod element;
 pub mod glob;
 mod index;
+pub mod interop;
 mod load;
 pub mod query;
 pub mod reading;
@@ -104,12 +106,13 @@ pub use analysis::{
     FrontMatter, Heading, Link, LinkDefinition, LinkKind, LinkSyntax, SUMMARY_CHARS, SharedNode,
     analyze,
 };
+pub use code::{Code, CodeKind, CodeSymbol, CodeUse};
 pub use element::{Element, ElementKind, QueryBlock, TEXT_CHARS};
 pub use index::{Item, PositionIndex};
 pub use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
 pub use load::{
-    ENTRIES_PER_FILE, LoadOptions, Loaded, MAX_PAGE_BYTES, Markdown, Reading, dialects, load,
-    load_with,
+    ENTRIES_PER_FILE, LoadOptions, Loaded, MAX_PAGE_BYTES, Markdown, Reading, add_languages,
+    dialects, dialects_for, load, load_with, read_inside,
 };
 pub use query::{Match, Query, QueryError};
 pub use rename::{Edits, Rename, RenameError, TextEdit};

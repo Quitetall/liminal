@@ -1,0 +1,136 @@
+; status: 0
+; stdout: -2
+; stdout: 254
+; stdout: -2
+; stdout: 65534
+; stdout: -2
+; stdout: 4294967294
+; stdout: 18446744073709551614
+; stdout: 254
+; stdout: 65534
+; stdout: 65534
+; stdout: 18446744073709551614
+; stdout: 254
+; stdout: 4294967294
+; stdout: 44
+; stdout: 4464
+; stdout: 5
+; stdout: 52
+; stdout: 1
+; stdout: 0
+; stdout: 1
+; stdout: 0
+; stdout: 0
+; stdout: 1
+; stdout: 0
+; stdout: 1
+; stdout: 0
+; stdout: 1
+; stdout: 127
+; stdout: -128
+; stdout: 0
+; stdout: 255
+; stdout: 200
+; stdout: 32767
+; stdout: 65535
+; stdout: -2147483648
+; stdout: 4294967295
+; stdout: 0
+; stdout: 18446744073709551615
+; stdout: 0
+; stdout: 0
+; stdout: -9223372036854775808
+; stdout: 32767
+; stdout: 0
+; stdout: -3
+; stdout: 1.8446744073709552e+19
+; stdout: -2
+; stdout: 254
+; stdout: 4294967296
+; stdout: 4294967294
+; stdout: 65534
+; stdout: 1
+; stdout: 0
+; stdout: 1
+; stdout: 0
+; stdout: 1
+; stdout: 1
+; stdout: 0
+; stdout: 0
+; stdout: 4096
+; stdout: 0
+; stdout: inf
+; stdout: -0
+; Casts between integers of every width, by the sign of the operand's
+; type; unsigned and signed comparisons; float to integer casts that
+; saturate, NaN giving 0; and casts to and from `bool` and `ptr`.
+(import print_i64 ((x i64)) void)
+(import print_u64 ((x u64)) void)
+(import print_f64 ((x f64)) void)
+(func id ((x i64)) i64 x)
+(func fid ((x f64)) f64 x)
+(func main entry () i32
+  (let nan (div (call fid 0.0) (call fid 0.0)))
+  (call print_i64 (cast i64 (cast i8 (call id -2))))
+  (call print_i64 (cast i64 (cast u8 (call id -2))))
+  (call print_i64 (cast i64 (cast i16 (call id -2))))
+  (call print_i64 (cast i64 (cast u16 (call id -2))))
+  (call print_i64 (cast i64 (cast i32 (call id -2))))
+  (call print_i64 (cast i64 (cast u32 (call id -2))))
+  (call print_u64 (cast u64 (call id -2)))
+  (call print_i64 (cast i64 (cast u8 (cast i8 (call id -2)))))
+  (call print_i64 (cast i64 (cast u16 (cast i8 (call id -2)))))
+  (call print_i64 (cast i64 (cast i32 (cast u16 (call id -2)))))
+  (call print_u64 (cast u64 (cast i32 (call id -2))))
+  (call print_i64 (cast i64 (cast i16 (cast u8 (call id -2)))))
+  (call print_u64 (cast u64 (cast u32 (cast i16 (call id -2)))))
+  (call print_i64 (cast i64 (cast i8 (call id 300))))
+  (call print_i64 (cast i64 (cast i16 (call id 70000))))
+  (call print_i64 (cast i64 (cast i32 (call id 4294967301))))
+  (call print_i64 (cast i64 (cast u8 (cast u16 (call id 0x1234)))))
+  (call print_i64 (cast i64 (gt (cast u8 (call id -2)) (u8 127))))
+  (call print_i64 (cast i64 (gt (cast i8 (call id -2)) (i8 127))))
+  (call print_i64 (cast i64 (ge (cast u16 (call id -2)) (u16 32768))))
+  (call print_i64 (cast i64 (ge (cast i16 (call id -2)) (i16 0))))
+  (call print_i64 (cast i64 (le (cast u32 (call id -2)) (u32 5))))
+  (call print_i64 (cast i64 (le (cast i32 (call id -2)) (i32 5))))
+  (call print_i64 (cast i64 (lt (cast u64 (call id -2)) (u64 5))))
+  (call print_i64 (cast i64 (lt (call id -2) 5)))
+  (call print_i64 (cast i64 (lt (cast ptr (call id -1)) (cast ptr (call id 1)))))
+  (call print_i64 (cast i64 (ge (cast ptr (call id -1)) (cast ptr (call id 1)))))
+  (call print_i64 (cast i64 (cast i8 (call fid 1000.0))))
+  (call print_i64 (cast i64 (cast i8 (call fid -1000.0))))
+  (call print_i64 (cast i64 (cast u8 (call fid -5.0))))
+  (call print_i64 (cast i64 (cast u8 (call fid 300.7))))
+  (call print_i64 (cast i64 (cast u8 (call fid 200.9))))
+  (call print_i64 (cast i64 (cast i16 (call fid 1e9))))
+  (call print_i64 (cast i64 (cast u16 (call fid 1e9))))
+  (call print_i64 (cast i64 (cast i32 (call fid -1e20))))
+  (call print_i64 (cast i64 (cast u32 (call fid 1e20))))
+  (call print_i64 (cast i64 (cast u32 (call fid -1.0))))
+  (call print_u64 (cast u64 (call fid 1e30)))
+  (call print_u64 (cast u64 nan))
+  (call print_i64 (cast i64 (cast i8 nan)))
+  (call print_i64 (cast i64 (call fid -1e30)))
+  (call print_i64 (cast i64 (cast i16 (cast f32 (call fid 40000.0)))))
+  (call print_i64 (cast i64 (cast u32 (cast f32 (call fid -3.9)))))
+  (call print_i64 (cast i64 (cast i32 (cast f32 (call fid -3.9)))))
+  (call print_f64 (cast f64 (cast u64 (call id -1))))
+  (call print_f64 (cast f64 (cast i8 (call id -2))))
+  (call print_f64 (cast f64 (cast u8 (call id -2))))
+  (call print_f64 (cast f64 (cast f32 (cast u32 (call id -2)))))
+  (call print_f64 (cast f64 (cast u32 (call id -2))))
+  (call print_f64 (cast f64 (cast f32 (cast u16 (call id -2)))))
+  (call print_i64 (cast i64 (cast bool (call id 256))))
+  (call print_i64 (cast i64 (cast bool (cast u8 (call id 256)))))
+  (call print_i64 (cast i64 (cast i32 (cast bool (call fid 0.5)))))
+  (call print_i64 (cast i64 (cast bool (call fid -0.0))))
+  (call print_i64 (cast i64 (cast bool nan)))
+  (call print_f64 (cast f64 (ne (call id 1) 0)))
+  (call print_i64 (cast i64 (cast u8 (eq (call id 1) 2))))
+  (call print_i64 (cast i64 (cast bool (cast f32 (call fid 0.0)))))
+  (call print_i64 (cast i64 (cast ptr (call id 4096))))
+  (call print_u64 (cast u64 null))
+  (call print_f64 (cast f64 (cast f32 (call fid 1e40))))
+  (call print_f64 (cast f64 (cast f32 (call fid -1e-50))))
+  0)

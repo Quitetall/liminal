@@ -1,0 +1,104 @@
+; status: 9
+; stdout: -1
+; stdout: 0
+; stdout: 1
+; stdout: 2
+; stdout: 3
+; stdout: 8
+; stdout: 700
+; stdout: 2005
+; stdout: 1005
+; stdout: 4
+; stdout: 3
+; stdout: 2
+; stdout: 1
+; stdout: 0
+; stdout: -1
+; stdout: -2
+; stdout: -3
+; stdout: -4
+; stdout: 3
+; stdout: 4
+; stdout: 0
+; stdout: 5
+; stdout: 7
+; stdout: 3
+; stdout: 4
+; stdout: 6
+; stdout: 1
+; stdout: done
+; `if` as a value, nested deep, in operand places, and with branches that
+; never come back: `return`, `break`, a call of a `noreturn` function.
+(import print_i64 ((x i64)) void)
+(import print_str ((s ptr)) void)
+(import exit ((code i32)) void noreturn)
+(func id ((x i64)) i64 x)
+(func classify ((n i64)) i64
+  (if (lt n 0) -1 (if (eq n 0) 0 (if (lt n 10) 1 (if (lt n 100) 2 3)))))
+; A branch that returns, as the value of a `let`.
+(func early ((n i64)) i64
+  (let v (if (gt n 5) (return (mul n 100)) (add n 1)))
+  (mul v 2))
+; `if`s as operands.
+(func both ((n i64)) i64
+  (add (if (gt n 0) n (neg n)) (if (lt n 0) 1000 2000)))
+(func deep ((n i64)) i64
+  (if (gt n 0)
+      (if (gt n 10) (if (gt n 100) 4 3) (if (gt n 5) 2 1))
+      (if (lt n -10)
+          (if (lt n -100) -4 -3)
+          (if (lt n -5) -2 (if (eq n 0) 0 -1)))))
+; `break` as the value of a branch.
+(func isqrt ((n i64)) i64
+  (let i 0)
+  (let last -1)
+  (while true
+    (set last (if (gt (mul i i) n) (break) i))
+    (set i (add i 1)))
+  last)
+; `return` inside an operand: the addition never happens.
+(func weird ((n i64)) i64
+  (if (gt n 0) (add 1 (return 5)) 7))
+; A `let` whose value returns.
+(func let_never ((n i64)) i64
+  (if (eq n 0) (do (let x i64 (return 3)) x) n))
+; Blocks with statements and loops as the branches of a value `if`.
+(func busy ((n i64)) i64
+  (if (gt n 0)
+      (do (let s 0) (let i 0) (while (lt i n) (set i (add i 1)) (set s (add s i))) s)
+      (do (let p 1) (while (lt p (neg n)) (set p (mul p 2))) p)))
+; A `noreturn` call as a branch.
+(func check ((n i64)) i64
+  (if (lt n 0) (call exit 9) (mul n 2)))
+(func main entry () i32
+  (call print_i64 (call classify (call id -5)))
+  (call print_i64 (call classify (call id 0)))
+  (call print_i64 (call classify (call id 7)))
+  (call print_i64 (call classify (call id 42)))
+  (call print_i64 (call classify (call id 1000)))
+  (call print_i64 (call early (call id 3)))
+  (call print_i64 (call early (call id 7)))
+  (call print_i64 (call both (call id 5)))
+  (call print_i64 (call both (call id -5)))
+  (call print_i64 (call deep (call id 200)))
+  (call print_i64 (call deep (call id 50)))
+  (call print_i64 (call deep (call id 7)))
+  (call print_i64 (call deep (call id 3)))
+  (call print_i64 (call deep (call id 0)))
+  (call print_i64 (call deep (call id -3)))
+  (call print_i64 (call deep (call id -7)))
+  (call print_i64 (call deep (call id -50)))
+  (call print_i64 (call deep (call id -500)))
+  (call print_i64 (call isqrt (call id 10)))
+  (call print_i64 (call isqrt (call id 16)))
+  (call print_i64 (call isqrt (call id 0)))
+  (call print_i64 (call weird (call id 1)))
+  (call print_i64 (call weird (call id 0)))
+  (call print_i64 (call let_never (call id 0)))
+  (call print_i64 (call let_never (call id 4)))
+  (call print_i64 (call busy (call id 3)))
+  (call print_i64 (call busy (call id -1)))
+  (call print_str "done")
+  (call print_i64 (call check (call id -1)))
+  (call print_str "not reached")
+  0)

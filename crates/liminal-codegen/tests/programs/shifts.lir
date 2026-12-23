@@ -1,0 +1,31 @@
+; status: 0
+; stdout: 2
+; stdout: -32
+; stdout: 1
+; stdout: 6
+; stdout: -1
+; stdout: 65535
+; stdout: 2
+; stdout: -1
+; stdout: -9223372036854775808
+; stdout: -128
+; stdout: 1
+; stdout: 63
+; A shift by n shifts by n modulo the type's width, at every width, for
+; amounts past the width and below zero.
+(import print_i64 ((x i64)) void)
+(func id ((x i64)) i64 x)
+(func main entry () i32
+  (call print_i64 (cast i64 (shl (cast u8 (call id 1)) (cast u8 (call id 9)))))
+  (call print_i64 (cast i64 (shr (cast i8 (call id -128)) (cast i8 (call id 10)))))
+  (call print_i64 (cast i64 (shr (cast u8 (call id 128)) (cast u8 (call id 15)))))
+  (call print_i64 (cast i64 (shl (cast i16 (call id 3)) (cast i16 (call id 17)))))
+  (call print_i64 (cast i64 (shr (cast i16 (call id -32768)) (cast i16 (call id 31)))))
+  (call print_i64 (cast i64 (shr (cast u16 (call id 65535)) (cast u16 (call id 16)))))
+  (call print_i64 (cast i64 (shl (cast u32 (call id 1)) (cast u32 (call id 33)))))
+  (call print_i64 (cast i64 (shr (cast i32 (call id -64)) (cast i32 (call id -1)))))
+  (call print_i64 (shl (call id 1) (call id -1)))
+  (call print_i64 (cast i64 (shl (cast i8 (call id 1)) (cast i8 (call id -1)))))
+  (call print_i64 (cast i64 (shr (cast u8 (call id 255)) (cast u8 (call id 255)))))
+  (call print_i64 (cast i64 (shr (cast u64 (call id -1)) (cast u64 (call id 122)))))
+  0)

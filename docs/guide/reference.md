@@ -14,7 +14,8 @@ lim <COMMAND> [OPTIONS]
 | [`lim fmt`](#lim-fmt) | Format Markdown files in place |
 | [`lim compile`](#lim-compile) | Compile one file to HTML, or show its tree, IR or graph |
 | [`lim convert`](#lim-convert) | Rewrite one file in another dialect |
-| [`lim make`](#lim-make) | Build the program a document asks for |
+| [`lim make`](#lim-make) | Build the program a document asks for, or a project's programs |
+| [`lim bindings`](#lim-bindings) | Declare the functions code Liminal compiles defines, for C, Rust or Lean |
 | [`lim run`](#lim-run) | Run a page's code blocks marked `run`, and keep their output |
 | [`lim dialects`](#lim-dialects) | List the dialects |
 | [`lim effects`](#lim-effects) | Write or run the work a document calls for |
@@ -26,9 +27,9 @@ lim <COMMAND> [OPTIONS]
 COMMAND` or `lim COMMAND --help` explains one, with examples. `-h` gives a
 shorter summary. `lim --version` prints the version.
 
-`lim build`, `lim serve`, `lim compile`, `lim convert`, `lim make` and
-`lim man` take `-o PATH` (`--out PATH`): the file or directory to write
-to.
+`lim build`, `lim serve`, `lim compile`, `lim convert`, `lim make`,
+`lim bindings` and `lim man` take `-o PATH` (`--out PATH`): the file or
+directory to write to.
 
 ## Output options
 
@@ -262,11 +263,35 @@ keeps its permissions, and a symbolic link is written through. See
 ### `lim make`
 
 ```text
-lim make FILE [-o DIR] [--dialect DIALECT]
+lim make [FILE] [-o DIR] [--dialect DIALECT] [--backend cranelift|llvm] [--target TRIPLE]
 ```
 
-Builds the program the document names into `DIR`, the current directory
-by default. See [Programs](programs.md#programs-in-documents).
+Builds the program the document `FILE` names into `DIR`, the current
+directory by default. With no `FILE`, or a directory, it builds the
+`[programs]` of the project there instead. See
+[Programs](programs.md#programs-in-documents).
+
+| Option | What it does |
+|---|---|
+| `--backend cranelift` | Compile code in Tessel and the languages grammars define with Cranelift, inside `lim`. The default |
+| `--backend llvm` | Compile it with LLVM, through `clang` (or `$CLANG`): slower to compile, faster code |
+| `--target TRIPLE` | Build for another machine, such as `aarch64-unknown-linux-gnu`. See [Programs](programs.md#building-for-another-machine) |
+
+Before it compiles anything, it checks the calls the program's parts make
+to one another ([L0143 to L0145](problems.md#l0143-a-call-across-languages-with-the-wrong-number-of-values-error)).
+
+### `lim bindings`
+
+```text
+lim bindings FILE... [--for c|rust|lean] [-o FILE]
+```
+
+Writes declarations of the functions the files define, for a language
+Liminal does not read: a C header (the default), a Rust `unsafe extern
+"C"` block, or Lean `@[extern]` declarations. The files are in Tessel or
+a language a grammar defines, whose `export` functions are declared, or
+interface files (`.iface`), whose functions are. Exits 4 if a file has
+problems. See [Calls between languages](programs.md#calls-between-languages).
 
 ### `lim run`
 

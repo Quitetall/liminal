@@ -1,0 +1,66 @@
+; status: 0
+; stdout: 2029
+; stdout: 3
+; stdout: 28
+; stdout: -1
+; stdout: 4
+; stdout: 5
+; stdout: 12
+; `continue` and `break` in nested loops each go to their own loop; a
+; local declared in a loop starts at zero each time round.
+(import print_i64 ((x i64)) void)
+(func find ((target i64)) i64
+  (let a 0)
+  (while (lt a 10)
+    (let b 0)
+    (while (lt b 10)
+      (if (eq (add (mul a 10) b) target) (return (mul a b)))
+      (set b (add b 1)))
+    (set a (add a 1)))
+  -1)
+(func main entry () i32
+  (let total 0)
+  (let i 0)
+  (while (lt i 5)
+    (set i (add i 1))
+    (if (eq i 2) (continue))
+    (let j 0)
+    (while (lt j 10)
+      (set j (add j 1))
+      (if (eq (rem j 2) 0) (continue))
+      (if (gt j i) (break))
+      (set total (add total (mul i j))))
+    (if (eq i 4) (break))
+    (set total (add total 1000)))
+  (call print_i64 total)
+  (let k 0)
+  (let sum 0)
+  (while (&& (lt k 3) (ne k 99))
+    (let fresh i64)
+    (set fresh (add fresh k))
+    (set sum (add sum fresh))
+    (set k (add k 1)))
+  (call print_i64 sum)
+  (call print_i64 (call find 47))
+  (call print_i64 (call find 100))
+  (let c 0)
+  (let runs 0)
+  (while (do (set c (add c 1)) (lt c 5))
+    (set runs (add runs 1)))
+  (call print_i64 runs)
+  (call print_i64 c)
+  ; three deep, `continue` from the innermost
+  (let count 0)
+  (let x 0)
+  (while (lt x 2)
+    (set x (add x 1))
+    (let y 0)
+    (while (lt y 3)
+      (set y (add y 1))
+      (let z 0)
+      (while (lt z 4)
+        (set z (add z 1))
+        (if (gt z 2) (continue))
+        (set count (add count 1)))))
+  (call print_i64 count)
+  0)

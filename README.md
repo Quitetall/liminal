@@ -9,8 +9,15 @@ It reads Markdown (GitHub Flavored, strict CommonMark, or a superset with
 attributes, math and alerts), Org, plain text, CSV and JSON, chess games
 and positions (PGN and FEN), and Tessel programs. `lim dialects` lists them.
 
-**Status: pre-alpha.** Version 0.2.0 is the first release. The JSON
-outputs and the problem codes may still change.
+Under the writing is a compiler for languages. A language is one grammar
+file, which `lim` reads when it starts: no build. Its files are checked
+as you type, in your editor, and compiled through Liminal's own IR with
+Cranelift or LLVM, into one program with C, Rust and Lean, for this
+machine or another. The calls between the languages are checked before
+anything is compiled.
+
+**Status: pre-alpha.** Version 0.3.0 is the latest release. The JSON
+outputs, the problem codes and the grammar file format may still change.
 
 ## What it does today
 
@@ -29,10 +36,18 @@ outputs and the problem codes may still change.
 - **`lim lsp`** is a language server: problems as you type, go to
   definition, backlinks, hover, completion, renaming headings and files,
   and quick fixes.
+- **Languages of your own.** A grammar file named in `Liminal.toml`
+  defines a language: its tokens, its rules, and what each construct means
+  in Liminal's IR. Edit it and save, and its files are read again.
+- **`lim make`** builds one program from a document's code blocks, or
+  from a project's files, in C, Rust, Lean, Tessel and languages of your
+  own, with Cranelift or `--backend llvm`, and `--target` for another
+  machine. It first checks that the parts agree on the functions they
+  share; interface files describe what C, Rust and Lean define, and
+  `lim bindings` declares the other way.
 - **And:** `lim fmt` formats Markdown, `lim convert` rewrites a file in
-  another format and lists what would be lost, `lim make` builds a program
-  from a document's C, Rust, Lean and Tessel blocks, and `lim effects`
-  runs the work a document asks for, such as chess analysis by an engine.
+  another format and lists what would be lost, and `lim effects` runs the
+  work a document asks for, such as chess analysis by an engine.
 
 Markdown is tested byte for byte against the 652 examples of the
 CommonMark 0.31.2 specification, and the 672 examples and 30 extension
@@ -44,9 +59,9 @@ rendering is listed in
 ## Install
 
 Each [GitHub release](https://github.com/Quitetall/liminal/releases) has
-`lim` built for Linux (x86-64), macOS (Apple silicon) and Windows
-(x86-64). On Arch Linux, `packaging/aur/liminal-bin` builds a package of
-the release binary with makepkg.
+`lim` built for Linux (x86-64 and ARM64), macOS (Apple silicon and
+Intel) and Windows (x86-64). On Arch Linux, `packaging/aur/liminal-bin`
+builds a package of the release binary with makepkg.
 
 To build it from source, you need Rust 1.100 or later, which
 [rustup](https://rustup.rs) installs.
@@ -122,6 +137,9 @@ To publish it on GitHub Pages, see
 - [`examples/docs-site`](examples/docs-site): documentation for a made-up
   command-line tool, with a base URL, a feed of release notes, its own
   head and footer, and a page for missing addresses.
+- [`examples/languages`](examples/languages): a project with a language
+  of its own, Plumb, and a program in C, Tessel, Plumb and Rust. Try
+  `lim make` there.
 - The other directories of `examples/` hold small files in each format,
   for `lim compile` and the tests.
 
@@ -151,7 +169,8 @@ The user guide is at <https://quitetall.github.io/liminal/>, built by
 | [Dialects](docs/guide/dialects.md) | Every format, and converting between them |
 | [Queries](docs/guide/query.md) | `lim query`, classes, and query blocks in pages |
 | [Running code](docs/guide/run.md) | `lim run`, and code blocks that keep their output |
-| [Programs and effects](docs/guide/programs.md) | `lim make` and `lim effects` |
+| [Programs and effects](docs/guide/programs.md) | `lim make`, calls between languages, `lim bindings`, `lim effects` |
+| [Make a language](docs/guide/make-a-language.md) | A language of your own, in one grammar file |
 | [Settings](docs/guide/config.md) | Every key of `Liminal.toml` |
 | [Problems](docs/guide/problems.md) | Every problem code |
 | [Differences from GitHub](docs/guide/github-differences.md) | Where a page differs from GitHub's rendering |

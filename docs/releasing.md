@@ -1,7 +1,7 @@
 # Releasing
 
 A release is a `vX.Y.Z` tag on `main`. The tag starts
-`.github/workflows/release.yml`, which builds `lim` for three platforms,
+`.github/workflows/release.yml`, which builds `lim` for five platforms,
 runs each binary through a short smoke test, and makes a **draft** GitHub
 release. A person reads the draft and publishes it.
 
@@ -18,7 +18,10 @@ release. A person reads the draft and publishes it.
    - `pkgver` in `packaging/aur/liminal/PKGBUILD` and
      `packaging/aur/liminal-bin/PKGBUILD` (set `pkgrel=1`, and set
      `sha256sums` back to zeros, so a PKGBUILD not yet filled in after the
-     release is plain to see);
+     release is plain to see). For 0.3.0, the first release with a Linux
+     ARM64 archive, also give `liminal-bin` `arch=('x86_64' 'aarch64')`,
+     a `source_aarch64` and a `sha256sums_aarch64`, and run
+     `makepkg --printsrcinfo > .SRCINFO`;
    - the `lim --version` output shown in `docs/guide/install.md`.
 2. In `CHANGELOG.md`, give the section its version and date:
    `## [X.Y.Z] - YYYY-MM-DD`. The release notes are this section, word
@@ -28,7 +31,7 @@ release. A person reads the draft and publishes it.
    - the Scheduled workflow (`gh workflow run scheduled.yml --ref BRANCH`):
      advisories, the beta toolchain and two minutes of each fuzz target;
    - the Release workflow on the branch (`gh workflow run release.yml
-     --ref BRANCH`). Without a tag it builds and smoke-tests the three
+     --ref BRANCH`). Without a tag it builds and smoke-tests the five
      binaries and creates no release.
 4. Merge the branch into `main` once its CI is green.
 
@@ -44,7 +47,7 @@ The workflow fails if the tag does not match the version in `Cargo.toml`,
 if `CHANGELOG.md` has no section for it or the section's heading has no
 date (`## [X.Y.Z] - YYYY-MM-DD`), or if `THIRD_PARTY_LICENSES.md` is not
 current (`just third-party` writes it). When it passes, open the draft
-release and check that it has three archives and `SHA256SUMS`, and that the
+release and check that it has five archives and `SHA256SUMS`, and that the
 notes read well. Then publish it.
 
 ## After publishing

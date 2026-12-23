@@ -1,0 +1,14 @@
+{ Plumb's numbers are reals, and Tessel's are whole, so Plumb calls
+  Tessel's `steps` through Rust's `steps_real`. Calling `steps` itself
+  would be a mistake `lim check` names before anything is compiled. }
+
+extern function steps_real(x);
+
+{ The mean number of steps from 1, 2, ..., n to 1. }
+export function mean_steps(n) is
+  var total := 0;
+  for k from 1 to n do
+    total := total + steps_real(k);
+  end;
+  return total / n;
+end;

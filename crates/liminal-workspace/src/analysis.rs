@@ -163,6 +163,9 @@ pub struct FileAnalysis {
     /// The nodes shared across pages that the page holds: those it holds
     /// directly, in order, then the others, by id.
     pub shared: Vec<SharedNode>,
+    /// What the file defines and where it uses each name, if it is in a
+    /// language a grammar defines.
+    pub code: Option<crate::Code>,
     /// The anchors' indices, sorted by id.
     by_id: Vec<u32>,
 }
@@ -622,6 +625,7 @@ fn analyze_untimed(
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
+    let code = crate::Code::of(dialect, &text);
     let mut analysis = FileAnalysis {
         // Before the walk's parts are moved in.
         unused_footnotes: unused_footnotes(dialect, &text, &walked),
@@ -652,6 +656,7 @@ fn analyze_untimed(
         graph: graph.filter(|_| options.keep_graph).map(Arc::new),
         body,
         shared,
+        code,
         by_id: Vec::new(),
         text,
     };

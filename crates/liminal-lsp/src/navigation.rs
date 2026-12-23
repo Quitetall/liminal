@@ -7,7 +7,9 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::str::FromStr;
 
-use liminal_workspace::{Encoding, FileAnalysis, Item, Query, Target, Workspace};
+use liminal_workspace::{
+    CodeKind, CodeSymbol, Encoding, FileAnalysis, Item, Query, Target, Workspace,
+};
 use lsp_server::ErrorCode;
 use lsp_types::{
     DocumentLink, DocumentSymbol, FoldingRange, Hover, HoverContents, Location, MarkupContent,
@@ -96,9 +98,23 @@ impl Server {
         };
         let encoding = self.caps.encoding;
         if self.caps.hierarchical_symbols {
-            to_json(outline(file, encoding))
+            let mut symbols = outline(file, encoding);
+            symbols.extend(code_outline(file, encoding));
+            to_json(symbols)
         } else {
-            to_json(flat_outline(file, &uri, encoding))
+            let mut symbols = flat_outline(file, &uri, encoding);
+            symbols.extend(code_items(file).map(|item| {
+                symbol(
+                    item.name.clone(),
+                    code_kind(item.kind),
+                    Location::new(
+                        uri.clone(),
+                        convert::range(&file.lines, &item.range, encoding),
+                    ),
+                    None,
+                )
+            }));
+            to_json(symbols)
         }
     }
 
@@ -122,6 +138,22 @@ impl Server {
                             title,
                             SymbolKind::FILE,
                             Location::new(uri.clone(), convert::start()),
+                            Some(file.name.clone()),
+                        ),
+                    ));
+                }
+                // What a file of code defines; an import is another's.
+                for item in code_items(file).filter(|item| item.kind != CodeKind::Import) {
+                    let Some(score) = fuzzy::score(query, &item.name) else {
+                        continue;
+                    };
+                    let range = convert::range(&file.lines, &item.range, self.caps.encoding);
+                    found.push((
+                        score,
+                        symbol(
+                            item.name.clone(),
+                            code_kind(item.kind),
+                            Location::new(uri.clone(), range),
                             Some(file.name.clone()),
                         ),
                     ));
@@ -181,6 +213,13 @@ impl Server {
             return Ok(Value::Null);
         };
         let declare = params.context.include_declaration;
+        if let Some(found) = workspace.code_references(&spot.name, spot.offset, declare) {
+            let locations: Vec<Location> = found
+                .iter()
+                .filter_map(|l| self.location(spot.folder, &l.file, &l.range))
+                .collect();
+            return to_json(locations);
+        }
         let mut locations: Vec<Location> = Vec::new();
         let mut target: Option<(String, Option<String>)> = None;
         for item in file.at(spot.offset) {
@@ -281,6 +320,11 @@ impl Server {
                 range: Some(convert::range(&file.lines, range, encoding)),
             })
         };
+        if let Some(code) = &file.code
+            && let Some((symbol, range)) = code.symbol_at(spot.offset)
+        {
+            return hover(code_hover(&code.symbols[symbol]), &range);
+        }
         for item in file.at(spot.offset) {
             match item {
                 Item::FootnoteReference(index) => {
@@ -691,6 +735,65 @@ fn item_range(file: &FileAnalysis, item: Item) -> Option<Range<usize>> {
         Item::FootnoteReference(i) => file.footnote_references.get(i)?.range.clone(),
         Item::CodeBlock(i) => file.code_blocks.get(i)?.clone(),
     })
+}
+
+/// The items a file of code defines, for an outline: its functions,
+/// imports, interface functions, data and structs.
+fn code_items(file: &FileAnalysis) -> impl Iterator<Item = &CodeSymbol> {
+    file.code
+        .iter()
+        .flat_map(|code| &code.symbols)
+        .filter(|symbol| symbol.kind.is_item() && !symbol.name.is_empty())
+}
+
+/// The kind of symbol an editor shows for a name of code.
+fn code_kind(kind: CodeKind) -> SymbolKind {
+    match kind {
+        CodeKind::Function
+        | CodeKind::Exported
+        | CodeKind::Entry
+        | CodeKind::Import
+        | CodeKind::Interface => SymbolKind::FUNCTION,
+        CodeKind::Global => SymbolKind::CONSTANT,
+        CodeKind::Struct => SymbolKind::STRUCT,
+        CodeKind::Param | CodeKind::Local => SymbolKind::VARIABLE,
+    }
+}
+
+/// What a hover says of a name of code: what it is, and how it is seen.
+fn code_hover(symbol: &CodeSymbol) -> String {
+    let seen = match symbol.kind {
+        CodeKind::Exported => "exported: other parts of a program may call it",
+        CodeKind::Entry => "where the program starts",
+        CodeKind::Import => "defined in another part of the program",
+        CodeKind::Interface => "defined in another language, as this interface says",
+        CodeKind::Function => "this file's own",
+        CodeKind::Global => "data",
+        CodeKind::Struct => "a struct",
+        CodeKind::Param => "a parameter",
+        CodeKind::Local => "a local variable",
+    };
+    format!("{}\n\n{seen}", code(&symbol.detail))
+}
+
+/// The items of a file of code, for a nested outline.
+#[allow(deprecated)] // `deprecated` is a field every symbol must have.
+fn code_outline(file: &FileAnalysis, encoding: Encoding) -> Vec<DocumentSymbol> {
+    code_items(file)
+        .map(|item| {
+            let range = convert::range(&file.lines, &item.range, encoding);
+            DocumentSymbol {
+                name: item.name.clone(),
+                detail: Some(item.detail.clone()),
+                kind: code_kind(item.kind),
+                tags: None,
+                deprecated: None,
+                range,
+                selection_range: range,
+                children: None,
+            }
+        })
+        .collect()
 }
 
 #[allow(deprecated)] // `deprecated` is a field every symbol must have.

@@ -26,13 +26,43 @@ text ──parse──▶ syntax tree ──lower──▶ Human IR ──resolv
    follows the links between them; `lim build --graph` also merges the
    graphs into one (`liminal_cir::workspace::Merger`).
 
+## Code
+
+```text
+grammar file ──load──▶ Grammar ──read──▶ tree ──templates──▶ IR ──check──▶ checked IR ──▶ Cranelift or LLVM ──▶ object
+(liminal-grammar)                                         (liminal-ir)                   (liminal-codegen)
+```
+
+1. **A language is a grammar file.** `liminal-grammar` loads it at run
+   time into a `Grammar`: tokens, rules, and a template for each
+   construct. `GrammarDialect` makes it a dialect like any other, so its
+   files are parsed, lowered and resolved as above. Tessel's grammar is
+   `dialects/tessel/tessel.grammar`; interface files are
+   `interface@1`, a grammar `lim` carries (`crates/liminal-grammar/languages`).
+2. **Read.** A recursion-free parsing machine reads a file into a tree,
+   with error recovery; the templates turn the tree into IR (`liminal-ir`),
+   an s-expression form whose spans are places in the file.
+3. **Check.** `liminal_ir::check` resolves names and types: problems at
+   their places in the file, the checked module a backend compiles, and
+   every definition and use of a name, which the workspace keeps
+   (`liminal_workspace::Code`) for the language server's definition,
+   references, hover and outline.
+4. **Compile.** `liminal-codegen` compiles the checked module with
+   Cranelift, inside `lim`, or writes LLVM IR as text for `clang`. `lim
+   make` (`program.rs`) builds each language's parts, checks the functions
+   they share (`liminal_workspace::interop`), compiles C, Rust and Lean
+   with their own compilers, and links one program.
+
 ## Crates
 
 | Crate | Role |
 |---|---|
-| `liminal-cli` | `lim`: init, check, query, build, serve, fmt, compile, convert, make, run, dialects, effects, lsp, completions, man. `site/` is the site builder, `serve.rs` and `watch.rs` the preview loop, `program.rs` `lim make`, `run.rs` `lim run` |
-| `liminal-workspace` | A directory of documents in memory, for the site builder and the language server: which files are pages, `Liminal.toml`, `dialects()` (every dialect `lim` knows), links and problems across files, queries, rename edits, and the output `lim run` kept |
+| `liminal-cli` | `lim`: init, check, query, build, serve, fmt, compile, convert, make, bindings, run, dialects, effects, lsp, completions, man. `site/` is the site builder, `serve.rs` and `watch.rs` the preview loop, `program.rs` `lim make`, `native.rs` its backends, `bindings.rs` `lim bindings`, `run.rs` `lim run` |
+| `liminal-workspace` | A directory of documents in memory, for the site builder and the language server: which files are pages, `Liminal.toml`, `dialects()` (every dialect `lim` knows), links and problems across files, queries, rename edits, the output `lim run` kept, the names in files of code, and the check of the functions a program's files share |
 | `liminal-lsp` | `lim lsp`, the language server, built on `liminal-workspace` |
+| `liminal-grammar` | Grammar files: loading, the parsing machine, templates to IR, `GrammarDialect`, the interface-file grammar |
+| `liminal-ir` | The semantic IR: its text form, the checker, the checked module backends compile |
+| `liminal-codegen` | Backends: Cranelift, and LLVM IR text for `clang`; targets |
 | `liminal-dialect` | The `Dialect` trait, the registry, the pipeline, the HTML backend, emitters, streaming, limits |
 | `liminal-prose` | `prose@1`, the schema Markdown, Org and plain text share, and its HTML |
 | `liminal-hir` | Human IR and the reserved kind and attribute names |
@@ -45,7 +75,7 @@ text ──parse──▶ syntax tree ──lower──▶ Human IR ──resolv
 | `liminal-cst` | The syntax tree of the explicit debug form Human IR reads |
 | `liminal-scratch` | Self-deleting temporary directories |
 | `dialects/commonmark` | `commonmark@0.31.2`, `gfm@0.29`, `gfmx@1` |
-| `dialects/org`, `plaintext`, `data`, `chess`, `tessel` | `org@0.1`; `text@1`; JSON and CSV; PGN and FEN; Tessel |
+| `dialects/org`, `plaintext`, `data`, `chess`, `tessel` | `org@0.1`; `text@1`; JSON and CSV; PGN and FEN; Tessel, by its grammar file |
 
 ## Rules the code keeps
 

@@ -29,7 +29,8 @@ Liminal, a compiler for your own documents.
 lim reads a directory of plain files (Markdown, Org, Tessel, chess games
 and positions in PGN and FEN, JSON, CSV and plain text) into one graph,
 checks the links between them, and builds a site, programs or other
-formats from it.";
+formats from it. A grammar file adds a language of your own, read when
+lim starts.";
 
 const AFTER_HELP: &str = "\
 Start a site with `lim init notes`, then `cd notes` and `lim serve`.
@@ -216,18 +217,51 @@ Examples:
   lim convert notes.org --to md -o notes.md
   lim convert data.csv --to json";
 
-const MAKE_ABOUT: &str = "\
-Build the program a document asks for from its code blocks.
+const BINDINGS_ABOUT: &str = "\
+Declare the functions code Liminal compiles defines, for a language
+Liminal does not read: a C header, a Rust `unsafe extern \"C\"` block, or
+Lean `@[extern]` declarations.
 
-C, Rust, Lean 4 and Tessel blocks are linked into one executable. A
-Markdown document names its program in its front matter (`program:
-NAME`); a Tessel file that defines `main` is a program named after the
-file.";
+The files are in the languages grammars define (Tessel's among them, and
+those a project's [languages] names), whose `export` functions are
+declared, and interface files (.iface), whose functions are. Lean cannot
+declare a function that gives no value or takes none; those are named in
+a comment.";
+
+const BINDINGS_EXAMPLES: &str = "\
+Examples:
+  lim bindings steps.tessel -o steps.h
+  lim bindings steps.tessel mean.plumb --for rust
+  lim bindings bridge.iface --for lean";
+
+const MAKE_ABOUT: &str = "\
+Build the program a document asks for, or a project's programs.
+
+C, Rust, Lean 4 and Tessel blocks, and blocks in the languages a
+project's grammars define, are linked into one executable. A Markdown
+document names its program in its front matter (`program: NAME`); a
+file in Tessel or a defined language that has an entry, such as `main`,
+is a program named after the file.
+
+Liminal compiles Tessel and the defined languages itself, with Cranelift
+or, with --backend llvm, with LLVM through `clang`.
+
+With no FILE, or a directory, it builds the [programs] of the project
+there, each from its source files, and first checks the calls their
+parts make to one another.
+
+--target builds for another machine. Its C is compiled and the program
+linked by $CC, or else a GNU or MinGW compiler named for the target
+(such as aarch64-linux-gnu-gcc), or else `zig cc`; its Rust needs that
+target's standard library (`rustup target add`). Lean is built for this
+machine only.";
 
 const MAKE_EXAMPLES: &str = "\
 Examples:
   lim make fib.md
-  lim make fib.md -o bin";
+  lim make fib.md -o bin
+  lim make answer.tessel --backend llvm
+  lim make --target aarch64-unknown-linux-gnu -o bin/arm64";
 
 const DIALECTS_ABOUT: &str = "\
 List the dialects lim reads, with the file extensions each claims.
@@ -419,19 +453,46 @@ enum Cmd {
         readable: bool,
     },
     #[command(
-        about = "Build the program a document asks for from its code blocks",
+        about = "Build the program a document asks for, or a project's programs",
         long_about = MAKE_ABOUT,
         after_help = MAKE_EXAMPLES,
     )]
     Make {
-        /// The document
-        file: Utf8PathBuf,
+        /// The document, or the project's directory (by default the one
+        /// with the Liminal.toml at or above this one), whose `[programs]`
+        /// are built
+        file: Option<Utf8PathBuf>,
         /// The directory to write the program to
         #[arg(short = 'o', long, default_value = ".", value_name = "DIR")]
         out: Utf8PathBuf,
         /// Read the file as this dialect
         #[arg(long)]
         dialect: Option<String>,
+        /// The backend that compiles code in Tessel and the languages
+        /// grammars define
+        #[arg(long, value_enum, default_value_t = BackendArg::Cranelift)]
+        backend: BackendArg,
+        /// The machine to build for, as a target triple, such as
+        /// aarch64-unknown-linux-gnu [default: this one]
+        #[arg(long, value_name = "TRIPLE", value_parser = target_triple)]
+        target: Option<liminal_codegen::Target>,
+    },
+    #[command(
+        about = "Declare the functions code Liminal compiles defines, for C, Rust or Lean",
+        long_about = BINDINGS_ABOUT,
+        after_help = BINDINGS_EXAMPLES,
+    )]
+    Bindings {
+        /// Files in the languages grammars define, Tessel's among them, and
+        /// interface files (.iface)
+        #[arg(required = true)]
+        files: Vec<Utf8PathBuf>,
+        /// The language to declare them in
+        #[arg(long = "for", value_enum, default_value_t = BindingsArg::C, value_name = "LANGUAGE")]
+        to: BindingsArg,
+        /// Write the declarations to this file, not standard output
+        #[arg(short = 'o', long, value_name = "FILE")]
+        out: Option<Utf8PathBuf>,
     },
     #[command(
         about = "Run the code blocks a page marks `run`, and keep their output",
@@ -677,7 +738,7 @@ impl clap::builder::TypedValueParser for QueryText {
 /// Whether `name` names a dialect, by id or by an extension it claims, as
 /// `--to` and `--dialect` take it.
 fn names_dialect(name: &str) -> bool {
-    let registry = liminal_cli::dialects();
+    let (registry, _) = liminal_cli::dialects_near(Utf8Path::new("."));
     let extension = name.strip_prefix('.').unwrap_or(name);
     registry.by_id(name).is_some()
         || (!extension.is_empty()
@@ -1324,7 +1385,18 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
             started,
         ),
         Cmd::Lsp => liminal_lsp::run_stdio(liminal_cli::dialects),
-        Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
+        Cmd::Make {
+            file,
+            out,
+            dialect,
+            backend,
+            target,
+        } => make(
+            file.as_deref(),
+            &out,
+            dialect.as_deref(),
+            (backend.into(), target.as_ref()),
+        ),
         Cmd::Run {
             file,
             blocks,
@@ -1346,6 +1418,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Cmd::Bindings { files, to, out } => bindings(&files, to, out.as_deref()),
         Cmd::Dialects => dialects(),
         Cmd::Completions { shell } => {
             use std::io::Write as _;
@@ -1357,12 +1430,53 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
     }
 }
 
+/// `lim bindings`: the declarations of the functions `files` define or
+/// describe, in `to`, on standard output or in `out`.
+fn bindings(files: &[Utf8PathBuf], to: BindingsArg, out: Option<&Utf8Path>) -> ExitCode {
+    let files: Vec<&Utf8Path> = files.iter().map(Utf8PathBuf::as_path).collect();
+    match liminal_cli::bindings::bindings(&files, to.into()) {
+        Ok(Ok(text)) => match out {
+            None => {
+                use std::io::Write as _;
+                print::result(|o| o.write_all(text.as_bytes()))
+            }
+            Some(out) => match std::fs::write(out, &text) {
+                Ok(()) => {
+                    note(format_args!(
+                        "declared for {} in {}",
+                        to.name(),
+                        slashed(out.as_str())
+                    ));
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    fail(format_args!("write {out}: {error}"));
+                    ExitCode::from(1)
+                }
+            },
+        },
+        Ok(Err(problems)) => {
+            problems.iter().for_each(print::problem);
+            ExitCode::from(PROBLEMS)
+        }
+        Err(error) => {
+            print::error(&error);
+            ExitCode::from(1)
+        }
+    }
+}
+
 /// `lim dialects`: one line a dialect on standard output, then a note on
 /// what reads a file no dialect claims.
 fn dialects() -> ExitCode {
     use std::io::Write as _;
     let printed = print::result(|out| {
-        for dialect in liminal_cli::dialects().all() {
+        let (registry, languages) = liminal_cli::dialects_near(Utf8Path::new("."));
+        languages.iter().for_each(print::problem);
+        for dialect in registry.all() {
+            // A project's grammar names these: shown, not obeyed, by the
+            // terminal.
+            let shown = |text: &str| liminal_cli::report::shown(text, false).into_owned();
             let extensions = dialect.extensions();
             let files = if extensions.is_empty() {
                 "-".to_owned()
@@ -1372,9 +1486,9 @@ fn dialects() -> ExitCode {
             writeln!(
                 out,
                 "{:<20} {:<15} {}",
-                dialect.id(),
-                files,
-                dialect.summary()
+                shown(dialect.id()),
+                shown(&files),
+                shown(dialect.summary())
             )?;
         }
         Ok(())
@@ -1570,7 +1684,7 @@ fn convert(
     {
         return wrote(code, &target, to);
     }
-    let registry = liminal_cli::dialects();
+    let (registry, _) = liminal_cli::dialects_near(file);
     let converted =
         match liminal_cli::convert_with(&registry, workspace, file, to, dialect, options) {
             Ok(converted) => converted,
@@ -1607,21 +1721,131 @@ fn convert(
     )
 }
 
+/// The language `lim bindings` declares functions in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum BindingsArg {
+    /// A C header
+    C,
+    /// A Rust `unsafe extern "C"` block
+    Rust,
+    /// Lean `@[extern]` declarations
+    Lean,
+}
+
+impl BindingsArg {
+    fn name(self) -> &'static str {
+        match self {
+            Self::C => "C",
+            Self::Rust => "Rust",
+            Self::Lean => "Lean",
+        }
+    }
+}
+
+impl From<BindingsArg> for liminal_cli::bindings::Bindings {
+    fn from(arg: BindingsArg) -> Self {
+        match arg {
+            BindingsArg::C => Self::C,
+            BindingsArg::Rust => Self::Rust,
+            BindingsArg::Lean => Self::Lean,
+        }
+    }
+}
+
+/// The target `--target` names, if Liminal compiles for it.
+fn target_triple(triple: &str) -> Result<liminal_codegen::Target, String> {
+    let target = liminal_codegen::Target::parse(triple).map_err(|e| e.to_string())?;
+    match liminal_cli::make_refuses(&target) {
+        Some(why) => Err(why),
+        None => Ok(target),
+    }
+}
+
+/// A backend `lim make` may compile with.
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum BackendArg {
+    /// Cranelift, in `lim`: no other tool needed.
+    Cranelift,
+    /// LLVM, through `clang` (or `$CLANG`): slower to compile, faster code.
+    Llvm,
+}
+
+impl From<BackendArg> for liminal_codegen::Backend {
+    fn from(arg: BackendArg) -> Self {
+        match arg {
+            BackendArg::Cranelift => Self::Cranelift,
+            BackendArg::Llvm => Self::Llvm,
+        }
+    }
+}
+
+/// The programs the project at `dir`, or the one at or above the current
+/// directory, declares in its `[programs]`; or why there are none.
+fn project_programs(dir: Option<&Utf8Path>) -> Result<Vec<liminal_effect::Request>, ExitCode> {
+    use liminal_cli::config::Settings;
+    let settings = match dir {
+        Some(dir) => Settings::Find(Some(dir)),
+        None => Settings::FindAbove(Utf8Path::new(".")),
+    };
+    let (root, config) = liminal_cli::config::find(settings).map_err(|error| {
+        print::error(&error);
+        ExitCode::from(1)
+    })?;
+    config.problems.iter().for_each(print::problem);
+    if config.programs.is_empty() {
+        fail(format_args!(
+            "{} declares no programs: give it [programs.NAME] with sources = [ … ], or give \
+             lim make a document",
+            config.file.as_deref().map_or_else(
+                || format!(
+                    "{} has no {} that",
+                    slashed(root.as_str()),
+                    liminal_cli::config::FILE
+                ),
+                |file| slashed(file.as_str()).into_owned()
+            )
+        ));
+        return Err(ExitCode::from(1));
+    }
+    let (registry, languages) = liminal_workspace::dialects_for(&root, &config);
+    languages.iter().for_each(print::problem);
+    liminal_cli::project_requests(&root, &config, &registry).map_err(|error| {
+        fail(format_args!("{error:#}"));
+        ExitCode::from(1)
+    })
+}
+
 /// `lim make`: build the programs `file` asks for into `out`, and say
 /// where each one is.
-fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
+fn make(
+    file: Option<&Utf8Path>,
+    out: &Utf8Path,
+    dialect: Option<&str>,
+    (backend, target): (liminal_codegen::Backend, Option<&liminal_codegen::Target>),
+) -> ExitCode {
     use std::io::Write as _;
-    let requests = match liminal_cli::requests_for(file, dialect) {
-        Ok(requests) => requests,
-        Err(error) => {
-            fail(format_args!("{error:#}"));
-            return ExitCode::from(1);
+    let project = file.is_none_or(Utf8Path::is_dir);
+    let requests = if project {
+        match project_programs(file) {
+            Ok(requests) => requests,
+            Err(code) => return code,
+        }
+    } else {
+        let file = file.unwrap_or(Utf8Path::new("."));
+        match liminal_cli::requests_for(file, dialect) {
+            Ok(requests) => requests.requests,
+            Err(error) => {
+                fail(format_args!("{error:#}"));
+                return ExitCode::from(1);
+            }
         }
     };
+    let file = file.unwrap_or(Utf8Path::new("."));
     let programs: Vec<_> = requests
-        .requests
         .into_iter()
         .filter(|r| r.kind == liminal_cli::PROGRAM_BUILD)
+        .map(|r| liminal_cli::with_backend(&r, backend))
+        .map(|r| target.map_or(r.clone(), |target| liminal_cli::with_target(&r, target)))
         .collect();
     if programs.is_empty() {
         fail(format_args!(

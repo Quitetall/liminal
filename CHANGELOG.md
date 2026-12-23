@@ -5,6 +5,61 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+Liminal becomes a compiler for languages as well as for writing: a
+language is a grammar file, code compiles through Liminal's own IR, and
+one program is built from files in several languages. Pre-alpha: the JSON
+outputs, the problem codes and the grammar file format may still change.
+
+### Languages
+
+- Grammar files define languages: tokens, rules read by a parsing machine
+  with error recovery, and a template for each construct that says what it
+  means in Liminal's IR. `lim` reads them when it starts; nothing is built.
+  [Make a language](https://quitetall.github.io/liminal/make-a-language.html)
+  makes one step by step.
+- `[languages] grammars` in `Liminal.toml` names a project's grammars.
+  Their files are read, checked, compiled and shown in the editor as
+  Tessel's are, and the language server reads a grammar again when it is
+  saved. A grammar with a mistake is L0142.
+- Tessel is now a grammar file (`dialects/tessel/tessel.grammar`), with
+  the same programs, output and messages.
+- In code of these languages the editor offers go to definition (across
+  files, for a function another part exports), references, hover and an
+  outline, from the names the IR's checker resolves. liminal.nvim starts
+  the server for Tessel, interface and grammar files, and for the
+  extensions of a project's languages given in its `languages` option.
+- `examples/languages`: Plumb, a second language, of real numbers written
+  in words, and a program in C, Tessel, Plumb and Rust.
+
+### Compiling
+
+- Liminal's semantic IR (`liminal-ir`): typed, with a checker whose
+  problems are placed in the source the IR came from.
+- Code is compiled with Cranelift, inside `lim`, or with
+  `lim make --backend llvm`, through `clang`.
+- `lim make` builds a project's `[programs]`, each from its source files,
+  as well as a document's code blocks.
+- `lim make --target TRIPLE` builds for another machine: x86-64, ARM64 and
+  RISC-V 64 on Linux, and x86-64 and ARM64 on macOS and Windows (ARM64
+  Windows with `--backend llvm`), with the C compiler you have for it.
+  Windows programs, here or there, are built with a GNU toolchain (MinGW's
+  gcc or `zig cc`), and their Rust parts for Rust's GNU target.
+- Release archives for Linux ARM64 (`aarch64-unknown-linux-gnu`) and
+  Intel macOS (`x86_64-apple-darwin`).
+
+### Calls between languages
+
+- Interface files (`.iface`) describe the functions C, Rust or Lean
+  define, with their types.
+- Before compiling, and in `lim check` and the editor, the parts of a
+  program are checked against one another: a call with the wrong number of
+  values is L0143, with the wrong types L0144, and a function two parts
+  define L0145.
+- `lim bindings` writes a C header, a Rust `extern` block or Lean
+  `@[extern]` declarations of the functions code Liminal compiles exports.
+
 ### Fixed
 
 - The install guide, README and 0.2.0 notes said the Arch packages were on

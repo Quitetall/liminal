@@ -8,7 +8,7 @@ members = ["crates/*", "dialects/*"]
 exclude = ["fuzz"]                   # cargo-fuzz targets: a workspace of their own
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"                              # tracks rust-toolchain.toml (stable)
 license = "Apache-2.0"
@@ -36,6 +36,18 @@ syntect = { version = "5.3", default-features = false, features = [
   "default-fancy",
 ] } # site code highlighting, pure Rust
 pulldown-latex = "0.8" # site math: TeX to MathML
+regex-automata = "0.4" # grammar files: token patterns (already in the build through syntect)
+# compiled programs: Liminal's IR to object files, for x86-64, ARM64 and RISC-V 64
+cranelift-codegen = { version = "0.139", default-features = false, features = [
+  "std",
+  "x86",
+  "arm64",
+  "riscv64",
+] }
+cranelift-frontend = { version = "0.139", default-features = false, features = ["std"] }
+cranelift-module = { version = "0.139", default-features = false, features = ["std"] }
+cranelift-object = { version = "0.139", default-features = false }
+target-lexicon = "0.13" # target triples, as Cranelift takes them
 
 # ---- internal ----
 liminal-id = { path = "crates/liminal-id" }
@@ -46,6 +58,9 @@ liminal-source = { path = "crates/liminal-source" }
 liminal-cst = { path = "crates/liminal-cst" }
 liminal-hir = { path = "crates/liminal-hir" }
 liminal-cir = { path = "crates/liminal-cir" }
+liminal-ir = { path = "crates/liminal-ir" }
+liminal-codegen = { path = "crates/liminal-codegen" }
+liminal-grammar = { path = "crates/liminal-grammar" }
 liminal-commonmark = { path = "dialects/commonmark" }
 liminal-chess = { path = "dialects/chess" }
 liminal-plaintext = { path = "dialects/plaintext" }

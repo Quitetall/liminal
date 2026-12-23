@@ -546,6 +546,7 @@ impl Server {
             "textDocument/didOpen" => params(value).map(|p| self.did_open(p)),
             "textDocument/didChange" => params(value).map(|p| self.did_change(p)),
             "textDocument/didClose" => params(value).map(|p| self.did_close(&p)),
+            "textDocument/didSave" => params(value).map(|p| self.did_save(&p)),
             "workspace/didChangeWatchedFiles" => params(value).map(|p| self.did_change_watched(&p)),
             "workspace/didCreateFiles" => params(value).map(|p| self.did_create_files(&p)),
             "workspace/didDeleteFiles" => params(value).map(|p| self.did_delete_files(&p)),
@@ -587,8 +588,49 @@ impl Server {
         let folder = Folder::new(root, config, &self.registry, shallow);
         self.folders.push(Some(folder));
         let index = self.folders.len() - 1;
+        self.tell_language_problems(index);
         self.start_load(index);
         index
+    }
+
+    /// Reads the folder `index` again with the languages its settings
+    /// define as their grammar files now are: after one is saved.
+    fn reload_languages(&mut self, index: usize) {
+        let base = Arc::clone(&self.registry);
+        let Some(folder) = self.folders.get_mut(index).and_then(Option::as_mut) else {
+            return;
+        };
+        let config = folder.loaded.config().clone();
+        let (registry, problems) = state::languages_of(&folder.root, &config, &base);
+        folder.registry = registry;
+        folder.language_problems = problems;
+        folder.loaded = state::unread(&folder.root, &config, &folder.registry, folder.shallow);
+        folder.dirty.clear();
+        self.tell_language_problems(index);
+        self.start_load(index);
+    }
+
+    /// Tells the user why a language the folder `index` defines is not
+    /// read. A grammar's own problems are its file's diagnostics.
+    fn tell_language_problems(&self, index: usize) {
+        let Some(folder) = self.folder(index) else {
+            return;
+        };
+        for problem in &folder.language_problems {
+            self.show(2, problem.clone());
+        }
+    }
+
+    fn did_save(&mut self, params: &lsp_types::DidSaveTextDocumentParams) {
+        let Some((index, name)) = self.locate(&params.text_document.uri) else {
+            return;
+        };
+        if self
+            .folder(index)
+            .is_some_and(|folder| folder.languages.contains(&name))
+        {
+            self.reload_languages(index);
+        }
     }
 
     fn start_load(&mut self, index: usize) {
@@ -601,6 +643,7 @@ impl Server {
         let root = folder.root.clone();
         let shallow = folder.shallow;
         let config = folder.loaded.config().clone();
+        let registry = Arc::clone(&folder.registry);
         let token = self
             .caps
             .progress
@@ -622,7 +665,6 @@ impl Server {
             );
         }
         let events = self.events.clone();
-        let registry = Arc::clone(&self.registry);
         let spawned = std::thread::Builder::new()
             .name("lim-lsp-load".to_owned())
             .spawn(move || {
@@ -1094,6 +1136,15 @@ impl Server {
         let Some(folder) = self.folders.get_mut(index).and_then(Option::as_mut) else {
             return;
         };
+        // A grammar a language is read with changed on disk.
+        let grammar_changed = names
+            .iter()
+            .any(|name| folder.languages.contains(name) && !open.contains(name));
+        if grammar_changed {
+            self.reload_languages(index);
+            return;
+        }
+
         if folder.loading {
             folder.dirty.extend(names.iter().cloned());
             return;

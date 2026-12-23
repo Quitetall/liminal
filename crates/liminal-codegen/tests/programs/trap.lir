@@ -1,0 +1,4 @@
+; status: trap
+; Dividing by zero stops the program.
+(func zero () i64 0)
+(func main entry () i64 (div 1 (call zero)))

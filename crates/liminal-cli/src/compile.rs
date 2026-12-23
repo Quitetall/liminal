@@ -137,6 +137,28 @@ impl std::error::Error for NoCanonicalForm {}
 
 pub use liminal_workspace::dialects;
 
+/// The dialects `lim` knows, with the languages the project holding
+/// `path` defines in its `[languages]`: the project of the nearest
+/// `Liminal.toml` above it, found as `lim build` finds one. Also the
+/// problems of those languages that could not be added.
+#[must_use]
+pub fn dialects_near(path: &Utf8Path) -> (Registry, Vec<Problem>) {
+    let dir = if path.is_dir() {
+        path
+    } else {
+        match path.parent() {
+            Some(parent) if !parent.as_str().is_empty() => parent,
+            _ => Utf8Path::new("."),
+        }
+    };
+    match crate::config::find(crate::config::Settings::FindAbove(dir)) {
+        Ok((root, config)) if config.file.is_some() => {
+            liminal_workspace::dialects_for(&root, &config)
+        }
+        _ => (dialects(), Vec::new()),
+    }
+}
+
 /// The receipts of `outcome` that could not be used, counted, as problems
 /// of the file at `path`: requests with no receipt, receipts that report a
 /// failure, receipts no request asks for (with `stale`) and receipts that
@@ -432,7 +454,7 @@ pub fn compile_streamed(
     dialect: Option<&str>,
     receipts: Option<&Utf8Path>,
 ) -> Result<Streamed> {
-    let registry = dialects();
+    let (registry, _) = dialects_near(path);
     let chosen = choose_dialect(&registry, path, dialect)?;
     let receipts = receipts.map(read_receipts).transpose()?;
     let dialect_id = chosen.id();

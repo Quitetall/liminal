@@ -1,6 +1,6 @@
 pkgbase = liminal
 	pkgdesc = A compiler for your own writing: check, query and build plain-text notes into a site
-	pkgver = 0.2.0
+	pkgver = 0.3.0
 	pkgrel = 1
 	url = https://github.com/Quitetall/liminal
 	arch = x86_64
@@ -9,12 +9,17 @@ pkgbase = liminal
 	license = MIT
 	license = BSD-3-Clause
 	license = Unicode-3.0
+	license = Zlib
+	license = Apache-2.0 WITH LLVM-exception
 	makedepends = cargo
 	depends = gcc-libs
 	depends = glibc
+	optdepends = gcc: lim make, to compile C and link programs
+	optdepends = clang: lim make --backend llvm
+	optdepends = rust: lim make, for Rust code
 	provides = lim
 	conflicts = liminal-bin
-	source = liminal-0.2.0.tar.gz::https://github.com/Quitetall/liminal/archive/v0.2.0.tar.gz
+	source = liminal-0.3.0.tar.gz::https://github.com/Quitetall/liminal/archive/v0.3.0.tar.gz
 	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
 
 pkgname = liminal

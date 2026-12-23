@@ -1,0 +1,29 @@
+; status: 3
+; stdout: 55
+; stdout: 44
+; stdout: -300
+; stdout: 1 2.5 -3 200 -7 0.25 1
+; stdout: 14
+; stdout: 9
+; stdout: 120
+; The C side (calls.c) calls back into these, with small types that the
+; C ABI widens, and through a function pointer.
+(import print_i64 ((x i64)) void)
+(import exit ((code i32)) void noreturn)
+(import c_sum10 ((a i64) (b i64) (c i64) (d i64) (e i64) (f i64) (g i64) (h i64) (i i64) (j i64)) i64)
+(import c_calls_back () void)
+(import c_apply ((f ptr) (x i64)) i64)
+(func ir_add8 export ((a u8) (b u8)) u8 (add a b))
+(func ir_neg16 export ((x i16)) i16 (neg x))
+(func ir_mix export ((a i64) (b f64) (c i32) (d u8) (e i16) (f f32) (g bool)) f64
+  (add (add (add (cast f64 a) b) (add (cast f64 c) (cast f64 d)))
+       (add (add (cast f64 e) (cast f64 f)) (if g 1.0 0.0))))
+(func twice export ((x i64)) i64 (mul x 2))
+(func fact ((n i64)) i64 (if (le n 1) 1 (mul n (call fact (sub n 1)))))
+(func main entry () i32
+  (call print_i64 (call c_sum10 1 2 3 4 5 6 7 8 9 10))
+  (call c_calls_back)
+  (call print_i64 (call c_apply (addr twice) 7))
+  (call print_i64 (cast i64 (call ir_add8 4 5)))
+  (call print_i64 (call fact 5))
+  (call exit 3))

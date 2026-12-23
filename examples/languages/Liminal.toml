@@ -1,0 +1,21 @@
+# A project with a language of its own, Plumb, and programs written in it.
+# `lim make` here builds both programs into bin/; `lim check` checks every
+# file, and the calls the parts of each program make to one another.
+
+[languages]
+grammars = ["plumb.grammar"]
+
+# Plumb's sample, called from C.
+[programs.geometry]
+sources = ["plumb/main.c", "plumb/geometry.plumb"]
+
+# One program in four languages: C calls Tessel, Rust and Plumb; Plumb
+# calls Rust, and Rust calls Tessel.
+[programs.polyglot]
+sources = [
+  "polyglot/main.c",
+  "polyglot/steps.tessel",
+  "polyglot/mean.plumb",
+  "polyglot/bridge.rs",
+  "polyglot/bridge.iface",
+]

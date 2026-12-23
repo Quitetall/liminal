@@ -48,7 +48,26 @@ any editor with a language server client can use it.
   else the server does runs a block: opening, hovering, showing lenses and
   saving only read the output kept.
 
-It works on Markdown and Org files.
+It works on Markdown and Org files, and on code in Tessel and the
+languages a project's grammars define ([Make a language](make-a-language.md)):
+
+- **Problems as you type**, of the language's own and the IR checker's,
+  such as a name that is not defined. Saving a grammar reads its files
+  again with the language as it now is.
+- **Go to definition.** On a name, go to where it is defined: a local, a
+  parameter or a function of the file; for a function another part of the
+  program defines, the file that exports it, or else the interface file
+  that describes it.
+- **References.** On a name, every use of it; for a function parts of a
+  program share, its uses in every file.
+- **Hover.** On a name, what it is, such as `fn quad(x: i64) -> i64`, and
+  whether it is exported, imported or described by an interface.
+- **Outline.** The file's functions as document symbols, and every
+  function a file defines as workspace symbols.
+
+The names come from the IR the grammar's templates make, as the checker
+resolves them, so a grammar needs no marks to say what defines or uses a
+name.
 
 The root of the workspace is the nearest directory at or above the folder
 you open that holds a `Liminal.toml`, or else that folder. The server
@@ -72,7 +91,10 @@ Liminal:
 2. Open the command palette and run `zed: install dev extension`.
 3. Pick the `integrations/zed` directory.
 
-The extension runs `lim lsp` on Markdown files. Zed starts no language
+The extension runs `lim lsp` on Markdown files. It does not yet run it on
+Tessel, interface files or the languages of a project's grammars, which
+Zed has no language for: for those, use Neovim or another editor below.
+Zed starts no language
 server in a folder it has not been told to trust: if it opens your notes
 in Restricted Mode, choose *Trust and Continue*. It looks for `lim` in
 this order:
@@ -131,18 +153,26 @@ return {
   {
     "Quitetall/liminal",
     name = "liminal.nvim",
-    ft = { "markdown", "org" },
+    -- Before a file's type is known: Neovim learns Tessel's and the
+    -- others' from the plugin.
+    event = { "BufReadPre", "BufNewFile" },
     cmd = { "LimPreview", "LimCheck", "LimQuery", "LimRun" },
     config = function(plugin)
       vim.opt.rtp:append(plugin.dir .. "/integrations/nvim")
       vim.cmd("runtime plugin/liminal.lua")
-      require("liminal").setup({})
+      require("liminal").setup({
+        -- The extensions of your projects' own languages, such as { "plumb" }.
+        languages = {},
+      })
     end,
   },
 }
 ```
 
-The plugin starts `lim lsp` for Markdown and Org buffers, and adds these
+The plugin starts `lim lsp` for Markdown and Org buffers, Tessel
+(`.tessel`), interface files (`.iface`) and grammar files (`.grammar`),
+which it tells Neovim about, and for the languages named in `languages`:
+a file ending `.plumb` is then of filetype `plumb`. It adds these
 commands:
 
 | Command | What it does |
@@ -158,16 +188,18 @@ Its options, with their defaults:
 require("liminal").setup({
   cmd = { "lim", "lsp" }, -- how to start the server
   lim = "lim",            -- the program :LimCheck runs
-  enable = true,          -- start the server for markdown and org
+  enable = true,          -- start the server for Liminal's files
+  languages = {},         -- the extensions of your own languages
 })
 ```
 
 Without a plugin manager, the server alone needs no plugin:
 
 ```lua
+vim.filetype.add({ extension = { tessel = "tessel", iface = "iface", grammar = "grammar" } })
 vim.lsp.config("liminal", {
   cmd = { "lim", "lsp" },
-  filetypes = { "markdown", "org" },
+  filetypes = { "markdown", "org", "tessel", "iface", "grammar" },
   root_markers = { "Liminal.toml", ".git" },
 })
 vim.lsp.enable("liminal")
@@ -181,7 +213,7 @@ Configure your editor's language server client with:
 |---|---|
 | Command | `lim lsp` |
 | Transport | standard input and output |
-| Files | Markdown (`.md`, `.markdown`) and Org (`.org`) |
+| Files | Markdown (`.md`, `.markdown`), Org (`.org`), Tessel (`.tessel`), interface files (`.iface`), and the languages of a project's grammars |
 | Root | the nearest directory with a `Liminal.toml` |
 
 The server counts positions in UTF-8 when the client can, and else in

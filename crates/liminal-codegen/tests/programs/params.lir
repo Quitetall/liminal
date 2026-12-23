@@ -1,0 +1,61 @@
+; status: 0
+; stdout: -5 1.5 65000 2.25 -100000 -0.75 1099511627776 1e+10 1 3.5 -30000 0.125 250 8 -7 1024.5 4000000000 -2.5 str 0.5
+; stdout: 10000000002.75
+; stdout: 7844580781279
+; stdout: 7844580781279
+; More parameters than registers, integers of every width mixed with
+; floats, so some go on the stack: from here to C (params.c), from C to
+; here, and from here to here. Each weighs its parameters differently, so
+; one in the wrong place shows. The narrow integers are made by
+; truncating wider ones, so the bits above them are not zero unless the
+; call clears them as the C ABI says.
+(import print_f64 ((x f64)) void)
+(import c_many ((a i8) (b f32) (c u16) (d f64) (e i32) (f f32) (g u64) (h f64) (i bool) (j f32)
+                (k i16) (l f64) (m u8) (n f32) (o i64) (p f64) (q u32) (r f32) (s ptr) (t f64)) f64)
+(import c_calls_ir () void)
+(func id ((x i64)) i64 x)
+(func fid ((x f64)) f64 x)
+(func weigh ((a i8) (b f32) (c u16) (d f64) (e i32) (f f32) (g u64) (h f64) (i bool) (j f32)
+             (k i16) (l f64) (m u8) (n f32) (o i64) (p f64) (q u32) (r f32) (s ptr) (t f64)) f64
+  (let sum 0.0)
+  (set sum (add sum (mul 1.0 (cast f64 a))))
+  (set sum (add sum (mul 2.0 (cast f64 b))))
+  (set sum (add sum (mul 3.0 (cast f64 c))))
+  (set sum (add sum (mul 4.0 d)))
+  (set sum (add sum (mul 5.0 (cast f64 e))))
+  (set sum (add sum (mul 6.0 (cast f64 f))))
+  (set sum (add sum (mul 7.0 (cast f64 g))))
+  (set sum (add sum (mul 8.0 h)))
+  (set sum (add sum (mul 9.0 (cast f64 i))))
+  (set sum (add sum (mul 10.0 (cast f64 j))))
+  (set sum (add sum (mul 11.0 (cast f64 k))))
+  (set sum (add sum (mul 12.0 l)))
+  (set sum (add sum (mul 13.0 (cast f64 m))))
+  (set sum (add sum (mul 14.0 (cast f64 n))))
+  (set sum (add sum (mul 15.0 (cast f64 o))))
+  (set sum (add sum (mul 16.0 p)))
+  (set sum (add sum (mul 17.0 (cast f64 q))))
+  (set sum (add sum (mul 18.0 (cast f64 r))))
+  (set sum (add sum (mul 19.0 (cast f64 (load u8 s)))))
+  (set sum (add sum (mul 20.0 t)))
+  sum)
+(func ir_many export ((a i8) (b f32) (c u16) (d f64) (e i32) (f f32) (g u64) (h f64) (i bool) (j f32)
+                      (k i16) (l f64) (m u8) (n f32) (o i64) (p f64) (q u32) (r f32) (s ptr) (t f64)) f64
+  (call weigh a b c d e f g h i j k l m n o p q r s t))
+(func main entry () i32
+  (call print_f64
+    (call c_many (cast i8 (call id 507)) (cast f32 (call fid 1.5)) (cast u16 (call id 130536))
+                 (call fid 2.25) (cast i32 (call id 12884801888)) (cast f32 (call fid -0.75))
+                 (cast u64 (call id 1099511627776)) (call fid 10000000000.0) (ne (call id 1) 0)
+                 (cast f32 (call fid 3.5)) (cast i16 (call id 297680)) (call fid 0.125)
+                 (cast u8 (call id 1018)) (cast f32 (call fid 8.0)) (call id -7) (call fid 1024.5)
+                 (cast u32 (call id 12589934592)) (cast f32 (call fid -2.5)) "str" (call fid 0.5)))
+  (call c_calls_ir)
+  (call print_f64
+    (call weigh (cast i8 (call id 507)) (cast f32 (call fid 1.5)) (cast u16 (call id 130536))
+                (call fid 2.25) (cast i32 (call id 12884801888)) (cast f32 (call fid -0.75))
+                (cast u64 (call id 1099511627776)) (call fid 10000000000.0) (ne (call id 1) 0)
+                (cast f32 (call fid 3.5)) (cast i16 (call id 297680)) (call fid 0.125)
+                (cast u8 (call id 1018)) (cast f32 (call fid 8.0)) (call id -7) (call fid 1024.5)
+                (cast u32 (call id 12589934592)) (cast f32 (call fid -2.5)) "str" (call fid 0.5)))
+  0)

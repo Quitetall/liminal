@@ -30,6 +30,8 @@ titel = "titel"
 # errors.
 formt = "formt"
 confg = "confg"
+# LLVM's `fcmp olt`, ordered less-than, in the LLVM backend.
+olt = "olt"
 
 [files]
 extend-exclude = [

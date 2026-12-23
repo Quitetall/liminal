@@ -1,6 +1,6 @@
 [package]
 name = "liminal-tessel"
-description = "The tessel@1 dialect: Tessel, a small language made for Liminal that compiles to C."
+description = "The tessel@1 dialect: Tessel, a small language made for Liminal, defined by a grammar file."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 liminal-dialect.workspace = true
+liminal-grammar.workspace = true
 
 [lints]
 workspace = true

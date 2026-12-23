@@ -139,6 +139,12 @@ pub trait Dialect: Sync {
         &[]
     }
 
+    /// This dialect as [`Any`](std::any::Any), for a program that treats
+    /// some kinds of dialect specially, such as those a grammar defines.
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
+
     /// Parse source text. Every input is accepted; problems become
     /// [`Diagnostic`]s on the result. A leading byte order mark is not
     /// text (see [`text_start`]); ranges are offsets into all of `source`.
@@ -343,7 +349,7 @@ pub trait Parsed {
 }
 
 /// The dialects a program knows.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Registry {
     dialects: Vec<&'static dyn Dialect>,
     /// Every schema of the registered dialects, once each, in registration
@@ -405,6 +411,43 @@ impl Registry {
             }
             self.schemas.push(schema);
         }
+    }
+
+    /// Add a dialect that may clash with those known, such as one a
+    /// project defines: refused, with why, if a known dialect has its id,
+    /// one of its extensions, or a kind of its schemas.
+    ///
+    /// # Errors
+    ///
+    /// Says what `dialect` clashes with.
+    pub fn try_register(&mut self, dialect: &'static dyn Dialect) -> Result<(), String> {
+        let id = dialect.id();
+        if let Some(known) = self.dialects.iter().find(|d| d.id() == id) {
+            return Err(format!("{} is already a dialect", known.id()));
+        }
+        for extension in dialect.extensions() {
+            if let Some(known) = self.for_file_name(&format!("file.{extension}")) {
+                return Err(format!(
+                    "files ending .{extension} are already read as {}",
+                    known.id()
+                ));
+            }
+        }
+        for &schema in dialect.schemas() {
+            if self.schemas.iter().any(|known| known.id == schema.id) {
+                return Err(format!("the schema {} is already known", schema.id));
+            }
+            for decl in schema.kinds {
+                if let Some((known, _)) = self.by_kind.get(decl.name) {
+                    return Err(format!(
+                        "the kind {} is already declared by {}",
+                        decl.name, known.id
+                    ));
+                }
+            }
+        }
+        self.register(dialect);
+        Ok(())
     }
 
     /// Read files no dialect claims with `dialect`.

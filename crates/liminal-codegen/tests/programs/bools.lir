@@ -1,0 +1,47 @@
+; status: 0
+; stdout: true
+; stdout: false
+; stdout: false
+; stdout: true
+; stdout: false
+; stdout: false
+; stdout: true
+; stdout: true
+; stdout: 1
+; stdout: 0
+; stdout: true
+; stdout: false
+; stdout: 1
+; stdout: 1
+; stdout: true
+; stdout: 10
+; A `bool` in registers, in memory (one byte, 0 or 1) and across calls,
+; to C (`print_bool`) and back.
+(import print_bool ((b bool)) void)
+(import print_i64 ((x i64)) void)
+(func id ((x i64)) i64 x)
+(func flip export ((b bool)) bool (not b))
+(func both ((a bool) (b bool)) bool (and a b))
+(func main entry () i32
+  (let t (ne (call id 1) 0))
+  (let f (eq (call id 1) 0))
+  (call print_bool t)
+  (call print_bool (call flip t))
+  (call print_bool (xor t t))
+  (call print_bool (or f t))
+  (call print_bool (and t f))
+  (call print_bool (eq t f))
+  (call print_bool (ne t f))
+  (call print_bool (not f))
+  (let cell (stack (array bool 4)))
+  (store bool (index cell bool 0) t)
+  (store bool (index cell bool 1) f)
+  (call print_i64 (cast i64 (load u8 (index cell u8 0))))
+  (call print_i64 (cast i64 (load u8 (index cell u8 1))))
+  (call print_bool (load bool (index cell bool 0)))
+  (call print_bool (load bool (index cell bool 1)))
+  (call print_i64 (cast i64 t))
+  (call print_i64 (size bool))
+  (call print_bool (call both t (call flip f)))
+  (call print_i64 (if (&& t (|| f t)) 10 20))
+  0)

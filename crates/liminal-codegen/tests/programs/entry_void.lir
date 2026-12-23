@@ -1,0 +1,4 @@
+; status: 0
+; stdout: ran
+(import print_str ((s ptr)) void)
+(func main entry () void (call print_str "ran"))

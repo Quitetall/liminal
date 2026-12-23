@@ -38,7 +38,7 @@ on. In Org, write `run` after the language too: `#+begin_src sh run`.
 | C | `c` | compiled with `cc -O2 -std=gnu11`, or `$CC`, then run |
 | Rust | `rust`, `rs` | compiled with `rustc --edition 2024 -O`, or `$RUSTC`, then run |
 | Lean | `lean`, `lean4` | `lean --run FILE`, or `$LEAN` |
-| Tessel | `tessel` | compiled to C, then as C |
+| Tessel | `tessel` | compiled by Liminal (Cranelift), then linked by `cc` |
 
 A block marked `run` in another language is shown as code, with a warning
 ([L0606](problems.md#l0606-a-code-block-lim-run-cannot-run-warning)).

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::DerivedGraph;
 use liminal_dialect::html::{SiteOptions, page_path, shown_id};
 use liminal_dialect::line_index::Encoding;
@@ -12,6 +12,7 @@ use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, Severity};
 use liminal_id::ContentHash;
 
 use crate::analysis::{AnalyzeOptions, Anchor, AnchorKind, FileAnalysis, analyze, resolve_file};
+use crate::code::CodeKind;
 use crate::config::{AttributeType, ClassDecl};
 use crate::element::Element;
 use crate::index::Item;
@@ -50,6 +51,9 @@ pub struct WorkspaceOptions {
     /// Patterns of link paths, as written, that are not checked (see
     /// [`crate::config::LinksConfig::ignore`]).
     pub ignore_links: Vec<crate::glob::Glob>,
+    /// The source files of each program `[programs]` declares, by name:
+    /// the functions they share are checked (see [`crate::interop`]).
+    pub programs: Vec<Vec<String>>,
 }
 
 /// What an update changed, so the site builder can render again only the
@@ -974,8 +978,8 @@ impl Workspace {
         self.after(changed);
     }
 
-    /// The linkers of files whose anchors changed may have problems that
-    /// changed.
+    /// The linkers of files whose anchors changed, and the other files of
+    /// a changed file's program, may have problems that changed.
     fn after(&self, changed: &mut Changed) {
         let mut more = BTreeSet::new();
         for name in &changed.anchors_changed {
@@ -984,6 +988,17 @@ impl Workspace {
             }
         }
         more.extend(changed.links_changed.iter().cloned());
+        // The other files of a program share functions with a changed one.
+        for sources in &self.options.programs {
+            if changed.files.iter().any(|name| sources.contains(name)) {
+                more.extend(
+                    sources
+                        .iter()
+                        .filter(|source| self.files.contains_key(source.as_str()))
+                        .cloned(),
+                );
+            }
+        }
         changed.problems_changed.extend(more);
     }
 
@@ -1576,6 +1591,31 @@ impl Workspace {
         }
     }
 
+    /// The problems, at file `name` (`display` for messages), of the
+    /// functions the files of each program that holds it share.
+    fn program_problems(&self, name: &str, display: &Utf8Path) -> Vec<Problem> {
+        let mut found: Vec<Problem> = Vec::new();
+        for sources in &self.options.programs {
+            if !sources.iter().any(|source| source == name) {
+                continue;
+            }
+            let parts: Vec<crate::interop::Part<'_>> = sources
+                .iter()
+                .filter_map(|source| self.file(source))
+                .filter_map(|file| {
+                    let code = file.code.as_ref()?;
+                    Some(code_part(file, code, &self.display(&file.name)))
+                })
+                .collect();
+            for problem in crate::interop::check(&parts) {
+                if problem.file.as_deref() == Some(display) && !found.contains(&problem) {
+                    found.push(problem);
+                }
+            }
+        }
+        found
+    }
+
     /// The page `name` writes, for messages.
     fn page_name(&self, name: &str) -> String {
         self.pages
@@ -1727,6 +1767,7 @@ impl Workspace {
         if !self.options.classes.is_empty() {
             found.extend(class_problems(file, &display, &self.options.classes));
         }
+        found.extend(self.program_problems(name, &display));
         // As `lim build` lists them: by where each starts, and at one
         // place, the file's own, then links', ids', and fragments'.
         found.sort_by_key(|problem| problem.span.as_ref().map(|span| span.range.start));
@@ -1841,6 +1882,22 @@ impl Workspace {
     pub fn definition(&self, name: &str, offset: usize) -> Option<Location> {
         let entry = self.files.get(name)?;
         let file = &entry.analysis;
+        if let Some(code) = &file.code
+            && let Some((symbol, _)) = code.symbol_at(offset)
+        {
+            let symbol = &code.symbols[symbol];
+            // A function from elsewhere is defined where a part exports
+            // it, or else described where an interface file does.
+            if matches!(symbol.kind, CodeKind::Import | CodeKind::Interface)
+                && let Some(found) = self.shared_definition(&symbol.name, name)
+            {
+                return Some(found);
+            }
+            return Some(Location {
+                file: name.to_owned(),
+                range: symbol.range.clone(),
+            });
+        }
         for item in file.at(offset) {
             match item {
                 Item::Link(at) => {
@@ -1875,6 +1932,81 @@ impl Workspace {
             }
         }
         None
+    }
+
+    /// Where the function `symbol` that a file other than `from` shares is
+    /// defined: exported by a file of code, or else described by an
+    /// interface file.
+    fn shared_definition(&self, symbol: &str, from: &str) -> Option<Location> {
+        let mut described = None;
+        for file in self.files() {
+            let Some(code) = &file.code else {
+                continue;
+            };
+            for found in code.symbols.iter().filter(|s| s.name == symbol) {
+                let at = || Location {
+                    file: file.name.clone(),
+                    range: found.range.clone(),
+                };
+                match found.kind {
+                    CodeKind::Exported | CodeKind::Entry => return Some(at()),
+                    CodeKind::Interface if file.name != from && described.is_none() => {
+                        described = Some(at());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        described
+    }
+
+    /// Every place the name of code written at `offset` in file `name` is
+    /// defined (if `declare`) and used: in that file for a name of its
+    /// own, and in every file of code for a function parts of a program
+    /// share. `None` if no name of code is written there.
+    #[must_use]
+    pub fn code_references(
+        &self,
+        name: &str,
+        offset: usize,
+        declare: bool,
+    ) -> Option<Vec<Location>> {
+        let code = self.file(name)?.code.as_ref()?;
+        let (symbol, _) = code.symbol_at(offset)?;
+        let wanted = &code.symbols[symbol];
+        let mut found = Vec::new();
+        let mut add = |file: &str, range: &Range<usize>| {
+            found.push(Location {
+                file: file.to_owned(),
+                range: range.clone(),
+            });
+        };
+        if wanted.kind.is_shared() {
+            for file in self.files() {
+                let Some(code) = &file.code else {
+                    continue;
+                };
+                for (index, other) in code.symbols.iter().enumerate() {
+                    if !other.kind.is_shared() || other.name != wanted.name {
+                        continue;
+                    }
+                    if declare {
+                        add(&file.name, &other.range);
+                    }
+                    for range in code.uses_of(index) {
+                        add(&file.name, range);
+                    }
+                }
+            }
+        } else {
+            if declare {
+                add(name, &wanted.range);
+            }
+            for range in code.uses_of(symbol) {
+                add(name, range);
+            }
+        }
+        Some(found)
     }
 
     /// The anchors of file `name`, for completing a `#fragment`.
@@ -1981,4 +2113,38 @@ fn ids_to_link(target: &str, anchors: &[Anchor]) -> String {
         _ => format!("{} and {} more", ids[..SHOWN].join(", "), ids.len() - SHOWN),
     };
     format!("link to an id {target} has: {listed}")
+}
+
+/// What the file of code `file` shares with the other parts of a program:
+/// the functions it exports, those it imports, and those its interface
+/// describes. `display` names it in messages.
+fn code_part<'a>(
+    file: &FileAnalysis,
+    code: &'a crate::Code,
+    display: &Utf8Path,
+) -> crate::interop::Part<'a> {
+    let mut part = crate::interop::Part::default();
+    for symbol in &code.symbols {
+        let Some(sig) = &symbol.sig else {
+            continue;
+        };
+        let at = file.lines.line_col(symbol.range.start, Encoding::Utf32);
+        let shared = crate::interop::Shared {
+            name: &symbol.name,
+            sig,
+            place: crate::interop::Place {
+                file: display.to_string(),
+                line: at.line + 1,
+                column: at.column + 1,
+                byte: symbol.range.start,
+            },
+        };
+        match symbol.kind {
+            CodeKind::Exported => part.defines.push(shared),
+            CodeKind::Interface => part.describes.push(shared),
+            CodeKind::Import => part.imports.push(shared),
+            _ => {}
+        }
+    }
+    part
 }

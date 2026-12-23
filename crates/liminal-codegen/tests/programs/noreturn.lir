@@ -1,0 +1,17 @@
+; status: 9
+; stdout: 1
+; stdout: 2
+; A function of its own that never returns, as a branch with a value.
+(import exit ((code i32)) void noreturn)
+(import print_i64 ((x i64)) void)
+(func fail ((code i32)) void noreturn
+  (call print_i64 2)
+  (call exit code))
+(func check ((n i64)) i64
+  (if (lt n 0) (call fail 9) (mul n 2)))
+(func id ((x i64)) i64 x)
+(func main entry () i32
+  (call print_i64 (div (call check (call id 1)) 2))
+  (call print_i64 (call check (call id -1)))
+  (call print_i64 100)
+  0)

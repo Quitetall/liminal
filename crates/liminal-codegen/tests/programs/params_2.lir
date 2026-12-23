@@ -1,0 +1,44 @@
+; status: 0
+; stdout: 2 -0.5 127 1.25 65535 2.5 2147483647 -1.5 0 0.25 255 8.5 -9000000000 -4 32767 0.75 4294967295 100 -1 -6.25
+; stdout: -2557450272
+; stdout: -1 1.5 -5 2.25 65000 -3.5 -7 0.5 1 1e+10 250 -0.125 9e+09 7.75 -300 3 4e+09 -2.5 -128 6.5
+; stdout: 23000064825.375
+; stdout: 1 2 3 4 5 6 7 8 0 10 11 12 13 14 15 16 17 18 19 20
+; stdout: 206
+; Twenty parameters, ints and floats of every width mixed, more than any
+; C ABI passes in registers: from Liminal to C, from C to Liminal (params.c),
+; and from Liminal to Liminal. Each callee records what it was given.
+(import print_f64 ((x f64)) void)
+(import print_i64 ((x i64)) void)
+(import c_many ((a i64) (b f64) (c i8) (d f32) (e u16) (f f64) (g i32) (h f32) (i bool) (j f64)
+                (k u8) (l f32) (m i64) (n f64) (o i16) (p f32) (q u32) (r f64) (s i8) (t f64)) f64)
+(import c_calls_ir_many () void)
+(import c_show_seen () void)
+(global seen (array f64 20) export)
+(func note ((at i64) (x f64)) void (store f64 (index (addr seen) f64 at) x))
+(func ir_many export ((a i64) (b f64) (c i8) (d f32) (e u16) (f f64) (g i32) (h f32) (i bool) (j f64)
+                      (k u8) (l f32) (m i64) (n f64) (o i16) (p f32) (q u32) (r f64) (s i8) (t f64)) f64
+  (call note 0 (cast f64 a)) (call note 1 b) (call note 2 (cast f64 c)) (call note 3 (cast f64 d))
+  (call note 4 (cast f64 e)) (call note 5 f) (call note 6 (cast f64 g)) (call note 7 (cast f64 h))
+  (call note 8 (cast f64 i)) (call note 9 j) (call note 10 (cast f64 k)) (call note 11 (cast f64 l))
+  (call note 12 (cast f64 m)) (call note 13 n) (call note 14 (cast f64 o)) (call note 15 (cast f64 p))
+  (call note 16 (cast f64 q)) (call note 17 r) (call note 18 (cast f64 s)) (call note 19 t)
+  (let sum 0.0)
+  (let at 0)
+  (while (lt at 20)
+    (set sum (add sum (load f64 (index (addr seen) f64 at))))
+    (set at (add at 1)))
+  sum)
+; Ten narrow integers, some on the stack, and a narrow result.
+(func narrow ((a i8) (b u8) (c i16) (d u16) (e i8) (f u8) (g i16) (h u16) (i i8) (j u8)) i16
+  (cast i16 (add (cast i64 a) (add (cast i64 b) (add (cast i64 c) (add (cast i64 d)
+    (add (cast i64 e) (add (cast i64 f) (add (cast i64 g) (add (cast i64 h)
+    (add (cast i64 i) (cast i64 j))))))))))))
+(func main entry () i32
+  (call print_f64 (call c_many 2 -0.5 127 1.25 65535 2.5 2147483647 -1.5 false 0.25
+                               255 8.5 -9000000000 -4.0 32767 0.75 4294967295 100.0 -1 -6.25))
+  (call c_calls_ir_many)
+  (let sum (call ir_many 1 2.0 3 4.0 5 6.0 7 8.0 false 10.0 11 12.0 13 14.0 15 16.0 17 18.0 19 20.0))
+  (call c_show_seen)
+  (call print_i64 (add (cast i64 sum) (cast i64 (call narrow -1 2 -3 4 -5 6 -7 8 -9 10))))
+  0)

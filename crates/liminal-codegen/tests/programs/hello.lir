@@ -1,0 +1,6 @@
+; status: 0
+; stdout: hello, world
+(import puts ((s ptr)) i32)
+(func main entry () i32
+  (call puts "hello, world")
+  0)

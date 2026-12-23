@@ -54,6 +54,11 @@ pub struct Config {
     pub classes: BTreeMap<String, ClassDecl>,
     /// `[run]`: the limits `lim run` runs code blocks under.
     pub run: RunConfig,
+    /// `[languages]`: the languages the project defines.
+    pub languages: LanguagesConfig,
+    /// `[programs.NAME]`: the programs `lim make` builds from the
+    /// project's files, by name.
+    pub programs: BTreeMap<String, ProgramDecl>,
     /// The problems found in reading the file: keys it should not have, and
     /// values of the wrong type or not allowed.
     pub problems: Vec<Problem>,
@@ -160,6 +165,34 @@ pub struct RunConfig {
     /// The most bytes of each of a block's standard output and standard
     /// error that are kept.
     pub max_output: Option<u64>,
+}
+
+/// `[languages]`: languages the project defines in grammar files, read
+/// with Liminal's own dialects.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LanguagesConfig {
+    /// The grammar files, from the root.
+    pub grammars: Vec<String>,
+}
+
+/// `[programs.NAME]`: a program `lim make` builds from files of the
+/// project.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProgramDecl {
+    /// Its source files, from the root, in the order they are joined.
+    pub sources: Vec<String>,
+}
+
+/// Whether `name` may name a program: letters, digits, `-` and `_`, not
+/// starting with `-`, at most 64 bytes.
+#[must_use]
+pub fn program_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// The longest `[run] timeout`, in seconds: a day.
@@ -414,6 +447,15 @@ const SECTIONS: &[(&str, &[Key])] = &[
     ),
     ("links", &[("ignore", Kind::List, "ignore = [\"*.html\"]")]),
     ("classes", &[]),
+    ("programs", &[]),
+    (
+        "languages",
+        &[(
+            "grammars",
+            Kind::List,
+            "grammars = [\"languages/toy.grammar\"]",
+        )],
+    ),
     (
         "run",
         &[
@@ -603,6 +645,22 @@ impl Reader<'_> {
         match (section, key, value) {
             ("site", "title", Read::Text(text)) => config.site.title = Some(text),
             ("site", "lang", Read::Text(text)) => config.site.lang = Some(text),
+            ("languages", "grammars", Read::List(list)) => {
+                let (inside, outside): (Vec<_>, Vec<_>) = list
+                    .into_iter()
+                    .partition(|file| outside_root(Utf8Path::new(file)).is_none());
+                config.languages.grammars = inside;
+                for file in outside {
+                    let why = outside_root(Utf8Path::new(&file)).unwrap_or_default();
+                    self.problem(
+                        Code::ConfigValue,
+                        at.clone(),
+                        format!("`[languages] grammars` {why}: {file}"),
+                        "name a grammar file inside the project, such as \"languages/toy.grammar\""
+                            .to_owned(),
+                    );
+                }
+            }
             ("site", "description", Read::Text(text)) => config.site.description = Some(text),
             ("site", "favicon", Read::Text(text)) => config.site.favicon = Some(text),
             ("site", "base_url", Read::Text(text)) if !is_http_url(&text) => self.problem(
@@ -707,6 +765,16 @@ impl Reader<'_> {
             }
             return;
         }
+        if section == "programs" {
+            for (name, value) in table {
+                if let Some(program) = self.program(name, value) {
+                    self.config
+                        .programs
+                        .insert(name.get_ref().to_string(), program);
+                }
+            }
+            return;
+        }
         for (key, value) in table {
             let name = key.get_ref().as_ref();
             let Some(&entry) = keys.iter().find(|(known, ..)| *known == name) else {
@@ -728,6 +796,82 @@ impl Reader<'_> {
 }
 
 impl Reader<'_> {
+    /// What `[programs.NAME]` declares, with a problem at each key it
+    /// should not have, value of the wrong type, or source outside the
+    /// root; `None` if it is not a table or cannot name a program.
+    fn program(
+        &mut self,
+        name: &Spanned<std::borrow::Cow<'_, str>>,
+        value: &Spanned<DeValue<'_>>,
+    ) -> Option<ProgramDecl> {
+        let program = name.get_ref();
+        if !program_name_ok(program) {
+            self.problem(
+                Code::ConfigValue,
+                name.span(),
+                format!("`{program}` cannot name a program"),
+                "use letters, digits, `-` and `_`, such as [programs.demo]".to_owned(),
+            );
+            return None;
+        }
+        let DeValue::Table(table) = value.get_ref() else {
+            self.problem(
+                Code::ConfigType,
+                name.span(),
+                format!(
+                    "`[programs] {program}` must be a table, not {}",
+                    what(value.get_ref())
+                ),
+                format!(
+                    "write [programs.{program}] on a line of its own, with sources = [ … ] below it"
+                ),
+            );
+            return None;
+        };
+        let mut declared = ProgramDecl::default();
+        for (key, value) in table {
+            if key.get_ref().as_ref() != "sources" {
+                self.problem(
+                    Code::UnknownConfigKey,
+                    key.span(),
+                    format!("`{}` is not a key of [programs.{program}]", key.get_ref()),
+                    "a program has `sources`, a list of its files".to_owned(),
+                );
+                continue;
+            }
+            let entry = (
+                "sources",
+                Kind::List,
+                "sources = [\"main.c\", \"util.tessel\"]",
+            );
+            if let Some(Read::List(list)) =
+                self.read(&format!("programs.{program}"), entry, key.span(), value)
+            {
+                for file in list {
+                    match outside_root(Utf8Path::new(&file)) {
+                        Some(why) => self.problem(
+                            Code::ConfigValue,
+                            key.span(),
+                            format!("`[programs.{program}] sources` {why}: {file}"),
+                            "name files inside the project".to_owned(),
+                        ),
+                        None => declared.sources.push(file),
+                    }
+                }
+            }
+        }
+        if declared.sources.is_empty() {
+            self.problem(
+                Code::ConfigValue,
+                name.span(),
+                format!("[programs.{program}] has no sources"),
+                "give it sources = [ … ], the files it is built from".to_owned(),
+            );
+            return None;
+        }
+        Some(declared)
+    }
+
     /// What `[classes.NAME]` declares, with a problem at each key it should
     /// not have or value of the wrong type; `None` if it is not a table.
     fn class(
@@ -1654,7 +1798,7 @@ mod tests {
             config.problems[7].help.as_deref(),
             Some(
                 "the sections are [site], [build], [style], [scripts], [nav], [links], \
-                 [classes] and [run]"
+                 [classes], [programs], [languages] and [run]"
             )
         );
         assert_eq!(

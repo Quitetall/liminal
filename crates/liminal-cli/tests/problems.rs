@@ -174,6 +174,7 @@ fn every_code_is_produced() {
             ("deep.org", b"******* deep\n"),
             ("syntax.tessel", b"fn main( { 1 }\n"),
             ("check.tessel", b"fn main() { y }\n"),
+            ("bad.grammar", b"language toy 1\nitems item\nitem = value\n"),
             ("left.md", b"Text.\n\n[^n]: A note.\n"),
             ("ids.md", b"# X {#b}\n\n# Y {#b}\n"),
             ("code.md", b"`a`/`b`\n"),
@@ -211,6 +212,7 @@ fn every_code_is_produced() {
     run(&["compile", "deep.org"], 0, &["L0130"]);
     run(&["compile", "syntax.tessel"], 0, &["L0140"]);
     run(&["compile", "check.tessel"], 0, &["L0141"]);
+    run(&["compile", "bad.grammar"], 0, &["L0142"]);
     run(&["compile", "left.md", "--dialect", "gfm"], 0, &["L0150"]);
     // Resolving, and ids in a page.
     run(
@@ -261,6 +263,38 @@ fn every_code_is_produced() {
     run(&["compile", "stale.md"], 0, &["L0605"]);
     run(&["compile", "ruby.md"], 0, &["L0606"]);
     run(&["compile", "twice.md"], 0, &["L0607"]);
+
+    // Programs whose parts disagree on the functions they share.
+    let programs = scratch(
+        "programs",
+        &[
+            (
+                "Liminal.toml",
+                b"[programs.few]\nsources = [\"few.tessel\", \"two.iface\"]\n\n\
+                  [programs.kind]\nsources = [\"kind.tessel\", \"real.iface\"]\n\n\
+                  [programs.both]\nsources = [\"one.tessel\", \"other.same\"]\n\n\
+                  [languages]\ngrammars = [\"same.grammar\"]\n",
+            ),
+            (
+                "same.grammar",
+                b"language same 1\nextensions same\ntoken space /[ \\t\\r\\n]+/ skip\n\
+                  token name /[a-z]+/ name \"a name\"\nitems item\n\
+                  item = \"export\" ~ f:name => (func $f export ((x i64)) i64 x)\n",
+            ),
+            ("few.tessel", b"extern fn two(x)\nfn main() = two(1)\n"),
+            ("two.iface", b"fn two(x: i64, y: i64) -> i64\n"),
+            ("kind.tessel", b"extern fn real(x)\nfn main() = real(1)\n"),
+            ("real.iface", b"fn real(x: f64) -> f64\n"),
+            ("one.tessel", b"export fn same(x) = x\n"),
+            ("other.same", b"export same\n"),
+        ],
+    );
+    seen.extend(expect(
+        &programs,
+        &["check", "."],
+        4,
+        &["L0143", "L0144", "L0145"],
+    ));
 
     // A site.
     let site = scratch(

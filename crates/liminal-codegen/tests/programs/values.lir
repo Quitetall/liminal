@@ -1,0 +1,71 @@
+; status: 0
+; stdout: -1
+; stdout: 0
+; stdout: 1
+; stdout: 2
+; stdout: 3
+; stdout: 7
+; stdout: 100
+; stdout: 42
+; stdout: -1
+; stdout: 110
+; stdout: 120
+; stdout: 210
+; stdout: 220
+; stdout: 49
+; stdout: 200
+; stdout: 7
+; stdout: 1
+; stdout: 6
+; stdout: 9
+; stdout: 8
+; stdout: 35
+; `if` and `do` as values: nested, with arms that never come back
+; (`return`, a call of a function that never returns), and with `&&` and
+; `||` inside them.
+(import print_i64 ((x i64)) void)
+(import exit ((code i32)) void noreturn)
+(func id ((x i64)) i64 x)
+(func classify ((n i64)) i64
+  (if (lt n 0) -1
+    (if (eq n 0) 0
+      (if (lt n 10) 1
+        (if (lt n 100) 2 3)))))
+(func early ((n i64)) i64
+  (let x (if (gt n 5) (return 100) (mul n 2)))   ; one arm returns
+  (add x 1))
+(func pick ((c bool) (n i64)) i64
+  (add 1 (if c n (return -1))))                   ; inside an operand
+(func nested ((a bool) (b bool)) i64
+  (do (let r (if a (if b 11 12) (if b 21 22))) (mul r 10)))
+(func squared_at ((n i64)) i64
+  (let i 0)
+  (while true
+    (if (ge i n) (return (mul i i)))
+    (set i (add i 1)))
+  -1)
+(func typed ((c bool)) u8 (if u8 c 200 7))
+(func main entry () i32
+  (call print_i64 (call classify -5))
+  (call print_i64 (call classify 0))
+  (call print_i64 (call classify 7))
+  (call print_i64 (call classify 42))
+  (call print_i64 (call classify 420))
+  (call print_i64 (call early 3))
+  (call print_i64 (call early 9))
+  (call print_i64 (call pick true 41))
+  (call print_i64 (call pick false 41))
+  (call print_i64 (call nested true true))
+  (call print_i64 (call nested true false))
+  (call print_i64 (call nested false true))
+  (call print_i64 (call nested false false))
+  (call print_i64 (call squared_at 7))
+  (call print_i64 (cast i64 (call typed true)))
+  (call print_i64 (cast i64 (call typed false)))
+  (let t (call id 1))
+  (call print_i64 (cast i64 (&& (|| (eq t 0) (eq t 1)) (not (eq t 2)))))
+  (call print_i64 (if (|| (&& (eq t 1) (eq t 2)) (eq t 3)) 5 6))
+  (call print_i64 (if (eq t 1) 9 (do (call exit 3) 0)))
+  (call print_i64 (if (eq t 2) (call exit 4) 8))
+  (call print_i64 (do (let n 0) (while true (set n (add n 7)) (if (gt n 30) (break))) n))
+  0)

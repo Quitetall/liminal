@@ -1,0 +1,22 @@
+[package]
+name = "liminal-grammar"
+description = "Languages defined in grammar files, read at run time: Liminal's parser, graph nodes and IR lowering for them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+liminal-dialect.workspace = true
+liminal-ir.workspace = true
+regex-automata.workspace = true
+
+[dev-dependencies]
+# Plumb's tests compile its programs with both backends and run them.
+liminal-codegen.workspace = true
+
+[lints]
+workspace = true

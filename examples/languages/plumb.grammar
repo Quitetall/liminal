@@ -1,0 +1,351 @@
+# Plumb, a small language for Liminal, as a grammar file.
+#
+# Plumb is the second language written as a grammar file, after Tessel
+# (dialects/tessel/tessel.grammar). It is a toy, and it differs from
+# Tessel where it can, to show that grammar files are not made for one
+# language:
+#
+# - Every value is a 64-bit float, C's `double`. Arithmetic is IEEE's:
+#   `1 / 0` is `inf`.
+# - Words, not braces or line breaks, give the shape: each statement ends
+#   with `;`, and each block with `end;`. Line breaks mean nothing.
+# - A condition is not a value. `if`, `while` and `check` take a
+#   comparison, such as `x > 0`, joined with `and`, `or` and `not`; no
+#   variable holds one.
+# - `^` raises to a whole power. It binds tightest, and to the right:
+#   `-2 ^ 2` is -4, and `2 ^ 3 ^ 2` is 512.
+# - Comments are written `{ … }`, and may run over lines.
+#
+# A file is a list of functions:
+#
+#   extern function c_scale(x);          { written in another language }
+#
+#   function sq(x) = x * x;              { a body that is one value }
+#
+#   export function root(x) is           { C sees `double root(double)` }
+#     check x >= 0;                      { stop the program if not so }
+#     var guess := x;                    { a new variable }
+#     while abs(guess * guess - x) > 1e-9 * x do
+#       guess := (guess + x / guess) / 2;
+#     end;
+#     return guess;
+#   end;
+#
+# The statements are `var NAME := VALUE;`, `NAME := VALUE;`, `NAME(…);`,
+# `if … then … elif … then … else … end;`, `while … do … end;`,
+# `for NAME from A to B do … end;` (up by 1, with B worked out once),
+# `return VALUE;`, `print VALUE;` and `check CONDITION;`. The operators,
+# loosest first, are `+ -`, then `* / mod`, then `-` before a value, then
+# `^`. `abs(x)` and `floor(x)` are built in.
+#
+# A function gives a number on every path, with `return`. `print` writes
+# a value on a line of its own, to six decimals at most: `2.5`, `1e20`.
+# A failed `check`, `x mod 0` and `x ^ 0.5` stop the program with what
+# went wrong and its line, and exit status 70. Plumb has no `main`: a
+# program in another language calls the functions it exports.
+
+language plumb 1
+summary "Plumb, a small language for Liminal: functions of real numbers, in words"
+extensions plumb
+
+# ---- What the text is made of ----
+
+token space /[ \t\r\n]+/ skip
+token comment /\{[^}]*\}/ comment
+token open-comment /\{[^}]*/ error "this comment has no `}` to close it; comments do not nest"
+token number /[0-9][0-9_]*(\.[0-9][0-9_]*)?([eE][+-]?[0-9]+)?/ number "a number"
+token bad-number /[0-9][0-9_.]*[A-Za-z_.][0-9A-Za-z_.]*/ error "`{text}` is not a number Plumb reads: write one as `12`, `0.5` or `6.02e23`, and multiply with `*`"
+token name /[A-Za-z_][A-Za-z0-9_]*/ name "a name"
+unknown "`{text}` has no meaning in Plumb"
+
+# ---- Items: functions, each starting at the start of a line ----
+
+items _item
+recover "function" "export" "extern"
+
+_item
+  = extern
+  | function
+  | "export" "extern" fail("an `extern` function is written in another language, so Plumb cannot export it: remove `export`")
+  | "export"? fail("expected `function`, `export function` or `extern function`, found {found}")
+
+# `extern function NAME(PARAMS);`: a function written in another
+# language. It takes and gives C's `double`.
+extern = "extern" ~ expect("function", "expected `function` after `extern`, found {found}")
+    name:expect(name, "expected the name of the function, found {found}")
+    _params
+    expect(";", "expected `;` after the parameters of `{name}`, found {found}")
+  => (import $name ((@each $params ($it f64))) f64)
+
+# `[export] function NAME(PARAMS) = VALUE;`, or `… is STATEMENTS end;`.
+# `export` makes it a C function: `double NAME(double, …)`.
+function = exported:"export"? "function" ~
+    name:expect(name, "expected the name of the function, found {found}")
+    _params
+    expect(_body, "expected `=` or `is` after the parameters of `{name}`, found {found}")
+  => (func $name (@if $exported export) ((@each $params ($it f64))) f64 $body)
+
+_params = expect("(", "expected `(` and the parameters of `{name}`, found {found}") _param-list
+_param-list
+  = ")"
+  | params:expect(name, "expected the name of a parameter, found {found}")
+    ("," ~ params:expect(name, "expected the name of a parameter after `,`, found {found}"))*
+    expect(")", "expected `,` or `)` after a parameter, found {found}")
+_body
+  = "=" ~ body:expr _semi
+  | "is" ~ body:block
+    expect("end", "expected `end;` to close `{name}`, found {found}")
+    expect(";", "expected `;` after the `end` of `{name}`, found {found}")
+
+# ---- Statements ----
+
+# Statements up to the `end`, `elif` or `else` that closes them.
+block = (!"end" !"elif" !"else" !eof ~ stmts:_stmt)* => (do $stmts...)
+
+_stmt
+  = var-stmt
+  | if-stmt
+  | while-stmt
+  | for-stmt
+  | return-stmt
+  | print-stmt
+  | check-stmt
+  | assign-stmt
+  | call-stmt
+  | name &"=" fail("Plumb gives a variable a value with `:=`, as in `x := 1;`")
+  | name fail("expected `:=` to give it a value, or `(` to call it, found {found}")
+  | &("function" | "export" | "extern") fail("expected `end;` before the next function, found {found}")
+  | fail("expected a statement, such as `var x := 1;` or `return x;`, found {found}")
+
+# Every variable starts with a value.
+var-stmt = "var" ~ name:expect(name, "expected the name of the new variable, found {found}")
+    expect(":=", "expected `:=` and the first value of `{name}`, found {found}")
+    value:expr _semi
+  => (let $name f64 $value)
+assign-stmt = name:name ":=" ~ value:expr _semi
+  => (set $name $value)
+# A call for what it does; what it gives is dropped.
+call-stmt = value:call _semi
+  => (let $@fresh f64 $value)
+return-stmt = "return" ~ value:expr _semi
+  => (return $value)
+print-stmt = "print" ~ value:expr _semi
+  => (call plumb.print $value)
+# The condition's text goes with it, to say which check failed.
+check-stmt = "check" ~ cond:cond _semi
+  => (call plumb.check $cond (@at $cond $@text))
+
+# `elif` is an `if` in the `else` of the one before; one `end` closes all.
+if-stmt = "if" ~ cond:cond _then then:block _else?
+    expect("end", "expected `end;` to close the `if`, found {found}") _semi
+  => (if $cond $then $otherwise)
+elif = cond:cond _then then:block _else?
+  => (if $cond $then $otherwise)
+_else = "elif" ~ otherwise:elif | "else" ~ otherwise:block
+
+while-stmt = "while" ~ cond:cond _do body:block
+    expect("end", "expected `end;` to close the `while`, found {found}") _semi
+  => (while $cond $body)
+
+# `for i from a to b do … end;`: `i` is a, then a + 1, and so on while it
+# is at most b. `b` is worked out once, before the first time round.
+for-stmt = "for" ~ var:expect(name, "expected the name of the counter, found {found}")
+    expect("from", "expected `from` and the first value of `{var}`, found {found}") from:expr
+    expect("to", "expected `to` and the last value of `{var}`, found {found}") to:expr
+    _do body:block
+    expect("end", "expected `end;` to close the `for`, found {found}") _semi
+  => (do (let $var f64 $from) (let $@fresh f64 $to)
+       (while (le $var $@fresh) $body (set $var (add $var 1))))
+
+_semi = ";" | &_cmp fail("a comparison is not a value in Plumb: it goes after `if`, `while` or `check`")
+  | fail("expected `;` to end the statement, found {found}")
+_then = "then" | &_cmp fail("comparisons do not chain: write `a < b and b < c`")
+  | fail("expected `then` after the condition, found {found}")
+_do = "do" | &_cmp fail("comparisons do not chain: write `a < b and b < c`")
+  | fail("expected `do` after the condition, found {found}")
+
+# ---- Conditions: what `if`, `while` and `check` test ----
+
+cond = operators _cond-atom
+  left "or" => (|| $left $right)
+  left "and" => (&& $left $right)
+
+# A bracket may hold a condition or a value: `(a < b) or c > 0`, or
+# `(a + b) / 2 > c`. A condition is tried first.
+_cond-atom = not | "(" cond ")" | compare
+not = "not" ~ value:_cond-atom => (not $value)
+
+compare = a:expr (op:_cmp | _no-cmp) ~ b:expr
+  => (@if (@eq $op "=") (eq $a $b)
+     (@if (@eq $op "<>") (ne $a $b)
+     (@if (@eq $op "<") (lt $a $b)
+     (@if (@eq $op "<=") (le $a $b)
+     (@if (@eq $op ">") (gt $a $b)
+       (ge $a $b))))))
+_cmp = "=" | "<>" | "<" | "<=" | ">" | ">="
+_no-cmp
+  = &"==" fail("Plumb compares with one `=`, as in `a = b`")
+  | &"!=" fail("Plumb writes not-equal as `<>`, as in `a <> b`")
+  | fail("expected a comparison, such as `x > 0`, found {found}: `if`, `while` and `check` test one")
+
+# ---- Values ----
+
+# Loosest first. `-` before a value binds tighter than `*` and looser
+# than `^`, so `-x ^ 2` is -(x ^ 2).
+expr = operators _unary
+  left "+" => (add $left $right)
+     | "-" => (sub $left $right)
+  left "*" => (mul $left $right)
+     | "/" => (div $left $right)
+     | op:"mod" => (@at $op (call plumb.mod $left $right))
+
+_unary = negate | power
+negate = "-" ~ value:_unary => (neg $value)
+power = operators _primary
+  right op:"^" => (@at $op (call plumb.pow $left $right))
+
+_primary
+  = number
+  | call
+  | name
+  | "(" ~ expr _close
+  | &"-" fail("a negative power goes in brackets, as in `x ^ (-1)`")
+  | fail("expected a value, found {found}")
+
+call = name:name "(" ~ sep(args:expr, ",") _close-args
+  => (call $name $args...)
+
+_close = ")" | &_cmp fail("a comparison is not a value in Plumb: it goes after `if`, `while` or `check`")
+  | fail("expected `)`, found {found}")
+_close-args = ")" | &_cmp fail("a comparison is not a value in Plumb: it goes after `if`, `while` or `check`")
+  | fail("expected `,` or `)` after a value, found {found}")
+
+# ---- What the checker says, in Plumb's words ----
+
+message unknown-function "no function `{name}`; one written in another language needs `extern function {name}(…);`"
+message unknown-variable "`{name}` is not a variable here; make one with `var {name} := …;`"
+message unknown-variable-function "`{name}` is a function, not a variable; call it with `{name}(…)`"
+message duplicate-local "`{name}` is already a variable of this block; give it a new value with `{name} := …;`"
+message builtin-redefined "`{name}` is built into Plumb; give your function another name"
+message no-value "a function gives a number on every path: end this one with `return …;`"
+message bad-number "`{text}` is not a number Plumb has: its numbers are 64-bit floats, up to about 1.8e308"
+
+# ---- The code every Plumb program has ----
+
+builtins abs floor
+runtime
+  (import puts ((s ptr)) i32)
+  (import fflush ((stream ptr)) i32)
+  (import strlen ((s ptr)) u64)
+  (import write ((fd i32) (data ptr) (len u64)) i64)
+  (import exit ((code i32)) void noreturn)
+
+  (func abs ((x f64)) f64
+    (if (lt x 0.0) (neg x) x))
+
+  ; x rounded down to a whole number. Every float from 2^52 up is whole
+  ; already, and so are the infinities; NaN stays NaN.
+  (func floor ((x f64)) f64
+    (if (|| (ne x x) (ge (call abs x) 4503599627370496.0)) (return x))
+    (let t (cast f64 (cast i64 x)))
+    (if (gt t x) (sub t 1.0) t))
+
+  ; x as text, in buf (48 bytes): to six decimals, as `-12.5`, or with an
+  ; exponent outside 1e-6 to 1e12, as `1.5e20`. Gives where it starts.
+  (func plumb.format ((x f64) (buf ptr)) ptr
+    (if (ne x x) (return "nan"))
+    (if (gt x 1.7976931348623157e308) (return "inf"))
+    (if (lt x -1.7976931348623157e308) (return "-inf"))
+    (let m (call abs x))
+    (let e 0)
+    (let sci (&& (ne m 0.0) (|| (lt m 0.000001) (ge m 1000000000000.0))))
+    (if sci
+      (do
+        (while (ge m 10.0) (set m (div m 10.0)) (set e (add e 1)))
+        (while (lt m 1.0) (set m (mul m 10.0)) (set e (sub e 1)))))
+    ; m in millionths, rounded; m below 10 must stay so.
+    (let n (cast u64 (add (mul m 1000000.0) 0.5)))
+    (if (&& sci (ge n 10000000))
+      (do (set n (div n 10)) (set e (add e 1))))
+    (let i 47)
+    (store u8 (index buf u8 i) 0)
+    (if sci
+      (do
+        (let k (if i64 (lt e 0) (sub 0 e) e))
+        (while true
+          (set i (sub i 1))
+          (store u8 (index buf u8 i) (add (u8 48) (cast u8 (rem k 10))))
+          (set k (div k 10))
+          (if (eq k 0) (break)))
+        (if (lt e 0)
+          (do (set i (sub i 1)) (store u8 (index buf u8 i) (u8 45))))
+        (set i (sub i 1))
+        (store u8 (index buf u8 i) (u8 101))))
+    ; The decimals, but the zeros they end with, and the point.
+    (let frac (rem n 1000000))
+    (let places 6)
+    (while (&& (gt places 0) (eq (rem frac 10) 0))
+      (set frac (div frac 10))
+      (set places (sub places 1)))
+    (if (gt places 0)
+      (do
+        (while (gt places 0)
+          (set i (sub i 1))
+          (store u8 (index buf u8 i) (add (u8 48) (cast u8 (rem frac 10))))
+          (set frac (div frac 10))
+          (set places (sub places 1)))
+        (set i (sub i 1))
+        (store u8 (index buf u8 i) (u8 46))))
+    (let whole (div n 1000000))
+    (while true
+      (set i (sub i 1))
+      (store u8 (index buf u8 i) (add (u8 48) (cast u8 (rem whole 10))))
+      (set whole (div whole 10))
+      (if (eq whole 0) (break)))
+    (if (lt x 0.0)
+      (do (set i (sub i 1)) (store u8 (index buf u8 i) (u8 45))))
+    (index buf u8 i))
+
+  ; `print x`: x on a line of its own, written before what C writes next.
+  (func plumb.print ((x f64)) void
+    (let buf (stack (array u8 48)))
+    (call puts (call plumb.format x buf))
+    (call fflush null))
+
+  (func plumb.put ((s ptr)) void
+    (call write 2 s (call strlen s)))
+
+  ; Stop the program: `plumb: WHAT on line LINE`, and exit status 70.
+  (func plumb.stop ((what ptr) (more ptr) (line i64)) void noreturn
+    (let buf (stack (array u8 48)))
+    (call fflush null)
+    (call plumb.put "plumb: ")
+    (call plumb.put what)
+    (call plumb.put more)
+    (call plumb.put " on line ")
+    (call plumb.put (call plumb.format (cast f64 line) buf))
+    (call plumb.put "\n")
+    (call exit 70))
+
+  (func plumb.check ((ok bool) (text ptr) (line i64 caller-line)) void
+    (if (not ok) (call plumb.stop "check failed: " text line)))
+
+  ; a mod b: what is left of a when b is taken from it a whole number of
+  ; times. It has the sign of b: -7 mod 3 is 2.
+  (func plumb.mod ((a f64) (b f64) (line i64 caller-line)) f64
+    (if (eq b 0.0) (call plumb.stop "`mod` by zero" "" line))
+    (sub a (mul b (call floor (div a b)))))
+
+  ; x ^ n, for a whole number n, by squaring: one step for each bit of n.
+  (func plumb.pow ((x f64) (n f64) (line i64 caller-line)) f64
+    (if (|| (ne n (call floor n)) (gt (call abs n) 1.7976931348623157e308))
+      (call plumb.stop "`^` takes a whole number as its power" "" line))
+    (let k (call abs n))
+    (let result 1.0)
+    (let base x)
+    (while (gt k 0.0)
+      (let half (call floor (div k 2.0)))
+      (if (ne k (mul half 2.0)) (set result (mul result base)))
+      (set base (mul base base))
+      (set k half))
+    (if (lt n 0.0) (div 1.0 result) result))

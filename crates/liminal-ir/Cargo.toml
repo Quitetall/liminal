@@ -1,0 +1,15 @@
+[package]
+name = "liminal-ir"
+description = "Liminal's semantic IR: the typed code every language lowers to, its text form and its checker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

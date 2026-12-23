@@ -1,0 +1,93 @@
+; status: 0
+; stdout: -42
+; stdout: -2
+; stdout: -128
+; stdout: -127
+; stdout: 35
+; stdout: 5
+; stdout: 0
+; stdout: 254
+; stdout: -4681
+; stdout: -1
+; stdout: 255
+; stdout: 255
+; stdout: -3
+; stdout: -1
+; stdout: -3
+; stdout: 1
+; stdout: -5
+; stdout: 0
+; stdout: 2147483647
+; stdout: 1
+; stdout: -4611686018427387904
+; stdout: -2
+; stdout: 1844674407370955161
+; stdout: 5
+; stdout: 2
+; stdout: 2
+; stdout: -1
+; stdout: 1
+; stdout: -16384
+; stdout: 4095
+; stdout: 6
+; stdout: 6
+; stdout: 1
+; stdout: -1
+; stdout: 1
+; stdout: 1
+; stdout: 24464
+; stdout: 4294967295
+; stdout: -128
+; stdout: -1
+; stdout: 3840
+; stdout: -64
+; Division and remainder at every width, toward zero, by values and by
+; numbers written here; shifts by their amount modulo the width; and
+; wrapping arithmetic in narrow types.
+(import print_i64 ((x i64)) void)
+(import print_u64 ((x u64)) void)
+(func id ((x i64)) i64 x)
+(func main entry () i32
+  (call print_i64 (cast i64 (div (cast i8 (call id -128)) (cast i8 (call id 3)))))
+  (call print_i64 (cast i64 (rem (cast i8 (call id -128)) (cast i8 (call id 3)))))
+  (call print_i64 (cast i64 (div (cast i8 (call id -128)) (cast i8 (call id 1)))))
+  (call print_i64 (cast i64 (div (cast i8 (call id 127)) (i8 -1))))
+  (call print_i64 (cast i64 (div (cast u8 (call id 250)) (cast u8 (call id 7)))))
+  (call print_i64 (cast i64 (rem (cast u8 (call id 250)) (cast u8 (call id 7)))))
+  (call print_i64 (cast i64 (div (cast u8 (call id 254)) (u8 255))))
+  (call print_i64 (cast i64 (rem (cast u8 (call id 254)) (u8 255))))
+  (call print_i64 (cast i64 (div (cast i16 (call id -32768)) (cast i16 (call id 7)))))
+  (call print_i64 (cast i64 (rem (cast i16 (call id -32768)) (cast i16 (call id 7)))))
+  (call print_i64 (cast i64 (div (cast u16 (call id 65535)) (cast u16 (call id 256)))))
+  (call print_i64 (cast i64 (rem (cast u16 (call id 65535)) (u16 256))))
+  (call print_i64 (cast i64 (div (cast i32 (call id -7)) (cast i32 (call id 2)))))
+  (call print_i64 (cast i64 (rem (cast i32 (call id -7)) (cast i32 (call id 2)))))
+  (call print_i64 (cast i64 (div (cast i32 (call id 7)) (i32 -2))))
+  (call print_i64 (cast i64 (rem (cast i32 (call id 7)) (i32 -2))))
+  (call print_i64 (cast i64 (div (cast i32 (call id 5)) (i32 -1))))
+  (call print_i64 (cast i64 (rem (cast i32 (call id -2147483648)) (cast i32 (call id 1)))))
+  (call print_i64 (cast i64 (div (cast u32 (call id 4294967295)) (cast u32 (call id 2)))))
+  (call print_i64 (cast i64 (rem (cast u32 (call id 4294967295)) (u32 2))))
+  (call print_i64 (div (call id -9223372036854775808) 2))
+  (call print_i64 (rem (call id -9223372036854775808) (call id 3)))
+  (call print_u64 (div (cast u64 (call id -1)) (cast u64 (call id 10))))
+  (call print_u64 (rem (cast u64 (call id -1)) (u64 10)))
+  (call print_i64 (cast i64 (shl (cast i8 (call id 1)) (i8 9))))
+  (call print_i64 (cast i64 (shl (cast u8 (call id 1)) (cast u8 (call id 9)))))
+  (call print_i64 (cast i64 (shr (cast i8 (call id -128)) (cast i8 (call id 7)))))
+  (call print_i64 (cast i64 (shr (cast u8 (call id 128)) (u8 15))))
+  (call print_i64 (cast i64 (shr (cast i16 (call id -32768)) (i16 17))))
+  (call print_i64 (cast i64 (shr (cast u16 (call id 65535)) (cast u16 (call id 20)))))
+  (call print_i64 (cast i64 (shl (cast i32 (call id 3)) (i32 33))))
+  (call print_i64 (cast i64 (shl (cast i32 (call id 3)) (cast i32 (call id 33)))))
+  (call print_i64 (cast i64 (shr (cast u32 (call id -1)) (u32 63))))
+  (call print_i64 (shr (call id -1) (call id 127)))
+  (call print_u64 (shr (cast u64 (call id -1)) (cast u64 (call id 127))))
+  (call print_i64 (shl (call id 1) 64))
+  (call print_i64 (cast i64 (mul (cast i16 (call id 300)) (i16 300))))
+  (call print_i64 (cast i64 (sub (cast u32 (call id 0)) (u32 1))))
+  (call print_i64 (cast i64 (neg (cast i8 (call id -128)))))
+  (call print_i64 (cast i64 (not (cast i16 (call id 0)))))
+  (call print_i64 (cast i64 (and (cast u16 (call id 0xff0f)) (u16 0x0ff0))))
+  (call print_i64 (cast i64 (or (cast i8 (call id 0x40)) (i8 -128))))
+  0)
