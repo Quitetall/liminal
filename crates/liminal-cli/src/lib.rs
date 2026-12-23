@@ -21,7 +21,9 @@ pub use compile::{
     compile_in, compile_streamed, dialects,
 };
 pub use config::Config;
-pub use convert::{ConvertOptions, Converted, convert_file, convert_in, convert_with};
+pub use convert::{
+    ConvertOptions, Converted, convert_file, convert_in, convert_with, lossy_convert_command,
+};
 pub use effects::{requests_for, run_directly};
 pub use init::init;
 pub use program::PROGRAM_BUILD;

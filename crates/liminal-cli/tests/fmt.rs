@@ -166,6 +166,52 @@ fn fmt_keeps_a_footnote_nothing_refers_to_yet() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The help of a file left as it is gives a `lim convert` command that
+/// shows what `lim fmt` would write: the file's name in single quotes when
+/// it is not plain, and `--dialect` when the settings choose a Markdown
+/// the name would not.
+#[test]
+fn fmt_help_gives_a_command_that_runs() {
+    let text = "A [span]{.y} here.\n\n[^later]: A note to refer to later.\n";
+    let dir = scratch(
+        "fmt-refusal-help",
+        &[
+            ("Liminal.toml", "[build]\nmarkdown = \"gfmx\"\n"),
+            ("my notes.md", text),
+        ],
+    );
+    let output = lim_in(&dir, &["fmt", "my notes.md"]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(
+        said.contains(
+            "`lim convert 'my notes.md' --dialect gfmx@1 --to gfmx@1 --accept-loss` shows what \
+             it would write"
+        ),
+        "{said}"
+    );
+    let converted = lim_in(
+        &dir,
+        &[
+            "convert",
+            "my notes.md",
+            "--dialect",
+            "gfmx@1",
+            "--to",
+            "gfmx@1",
+            "--accept-loss",
+        ],
+    );
+    assert_eq!(converted.status.code(), Some(0), "{}", stderr(&converted));
+    assert!(
+        stdout(&converted).starts_with("A [span]{.y} here.\n"),
+        "{}",
+        stdout(&converted)
+    );
+    assert_eq!(read(&dir.join("my notes.md")), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The settings choose the Markdown and leave files out; the output
 /// directory and what `[build] copy` copies are never formatted.
 #[test]

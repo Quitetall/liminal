@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cli::config::{self, Config, Settings};
-use liminal_dialect::{Code, Dialect, Problem};
+use liminal_dialect::{Code, Dialect, Problem, Registry};
 use liminal_workspace::glob::Glob;
 use liminal_workspace::walk;
 
@@ -143,7 +143,7 @@ pub(crate) fn fmt(args: &Fmt, started: Instant) -> ExitCode {
 /// Format the Markdown `file`, or with `check` only say whether it would
 /// change.
 fn format_file(
-    registry: &liminal_dialect::Registry,
+    registry: &Registry,
     markdown: &'static dyn Dialect,
     file: &Utf8Path,
     check: bool,
@@ -185,7 +185,7 @@ fn format_file(
         if !converted.losses.is_empty() {
             why.push(format!("{id} cannot carry everything in it"));
         }
-        refuse(file, id, &why.join(", and "));
+        refuse(registry, file, id, &why.join(", and "));
         return Outcome::Refused;
     }
     if converted.output == source {
@@ -202,7 +202,12 @@ fn format_file(
             .ok()
     };
     if html(text) != html(&formatted) {
-        refuse(file, id, "the formatted text would render differently");
+        refuse(
+            registry,
+            file,
+            id,
+            "the formatted text would render differently",
+        );
         return Outcome::Refused;
     }
     if check {
@@ -218,7 +223,7 @@ fn format_file(
 }
 
 /// Say that `file`, in the dialect `id`, was left as it is, and `why`.
-fn refuse(file: &Utf8Path, id: &str, why: &str) {
+fn refuse(registry: &Registry, file: &Utf8Path, id: &str, why: &str) {
     print::problem(
         &Problem::new(
             Code::NotConverted,
@@ -226,8 +231,8 @@ fn refuse(file: &Utf8Path, id: &str, why: &str) {
         )
         .in_file(file)
         .with_help(format!(
-            "lim fmt rewrites a file only when nothing is lost; `lim convert {file} --to {id} \
-             --accept-loss` shows what it would write"
+            "lim fmt rewrites a file only when nothing is lost; `{}` shows what it would write",
+            liminal_cli::lossy_convert_command(registry, file, id)
         )),
     );
 }

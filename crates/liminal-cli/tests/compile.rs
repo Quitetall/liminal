@@ -447,16 +447,58 @@ fn canonical_output_is_refused_when_reading_lost_something() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The words a POSIX shell reads in `command`: split at spaces, with
+/// single quotes around a word's spaces and `\'` for a quote.
+fn shell_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                quoted = !quoted;
+                word.get_or_insert_default();
+            }
+            '\\' if !quoted => word.get_or_insert_default().extend(chars.next()),
+            ' ' if !quoted => words.extend(word.take()),
+            _ => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
 /// The help of a canonical form refused for loss gives a `lim convert`
-/// command that runs as written: with the file, and with `--dialect` when
-/// the file's name would not choose the dialect it was read as.
+/// command that runs as written: with the file, in single quotes if its
+/// name is not plain, and with `--dialect` when the file's name would not
+/// choose the dialect it was read as.
 #[test]
 fn the_help_of_a_lossy_refusal_runs() {
     let org = b"a ~e\n+f~ g\n";
-    let dir = scratch("canonical-lossy-help", &[("a.org", org), ("a.txt", org)]);
-    for args in [
-        &["compile", "a.org", "--to", "canonical"][..],
-        &["compile", "a.txt", "--dialect", "org", "--to", "canonical"],
+    let dir = scratch(
+        "canonical-lossy-help",
+        &[
+            ("a.org", org),
+            ("a.txt", org),
+            ("my notes.org", org),
+            ("don't.org", org),
+        ],
+    );
+    for (args, quoted) in [
+        (&["compile", "a.org", "--to", "canonical"][..], "a.org"),
+        (
+            &["compile", "a.txt", "--dialect", "org", "--to", "canonical"],
+            "a.txt",
+        ),
+        (
+            &["compile", "my notes.org", "--to", "canonical"],
+            "'my notes.org'",
+        ),
+        (
+            &["compile", "don't.org", "--to", "canonical"],
+            r"'don'\''t.org'",
+        ),
     ] {
         let output = lim_in(&dir, args);
         assert_eq!(
@@ -472,10 +514,12 @@ fn the_help_of_a_lossy_refusal_runs() {
             .and_then(|help| help.split_once('`'))
             .map_or_else(|| panic!("{args:?}: {said}"), |(command, _)| command);
         assert!(
-            command.starts_with(&format!("lim convert {} ", args[1])),
+            command.starts_with(&format!("lim convert {quoted} ")),
             "{command}"
         );
-        let words: Vec<&str> = command.split_whitespace().skip(1).collect();
+        let words = shell_words(command);
+        assert_eq!(words[2], args[1], "{command}");
+        let words: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
         let converted = lim_in(&dir, &words);
         assert_eq!(
             converted.status.code(),

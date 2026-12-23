@@ -6,6 +6,7 @@
 //! graph, such as a CommonMark reference definition or the choice between
 //! `*` and `_`, are not reported.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, bail};
@@ -87,6 +88,42 @@ pub(crate) fn not_converted(path: &Utf8Path, misread: bool, lossy: Option<&str>)
         format!("not converted: {}", why.join(", and ")),
     )
     .in_file(path)
+}
+
+/// The command that writes the file at `path`, read as the dialect `id`, in
+/// `id` again without what it cannot carry, as a shell runs it:
+/// `lim convert PATH --to ID --accept-loss`. It adds `--dialect ID` when
+/// the file's name would not choose `id`, as for standard input, and puts
+/// the path in single quotes when it is not plain.
+#[must_use]
+pub fn lossy_convert_command(registry: &Registry, path: &Utf8Path, id: &str) -> String {
+    let chosen = (!crate::source::is_stdin(path))
+        .then(|| registry.for_file_name_or_fallback(path.as_str()))
+        .flatten()
+        .map(|(dialect, _)| dialect.id());
+    let read_as = if chosen == Some(id) {
+        String::new()
+    } else {
+        format!(" --dialect {id}")
+    };
+    format!(
+        "lim convert {}{read_as} --to {id} --accept-loss",
+        shell_word(&crate::report::slashed(path.as_str()))
+    )
+}
+
+/// `word` as a shell reads it back: as it is if that is safe, else in
+/// single quotes, with each `'` in it written `'\''`. The language server
+/// quotes a page's name in `lim run` the same way.
+fn shell_word(word: &str) -> Cow<'_, str> {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '-' | '_' | '+' | ':' | '@' | ',')
+    };
+    if !word.is_empty() && word.chars().all(plain) {
+        Cow::Borrowed(word)
+    } else {
+        Cow::Owned(format!("'{}'", word.replace('\'', r"'\''")))
+    }
 }
 
 /// Convert the file at `path` to the dialect `to`. The source dialect is
