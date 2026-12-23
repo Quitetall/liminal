@@ -48,7 +48,26 @@ any editor with a language server client can use it.
   else the server does runs a block: opening, hovering, showing lenses and
   saving only read the output kept.
 
-It works on Markdown and Org files.
+It works on Markdown and Org files, and on code in Tessel and the
+languages a project's grammars define ([Make a language](make-a-language.md)):
+
+- **Problems as you type**, of the language's own and the IR checker's,
+  such as a name that is not defined. Saving a grammar reads its files
+  again with the language as it now is.
+- **Go to definition.** On a name, go to where it is defined: a local, a
+  parameter or a function of the file; for a function another part of the
+  program defines, the file that exports it, or else the interface file
+  that describes it.
+- **References.** On a name, every use of it; for a function parts of a
+  program share, its uses in every file.
+- **Hover.** On a name, what it is, such as `fn quad(x: i64) -> i64`, and
+  whether it is exported, imported or described by an interface.
+- **Outline.** The file's functions as document symbols, and every
+  function a file defines as workspace symbols.
+
+The names come from the IR the grammar's templates make, as the checker
+resolves them, so a grammar needs no marks to say what defines or uses a
+name.
 
 The root of the workspace is the nearest directory at or above the folder
 you open that holds a `Liminal.toml`, or else that folder. The server
@@ -181,7 +200,7 @@ Configure your editor's language server client with:
 |---|---|
 | Command | `lim lsp` |
 | Transport | standard input and output |
-| Files | Markdown (`.md`, `.markdown`) and Org (`.org`) |
+| Files | Markdown (`.md`, `.markdown`), Org (`.org`), Tessel (`.tessel`), interface files (`.iface`), and the languages of a project's grammars |
 | Root | the nearest directory with a `Liminal.toml` |
 
 The server counts positions in UTF-8 when the client can, and else in

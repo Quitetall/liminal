@@ -12,6 +12,7 @@ use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, Severity};
 use liminal_id::ContentHash;
 
 use crate::analysis::{AnalyzeOptions, Anchor, AnchorKind, FileAnalysis, analyze, resolve_file};
+use crate::code::CodeKind;
 use crate::config::{AttributeType, ClassDecl};
 use crate::element::Element;
 use crate::index::Item;
@@ -1841,6 +1842,22 @@ impl Workspace {
     pub fn definition(&self, name: &str, offset: usize) -> Option<Location> {
         let entry = self.files.get(name)?;
         let file = &entry.analysis;
+        if let Some(code) = &file.code
+            && let Some((symbol, _)) = code.symbol_at(offset)
+        {
+            let symbol = &code.symbols[symbol];
+            // A function from elsewhere is defined where a part exports
+            // it, or else described where an interface file does.
+            if matches!(symbol.kind, CodeKind::Import | CodeKind::Interface)
+                && let Some(found) = self.shared_definition(&symbol.name, name)
+            {
+                return Some(found);
+            }
+            return Some(Location {
+                file: name.to_owned(),
+                range: symbol.range.clone(),
+            });
+        }
         for item in file.at(offset) {
             match item {
                 Item::Link(at) => {
@@ -1875,6 +1892,81 @@ impl Workspace {
             }
         }
         None
+    }
+
+    /// Where the function `symbol` that a file other than `from` shares is
+    /// defined: exported by a file of code, or else described by an
+    /// interface file.
+    fn shared_definition(&self, symbol: &str, from: &str) -> Option<Location> {
+        let mut described = None;
+        for file in self.files() {
+            let Some(code) = &file.code else {
+                continue;
+            };
+            for found in code.symbols.iter().filter(|s| s.name == symbol) {
+                let at = || Location {
+                    file: file.name.clone(),
+                    range: found.range.clone(),
+                };
+                match found.kind {
+                    CodeKind::Exported | CodeKind::Entry => return Some(at()),
+                    CodeKind::Interface if file.name != from && described.is_none() => {
+                        described = Some(at());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        described
+    }
+
+    /// Every place the name of code written at `offset` in file `name` is
+    /// defined (if `declare`) and used: in that file for a name of its
+    /// own, and in every file of code for a function parts of a program
+    /// share. `None` if no name of code is written there.
+    #[must_use]
+    pub fn code_references(
+        &self,
+        name: &str,
+        offset: usize,
+        declare: bool,
+    ) -> Option<Vec<Location>> {
+        let code = self.file(name)?.code.as_ref()?;
+        let (symbol, _) = code.symbol_at(offset)?;
+        let wanted = &code.symbols[symbol];
+        let mut found = Vec::new();
+        let mut add = |file: &str, range: &Range<usize>| {
+            found.push(Location {
+                file: file.to_owned(),
+                range: range.clone(),
+            });
+        };
+        if wanted.kind.is_shared() {
+            for file in self.files() {
+                let Some(code) = &file.code else {
+                    continue;
+                };
+                for (index, other) in code.symbols.iter().enumerate() {
+                    if !other.kind.is_shared() || other.name != wanted.name {
+                        continue;
+                    }
+                    if declare {
+                        add(&file.name, &other.range);
+                    }
+                    for range in code.uses_of(index) {
+                        add(&file.name, range);
+                    }
+                }
+            }
+        } else {
+            if declare {
+                add(name, &wanted.range);
+            }
+            for range in code.uses_of(symbol) {
+                add(name, range);
+            }
+        }
+        Some(found)
     }
 
     /// The anchors of file `name`, for completing a `#fragment`.

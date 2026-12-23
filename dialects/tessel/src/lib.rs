@@ -87,6 +87,10 @@ impl Dialect for Tessel {
         dialect().id()
     }
 
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        dialect().as_any()
+    }
+
     fn summary(&self) -> &'static str {
         dialect().summary()
     }

@@ -49,6 +49,7 @@
 
 mod analysis;
 mod anchors;
+pub mod code;
 pub mod config;
 mod element;
 pub mod glob;
@@ -104,6 +105,7 @@ pub use analysis::{
     FrontMatter, Heading, Link, LinkDefinition, LinkKind, LinkSyntax, SUMMARY_CHARS, SharedNode,
     analyze,
 };
+pub use code::{Code, CodeKind, CodeSymbol, CodeUse};
 pub use element::{Element, ElementKind, QueryBlock, TEXT_CHARS};
 pub use index::{Item, PositionIndex};
 pub use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};

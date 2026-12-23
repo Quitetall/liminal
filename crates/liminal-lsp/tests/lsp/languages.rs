@@ -19,7 +19,10 @@ e = n:number => $n
 
 fn project(grammar: &str) -> Client {
     Client::new(&[
-        ("Liminal.toml", "[languages]\ngrammars = [\"toy.grammar\"]\n"),
+        (
+            "Liminal.toml",
+            "[languages]\ngrammars = [\"toy.grammar\"]\n",
+        ),
         ("toy.grammar", grammar),
         ("a.toy", "fn 1\n"),
     ])
@@ -85,7 +88,8 @@ fn a_language_that_claims_a_known_extension_is_refused() {
         .map(|n| n.params["message"].as_str().unwrap_or_default().to_owned())
         .collect();
     assert!(
-        told.iter().any(|m| m.contains("files ending .md are already read as gfm")),
+        told.iter()
+            .any(|m| m.contains("files ending .md are already read as gfm")),
         "{told:#?}"
     );
     client.shutdown();

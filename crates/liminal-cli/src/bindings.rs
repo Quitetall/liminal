@@ -49,10 +49,7 @@ fn declared(files: &[&Utf8Path]) -> Result<(Vec<FileFunctions>, Vec<Problem>)> {
                 "no dialect claims {file}: lim bindings reads files in the languages grammars define, and interface files (.iface)"
             );
         };
-        // Tessel's dialect reads with a grammar of its own.
-        let tessel = liminal_tessel::dialect();
-        let grammar = GrammarDialect::of(dialect)
-            .or_else(|| (dialect.id() == liminal_dialect::Dialect::id(tessel)).then_some(tessel));
+        let grammar = GrammarDialect::of(dialect);
         let Some(grammar) = grammar else {
             bail!(
                 "{file} is read as {}, which Liminal does not compile: lim bindings reads files in the languages grammars define, and interface files (.iface)",
