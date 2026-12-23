@@ -183,8 +183,13 @@ pub struct Checked {
 const SHALLOW: usize = 48;
 
 /// The stack of the thread a deeply nested module is checked on: room for
-/// [`crate::sexpr::MAX_DEPTH`] levels in an unoptimised build.
-const DEEP_STACK: usize = 64 << 20;
+/// [`MAX_CHECK_DEPTH`] levels in an unoptimised build.
+const DEEP_STACK: usize = 256 << 20;
+
+/// The deepest a module's lists may nest to be checked. Its text form is
+/// read to [`crate::sexpr::MAX_DEPTH`]; IR a program makes, such as a
+/// grammar's templates, may nest deeper, to this.
+pub const MAX_CHECK_DEPTH: usize = 4 * crate::sexpr::MAX_DEPTH;
 
 /// How deep the lists of `units` nest, found without recursion.
 fn depth(units: &[Unit<'_>]) -> usize {
@@ -206,11 +211,27 @@ fn depth(units: &[Unit<'_>]) -> usize {
 ///
 /// Checking recurses as deep as the items nest. A module nested deeper
 /// than a few dozen levels is checked on a thread with a large stack, so
-/// any input up to [`crate::sexpr::MAX_DEPTH`] is checked whatever stack
-/// the caller has.
+/// any input up to [`MAX_CHECK_DEPTH`] is checked whatever stack the
+/// caller has; deeper is refused.
 #[must_use]
 pub fn check(units: &[Unit<'_>], options: &Options<'_>) -> Checked {
-    if depth(units) > SHALLOW {
+    let deepest = depth(units);
+    if deepest > MAX_CHECK_DEPTH {
+        let mut checked = check_here(&[], options);
+        let span = units
+            .iter()
+            .rev()
+            .find_map(|u| u.items.first().map(|s| s.span.clone()))
+            .unwrap_or(0..0);
+        checked.problems.push(Problem::new(
+            Kind::Syntax,
+            span,
+            "too-deep",
+            format!("lists nested deeper than {MAX_CHECK_DEPTH} levels are not checked"),
+        ));
+        return checked;
+    }
+    if deepest > SHALLOW {
         let deep = std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .name("liminal-ir check".to_owned())

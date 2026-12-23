@@ -287,9 +287,38 @@ pub(crate) struct Lowerer<'a> {
     pub fresh: u32,
     /// Places where the grammar gives no meaning to what was read.
     pub problems: Vec<(Range<usize>, String)>,
+    /// How many more parts of IR may be made: templates that use a value
+    /// twice, inside each other, would otherwise make IR exponential in
+    /// the file.
+    pub budget: usize,
+    /// How deep the IR being made nests.
+    pub depth: usize,
+    /// Whether making IR stopped, at a limit: the IR is incomplete.
+    pub stopped: bool,
 }
 
 impl Lowerer<'_> {
+    /// Make one part of IR, if the budget allows; stop if not.
+    fn spend(&mut self, span: &Range<usize>) -> bool {
+        if self.stopped {
+            return false;
+        }
+        if self.budget == 0 {
+            self.stop(
+                span,
+                "the grammar's templates make more IR for this file than is checked".to_owned(),
+            );
+            return false;
+        }
+        self.budget -= 1;
+        true
+    }
+
+    fn stop(&mut self, span: &Range<usize>, message: String) {
+        self.stopped = true;
+        self.problems.push((span.clone(), message));
+    }
+
     fn values(&self, node: u32, field: FieldRef, it: Option<Value>) -> Vec<Value> {
         match field {
             FieldRef::It => it.into_iter().collect(),
@@ -315,6 +344,9 @@ impl Lowerer<'_> {
                 let tok = self.tokens[t as usize];
                 let span = tok.start..tok.end;
                 let text = &self.source[span.clone()];
+                if !self.spend(&span) {
+                    return;
+                }
                 let sexpr = match self.grammar.kind_class(tok.kind) {
                     Some(Class::Name) => Sexpr::name(text, span),
                     Some(Class::Str) => Sexpr::string(unescape(text), span),
@@ -382,13 +414,38 @@ impl Lowerer<'_> {
         out: &mut Vec<Sexpr>,
     ) {
         for part in parts {
+            let makes = matches!(
+                part,
+                Part::Atom(_)
+                    | Part::Str(_)
+                    | Part::Name(_)
+                    | Part::List(_)
+                    | Part::Fresh
+                    | Part::Text
+                    | Part::Line
+            );
+            if self.stopped || (makes && !self.spend(span)) {
+                return;
+            }
             match part {
                 Part::Atom(a) => out.push(Sexpr::atom(a.clone(), span.clone())),
                 Part::Str(b) => out.push(Sexpr::string(b.clone(), span.clone())),
                 Part::Name(n) => out.push(Sexpr::name(n.clone(), span.clone())),
                 Part::List(items) => {
+                    if self.depth >= liminal_ir::MAX_CHECK_DEPTH {
+                        self.stop(
+                            span,
+                            format!(
+                                "the IR the grammar makes here nests deeper than {} levels",
+                                liminal_ir::MAX_CHECK_DEPTH
+                            ),
+                        );
+                        return;
+                    }
+                    self.depth += 1;
                     let mut inner = Vec::new();
                     self.parts(items, node, it, span, fresh, &mut inner);
+                    self.depth -= 1;
                     out.push(Sexpr::list(inner, span.clone()));
                 }
                 Part::Hole(f, splice) => {

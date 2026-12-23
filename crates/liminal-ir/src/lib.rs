@@ -73,7 +73,7 @@ pub mod problem;
 pub mod sexpr;
 pub mod types;
 
-pub use check::{Checked, Options, Symbol, SymbolKind, Unit, check};
+pub use check::{Checked, MAX_CHECK_DEPTH, Options, Symbol, SymbolKind, Unit, check};
 pub use problem::{Kind, Problem};
 pub use sexpr::Sexpr;
 pub use types::Type;

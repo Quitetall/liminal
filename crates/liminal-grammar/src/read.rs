@@ -201,12 +201,20 @@ impl Grammar {
                 line_of,
                 fresh: 0,
                 problems: Vec::new(),
+                budget: (1 << 20) + 64 * source.len(),
+                depth: 0,
+                stopped: false,
             };
             let mut out = Vec::new();
             for read in parsed {
                 for value in &read.values {
                     lowerer.value(*value, &mut out);
                 }
+            }
+            // IR made up to a limit is incomplete: it is not checked, so
+            // the limit is the one problem said.
+            if lowerer.stopped {
+                out.clear();
             }
             (out, lowerer.problems)
         };

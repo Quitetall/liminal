@@ -162,6 +162,7 @@ pub(crate) fn read(text: &str) -> (Spec, Vec<GrammarProblem>) {
             tokens: &tokens[at..end],
             at: 0,
             problems: &mut problems,
+            depth: 0,
         };
         d.declaration(&mut spec);
         at = end;
@@ -457,7 +458,12 @@ struct Decl<'t, 'p> {
     tokens: &'t [Tk],
     at: usize,
     problems: &'p mut Vec<GrammarProblem>,
+    /// How deep the pattern being read nests.
+    depth: usize,
 }
+
+/// The deepest a pattern nests: brackets, calls and prefixes.
+const MAX_PATTERN_DEPTH: usize = 64;
 
 /// Why reading a declaration stopped.
 struct Stop;
@@ -809,6 +815,20 @@ impl Decl<'_, '_> {
     }
 
     fn unary(&mut self) -> Result<Pat, Stop> {
+        // Every level of a pattern passes here, so its depth is bounded
+        // here, before the reader recurses into it.
+        if self.depth >= MAX_PATTERN_DEPTH {
+            return self.fail(format!(
+                "patterns nested deeper than {MAX_PATTERN_DEPTH} levels are not read; name a part as a rule of its own"
+            ));
+        }
+        self.depth += 1;
+        let read = self.unary_here();
+        self.depth -= 1;
+        read
+    }
+
+    fn unary_here(&mut self) -> Result<Pat, Stop> {
         if self.punct("!") {
             return Ok(Pat::Not(Box::new(self.unary()?)));
         }

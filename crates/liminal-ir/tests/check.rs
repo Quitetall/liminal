@@ -453,7 +453,7 @@ fn builtin_code_keeps_what_it_does_not_expose() {
     assert_eq!(checked.problems, Vec::new());
     let f = checked.module.function("f").expect("f");
     let value = f.body.as_ref().and_then(|b| b.block.value.as_deref());
-    let Some(liminal_ir::checked::ExprKind::Call { func, .. }) = value.map(|v| &v.kind) else {
+    let Some(ExprKind::Call { func, .. }) = value.map(|v| &v.kind) else {
         panic!("f calls: {value:?}");
     };
     // The runtime was read from byte 0, the file from byte 1000.
@@ -469,4 +469,58 @@ fn builtin_code_keeps_what_it_does_not_expose() {
     // And a symbol the runtime imports cannot be one the file imports too.
     let checked = run("(import write ((x i64)) i64)");
     assert_eq!(checked.problems[0].key, "runtime-symbol");
+}
+
+/// IR a program makes may nest deeper than its text form is read: it is
+/// checked to `MAX_CHECK_DEPTH` levels, whatever the caller's stack, and
+/// refused past it.
+#[test]
+fn deep_made_ir_is_checked_to_its_limit_then_refused() {
+    use liminal_ir::Sexpr;
+    fn nested(levels: usize) -> Sexpr {
+        let mut e = Sexpr::atom("0", 0..1);
+        for _ in 0..levels {
+            e = Sexpr::list(
+                vec![Sexpr::atom("add", 0..1), Sexpr::atom("1", 0..1), e],
+                0..1,
+            );
+        }
+        Sexpr::list(
+            vec![
+                Sexpr::atom("func", 0..1),
+                Sexpr::atom("f", 0..1),
+                Sexpr::list(Vec::new(), 0..1),
+                Sexpr::atom("i64", 0..1),
+                e,
+            ],
+            0..1,
+        )
+    }
+    let check = |item: Sexpr| {
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || {
+                let items = [item];
+                liminal_ir::check(
+                    &[liminal_ir::Unit {
+                        items: &items,
+                        builtin: false,
+                        exposes: None,
+                    }],
+                    &liminal_ir::Options {
+                        name: "deep".to_owned(),
+                        line_of: &|_| 1,
+                    },
+                )
+                .problems
+            })
+            .expect("spawn")
+            .join()
+            .expect("no stack overflow")
+    };
+    let limit = liminal_ir::MAX_CHECK_DEPTH;
+    assert_eq!(check(nested(limit - 2)), Vec::new());
+    let refused = check(nested(limit));
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].key, "too-deep");
 }

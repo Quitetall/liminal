@@ -479,6 +479,16 @@ impl std::fmt::Debug for GrammarEmitter {
 }
 
 impl GrammarEmitter {
+    /// Whether the language reads `text` as one comment: a comment token
+    /// from its start, and after it at most tokens the rules never see.
+    fn is_one_comment(&self, text: &str) -> bool {
+        let grammar = &self.names.grammar;
+        let (tokens, problems) = lex(grammar, text, 0);
+        problems.is_empty()
+            && matches!(tokens.as_slice(), [only] if only.start == 0
+                && grammar.kind_class(only.kind) == Some(Class::Comment))
+    }
+
     /// How a line of text is made a comment: a mark it starts with, such
     /// that the language's comment token reads the whole line.
     fn comment_mark(&self) -> Option<&'static str> {
@@ -514,12 +524,16 @@ impl Emitter for GrammarEmitter {
                 out.text.push('\n');
             }
             // Every line ending ends a comment, so each piece gets its own
-            // mark: no text of another graph can end one and become code.
+            // mark, and is written only if the language reads it back as a
+            // comment and nothing else: no text of another graph can end
+            // one and become code. A line that would is left out, and the
+            // coverage check reports it lost.
             for line in text.split(['\n', '\r']).filter(|line| !line.is_empty()) {
-                out.text.push_str(mark);
-                out.text.push(' ');
-                out.text.push_str(line);
-                out.text.push('\n');
+                let comment = format!("{mark} {line}");
+                if self.is_one_comment(&comment) {
+                    out.text.push_str(&comment);
+                    out.text.push('\n');
+                }
             }
         }
     }
@@ -704,5 +718,28 @@ impl Emitter for GrammarFileEmitter {
 
     fn by_parts(&self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Text of another graph is written as comments only where the
+    /// language reads the line back as one comment, so none becomes code.
+    #[test]
+    fn a_comment_is_written_only_if_it_reads_back_as_one() {
+        let dialect = intern(
+            "language hash 1\ntoken space /[ \\t]+/ skip\ntoken comment /#[^!\\r\\n]*/ comment\ntoken name /[a-z]+/ name\nitems item\nitem = name\n",
+        )
+        .expect("the grammar loads");
+        let emitter = dialect.emitter;
+        assert_eq!(emitter.comment_mark(), Some("#"));
+        assert!(emitter.is_one_comment("# a b c"));
+        assert!(!emitter.is_one_comment("# a ! b"), "`!` ends this comment");
+        assert!(
+            !emitter.is_one_comment("# a\0b"),
+            "a NUL does not read back"
+        );
     }
 }

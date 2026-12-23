@@ -15,6 +15,14 @@ use crate::syntax::{self, Alt, Assoc, Body, Class, Pat, RESERVED, Span, Spec};
 /// is told apart from the file being read.
 pub(crate) const RUNTIME_BASE: usize = 1 << 48;
 
+/// The most instructions a grammar compiles to. A repetition repeats its
+/// pattern in the program, so repetitions inside repetitions double it.
+const MAX_PROGRAM: usize = 1 << 20;
+
+/// How far a chain of hidden rules is followed to count what a rule reads
+/// and find its fields.
+const MAX_HIDDEN_CHAIN: usize = 64;
+
 /// A token kind: a token of the grammar, or a quoted word of its rules.
 pub(crate) type Kind = u16;
 
@@ -267,6 +275,8 @@ struct Compiler<'p> {
     ops: Vec<OpInfo>,
     /// What each hidden rule reads, for counting and fields.
     hidden_bodies: HashMap<u16, Vec<Pat>>,
+    /// Whether the program has grown past [`MAX_PROGRAM`].
+    too_big: bool,
 }
 
 impl<'p> Compiler<'p> {
@@ -286,6 +296,7 @@ impl<'p> Compiler<'p> {
             templates: Vec::new(),
             ops: Vec::new(),
             hidden_bodies: HashMap::new(),
+            too_big: false,
         }
     }
 
@@ -438,6 +449,13 @@ impl<'p> Compiler<'p> {
         for (&id, rule) in &specs {
             self.rules[usize::from(id)].entry = self.here();
             self.rule_code(id, rule);
+        }
+        if self.too_big {
+            self.problem(
+                language_span.clone(),
+                format!("the rules make a parser of more than {MAX_PROGRAM} steps; a repetition inside a repetition, such as `(x+)+`, doubles it each time"),
+            );
+            return None;
         }
         for (&id, rule) in &specs {
             self.attributes(id, rule, &specs);
@@ -794,6 +812,11 @@ impl<'p> Compiler<'p> {
     }
 
     fn emit(&mut self, op: Op) -> usize {
+        if self.program.len() >= MAX_PROGRAM {
+            // The grammar is refused; nothing more is needed of the program.
+            self.too_big = true;
+            return self.program.len() - 1;
+        }
         self.program.push(op);
         self.program.len() - 1
     }
@@ -991,6 +1014,9 @@ impl<'p> Compiler<'p> {
 
     #[allow(clippy::too_many_lines)] // One arm per kind of pattern.
     fn pat(&mut self, pat: &Pat) {
+        if self.too_big {
+            return;
+        }
         match pat {
             Pat::Lit(text) => {
                 let k = self.literal_index.get(text).copied().unwrap_or(UNKNOWN);
@@ -1142,7 +1168,7 @@ impl<'p> Compiler<'p> {
                 if !rule.hidden || rule.operators {
                     return Some((1, 1));
                 }
-                if visiting.contains(&r) {
+                if visiting.contains(&r) || visiting.len() > MAX_HIDDEN_CHAIN {
                     return Some((0, u32::MAX));
                 }
                 visiting.push(r);
@@ -1192,6 +1218,7 @@ impl<'p> Compiler<'p> {
             Pat::Ref(name, _) => {
                 if let Some(&r) = self.rule_index.get(name)
                     && !visiting.contains(&r)
+                    && visiting.len() <= MAX_HIDDEN_CHAIN
                     && let Some(pats) = self.hidden_bodies.get(&r)
                 {
                     visiting.push(r);
@@ -1292,7 +1319,7 @@ impl<'p> Compiler<'p> {
                 } else if let Some(&r) = self.rule_index.get(name) {
                     let rule = &self.rules[usize::from(r)];
                     if rule.hidden && !rule.operators {
-                        if visiting.contains(&r) {
+                        if visiting.contains(&r) || visiting.len() > MAX_HIDDEN_CHAIN {
                             return;
                         }
                         visiting.push(r);

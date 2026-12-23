@@ -1,0 +1,90 @@
+//! Grammars, and files of their languages, made to exhaust: each is refused
+//! with a problem, in bounded time and stack.
+
+use liminal_grammar::Grammar;
+
+/// Run `f` on a thread with a small stack, as a caller might have.
+fn small_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn_scoped(scope, f)
+            .expect("spawn")
+            .join()
+            .expect("no stack overflow")
+    })
+}
+
+fn load_problems(text: &str) -> Vec<String> {
+    match Grammar::load(text) {
+        Ok(_) => Vec::new(),
+        Err(problems) => problems.into_iter().map(|p| p.message).collect(),
+    }
+}
+
+#[test]
+fn repetitions_inside_repetitions_are_refused_not_exponential() {
+    let pattern = format!("{}\"1\"{}", "(".repeat(30), ")+".repeat(30));
+    let grammar =
+        format!("language toy 1\ntoken number /[0-9]+/ number\nitems item\nitem = {pattern}\n");
+    let problems = load_problems(&grammar);
+    assert!(
+        problems
+            .iter()
+            .any(|m| m.contains("a repetition inside a repetition")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn deeply_nested_patterns_are_refused_not_a_stack_overflow() {
+    let pattern = format!("{}\"a\"{}", "(".repeat(10_000), ")".repeat(10_000));
+    let grammar = format!("language toy 1\nitems item\nitem = {pattern}\n");
+    let problems = small_stack(|| load_problems(&grammar));
+    assert!(
+        problems.iter().any(|m| m.contains("nested deeper than")),
+        "{problems:?}"
+    );
+    let prefixes = format!(
+        "language toy 1\nitems item\nitem = {}\"a\"\n",
+        "!".repeat(10_000)
+    );
+    let problems = small_stack(|| load_problems(&prefixes));
+    assert!(
+        problems.iter().any(|m| m.contains("nested deeper than")),
+        "{problems:?}"
+    );
+}
+
+const DOUBLING: &str = "language dup 1
+token space /[ \\t\\r\\n]+/ skip
+token number /[0-9]+/ number \"a number\"
+items item
+item = \"fn\" body:e => (func main entry () i64 $body)
+e = \"(\" inner:e \")\" => (add $inner $inner)
+  | n:number => $n
+";
+
+#[test]
+fn templates_that_double_are_stopped_at_a_budget() {
+    let grammar = Grammar::load(DOUBLING).expect("the grammar loads");
+    // Each level doubles: 2^40 parts.
+    let source = format!("fn {}1{}\n", "(".repeat(40), ")".repeat(40));
+    let found = small_stack(|| grammar.read(&source).diagnostics);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].message.contains("more IR"), "{found:?}");
+    // A few levels are fine.
+    let source = format!("fn {}1{}\n", "(".repeat(5), ")".repeat(5));
+    assert_eq!(grammar.read(&source).diagnostics, Vec::new());
+}
+
+#[test]
+fn templates_that_nest_deep_are_stopped_at_a_depth() {
+    let deep = "(add 0 ".repeat(8) + "$inner" + &")".repeat(8);
+    let grammar = DOUBLING.replace("(add $inner $inner)", &deep);
+    let grammar = Grammar::load(&grammar).expect("the grammar loads");
+    let source = format!("fn {}1{}\n", "(".repeat(300), ")".repeat(300));
+    let found = small_stack(|| grammar.read(&source).diagnostics);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].message.contains("nests deeper"), "{found:?}");
+}
