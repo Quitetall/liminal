@@ -872,6 +872,7 @@ dependencies = [
 name = "liminal-grammar"
 version = "0.2.0"
 dependencies = [
+ "liminal-codegen",
  "liminal-dialect",
  "liminal-ir",
  "regex-automata",

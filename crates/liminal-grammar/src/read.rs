@@ -9,6 +9,7 @@ use liminal_ir::{Checked, Kind as ProblemKind, Options, Sexpr, Unit};
 use crate::compile::{FieldType, Grammar, Kind, RUNTIME_BASE};
 use crate::lex::{Tok, lex};
 use crate::lower::Lowerer;
+use crate::syntax::Class;
 use crate::tree::{Item as TreeItem, Tree, Value};
 use crate::vm;
 
@@ -119,8 +120,12 @@ impl Grammar {
                     // ends, not on the empty lines after it.
                     let end = tokens.last().map_or(source.len(), |t| t.end);
                     let range = at.map_or(end..end, |t| t.start..t.end);
-                    // Text nothing reads was said already, by the lexer.
-                    if at.is_none_or(|t| t.kind != crate::compile::UNKNOWN) {
+                    // Text nothing reads, and a token that is a mistake
+                    // wherever it is, were said already, by the lexer.
+                    if at.is_none_or(|t| {
+                        t.kind != crate::compile::UNKNOWN
+                            && self.kind_class(t.kind) != Some(Class::Error)
+                    }) {
                         diagnostics.push(Diagnostic::new(Code::CodeSyntax, range, failure.message));
                     }
                     let resume = self.recover_at(&tokens, source, failure.at.max(begin + 1));

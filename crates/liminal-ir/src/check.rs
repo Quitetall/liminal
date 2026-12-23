@@ -1622,6 +1622,11 @@ impl Checker<'_> {
             "do" => {
                 let block = self.block(args, want, &s.span);
                 let ty = block_ty(&block);
+                if ty == Ty::Void && want != Want::Nothing {
+                    // The block has said it gives no value; the `do` that
+                    // holds it does not say so again.
+                    return poison(s.span.clone());
+                }
                 let e = Expr {
                     kind: ExprKind::Block(block),
                     ty,
