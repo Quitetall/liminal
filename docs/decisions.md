@@ -3,6 +3,12 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-23: Cranelift 0.139 compiles Liminal's IR to object files inside
+  `lim` (cranelift-codegen, -frontend, -module, -object; Apache-2.0 WITH
+  LLVM-exception), for x86-64, ARM64 and RISC-V 64: ELF, Mach-O, and COFF
+  for x86-64 only, since cranelift-object cannot write ARM64 COFF. The
+  remainder of the smallest integer by -1 traps, as its quotient does. A
+  float remainder calls C's `fmod`, so programs link with `-lm` on Linux.
 - 2026-12-22: Fuzzing uses cargo-fuzz on nightly, with libfuzzer-sys only
   in `fuzz/`, a workspace of its own outside the main one; CI runs each
   target two minutes a week, optionally. Seeds come from the repository's
