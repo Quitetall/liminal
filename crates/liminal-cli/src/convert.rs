@@ -94,7 +94,7 @@ pub(crate) fn not_converted(path: &Utf8Path, misread: bool, lossy: Option<&str>)
 /// `id` again without what it cannot carry, as a shell runs it:
 /// `lim convert PATH --to ID --accept-loss`. It adds `--dialect ID` when
 /// the file's name would not choose `id`, as for standard input, and puts
-/// the path in single quotes when it is not plain (see [`path_word`]).
+/// the path in single quotes when it is not plain (see `path_word`).
 #[must_use]
 pub fn lossy_convert_command(registry: &Registry, path: &Utf8Path, id: &str) -> String {
     let chosen = (!crate::source::is_stdin(path))
