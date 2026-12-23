@@ -1,0 +1,26 @@
+# The documentation site of stockpot, a made-up command-line tool. It
+# shows what a small product site needs: a base URL, a feed of release
+# notes, its own head and footer, a page for missing addresses, and a
+# reading order.
+
+[site]
+title = "stockpot"
+description = "stockpot keeps track of what is in your kitchen, from the terminal."
+lang = "en"
+# Where the site is published. Pages name their canonical URL from it, the
+# page for missing addresses links from it, and the site gets a
+# sitemap.xml, a robots.txt and the feed.
+base_url = "https://example.org/stockpot/"
+# feed.xml: an Atom feed of the pages with a `date`, here the changelog.
+feed = true
+# Their text goes into every page: the end of <head>, and a <footer>.
+head = "_partials/head.html"
+footer = "_partials/footer.html"
+
+[build]
+out = "site"
+markdown = "gfmx"
+
+# Reading order: start, install, learn, then look things up.
+[nav]
+order = ["index.md", "install.md", "tutorial.md", "commands.md", "configuration.md", "changelog"]

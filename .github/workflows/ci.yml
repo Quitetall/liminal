@@ -89,6 +89,11 @@ jobs:
       # problem in it fails CI.
       - name: Check the guide
         run: cargo run --locked -p liminal-cli -- check --strict docs/guide
+      # The two site examples, so the README's quickstart keeps working.
+      - name: Check the examples
+        run: |
+          cargo run --locked -p liminal-cli -- check --strict examples/notes
+          cargo run --locked -p liminal-cli -- check --strict examples/docs-site
 
   deny:
     runs-on: ubuntu-latest
