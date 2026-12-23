@@ -108,6 +108,34 @@ pub use read::{Item, ItemKind, Reading};
 /// operators, inside each other, and operators applied.
 pub const MAX_LEVELS: usize = 512;
 
+/// Where the lines of a text start, to find the line of a byte offset in
+/// time logarithmic in the text, not linear.
+#[derive(Debug, Clone)]
+pub struct Lines {
+    newlines: Vec<usize>,
+}
+
+impl Lines {
+    /// The lines of `text`, which end at each `\n`.
+    #[must_use]
+    pub fn new(text: &str) -> Self {
+        Self {
+            newlines: text
+                .bytes()
+                .enumerate()
+                .filter(|&(_, b)| b == b'\n')
+                .map(|(i, _)| i)
+                .collect(),
+        }
+    }
+
+    /// The line, from 1, that byte `at` is on.
+    #[must_use]
+    pub fn line_of(&self, at: usize) -> u64 {
+        1 + self.newlines.partition_point(|&nl| nl < at) as u64
+    }
+}
+
 /// Something wrong with a grammar file, at a byte range of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrammarProblem {

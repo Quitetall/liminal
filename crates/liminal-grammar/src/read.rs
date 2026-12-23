@@ -59,10 +59,8 @@ impl Grammar {
     /// numbered from 1, as `source` numbers them.
     #[must_use]
     pub fn read(&self, source: &str) -> Reading {
-        let line_of = |at: usize| -> u64 {
-            let before = source.get(..at).unwrap_or(source);
-            1 + before.matches('\n').count() as u64
-        };
+        let lines = crate::Lines::new(source);
+        let line_of = |at: usize| lines.line_of(at);
         self.read_with_lines(source, &line_of)
     }
 

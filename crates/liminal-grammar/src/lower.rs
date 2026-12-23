@@ -328,7 +328,7 @@ pub(crate) struct Lowerer<'a> {
     pub stopped: bool,
 }
 
-impl Lowerer<'_> {
+impl<'a> Lowerer<'a> {
     /// Do `cost` of the work of making IR (a step, or bytes), if the
     /// budget allows; stop if not.
     fn spend(&mut self, span: &Range<usize>, cost: usize) -> bool {
@@ -444,10 +444,13 @@ impl Lowerer<'_> {
             }
             return;
         };
-        let parts = self.grammar.templates[usize::from(t)].parts.clone();
+        // The grammar outlives the lowerer: its templates are borrowed, not
+        // copied for each node.
+        let grammar: &'a Grammar = self.grammar;
+        let parts = &grammar.templates[usize::from(t)].parts;
         let mut fresh = None;
         let span = n.span.clone();
-        self.parts(&parts, node, None, &span, &mut fresh, out);
+        self.parts(parts, node, None, &span, &mut fresh, out);
     }
 
     fn test(&self, cond: &Cond, node: u32, it: Option<Value>) -> bool {
@@ -490,11 +493,15 @@ impl Lowerer<'_> {
         out: &mut Vec<Sexpr>,
     ) {
         for part in parts {
-            // Every part is work, and what holds text costs its bytes.
+            // Every part is work, what holds text costs its bytes, and what
+            // looks a field up costs the values it looks through.
             let cost = 1 + match part {
                 Part::Atom(text) | Part::Name(text) => text.len(),
                 Part::Str(bytes) => bytes.len(),
                 Part::Text => span.len(),
+                Part::Hole(..) | Part::If(..) | Part::Each(..) | Part::At(..) => {
+                    self.tree.nodes[node as usize].values.len()
+                }
                 _ => 0,
             };
             if !self.spend(span, cost) {

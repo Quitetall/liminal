@@ -142,3 +142,37 @@ fn template_forms_and_text_count_against_the_limits() {
         "{found:?}"
     );
 }
+
+/// A line asked of every node costs no scan of the file before it.
+#[test]
+fn lines_of_many_nodes_cost_no_scan_each() {
+    let grammar = DOUBLING.replace("(add $inner $inner)", "(add $inner $@line)");
+    let grammar = Grammar::load(&grammar).expect("the grammar loads");
+    let mut source = String::new();
+    for _ in 0..2_000 {
+        source.push_str("-- nothing\n");
+    }
+    // Many items, each far into the file.
+    let items: String = (0..2_000).map(|_| "fn (((1)))\n").collect();
+    source.push_str(&items);
+    let started = std::time::Instant::now();
+    let _ = grammar.read(&source);
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+}
+
+/// Hidden rules nested as deep as they may go, each with patterns as deep
+/// as they may go, load on any stack.
+#[test]
+fn deep_patterns_along_long_chains_load_on_a_small_stack() {
+    let mut grammar = String::from(
+        "language toy 1\ntoken number /[0-9]+/ number\nitems item\nitem = \"x\" v:_r0 => (func main entry () i64 0)\n",
+    );
+    let deep = |next: &str| format!("{}{next}{}", "(".repeat(60), ")".repeat(60));
+    for i in 0..70 {
+        let _ = writeln!(grammar, "_r{i} = {}", deep(&format!("_r{}", i + 1)));
+    }
+    grammar.push_str("_r70 = n:number\n");
+    // Loaded or refused, but not a stack overflow (`small_stack` joins).
+    let problems = small_stack(|| load_problems(&grammar));
+    assert!(problems.iter().all(|m| !m.is_empty()), "{problems:?}");
+}

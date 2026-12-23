@@ -20,6 +20,10 @@ pub(crate) const RUNTIME_BASE: usize = 1 << 48;
 /// pattern in the program, so repetitions inside repetitions double it.
 const MAX_PROGRAM: usize = 1 << 20;
 
+/// The stack a grammar is loaded on: room for the deepest patterns along
+/// the longest chain of hidden rules, in an unoptimised build.
+const LOAD_STACK: usize = 64 << 20;
+
 /// How far a chain of hidden rules is followed to count what a rule reads
 /// and find its fields.
 const MAX_HIDDEN_CHAIN: usize = 64;
@@ -169,6 +173,26 @@ impl Grammar {
     ///
     /// What is wrong with it, at byte ranges of `text`.
     pub fn load(text: &str) -> Result<Self, Vec<GrammarProblem>> {
+        // Reading and compiling recurse as deep as the grammar's patterns
+        // and chains of hidden rules, which are bounded, but deeper than a
+        // small stack: they run on a thread with room for them.
+        let loaded = std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("liminal-grammar load".to_owned())
+                .stack_size(LOAD_STACK)
+                .spawn_scoped(scope, || Self::load_here(text))
+                .ok()
+                .map(std::thread::ScopedJoinHandle::join)
+        });
+        match loaded {
+            Some(Ok(loaded)) => loaded,
+            Some(Err(panic)) => std::panic::resume_unwind(panic),
+            // No thread to be had: load here.
+            None => Self::load_here(text),
+        }
+    }
+
+    fn load_here(text: &str) -> Result<Self, Vec<GrammarProblem>> {
         let (spec, mut problems) = syntax::read(text);
         let grammar = Compiler::new(text, &mut problems).compile(spec);
         if problems.is_empty() {
