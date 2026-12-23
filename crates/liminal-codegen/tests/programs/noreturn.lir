@@ -1,0 +1,17 @@
+; status: 7
+; stdout: 5
+; stdout: before
+; A function that never returns, called where a value is wanted: its
+; caller goes no further, and the exit status is the one it gives.
+(import print_i64 ((x i64)) void)
+(import print_str ((s ptr)) void)
+(import exit ((code i32)) void noreturn)
+(func fail ((code i32)) void noreturn
+  (call print_str "before")
+  (call exit code))
+(func value ((x i64)) i64
+  (if (lt x 0) (call fail 9) x))
+(func main entry () i64
+  (let a (call value 5))
+  (call print_i64 a)
+  (add a (call fail 7)))

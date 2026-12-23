@@ -10,8 +10,9 @@
 //! ```
 //!
 //! `support.c` (printing) is linked into every program, and `NAME.c` into
-//! `NAME.lir`'s, if there is one. Needs a Unix `cc`; the LLVM backend also
-//! needs `clang`. A test without its tools says so and passes.
+//! `NAME.lir`'s, if there is one, with the C math library. Needs a Unix
+//! `cc`; the LLVM backend also needs `clang`. A test without its tools says
+//! so and passes.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -132,6 +133,8 @@ fn build_and_run(name: &str, backend: Backend) -> (Option<i32>, String) {
     if helper.exists() {
         link.arg(&helper);
     }
+    // A float `rem` is C's `fmod`, which on Linux is in libm.
+    link.arg("-lm");
     run(&mut link);
     let output = Command::new(&program).output().unwrap();
     (
@@ -206,4 +209,17 @@ programs!(
     calls,
     trap,
     trap_overflow,
+    params,
+    values,
+    loops,
+    globals,
+    casts,
+    shifts,
+    divide,
+    noreturn,
+    names,
+    trap_rem_overflow,
+    trap_div_narrow,
+    trap_rem_zero,
+    big_stack,
 );

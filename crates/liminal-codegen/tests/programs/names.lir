@@ -1,0 +1,26 @@
+; status: 0
+; stdout: 42
+; stdout: 1001
+; stdout: 21
+; stdout: 6
+; stdout: 6
+; stdout: 7
+; Names that are not C identifiers, and one that is what another's symbol
+; would be spelled as: each function and global is its own.
+(import print_i64 ((x i64)) void)
+(import c_apply ((f ptr) (x i64)) i64)
+(func tessel.div ((a i64) (b i64)) i64 (div a b))
+(func tessel_2e_div ((a i64)) i64 (add a 1000))
+(func a-b ((x i64)) i64 (mul x 3))
+(func ünï ((x i64)) i64 (sub x 1))
+(global internal.count i64 5)
+(global internal_2e_count i64 7)
+(func main entry () i32
+  (call print_i64 (call tessel.div 84 2))
+  (call print_i64 (call tessel_2e_div 1))
+  (call print_i64 (call c_apply (addr a-b) 7))
+  (call print_i64 (call c_apply (addr ünï) 7))
+  (store i64 (addr internal.count) (add (load i64 (addr internal.count)) 1))
+  (call print_i64 (load i64 (addr internal.count)))
+  (call print_i64 (load i64 (addr internal_2e_count)))
+  0)

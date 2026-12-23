@@ -1,0 +1,55 @@
+; status: 0
+; stdout: -3 -1 35 5
+; stdout: -10922 -2 255 0
+; stdout: -3 1 2147483647 5
+; stdout: 5
+; stdout: -8
+; stdout: -128 0 0 0
+; stdout: 1.5
+; stdout: -1.5
+; stdout: 1.5
+; stdout: 1.25
+; stdout: 1.5513334092606961
+; stdout: inf
+; stdout: -inf
+; Division and remainder at every width, rounding toward zero, and the
+; remainder of floats, which C's fmod gives.
+(import print_i64 ((x i64)) void)
+(import print_u64 ((x u64)) void)
+(import print_f64 ((x f64)) void)
+(import print_row4 ((a i64) (b i64) (c i64) (d i64)) void)
+(func id ((x i64)) i64 x)
+(func fid ((x f64)) f64 x)
+(func main entry () i32
+  (call print_row4
+    (cast i64 (div (cast i8 (call id -7)) (cast i8 (call id 2))))
+    (cast i64 (rem (cast i8 (call id -7)) (cast i8 (call id 2))))
+    (cast i64 (div (cast u8 (call id 250)) (cast u8 (call id 7))))
+    (cast i64 (rem (cast u8 (call id 250)) (cast u8 (call id 7)))))
+  (call print_row4
+    (cast i64 (div (cast i16 (call id -32768)) (cast i16 (call id 3))))
+    (cast i64 (rem (cast i16 (call id -32768)) (cast i16 (call id 3))))
+    (cast i64 (div (cast u16 (call id 65535)) (cast u16 (call id 256))))
+    (cast i64 (rem (cast u16 (call id 65535)) (cast u16 (call id 5)))))
+  (call print_row4
+    (cast i64 (div (cast i32 (call id 7)) (cast i32 (call id -2))))
+    (cast i64 (rem (cast i32 (call id 7)) (cast i32 (call id -2))))
+    (cast i64 (div (cast u32 (call id -1)) (cast u32 (call id 2))))
+    (cast i64 (rem (cast u32 (call id -1)) (cast u32 (call id 10)))))
+  (call print_u64 (rem (cast u64 (call id -1)) (cast u64 (call id 10))))
+  (call print_i64 (rem (call id -9223372036854775808) (call id 10)))
+  ; The smallest value by 1, and a remainder by -1 of what is not the
+  ; smallest value: no trap.
+  (call print_row4
+    (cast i64 (div (cast i8 (call id -128)) (cast i8 (call id 1))))
+    (cast i64 (rem (cast i8 (call id -128)) (cast i8 (call id 1))))
+    (cast i64 (rem (cast i8 (call id -127)) (cast i8 (call id -1))))
+    (rem (call id 5) (call id -1)))
+  (call print_f64 (rem (call fid 7.5) (call fid 2.0)))
+  (call print_f64 (rem (call fid -7.5) (call fid 2.0)))
+  (call print_f64 (rem (call fid 7.5) (call fid -2.0)))
+  (call print_f64 (cast f64 (rem (cast f32 (call fid 5.25)) (f32 2.0))))
+  (call print_f64 (rem (call fid 1e22) (call fid 3.3)))       ; exact, as fmod is
+  (call print_f64 (div (call fid 1.0) (call fid 0.0)))
+  (call print_f64 (div (call fid -1.0) (call fid 0.0)))
+  0)

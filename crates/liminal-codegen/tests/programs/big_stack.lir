@@ -1,0 +1,22 @@
+; status: 0
+; stdout: 300000
+; stdout: 44925000
+; A frame larger than many pages, which a stack probe walks down a page at
+; a time, and a small frame called from it.
+(import print_i64 ((x i64)) void)
+(func sum ((p ptr) (n i64)) i64
+  (let total 0)
+  (let i 0)
+  (while (lt i n)
+    (set total (add total (cast i64 (load u16 (index p u16 i)))))
+    (set i (add i 1)))
+  total)
+(func main entry () i32
+  (let buf (stack (array u16 150000)))
+  (call print_i64 (size (array u16 150000)))
+  (let i 0)
+  (while (lt i 150000)
+    (store u16 (index buf u16 i) (cast u16 (rem i 600)))
+    (set i (add i 1)))
+  (call print_i64 (call sum buf 150000))
+  0)
