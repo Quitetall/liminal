@@ -78,6 +78,10 @@ pub struct Unit<'a> {
     /// [`Problem::builtin`], and a file's own definitions may not reuse
     /// their names.
     pub builtin: bool,
+    /// For built-in items, the names the file being checked sees; `None`
+    /// for all of them. The rest are the runtime's own: the file may use
+    /// those names for things of its own.
+    pub exposes: Option<&'a [&'a str]>,
 }
 
 /// How to check.
@@ -231,6 +235,8 @@ fn check_here(units: &[Unit<'_>], options: &Options<'_>) -> Checked {
         structs: Vec::new(),
         struct_names: HashMap::new(),
         names: HashMap::new(),
+        private: HashMap::new(),
+        exposes: None,
         functions: Vec::new(),
         function_info: Vec::new(),
         globals: Vec::new(),
@@ -375,6 +381,10 @@ struct Checker<'a> {
     structs: Vec<StructInfo>,
     struct_names: HashMap<String, usize>,
     names: HashMap<String, Name>,
+    /// Names built-in items keep to themselves (see [`Unit::exposes`]).
+    private: HashMap<String, Name>,
+    /// What the unit being read exposes, if it is built in.
+    exposes: Option<Vec<String>>,
     functions: Vec<Function>,
     function_info: Vec<FuncInfo>,
     globals: Vec<Global>,
@@ -562,8 +572,38 @@ impl Checker<'_> {
         }
     }
 
+    /// What `name` refers to from the code being read: built-in code sees
+    /// its own private names first.
+    fn lookup(&self, name: &str) -> Option<Name> {
+        let private = if self.builtin {
+            self.private.get(name)
+        } else {
+            None
+        };
+        private.or_else(|| self.names.get(name)).copied()
+    }
+
     /// Claim a module-level name; report it if it is taken.
     fn claim(&mut self, name: &str, span: &Range<usize>, what: Name) {
+        if self.builtin
+            && self
+                .exposes
+                .as_ref()
+                .is_some_and(|names| !names.iter().any(|n| n == name))
+        {
+            if self.private.contains_key(name) {
+                self.problem(
+                    span.clone(),
+                    "duplicate",
+                    format!("`{name}` is defined twice"),
+                )
+                .args
+                .push(("name", name.to_owned()));
+            } else {
+                self.private.insert(name.to_owned(), what);
+            }
+            return;
+        }
         if let Some(existing) = self.names.get(name).copied() {
             let builtin = match existing {
                 Name::Func(id) => self.function_info[id].builtin,
@@ -894,6 +934,10 @@ impl Checker<'_> {
     fn declare_items(&mut self, units: &[Unit<'_>]) {
         for unit in units {
             self.builtin = unit.builtin;
+            self.exposes = unit
+                .exposes
+                .filter(|_| unit.builtin)
+                .map(|names| names.iter().map(|&n| n.to_owned()).collect());
             for item in unit.items {
                 let items = item.as_list().unwrap_or_default();
                 match item.head() {
@@ -1022,6 +1066,19 @@ impl Checker<'_> {
                         };
                         let symbol = self.symbol(&name, kind, span.clone(), detail);
                         let id = self.functions.len();
+                        if !self.builtin
+                            && matches!(linkage, Linkage::Export | Linkage::Import)
+                            && let Some(Name::Func(other)) = self.private.get(&name).copied()
+                            && self.functions[other].linkage == Linkage::Import
+                        {
+                            self.problem(
+                                span.clone(),
+                                "runtime-symbol",
+                                format!("`{name}` is a symbol the built-in code imports, so this file cannot import or export one"),
+                            )
+                            .args
+                            .push(("name", name.clone()));
+                        }
                         self.claim(&name, &span, Name::Func(id));
                         self.functions.push(Function {
                             name,
@@ -1445,7 +1502,7 @@ impl Checker<'_> {
     }
 
     fn unknown_variable(&mut self, name: &str, span: &Range<usize>) {
-        if matches!(self.names.get(name), Some(Name::Func(_) | Name::Provide)) {
+        if matches!(self.lookup(name), Some(Name::Func(_) | Name::Provide)) {
             self.problem(
                 span.clone(),
                 "unknown-variable-function",
@@ -1780,7 +1837,7 @@ impl Checker<'_> {
             self.syntax(span.clone(), "expected `(addr NAME)`");
             return poison(span);
         };
-        let kind = match self.names.get(name).copied() {
+        let kind = match self.lookup(name) {
             Some(Name::Global(id)) => {
                 if let Some(symbol) = self.global_symbol(id) {
                     self.reference(&args[0].span, symbol);
@@ -2037,7 +2094,7 @@ impl Checker<'_> {
             self.syntax(callee.span.clone(), "expected the name of a function");
             return poison(span);
         };
-        let id = match self.names.get(name).copied() {
+        let id = match self.lookup(name) {
             Some(Name::Func(id)) => id,
             Some(Name::Provide) => {
                 self.problem(

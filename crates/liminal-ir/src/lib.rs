@@ -91,6 +91,7 @@ pub fn check_text(text: &str, name: &str) -> Checked {
         &[Unit {
             items: &items,
             builtin: false,
+            exposes: None,
         }],
         &Options {
             name: name.to_owned(),

@@ -294,10 +294,12 @@ fn builtin_names_cannot_be_defined_again() {
             liminal_ir::Unit {
                 items: &builtin,
                 builtin: true,
+                exposes: None,
             },
             liminal_ir::Unit {
                 items: &user,
                 builtin: false,
+                exposes: None,
             },
         ],
         &liminal_ir::Options {
@@ -398,4 +400,48 @@ fn a_name_is_a_name_however_it_is_spelled() {
     assert_eq!(items[0].to_string(), "(f |a\\|b| |x|)");
     assert_eq!(items[0].as_list().unwrap()[1].as_name(), Some("a|b"));
     has_problem("(func f () i64 |nope|)", "unknown-variable", "|nope|");
+}
+
+#[test]
+fn builtin_code_keeps_what_it_does_not_expose() {
+    let runtime = "(import write ((fd i32) (p ptr) (n u64)) i64)
+                   (func helper () i64 7)
+                   (func print ((x i64)) i64 (call write 2 null 0) (call helper))";
+    let (builtin, _) = liminal_ir::sexpr::read(runtime, 0);
+    let run = |user: &str| {
+        let (user, _) = liminal_ir::sexpr::read(user, 1000);
+        liminal_ir::check(
+            &[
+                liminal_ir::Unit {
+                    items: &builtin,
+                    builtin: true,
+                    exposes: Some(&["print"]),
+                },
+                liminal_ir::Unit {
+                    items: &user,
+                    builtin: false,
+                    exposes: None,
+                },
+            ],
+            &liminal_ir::Options {
+                name: "t".to_owned(),
+                line_of: &|_| 1,
+            },
+        )
+    };
+    // The file may have its own `write` and `helper`; the runtime still
+    // calls its own.
+    let checked = run("(func write () i64 1) (func helper () i64 (call print (call write)))");
+    assert_eq!(checked.problems, Vec::new());
+    // It cannot see the runtime's.
+    let checked = run("(func f () i64 (call helper))");
+    assert_eq!(checked.problems[0].key, "unknown-function");
+    // What is exposed is still built in.
+    assert_eq!(
+        run("(func print () i64 1)").problems[0].key,
+        "builtin-redefined"
+    );
+    // And a symbol the runtime imports cannot be one the file imports too.
+    let checked = run("(import write ((x i64)) i64)");
+    assert_eq!(checked.problems[0].key, "runtime-symbol");
 }
