@@ -1057,6 +1057,11 @@ pub enum Settings<'a> {
     /// [`FILE`] that is a symbolic link is passed over, since nobody asked
     /// for this folder to be built.
     FindAbove(&'a Utf8Path),
+    /// Look for a [`FILE`] in `dir` and the directories above it, as
+    /// `FindAbove` does, but counting a [`FILE`] that is a symbolic link,
+    /// as `Find(None)` counts one: for `lim fmt`, whose paths may be in a
+    /// site other than the current directory's.
+    FindFrom(&'a Utf8Path),
 }
 
 /// The root of a site and its settings, as `settings` asks.
@@ -1069,11 +1074,12 @@ pub enum Settings<'a> {
 /// where the file system changes, as at a mount point. With none found, the
 /// root is the current directory.
 ///
-/// With [`Settings::FindAbove`], the search starts at the directory given,
-/// with the same stops and checks, and the root is the directory of the
-/// file found, spelled from the one given when that names the same
-/// directory (`/site/notes` up one is `/site`), and else with symbolic
-/// links resolved. With none found, the root is the directory given.
+/// With [`Settings::FindAbove`] or [`Settings::FindFrom`], the search
+/// starts at the directory given, with the same stops and checks, and the
+/// root is the directory of the file found, spelled from the one given
+/// when that names the same directory (`/site/notes` up one is `/site`),
+/// and else with symbolic links resolved. With none found, the root is the
+/// directory given.
 ///
 /// # Errors
 ///
@@ -1117,26 +1123,30 @@ pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
                 None => Ok((Utf8PathBuf::from("."), Config::default())),
             }
         }
-        Settings::FindAbove(dir) => {
-            let given = given(Some(dir));
-            // Resolved, as `Find(None)` resolves the current directory.
-            let Ok(start) = std::fs::canonicalize(&given) else {
-                return Ok((given, Config::default()));
-            };
-            let Some((levels, found)) = nearest(&start, false) else {
-                return Ok((given, Config::default()));
-            };
-            let lexical = up(&given, levels);
-            let root = if std::fs::canonicalize(&lexical).is_ok_and(|real| real == found) {
-                lexical
-            } else {
-                Utf8PathBuf::from_path_buf(found)
-                    .map_err(|found| anyhow::anyhow!("{} is not a UTF-8 path", found.display()))?
-            };
-            let file = under(&root, FILE);
-            Ok((root, read_found(&file)?))
-        }
+        Settings::FindAbove(dir) => above(&given(Some(dir)), false),
+        Settings::FindFrom(dir) => above(&given(Some(dir)), true),
     }
+}
+
+/// [`find`] from the directory `given` and up: the root and settings of
+/// [`Settings::FindAbove`], or with `links` of [`Settings::FindFrom`].
+fn above(given: &Utf8Path, links: bool) -> Result<(Utf8PathBuf, Config)> {
+    // Resolved, as `Find(None)` resolves the current directory.
+    let Ok(start) = std::fs::canonicalize(given) else {
+        return Ok((given.to_owned(), Config::default()));
+    };
+    let Some((levels, found)) = nearest(&start, links) else {
+        return Ok((given.to_owned(), Config::default()));
+    };
+    let lexical = up(given, levels);
+    let root = if std::fs::canonicalize(&lexical).is_ok_and(|real| real == found) {
+        lexical
+    } else {
+        Utf8PathBuf::from_path_buf(found)
+            .map_err(|found| anyhow::anyhow!("{} is not a UTF-8 path", found.display()))?
+    };
+    let file = under(&root, FILE);
+    Ok((root, read_found(&file)?))
 }
 
 /// The nearest directory at or above `start`, a resolved path, that holds
@@ -1948,6 +1958,12 @@ mod tests {
         .expect("link");
         let (found, config) = above(&root.join("other")).expect("other");
         assert_eq!((found, config.file), (root.join("other"), None));
+        // Unless asked for as `Find(None)` looks for one, as `lim fmt` asks.
+        let (found, config) = find(Settings::FindFrom(&root.join("other"))).expect("from");
+        assert_eq!(found, root.join("other"));
+        assert_eq!(config.site.title.as_deref(), Some("S"));
+        let (found, _) = find(Settings::FindFrom(&root.join("site/notes"))).expect("from");
+        assert_eq!(found, root.join("site"));
         // A directory that is gone is its own root, with no settings.
         let (found, config) = above(&root.join("gone")).expect("gone");
         assert_eq!((found, config.file), (root.join("gone"), None));

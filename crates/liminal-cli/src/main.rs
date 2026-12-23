@@ -180,7 +180,9 @@ Format Markdown files in place.
 Rewrites each file as `lim convert` writes its dialect. A file that
 cannot be rewritten without losing something is named, with why, and
 left as it is (exit 3). Without PATHS, formats every Markdown page of
-the site, found as `lim check` finds it, honouring its Liminal.toml.";
+the site, found as `lim check` finds it, honouring its Liminal.toml. A
+path given is formatted with the settings of the site it is in: the
+nearest Liminal.toml in its directory or above.";
 
 const FMT_EXAMPLES: &str = "\
 Examples:

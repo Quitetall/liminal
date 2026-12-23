@@ -183,9 +183,15 @@ Rewrites Markdown files in place, as [`lim convert`](#lim-convert) writes
 them in their own dialect. Without `PATHS`, it formats every Markdown page
 of the site, found as `lim check` finds it: what `[build] exclude` and
 `--exclude` leave out, what `[build] copy` copies as it is, and the output
-directory are left alone. A directory given is formatted the same way; a
-file given is formatted wherever it is. The settings' `[build] markdown`,
-or `--markdown`, says which Markdown the files are in.
+directory are left alone. A path given is formatted with the settings of
+the site it is in, wherever `lim fmt` runs: the nearest `Liminal.toml` in
+its directory or a directory above it, looked for as `lim check` looks
+from the current directory. A directory given is formatted as that
+site's pages are, its patterns matched from the site's root, or from the
+directory itself if no `Liminal.toml` is found; a file given is formatted
+wherever it is. `--config` and `--no-config` set the settings for every
+path. The settings' `[build] markdown`, or `--markdown`, says which
+Markdown the files are in.
 
 It writes Markdown one way: `#` headings, `*` and `**` for emphasis,
 fenced code blocks, `>` on every line of a quote, tables with `| --- |`
