@@ -70,8 +70,13 @@ A line that says why a command stopped is an error:
 {"type":"error","message":"read nothing.md: No such file or directory (os error 2)"}
 ```
 
-Keys come in no set order. The command line itself is checked before any
-format is chosen, so a usage error (exit status 2) is always plain text.
+Keys come in no set order.
+
+An unknown option, a missing argument or a value an option does not take
+is found while the command line is read, before any format is chosen, so
+it is always plain text, with exit status 2. Other usage errors, such as
+`-` without `--dialect` or a query that does not parse, also exit 2 but
+are written in the format asked for.
 
 ### Severity and exit status
 
@@ -300,6 +305,21 @@ c.tessel:1:13: error[L0141]: `y` is not a variable here
 
 To fix it, define the name, or use one that is defined.
 
+### L0150: a footnote the page leaves out (warning)
+
+In GFM and the superset, a page shows only the footnotes its references
+use, and of two definitions with one label, only the first. The others
+are text in the file that the page never shows.
+
+```text
+notes.md:3:1: warning[L0150]: footnote [^later] is never referenced, so the page leaves it out
+  help: refer to it where the note belongs, or delete it; a page shows only the footnotes its references use, and of two with one label only the first
+```
+
+To fix it, refer to the footnote where the note belongs, with `[^later]`,
+or delete the definition. `lim fmt` leaves a file with this warning as it
+is, since writing it out again would drop the definition.
+
 ## L02xx: resolving
 
 These are found while the parsed file becomes a graph. They are placed at
@@ -321,8 +341,8 @@ reference.
 ### L0202: an id given to more than one node (error)
 
 Two nodes of the graph claim one id. Neither keeps it. This shows with
-`--to tree`, `hir` or `graph`, or under `--to canonical`. In HTML, the
-same ids are reported as [L0401](#l0401-a-duplicate-id-in-a-page-error).
+`--to graph`, or under `--to canonical`. In HTML, the same ids are
+reported as [L0401](#l0401-a-duplicate-id-in-a-page-error).
 
 ```text
 $ lim compile ids.md --dialect gfmx --to graph
@@ -353,19 +373,39 @@ To fix it, correct the path or add the file. A path is relative to the
 linking file; one starting with `/` is relative to the directory being
 built.
 
+A link to a file that is there but that the site leaves out is a warning
+under the same code, with its own help: a file `--exclude` or
+`[build] exclude` leaves out, one whose name, or a directory's on its
+path, starts with `.`, or a page the site leaves out as a draft. These
+make `lim check` exit 4 only under `--strict`.
+
+```text
+docs/a.md:3:1: warning[L0301]: link to a file left out of the build: drafts/d.md
+  help: files and directories whose names start with a dot, and those excluded, are not built; link to a file that is, or stop leaving it out
+docs/a.md:3:18: warning[L0301]: link to a draft, which the site leaves out: post.md
+  help: build drafts too with [build] drafts = true in Liminal.toml, or say draft: false in the page's front matter
+```
+
+To fix it, link to a file the site builds, or have the site build this
+one: take it out of the exclude patterns, rename it or its directory
+without the leading `.`, or, for a draft, pass `--drafts`, set
+`drafts = true` under `[build]`, or say `draft: false` in its front
+matter.
+
 ### L0302: a fragment that matches nothing (error)
 
 A link's `#fragment` matches no id in the page it names.
 
 ```text
 docs/a.md:3:14: error[L0302]: link fragment #nope matches nothing in b.md
-  help: link to an id the page has, such as a heading's as GitHub makes it; see the page's HTML for its ids
+  help: link to an id b.md has: #b and #version-01
 ```
 
-To fix it, link to an id the page has. A heading's id is made as GitHub
-makes it: lower case, with spaces as `-`, and without most punctuation,
-`.` included. When the page has an id that differs only in case or in
-`.`s, the help names it:
+To fix it, link to an id the page has. The help lists the page's ids, or
+the first five and how many more there are. A heading's id is made as
+GitHub makes it: lower case, with spaces as `-`, and without most
+punctuation, `.` included. When the page has an id that differs only in
+case or in `.`s, the help names it instead:
 
 ```text
 docs/a.md:3:14: error[L0302]: link fragment #Version-0.1 matches nothing in b.md
@@ -440,10 +480,13 @@ writes `graph.json`.
 
 ### L0403: a style that names no file (error)
 
-`--style` names no file the site copies, and is not a URL.
+`--style`, or `[style] css` in `Liminal.toml`, names no file the site
+copies, and is not a URL.
 
 ```text
 docs: error[L0403]: --style missing.css names no file the site copies
+  help: give a path from the directory being built to a .css file in it, or a URL
+Liminal.toml: error[L0403]: `[style] css` names missing.css, which is no file the site copies
   help: give a path from the directory being built to a .css file in it, or a URL
 ```
 
@@ -540,7 +583,7 @@ A page's front matter gives `draft`, `toc`, `order` or `date` a value the
 site does not understand. The key is ignored, as if it were not there.
 
 ```text
-notes/a.md: warning[L0410]: front matter `draft` must be true or false, not "maybe"
+notes/a.md:2:8: warning[L0410]: front matter `draft` must be true or false, not "maybe"
   help: write draft: true or draft: false
 ```
 
@@ -600,8 +643,22 @@ clean.pgn: error[L0503]: not converted: commonmark@0.31.2 cannot carry everythin
 A file that was not read exactly as written says so:
 `not converted: it was not read exactly as written`.
 
+`lim fmt` reports a file it leaves as it is under this code too, as
+`not formatted: …; the file is left as it is`. Its reasons are the same
+two, or that the formatted text would render differently. It formats the
+other files, then exits 3.
+
+```text
+$ lim fmt notes.md
+notes.md:3:1: warning[L0150]: footnote [^later] is never referenced, so the page leaves it out
+  help: refer to it where the note belongs, or delete it; a page shows only the footnotes its references use, and of two with one label only the first
+notes.md: error[L0503]: not formatted: it was not read exactly as written; the file is left as it is
+  help: lim fmt rewrites a file only when nothing is lost; `lim convert notes.md --to gfm@0.29 --accept-loss` shows what it would write
+```
+
 To fix it, pass `--accept-loss` to write what can be written, or fix the
-problems listed.
+problems listed. `lim fmt` takes no `--accept-loss`: fix the problems
+listed, or leave the file as it is.
 
 ### L0504: no canonical form (error)
 
@@ -669,7 +726,7 @@ it, for example because its interpreter is not installed. A block that ran
 and failed is not a problem: the page shows its output and exit status.
 
 ```text
-notes.md:3:1: warning[L0602]: this block could not be run: python3 was not found
+notes.md:3:1: warning[L0602]: this block could not be run: `python3` was not found; is it installed and on PATH?
   help: fix that, then run it again with `lim run`; `--block 1` runs this one alone
 ```
 
@@ -766,10 +823,10 @@ A key that does not exist, such as a misspelled one, or one in the wrong
 section.
 
 ```text
-Liminal.toml:2:1: error[L0702]: `name` is not a key of [site]
-  help: the keys of [site] are title, base_url, lang, description, favicon
 Liminal.toml:1:1: error[L0702]: `title` is not a section of Liminal.toml
   help: put it under [site]
+Liminal.toml:3:1: error[L0702]: `name` is not a key of [site]
+  help: the keys of [site] are title, base_url, lang, description, favicon, head, footer, index, feed
 ```
 
 To fix it, spell the key as the help lists it, or move it under the section
@@ -831,6 +888,7 @@ instead.
 
 ```text
 Liminal.toml: error[L0706]: `[build] out` is public/html, which leads to /home/me/other/html, not inside the root /home/me/notes
+  help: name a directory inside the root, such as out = "site"; to write the site elsewhere, pass --out
 ```
 
 To fix it, name a directory inside the root, or pass `--out` to write the

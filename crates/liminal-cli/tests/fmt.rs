@@ -149,11 +149,75 @@ fn fmt_refuses_what_it_cannot_write_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A footnote definition no reference uses yet is text the page leaves
+/// out; it is never formatted away.
+#[test]
+fn fmt_keeps_a_footnote_nothing_refers_to_yet() {
+    let text = "Text.\n\n[^later]: A note to refer to later.\n";
+    let dir = scratch("fmt-footnote", &[("a.md", text)]);
+    let output = lim_in(&dir, &["fmt", "a.md"]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(
+        said.contains("a.md:3:1: warning[L0150]: footnote [^later] is never referenced"),
+        "{said}"
+    );
+    assert_eq!(read(&dir.join("a.md")), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The help of a file left as it is gives a `lim convert` command that
+/// shows what `lim fmt` would write: the file's name in single quotes when
+/// it is not plain, and `--dialect` when the settings choose a Markdown
+/// the name would not.
+#[test]
+fn fmt_help_gives_a_command_that_runs() {
+    let text = "A [span]{.y} here.\n\n[^later]: A note to refer to later.\n";
+    let dir = scratch(
+        "fmt-refusal-help",
+        &[
+            ("Liminal.toml", "[build]\nmarkdown = \"gfmx\"\n"),
+            ("my notes.md", text),
+        ],
+    );
+    let output = lim_in(&dir, &["fmt", "my notes.md"]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(
+        said.contains(
+            "`lim convert 'my notes.md' --dialect gfmx@1 --to gfmx@1 --accept-loss` shows what \
+             it would write"
+        ),
+        "{said}"
+    );
+    let converted = lim_in(
+        &dir,
+        &[
+            "convert",
+            "my notes.md",
+            "--dialect",
+            "gfmx@1",
+            "--to",
+            "gfmx@1",
+            "--accept-loss",
+        ],
+    );
+    assert_eq!(converted.status.code(), Some(0), "{}", stderr(&converted));
+    assert!(
+        stdout(&converted).starts_with("A [span]{.y} here.\n"),
+        "{}",
+        stdout(&converted)
+    );
+    assert_eq!(read(&dir.join("my notes.md")), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The settings choose the Markdown and leave files out; the output
 /// directory and what `[build] copy` copies are never formatted.
 #[test]
 fn fmt_honours_the_settings() {
-    let superset = "# Title {#top}\n* a\n";
+    // The superset escapes a `{` that GFM leaves as it is.
+    let superset = "# Title {#top}\n* a {b}\n";
     let dir = scratch(
         "fmt-settings",
         &[
@@ -197,6 +261,73 @@ fn fmt_honours_the_settings() {
     // The flag wins over the settings.
     let gfm = lim_in(&dir, &["fmt", "--check", "--dialect", "gfm", "a.md"]);
     assert_eq!(gfm.status.code(), Some(1), "{}", stderr(&gfm));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A path given is formatted with the settings of the site it is in,
+/// wherever `lim fmt` runs: the nearest `Liminal.toml` in its directory or
+/// above. Run from a parent directory, a gfmx site keeps its spans and
+/// divs, and its patterns still leave files out.
+#[test]
+fn fmt_reads_the_settings_of_the_site_a_path_is_in() {
+    let page =
+        "# Tasks\n\nSee [the plan]{.important} and $x^2$ here.\n\n::: warning\nCareful.\n:::\n";
+    let dir = scratch(
+        "fmt-site-below",
+        &[
+            ("Liminal.toml", "[build]\nmarkdown = \"gfm\"\n"),
+            (
+                "notes/Liminal.toml",
+                "[build]\nmarkdown = \"gfmx\"\nexclude = [\"drafts\"]\n",
+            ),
+            ("notes/tasks.md", page),
+            ("notes/drafts/d.md", MESSY),
+            ("loose.md", MESSY),
+        ],
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        for (path, mode) in [("notes", 0o755), ("notes/Liminal.toml", 0o644)] {
+            std::fs::set_permissions(dir.join(path), std::fs::Permissions::from_mode(mode))
+                .unwrap();
+        }
+    }
+    let tasks = dir.join("notes/tasks.md");
+    for args in [
+        &["fmt", "notes"][..],
+        &["fmt", "notes/tasks.md"],
+        &["fmt", "notes/drafts/../tasks.md", "loose.md"],
+    ] {
+        std::fs::write(&tasks, page).unwrap();
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        let formatted = read(&tasks);
+        assert!(
+            formatted.contains("See [the plan]{.important} and $x^2$ here.")
+                && formatted.contains("Careful.\n:::\n")
+                && !formatted.contains('\\'),
+            "{args:?}: read as the superset: {formatted}"
+        );
+        assert_eq!(read(&dir.join("notes/drafts/d.md")), MESSY, "{args:?}");
+    }
+    // The other path was formatted with the settings of its own site.
+    assert_ne!(read(&dir.join("loose.md")), MESSY);
+    // From inside the site, the same.
+    let inside = lim_in(&dir.join("notes"), &["fmt", "--check", "tasks.md", "."]);
+    assert_eq!(inside.status.code(), Some(0), "{}", stderr(&inside));
+    // A directory below the site's root is formatted with its settings.
+    std::fs::write(&tasks, page).unwrap();
+    std::fs::create_dir_all(dir.join("notes/sub")).unwrap();
+    std::fs::write(dir.join("notes/sub/s.md"), page).unwrap();
+    let below = lim_in(&dir, &["fmt", "notes/sub"]);
+    assert_eq!(below.status.code(), Some(0), "{}", stderr(&below));
+    assert!(!read(&dir.join("notes/sub/s.md")).contains('\\'));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -252,23 +252,27 @@ fn an_unmatched_fragment_is_a_problem() {
 
 /// A fragment that matches nothing says what it was likely meant to be:
 /// an id that differs only in case or in `.`s (GitHub drops them from
-/// heading ids), or a `{#id}` that GFM does not read.
+/// heading ids), or a `{#id}` that GFM does not read. Else it names the
+/// ids the page has, the first five.
 #[test]
 fn an_unmatched_fragment_names_what_was_likely_meant() {
     let workspace = workspace(&[
         (
             "a.md",
-            "[P](b.md#Part) [v](b.md#version-0.1.0) [o](c.md#options) [n](b.md#nope)\n",
+            "[P](b.md#Part) [v](b.md#version-0.1.0) [o](c.md#options) [n](b.md#nope) \
+             [d](d.md#x) [e](e.md#x)\n",
         ),
         ("b.md", "# B\n\n## Part\n\n## Version 0.1.0\n"),
         ("c.md", "# C\n\n## Options {#options}\n"),
+        ("d.md", "Only text.\n"),
+        ("e.md", "# 1\n# 2\n# 3\n# 4\n# 5\n# 6\n# 7\n"),
     ]);
     let helps: Vec<String> = workspace
         .problems("a.md")
         .iter()
         .map(|problem| problem.help.clone().unwrap_or_default())
         .collect();
-    assert_eq!(helps.len(), 4, "{helps:?}");
+    assert_eq!(helps.len(), 6, "{helps:?}");
     assert!(helps[0].starts_with("did you mean #part?"), "{helps:?}");
     assert!(
         helps[1].starts_with("did you mean #version-010?"),
@@ -278,7 +282,14 @@ fn an_unmatched_fragment_names_what_was_likely_meant() {
         helps[2].starts_with("c.md writes {#options}, which only the Markdown superset reads"),
         "{helps:?}"
     );
-    assert!(!helps[3].contains("did you mean"), "{helps:?}");
+    assert_eq!(
+        helps[3..],
+        [
+            "link to an id b.md has: #b, #part and #version-010",
+            "d.md has no ids to link to; link to the page itself",
+            "link to an id e.md has: #1, #2, #3, #4, #5 and 2 more",
+        ]
+    );
 }
 
 /// Links whose path, as written, matches a `[links] ignore` pattern are

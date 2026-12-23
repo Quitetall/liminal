@@ -11,7 +11,7 @@ use liminal_dialect::line_index::Encoding;
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, Severity};
 use liminal_id::ContentHash;
 
-use crate::analysis::{AnalyzeOptions, Anchor, FileAnalysis, analyze, resolve_file};
+use crate::analysis::{AnalyzeOptions, Anchor, AnchorKind, FileAnalysis, analyze, resolve_file};
 use crate::config::{AttributeType, ClassDecl};
 use crate::element::Element;
 use crate::index::Item;
@@ -1708,7 +1708,7 @@ impl Workspace {
                         shown_id(fragment)
                     ))
                 } else {
-                    problem
+                    problem.with_help(ids_to_link(target, &page.analysis.anchors))
                 });
             }
         }
@@ -1958,4 +1958,27 @@ impl Workspace {
         )
         .map(Arc::new)
     }
+}
+
+/// Help for a `#fragment` that matches nothing in `target`: the ids a
+/// link could name there, its headings' and those written, the first few.
+fn ids_to_link(target: &str, anchors: &[Anchor]) -> String {
+    const SHOWN: usize = 5;
+    let ids: Vec<String> = anchors
+        .iter()
+        .filter(|anchor| {
+            matches!(
+                anchor.kind,
+                AnchorKind::Slug | AnchorKind::Explicit | AnchorKind::Html
+            )
+        })
+        .map(|anchor| format!("#{}", shown_id(&anchor.id)))
+        .collect();
+    let listed = match ids.as_slice() {
+        [] => return format!("{target} has no ids to link to; link to the page itself"),
+        [one] => one.clone(),
+        [first @ .., last] if ids.len() <= SHOWN => format!("{} and {last}", first.join(", ")),
+        _ => format!("{} and {} more", ids[..SHOWN].join(", "), ids.len() - SHOWN),
+    };
+    format!("link to an id {target} has: {listed}")
 }

@@ -82,7 +82,7 @@ evaluating a chess position with an engine. That work is an *effect*:
    document calls for.
 2. Something else does the work and writes a *receipts* file.
 3. `--receipts FILE`, on `lim compile`, `lim build`, `lim check` and
-   `lim serve`, records the results. Under each board, the page then shows
+   `lim serve`, reads that file. Under each board, the page then shows
    the engine's verdict, such as
    `Stockfish 19, depth 12: +0.32. Best move e4.`
 

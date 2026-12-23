@@ -153,6 +153,12 @@ codes! {
     TesselSyntax = "L0140", Error, None;
     /// Tessel that parses but names something wrongly.
     TesselCheck = "L0141", Error, None;
+    /// A Markdown footnote definition the page leaves out: no reference
+    /// uses it, or another with its label comes first.
+    FootnoteLeftOut = "L0150", Warning, Some(
+        "refer to it where the note belongs, or delete it; a page shows only the footnotes \
+         its references use, and of two with one label only the first"
+    );
 
     /// A reference to an id nothing has.
     UnresolvedReference = "L0201", Error, Some(

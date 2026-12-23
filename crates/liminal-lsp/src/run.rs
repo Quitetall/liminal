@@ -319,21 +319,43 @@ impl crate::server::Server {
 }
 
 /// Whether the file at `path` holds `text`, reading no more of it than
-/// that.
+/// that. Text without a final line ending matches a file with one after
+/// it: an editor may send its text so and write the file with one, as
+/// Neovim does with 'fixeol'.
 fn on_disk(path: &Path, text: &str) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
     };
-    let mut bytes = Vec::with_capacity(text.len());
-    let limit = u64::try_from(text.len()).map_or(u64::MAX, |length| length.saturating_add(1));
-    file.take(limit).read_to_end(&mut bytes).is_ok() && bytes == text.as_bytes()
+    let mut bytes = Vec::with_capacity(text.len() + 2);
+    let limit = u64::try_from(text.len()).map_or(u64::MAX, |length| length.saturating_add(3));
+    if file.take(limit).read_to_end(&mut bytes).is_err() {
+        return false;
+    }
+    match bytes.strip_prefix(text.as_bytes()) {
+        Some([]) => true,
+        Some(b"\n" | b"\r\n") => !text.ends_with('\n'),
+        _ => false,
+    }
+}
+
+/// `word` as a shell reads it back: as it is if that is safe, else in
+/// single quotes.
+fn shell_word(word: &str) -> String {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '-' | '_' | '+' | ':' | '@' | ',')
+    };
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
 }
 
 /// The most bytes of each stream a hover shows.
 const HOVER_BYTES: usize = 8 << 10;
 
-/// `text` in a fenced block that no line of it can close.
-fn fenced(text: &str) -> String {
+/// The length of the longest run of backticks in `text`.
+fn longest_backticks(text: &str) -> usize {
     let mut longest = 0;
     let mut run = 0;
     for c in text.chars() {
@@ -344,7 +366,24 @@ fn fenced(text: &str) -> String {
             run = 0;
         }
     }
-    let fence = "`".repeat((longest + 1).max(3));
+    longest
+}
+
+/// `text`, which has no line break, as a Markdown code span that no
+/// backtick in it can close.
+fn code_span(text: &str) -> String {
+    let fence = "`".repeat(longest_backticks(text) + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+/// `text` in a fenced block that no line of it can close.
+fn fenced(text: &str) -> String {
+    let fence = "`".repeat((longest_backticks(text) + 1).max(3));
     let mut shown = text;
     let mut cut = "";
     if shown.len() > HOVER_BYTES {
@@ -359,16 +398,34 @@ fn fenced(text: &str) -> String {
     format!("{fence}text\n{shown}{cut}{newline}{fence}\n")
 }
 
-/// What a hover over `block` says: the output `lim run` kept for it, or
-/// that it has none. `None` for a block `lim run` cannot run.
-pub(crate) fn hover_text(block: &RunBlock) -> Option<String> {
+/// What a hover over `block` of the page `name`, by path from its
+/// folder, says: the output `lim run` kept for it, or that it has none and
+/// how to run it. `None` for a block `lim run` cannot run.
+pub(crate) fn hover_text(block: &RunBlock, name: &str) -> Option<String> {
     let receipt = match &block.state {
         RunState::Unsupported => return None,
         RunState::NotRun => {
-            return Some(format!(
-                "Not run yet. Run it with `lim run --block {}`, or the Run lens.",
-                block.name
-            ));
+            // A name with a control character is left out: a code span
+            // cannot hold a line break, and a paste could split there.
+            if name.chars().chain(block.name.chars()).any(char::is_control) {
+                return Some("Not run yet. `lim run` runs it.".to_owned());
+            }
+            let page = shell_word(name);
+            // `--block` refuses a name another block has too.
+            return Some(if block.shared {
+                format!(
+                    "Not run yet. Run the page with {}.",
+                    code_span(&format!("lim run {page}"))
+                )
+            } else {
+                format!(
+                    "Not run yet. Run it with {}.",
+                    code_span(&format!(
+                        "lim run {page} --block {}",
+                        shell_word(&block.name)
+                    ))
+                )
+            });
         }
         RunState::Ran(receipt) | RunState::Stale(receipt) => receipt,
     };
@@ -406,4 +463,17 @@ pub(crate) fn hover_text(block: &RunBlock) -> Option<String> {
         text.push_str("Nothing printed.\n");
     }
     Some(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_span;
+
+    #[test]
+    fn a_code_span_cannot_be_closed_by_what_it_holds() {
+        assert_eq!(code_span("lim run a.md"), "`lim run a.md`");
+        assert_eq!(code_span("lim run 'a`b.md'"), "``lim run 'a`b.md'``");
+        assert_eq!(code_span("lim run 'x``y'"), "```lim run 'x``y'```");
+        assert_eq!(code_span("`a"), "`` `a ``");
+    }
 }

@@ -179,6 +179,44 @@ fn exit_statuses_say_whether_anything_was_found() {
     assert_eq!(missing.status.code(), Some(1));
 }
 
+/// A query may start with a negated term; a flag before it is still a
+/// flag, and a mistyped option before it is a usage error, not the query.
+#[test]
+fn a_query_may_start_with_a_negated_term() {
+    let dir = site("negated");
+    let output = lim(&dir, &["query", "-path:sub class:task"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "notes.md\n");
+    let output = lim(&dir, &["query", "-attr.status=done", "--format", "json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let quiet = lim(&dir, &["query", "-q", "class:task"]);
+    assert_eq!(quiet.status.code(), Some(0), "{}", stderr(&quiet));
+    assert_eq!(stderr(&quiet), "");
+    for args in [
+        &["query", "--no-confg", "class:task"][..],
+        &["query", "--formt"],
+        &["query", "--formt", "json", "class:task"],
+    ] {
+        let typo = lim(&dir, args);
+        assert_eq!(typo.status.code(), Some(2), "{args:?}: {}", stderr(&typo));
+        assert_eq!(stdout(&typo), "", "{args:?}");
+        let said = stderr(&typo);
+        assert!(
+            said.starts_with(&format!(
+                "error: unexpected argument '{}' found\n\n  tip: one `-` before a term \
+                 negates it",
+                args[1]
+            )),
+            "{args:?}: {said}"
+        );
+        // `lim.exe` on Windows.
+        assert!(
+            said.contains("Usage: lim query ") || said.contains("Usage: lim.exe query "),
+            "{args:?}: {said}"
+        );
+    }
+}
+
 const PAGE: &str = "\
 # Tasks
 

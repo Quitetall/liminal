@@ -4,7 +4,9 @@ description = "The commonmark@0.31.2 dialect: a native parser, an HTML backend a
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Apache-2.0, and BSD-3-Clause for the HTML entity table, src/entities.rs
+# (THIRD_PARTY_NOTICES.md).
+license = "Apache-2.0 AND BSD-3-Clause"
 repository.workspace = true
 authors.workspace = true
 publish.workspace = true

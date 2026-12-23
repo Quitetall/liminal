@@ -216,6 +216,15 @@ fn walk_root(
             keep_going: options.keep_going,
         },
     )?;
+    // The settings file read, given with --config, is no file of the tree
+    // even when it is in it, as the root's Liminal.toml is not.
+    if let Some(file) = &config.file
+        && let (Ok(file), Ok(base)) = (file.canonicalize_utf8(), root.canonicalize_utf8())
+        && let Ok(name) = file.strip_prefix(&base)
+    {
+        let name = name.as_str().replace('\\', "/");
+        found.files.retain(|walked| walked.name != name);
+    }
     // A pattern of the settings may match nothing in some trees; one given
     // on the command line was meant for this one.
     let given = exclude.len() - options.exclude.len();

@@ -447,6 +447,106 @@ fn canonical_output_is_refused_when_reading_lost_something() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The words a POSIX shell reads in `command`: split at spaces, with
+/// single quotes around a word's spaces and `\'` for a quote.
+fn shell_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                quoted = !quoted;
+                word.get_or_insert_default();
+            }
+            '\\' if !quoted => word.get_or_insert_default().extend(chars.next()),
+            ' ' if !quoted => words.extend(word.take()),
+            _ => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+/// The help of a canonical form refused for loss gives a `lim convert`
+/// command that runs as written: with the file, in single quotes if its
+/// name is not plain, and with `--dialect` when the file's name would not
+/// choose the dialect it was read as.
+#[test]
+fn the_help_of_a_lossy_refusal_runs() {
+    let org = b"a ~e\n+f~ g\n";
+    let dir = scratch(
+        "canonical-lossy-help",
+        &[
+            ("a.org", org),
+            ("a.txt", org),
+            ("my notes.org", org),
+            ("don't.org", org),
+            ("-x.org", org),
+        ],
+    );
+    // The arguments, the path as the help writes it, and as a shell reads
+    // it back.
+    for (args, quoted, word) in [
+        (
+            &["compile", "a.org", "--to", "canonical"][..],
+            "a.org",
+            "a.org",
+        ),
+        (
+            &["compile", "a.txt", "--dialect", "org", "--to", "canonical"],
+            "a.txt",
+            "a.txt",
+        ),
+        (
+            &["compile", "my notes.org", "--to", "canonical"],
+            "'my notes.org'",
+            "my notes.org",
+        ),
+        (
+            &["compile", "don't.org", "--to", "canonical"],
+            r"'don'\''t.org'",
+            "don't.org",
+        ),
+        (
+            &["compile", "--to", "canonical", "--", "-x.org"],
+            "./-x.org",
+            "./-x.org",
+        ),
+    ] {
+        let output = lim_in(&dir, args);
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        let said = stderr(&output);
+        let command = said
+            .lines()
+            .find_map(|line| line.strip_prefix("  help: `"))
+            .and_then(|help| help.split_once('`'))
+            .map_or_else(|| panic!("{args:?}: {said}"), |(command, _)| command);
+        assert!(
+            command.starts_with(&format!("lim convert {quoted} ")),
+            "{command}"
+        );
+        let words = shell_words(command);
+        assert_eq!(words[2], word, "{command}");
+        let words: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+        let converted = lim_in(&dir, &words);
+        assert_eq!(
+            converted.status.code(),
+            Some(0),
+            "{command}: {}",
+            stderr(&converted)
+        );
+        assert!(!converted.stdout.is_empty(), "{command}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// One leading byte order mark is not part of the text, in every dialect.
 #[test]
 fn a_byte_order_mark_is_not_part_of_the_text() {

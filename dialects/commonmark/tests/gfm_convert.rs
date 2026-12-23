@@ -453,13 +453,13 @@ fn html_the_tag_filter_disables_stays_disabled_in_commonmark() {
         // A block the filter would no longer open is written as text.
         (
             "<script>alert(1)</script>\n",
-            "\\<script\\>alert\\(1\\)\\<\\/script\\>\n",
+            "\\<script>alert(1)\\</script>\n",
             "the HTML is written as text",
         ),
         // So is inline HTML that starts with a disallowed tag.
         (
             "a <style>b</style> c\n",
-            "a \\<style\\>b\\<\\/style\\> c\n",
+            "a \\<style>b\\</style> c\n",
             "so it is written as text",
         ),
         // Inline HTML that only holds one is live in GFM too.

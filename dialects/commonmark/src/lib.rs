@@ -399,21 +399,21 @@ impl Kind {
 /// nested deeper than that are read as their source text.
 #[must_use]
 pub fn parse(source: &str) -> Node {
-    blocks::parse(source, Flavor::CommonMark).0
+    blocks::parse(source, Flavor::CommonMark).root
 }
 
 /// Parse GitHub Flavored Markdown (`gfm@0.29`) into a document tree. As
 /// [`parse`], with the GFM extensions on.
 #[must_use]
 pub fn parse_gfm(source: &str) -> Node {
-    blocks::parse(source, Flavor::Gfm).0
+    blocks::parse(source, Flavor::Gfm).root
 }
 
 /// Parse the Markdown superset (`gfmx@1`) into a document tree. As
 /// [`parse_gfm`], with the superset's extensions on as well.
 #[must_use]
 pub fn parse_gfmx(source: &str) -> Node {
-    blocks::parse(source, Flavor::Gfmx).0
+    blocks::parse(source, Flavor::Gfmx).root
 }
 
 /// Write an indented outline of a tree: one line per node with its kind, its
@@ -513,10 +513,11 @@ impl liminal_dialect::Dialect for CommonMark {
     }
 
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
-        let (root, deep) = blocks::parse(source, Flavor::CommonMark);
+        let parsed = blocks::parse(source, Flavor::CommonMark);
         Box::new(Document {
-            root,
-            deep,
+            root: parsed.root,
+            deep: parsed.deep,
+            left_out: parsed.left_out,
             flavor: Flavor::CommonMark,
         })
     }
@@ -551,10 +552,11 @@ impl liminal_dialect::Dialect for Gfm {
     }
 
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
-        let (root, deep) = blocks::parse(source, Flavor::Gfm);
+        let parsed = blocks::parse(source, Flavor::Gfm);
         Box::new(Document {
-            root,
-            deep,
+            root: parsed.root,
+            deep: parsed.deep,
+            left_out: parsed.left_out,
             flavor: Flavor::Gfm,
         })
     }
@@ -590,10 +592,11 @@ impl liminal_dialect::Dialect for Gfmx {
     }
 
     fn parse(&self, source: &str) -> Box<dyn liminal_dialect::Parsed> {
-        let (root, deep) = blocks::parse(source, Flavor::Gfmx);
+        let parsed = blocks::parse(source, Flavor::Gfmx);
         Box::new(Document {
-            root,
-            deep,
+            root: parsed.root,
+            deep: parsed.deep,
+            left_out: parsed.left_out,
             flavor: Flavor::Gfmx,
         })
     }
@@ -614,6 +617,8 @@ struct Document {
     /// Source offset of the first opener read as text because it was nested
     /// too deeply.
     deep: Option<usize>,
+    /// The footnote definitions GFM leaves out.
+    left_out: Vec<footnote::LeftOut>,
     flavor: Flavor,
 }
 
@@ -623,10 +628,12 @@ impl liminal_dialect::Parsed for Document {
     }
 
     fn diagnostics(&self) -> Vec<liminal_dialect::Diagnostic> {
-        // Every text is valid CommonMark. The one thing worth saying is that
-        // some openers were nested too deeply to be read as such. The
-        // opener is an ASCII character, so the range is one byte.
-        self.deep
+        // Every text is valid CommonMark. What is worth saying is that some
+        // openers were nested too deeply to be read as such, and that GFM
+        // leaves out footnote definitions, text the page never shows. The
+        // opener is an ASCII character, so its range is one byte.
+        let mut found: Vec<liminal_dialect::Diagnostic> = self
+            .deep
             .map(|at| {
                 liminal_dialect::Diagnostic::new(
                     liminal_dialect::Code::TooDeep,
@@ -635,7 +642,25 @@ impl liminal_dialect::Parsed for Document {
                 )
             })
             .into_iter()
-            .collect()
+            .collect();
+        found.extend(self.left_out.iter().map(|left| {
+            let label = liminal_dialect::html::shown_id(&left.label);
+            let message = if left.duplicate {
+                format!("footnote [^{label}] is defined again, and the page shows only the first")
+            } else {
+                format!("footnote [^{label}] is never referenced, so the page leaves it out")
+            };
+            // At `[^label]:`, not the whole definition.
+            let start = left.span.start;
+            let end = (start + left.label.len() + 4).min(left.span.end);
+            liminal_dialect::Diagnostic::new(
+                liminal_dialect::Code::FootnoteLeftOut,
+                start..end,
+                message,
+            )
+        }));
+        found.sort_by_key(|diagnostic| diagnostic.range.start);
+        found
     }
 
     fn lower(

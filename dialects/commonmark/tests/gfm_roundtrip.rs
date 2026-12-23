@@ -21,7 +21,7 @@ use liminal_commonmark::{Alignment, CommonMark, Gfm, Kind, Node};
 use liminal_dialect::emit::{Loss, LossWhat, convert};
 use liminal_dialect::html::{Links, render_document};
 use liminal_dialect::view::GraphView;
-use liminal_dialect::{Registry, pipeline};
+use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_id::ContentHash;
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
@@ -47,6 +47,13 @@ fn registry() -> Registry {
 
 /// `markdown` read as GFM, through the graph and back out as GFM, with
 /// every loss `convert` reports.
+/// Whether `markdown` is read exactly as written: its parse says nothing,
+/// such as that it leaves out a footnote definition. Only such text is
+/// owed a read-back, as `lim fmt` and `lim convert` decide.
+fn read_as_written(dialect: &dyn Dialect, markdown: &str) -> bool {
+    dialect.parse(markdown).diagnostics().is_empty()
+}
+
 fn emit(registry: &Registry, markdown: &str) -> (String, Vec<Loss>) {
     let resolved = pipeline::graph(registry, &Gfm, "example.md", markdown)
         .unwrap_or_else(|error| panic!("{error} for {markdown:?}"));
@@ -207,7 +214,7 @@ fn definition(label: &str, number: u32, references: u32, children: Vec<Node>) ->
 
 /// A tree written as text, its HTML and every loss: the tree is lowered as
 /// GFM, resolved, rendered and converted to `to`.
-fn written(tree: &Node, to: &'static dyn liminal_dialect::Dialect) -> (String, String, Vec<Loss>) {
+fn written(tree: &Node, to: &'static dyn Dialect) -> (String, String, Vec<Loss>) {
     let registry = registry();
     let name = "example.md";
     let basis = pipeline::source_basis(name, b"");
@@ -285,7 +292,7 @@ fn tables_are_written_with_pipes_and_a_delimiter_row() {
     let tree = node(Kind::Document, vec![sample_table()]);
     assert_eq!(
         gfm(&tree),
-        "| a | b\\\\|c | `x\\|y` |  |\n\
+        "| a | b\\|c | `x\\|y` |  |\n\
          | --- | :-- | :-: | --: |\n\
          | *e* | &#32;padded&#32; |\n\
          | back\\\\ |\n"
@@ -539,8 +546,8 @@ fn footnotes_are_written_at_the_end() {
         text,
         "One[^a] two[^Note-2] again[^a]\n\
          \n\
-         [^a]: First\\.\n\
-         \n    More\\.\n\
+         [^a]: First.\n\
+         \n    More.\n\
          \n\
          [^Note-2]:\n    ```\n    a\n\n    b\n    ```\n"
     );
@@ -549,6 +556,63 @@ fn footnotes_are_written_at_the_end() {
 #[test]
 fn footnotes_read_back() {
     assert_reads_back(&sample_footnotes());
+}
+
+/// A definition GFM leaves out is said by the parse, so the text is not
+/// read exactly as written; `lim fmt` leaves such a file alone.
+#[test]
+fn a_footnote_definition_left_out_is_said() {
+    for (source, says) in [
+        (
+            "Text.\n\n[^later]: A note.\n",
+            "[^later] is never referenced",
+        ),
+        (
+            "A[^a].\n\n[^a]: One.\n\n[^a]: Two.\n",
+            "[^a] is defined again",
+        ),
+        // Found by a property seed: the definition made the list loose.
+        (
+            "* [X] | a | b |\n| a | b |\n    \n    [^a]: note\n",
+            "[^a] is never",
+        ),
+    ] {
+        let said = Gfm.parse(source).diagnostics();
+        assert_eq!(said.len(), 1, "{source:?}: {said:?}");
+        assert!(said[0].message.contains(says), "{source:?}: {said:?}");
+        assert_eq!(said[0].code.as_str(), "L0150");
+    }
+    assert!(read_as_written(&Gfm, "A[^a].\n\n[^a]: One.\n"));
+}
+
+/// A referenced definition in a list's one item makes the list loose, and
+/// moves to the end; written tight, the list is said to be lost.
+#[test]
+fn a_loose_list_of_one_paragraph_is_reported() {
+    let registry = registry();
+    let (_, losses) = emit(&registry, "Ref[^a].\n\n* a\n\n  [^a]: note\n");
+    let found = notes(&losses);
+    assert!(
+        found
+            .iter()
+            .any(|note| note.contains("a loose list of one item holding one paragraph")),
+        "{found:?}"
+    );
+}
+
+/// After a task's box, a first line that would open an HTML block on its
+/// own line opens none, and is written there (found by a property seed).
+#[test]
+fn a_task_that_starts_with_raw_html_reads_back() {
+    let registry = registry();
+    for (source, written) in [
+        ("- [ ] <script>a\n", "- [ ] <script>a\n"),
+        ("- [x] <div>a</div> b\n", "- [x] <div>a</div> b\n"),
+    ] {
+        let found = problems(&registry, source);
+        assert!(found.is_empty(), "{source:?}\n{}", found.join("\n"));
+        assert_eq!(emit(&registry, source).0, written, "{source:?}");
+    }
 }
 
 #[test]
@@ -686,7 +750,7 @@ fn a_block_after_an_html_block_with_no_end_is_reported() {
             paragraph(vec![words("after")]),
         ],
     );
-    for to in [&Gfm as &'static dyn liminal_dialect::Dialect, &CommonMark] {
+    for to in [&Gfm as &'static dyn Dialect, &CommonMark] {
         let (_, _, losses) = written(&tree, to);
         assert!(
             notes(&losses)
@@ -762,7 +826,7 @@ fn an_email_address_in_text_is_reported() {
     let view = GraphView::new(&resolved.graph).unwrap();
     let document = view.documents().next().unwrap();
     let (text, losses) = convert(&registry, document, &Gfm).unwrap();
-    assert_eq!(text, "write to foo\\@example\\.com\n");
+    assert_eq!(text, "write to foo@example.com\n");
     assert!(
         notes(&losses).iter().any(|note| note.contains("email")),
         "{:?}",
@@ -887,7 +951,7 @@ proptest! {
     fn gfm_like_text_reads_back_from_its_emitted_text(markdown in markdown()) {
         let registry = registry();
         let (once, losses) = emit(&registry, &markdown);
-        if losses.is_empty() {
+        if losses.is_empty() && read_as_written(&Gfm, &markdown) {
             prop_assert_eq!(
                 html(&registry, &once),
                 html(&registry, &markdown),
@@ -904,7 +968,7 @@ proptest! {
     fn any_text_reads_back_from_its_emitted_gfm(markdown in "(?s).{0,300}") {
         let registry = registry();
         let (once, losses) = emit(&registry, &markdown);
-        if losses.is_empty() {
+        if losses.is_empty() && read_as_written(&Gfm, &markdown) {
             prop_assert_eq!(
                 html(&registry, &once),
                 html(&registry, &markdown),

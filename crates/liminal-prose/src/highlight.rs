@@ -55,9 +55,11 @@ const LIGHT: (&str, [u8; 3]) = ("InspiredGitHub", [0xf6, 0xf8, 0xfa]);
 /// The theme for a dark scheme, and the colour code is shown on in it.
 const DARK: (&str, [u8; 3]) = ("base16-ocean.dark", [0x15, 0x1b, 0x23]);
 
-/// The contrast each theme colour is brought to against the panel it is
-/// shown on: WCAG's AA level for text.
-const CONTRAST: f64 = 4.5;
+/// The contrast each theme colour is brought to against what it is shown
+/// on: WCAG's AA level for text, 4.5, with a margin, so that it still
+/// reads at 4.5 on a panel tinted a little darker, as a site's own
+/// `--panel` may be (a cream such as `#f6f1e7` costs 6%).
+const CONTRAST: f64 = 4.8;
 
 /// Code longer than this many bytes is not highlighted.
 const MAX_CODE: usize = 256 * 1024;
@@ -284,9 +286,9 @@ fn highlight_new(language: &str, code: &str) -> Option<String> {
 /// The stylesheet for highlighted code: the light theme's rules under
 /// `@media (prefers-color-scheme: light)` and the dark theme's under
 /// `@media (prefers-color-scheme: dark)`, one rule a line. A rule's text
-/// colour, when the rule sets no background, is darkened (light theme) or
-/// lightened (dark theme) until it has a contrast of 4.5 against the panel
-/// code is shown on. The themes' own default colours and backgrounds are
+/// colour is darkened or lightened until it has a contrast of 4.8 against
+/// what it is shown on: the rule's own background, or else the panel code
+/// is shown on. The themes' own default colours and backgrounds are
 /// left out: code keeps the page's text colour and panel, and so are
 /// selectors that chain more than three scopes.
 #[must_use]
@@ -336,7 +338,7 @@ fn theme_rules(theme: &Theme, panel: [u8; 3], css: &mut String) {
         match (style.foreground, style.background) {
             (Some(fg), Some(bg)) => {
                 let bg = over(bg, panel);
-                declarations.push(format!("color: {}", hex(over(fg, bg))));
+                declarations.push(format!("color: {}", hex(readable(over(fg, bg), bg))));
                 declarations.push(format!("background-color: {}", hex(bg)));
             }
             (Some(fg), None) => {
@@ -385,11 +387,15 @@ fn over(color: Color, back: [u8; 3]) -> [u8; 3] {
     ]
 }
 
-/// `color`, moved toward black on a light panel or white on a dark one in
-/// steps of 1/32 until its contrast against `panel` is at least
-/// [`CONTRAST`].
+/// `color`, moved toward black or white, whichever contrasts more with
+/// `panel`, in steps of 1/32 until its contrast against `panel` is at
+/// least [`CONTRAST`].
 fn readable(color: [u8; 3], panel: [u8; 3]) -> [u8; 3] {
-    let toward: u16 = if luminance(panel) > 0.5 { 0 } else { 255 };
+    let toward: u16 = if contrast([0; 3], panel) >= contrast([u8::MAX; 3], panel) {
+        0
+    } else {
+        255
+    };
     for step in 0..=32u16 {
         let mix = |c: u8| {
             let mixed = (u16::from(c) * (32 - step) + toward * step + 16) / 32;
@@ -569,6 +575,14 @@ mod tests {
         let dark = [0x15, 0x1b, 0x23];
         let comment = readable([0x65, 0x73, 0x7e], dark);
         assert!(contrast(comment, dark) >= CONTRAST && comment[0] > 0x65);
+        // On a mid red, as base16-ocean marks invalid code, white cannot
+        // reach the contrast; black can.
+        let red = [0xbf, 0x61, 0x6a];
+        let text = readable([0x2b, 0x30, 0x3b], red);
+        assert!(
+            contrast(text, red) >= CONTRAST && text[0] < 0x2b,
+            "{text:?}"
+        );
         assert_eq!(
             over(
                 Color {

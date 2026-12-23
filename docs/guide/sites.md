@@ -65,7 +65,8 @@ warning, so you notice a typo.
 - When two files would write one page, a document (Markdown, Org or text)
   keeps the plain name and the others keep their extension. Links follow.
 - A copied file and a page that would be written to one path, such as
-  `a.html` and `a.md`, stop the build.
+  `a.html` and `a.md`, are an error (`L0402`). The page is written and
+  the file is not copied.
 - `.liminal-site` marks a directory `lim build` wrote. `lim build` refuses
   to write into a directory that is not empty and has no marker. Every
   build replaces what it wrote before.
@@ -187,8 +188,8 @@ matched. Press `/` to jump to the box. A `lim-query` block is not
 searched: the items it finds are found on their own pages.
 
 The index is compact: one entry per section, with the start of its text
-and the other words in it once each. For this guide, 95 KB of Markdown,
-it is about 60 KB, and 23 KB as a host compresses it.
+and the other words in it once each. For this guide, 140 KB of Markdown,
+it is about 86 KB, and 32 KB compressed with gzip.
 
 ## Scripts
 
@@ -282,7 +283,11 @@ css = ["theme.css"]
   built-in stylesheet out.
 
 The built-in stylesheet sets its colours as variables on `:root`, such as
-`--text`, `--back`, `--panel`, `--line` and `--link`. The frame's parts
+`--text`, `--back`, `--panel`, `--line` and `--link`. Code is shown on
+`--panel`, and the colours of highlighted code are chosen to read on the
+default one, at a contrast of 4.5 or more even on a panel a little darker
+(light theme) or lighter (dark theme). If you change `--panel` more than
+that, check its code, or set the `hl-` classes' colours too. The frame's parts
 have the classes `liminal-header`, `liminal-nav`, `liminal-search`,
 `liminal-pages`, `liminal-toc`, `liminal-content`, `liminal-backlinks`,
 `liminal-pager`, `liminal-footer` and `liminal-index`.
@@ -314,8 +319,9 @@ same way, without serving.
 - An address with no page is answered with the site's `404.html`.
 
 `lim build --watch` does the same without serving: it builds, then builds
-again after each change and prints that build's problems. It cannot be
-combined with `--strict`. Both run until you press Ctrl-C.
+again after each change and prints that build's problems. With
+`--strict`, the line of each build that has an error or a warning ends
+with `(failing --strict)`. Both run until you press Ctrl-C.
 
 ## Publishing to GitHub Pages
 

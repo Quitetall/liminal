@@ -23,6 +23,9 @@ as it always has. `lim init` writes one, with comments, to start from.
   does not read (unless you run `lim` there), and where the file system
   changes, as at a mount point. With none found, the root is the current
   directory.
+- `lim fmt PATHS` looks for each path's settings from its own directory
+  up, as with no directory given, so each file is formatted with the
+  settings of the site it is in.
 - `--config FILE` reads that file instead. The root is `DIR` if one is
   given, else the file's directory. `--no-config` reads none; the root is
   `DIR` or the current directory.
@@ -61,9 +64,9 @@ A key the file should not have, or a value of the wrong type, is a problem
 at that key, with its line and column (codes `L0702` to `L0704`, and
 `L0706` for an `out` outside the root; see
 [problems](problems.md#l07xx-settings)). The key is left out and the rest of
-the file is used. A file that is not TOML stops the command with `L0701`,
-and so does one that is not safe to read, with `L0707`. These are errors:
-`lim check` exits 4 on them.
+the file is used. These are errors: `lim check` exits 4 on them. A file
+that is not TOML stops the command with `L0701` and exit status 1, and so
+does one that is not safe to read, with `L0707`.
 
 ## `[site]`
 
@@ -88,7 +91,7 @@ What is read, and how.
 | Key | Type | Meaning |
 |---|---|---|
 | `out` | string | The directory the site is written to, relative to the root. It must be inside the root and not in a directory whose name starts with `.`: an absolute path, a drive, `..`, the root itself or a path through `.git` is a problem (`L0706`) and the key is left out. It is checked again, with symbolic links resolved, before anything is cleared or written. `lim build` needs this or `--out`. `lim serve` writes to a temporary directory without either, or if this fails the check. Only `--out` may name a directory outside the root. |
-| `markdown` | `"gfm"`, `"commonmark"` or `"gfmx"` | How `.md` and `.markdown` files are read: GitHub Flavored Markdown (the default), strict CommonMark, or the Markdown superset. `--markdown` wins. |
+| `markdown` | `"gfm"`, `"commonmark"` or `"gfmx"` | How `.md` and `.markdown` files are read: GitHub Flavored Markdown (the default), strict CommonMark, or the Markdown superset, which classes and attributes need (`lim init` writes `"gfmx"`). `--markdown` wins. |
 | `exclude` | list of strings | Files and directories to leave out, as patterns (see [Sites](sites.md#what-is-read)). A pattern here that matches nothing is not a problem, since the file may be copied to trees that do not have what it names; one given with `--exclude` is a warning. |
 | `pages` | list of strings | Patterns of files to make pages of even though no dialect reads them, such as `"*.log"`; they are read as plain text. Without this, such files are copied as they are. |
 | `copy` | list of strings | Patterns of files to copy as they are, even if a dialect reads them, such as `"downloads/*"`. |

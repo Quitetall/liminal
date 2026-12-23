@@ -74,8 +74,16 @@ without it they read `gfmx@1` and GFM.
 `fuzz/seeds/` holds inputs from the repository's own examples, guide,
 spec examples and dialect tests, one a file, by family: `markdown`,
 `chess`, `data`, `org`, `text`, `tessel`, `tex`, `workspace`, `query`, `lsp`,
-`serve`, and `pipeline` (the other dialects behind their selector). The held-out
-conformance corpus is never used. Keep the directory under 2 MB.
+`serve`, and `pipeline` (the other dialects behind their selector). A
+file named `found-…` is an input a fuzz run or a property test found a
+bug with, minimized, kept so that every run tries it again. The held-out conformance corpus is
+never used. Keep the directory under 2 MB.
+
+The seeds copied from the spec examples keep those examples' licences:
+`markdown/cm-*`, `markdown/gfm-*`, `markdown/gfmext-*` and the `pipeline/`
+seeds made from them are CC BY-SA 4.0, and `markdown/cmx-*` are BSD
+3-Clause. [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) lists them
+with their sources.
 
 ## Not yet fuzzed
 

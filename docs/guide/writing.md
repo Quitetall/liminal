@@ -23,7 +23,9 @@ markdown = "gfmx"
 
 Set it with `markdown` under `[build]` in [`Liminal.toml`](config.md), or
 with `--markdown` on `lim build`, `lim check` and `lim serve`. The flag
-wins. One flavour applies to every Markdown file of the site. To read a
+wins. `lim init` writes `markdown = "gfmx"`; without the key, files are
+read as `gfm`, which reads `{.task}` and the rest of the superset as
+text. One flavour applies to every Markdown file of the site. To read a
 single file with `lim compile`, use `--dialect gfmx`.
 
 ## The Markdown superset
@@ -133,8 +135,8 @@ A GFM task list item is a task, open or done:
 - [x] Read the spec {#spec}
 ```
 
-In the superset, a class and attributes make a heading, a span, a div or
-any block a thing you can find, and attributes on a heading apply to its
+In the superset (`markdown = "gfmx"`), a class and attributes make a
+heading, a span, a div or any block a thing you can find, and attributes on a heading apply to its
 whole section:
 
 ```markdown
@@ -200,9 +202,12 @@ e^{i\pi} + 1 = 0
 e^{i\pi} + 1 = 0
 ```
 
-TeX that does not parse, or that defines a macro, is shown as its source
-in a `<code class="math-error">`, with the reason as its tooltip.
-`lim check` does not report it, so look at the page.
+TeX that does not parse, that defines a macro, or that is too long or
+nested too deeply, is shown as its source in a `<code class="math-error">`,
+with the reason as its tooltip. `lim check` and `lim build` report it as
+a warning,
+[`L0408`](problems.md#l0408-math-that-is-not-rendered-warning); with
+`--strict`, they exit 4.
 
 `lim compile` does not make MathML. It writes `gfmx` math as
 `<span class="math inline">\(x^2\)</span>`, which MathJax and KaTeX's
@@ -251,7 +256,10 @@ file. It renders as nothing.
   index. Without it, the title is the text of the first heading, else the
   file's path.
 - `program` names a program for [`lim make`](programs.md).
-- `description` is planned.
+- `description`, `date`, `order`, `toc` and `draft` set the page's
+  description, its date in the feed, its place in navigation, its contents
+  list, and whether it is a draft left out of the site: see
+  [Front matter](sites.md#front-matter) in Sites.
 
 Front matter is read in `gfm` and `gfmx`. Strict CommonMark has none: it
 reads the lines as a rule and a heading.

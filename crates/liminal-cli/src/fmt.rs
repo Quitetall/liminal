@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cli::config::{self, Config, Settings};
-use liminal_dialect::{Code, Dialect, Problem};
+use liminal_dialect::{Code, Dialect, Problem, Registry};
 use liminal_workspace::glob::Glob;
 use liminal_workspace::walk;
 
@@ -51,32 +51,35 @@ enum Outcome {
 /// `--check` if one would change; else 3 if a file was left as it is for
 /// loss; else 0.
 pub(crate) fn fmt(args: &Fmt, started: Instant) -> ExitCode {
-    let settings = match (&args.config, args.no_config) {
-        (Some(file), _) => Settings::File(file, None),
-        (None, true) => Settings::None(None),
-        (None, false) => Settings::Find(None),
-    };
-    let (root, config) = match config::find(settings) {
-        Ok(found) => found,
-        Err(error) => {
-            print::error(&error);
-            return ExitCode::from(1);
-        }
-    };
-    config.problems.iter().for_each(print::problem);
-    let markdown = args
-        .markdown
-        .or(config.build.markdown)
-        .unwrap_or_default()
-        .dialect();
-    let Some(files) = files(&root, &config, args) else {
+    let Some(sites) = sites(args) else {
         return ExitCode::from(1);
     };
+    let mut files = Vec::new();
+    let mut seen = BTreeSet::new();
+    for site in &sites {
+        site.config.problems.iter().for_each(print::problem);
+        let markdown = args
+            .markdown
+            .or(site.config.build.markdown)
+            .unwrap_or_default()
+            .dialect();
+        let Some(found) = site_files(&site.root, &site.config, &site.paths, &args.exclude) else {
+            return ExitCode::from(1);
+        };
+        for file in found {
+            let Some(parts) = lexical(&file) else {
+                return ExitCode::from(1);
+            };
+            if seen.insert(parts) {
+                files.push((file, markdown));
+            }
+        }
+    }
     let registry = liminal_cli::dialects();
     let (mut changed, mut refused, mut failed) = (0, 0, 0);
     let mut listed = Vec::new();
-    for file in &files {
-        match format_file(&registry, markdown, file, args.check) {
+    for (file, markdown) in &files {
+        match format_file(&registry, *markdown, file, args.check) {
             Outcome::Same => {}
             Outcome::Changed => {
                 changed += 1;
@@ -140,7 +143,7 @@ pub(crate) fn fmt(args: &Fmt, started: Instant) -> ExitCode {
 /// Format the Markdown `file`, or with `check` only say whether it would
 /// change.
 fn format_file(
-    registry: &liminal_dialect::Registry,
+    registry: &Registry,
     markdown: &'static dyn Dialect,
     file: &Utf8Path,
     check: bool,
@@ -182,7 +185,7 @@ fn format_file(
         if !converted.losses.is_empty() {
             why.push(format!("{id} cannot carry everything in it"));
         }
-        refuse(file, id, &why.join(", and "));
+        refuse(registry, file, id, &why.join(", and "));
         return Outcome::Refused;
     }
     if converted.output == source {
@@ -199,7 +202,12 @@ fn format_file(
             .ok()
     };
     if html(text) != html(&formatted) {
-        refuse(file, id, "the formatted text would render differently");
+        refuse(
+            registry,
+            file,
+            id,
+            "the formatted text would render differently",
+        );
         return Outcome::Refused;
     }
     if check {
@@ -215,7 +223,7 @@ fn format_file(
 }
 
 /// Say that `file`, in the dialect `id`, was left as it is, and `why`.
-fn refuse(file: &Utf8Path, id: &str, why: &str) {
+fn refuse(registry: &Registry, file: &Utf8Path, id: &str, why: &str) {
     print::problem(
         &Problem::new(
             Code::NotConverted,
@@ -223,8 +231,8 @@ fn refuse(file: &Utf8Path, id: &str, why: &str) {
         )
         .in_file(file)
         .with_help(format!(
-            "lim fmt rewrites a file only when nothing is lost; `lim convert {file} --to {id} \
-             --accept-loss` shows what it would write"
+            "lim fmt rewrites a file only when nothing is lost; `{}` shows what it would write",
+            liminal_cli::lossy_convert_command(registry, file, id)
         )),
     );
 }
@@ -331,12 +339,103 @@ fn lexical(path: &Utf8Path) -> Option<Vec<String>> {
     }
 }
 
-/// The files to format, in order, each once: those of `args.paths`, or
-/// every Markdown page of the site at `root`. A directory is walked as
-/// `lim build` walks it, leaving out what the settings and `--exclude`
-/// leave out, and what `[build] copy` copies as it is. `None`, after saying
-/// why, if a path cannot be read.
-fn files(root: &Utf8Path, config: &Config, args: &Fmt) -> Option<Vec<Utf8PathBuf>> {
+/// A site whose files are formatted with its settings.
+struct Settled {
+    /// The root of the site.
+    root: Utf8PathBuf,
+    /// Its settings.
+    config: Config,
+    /// The paths given that are in it, in order; none for all its pages.
+    paths: Vec<Utf8PathBuf>,
+}
+
+/// The sites to format, each with the paths given that are in it. With
+/// `--config` or `--no-config`, or no paths, there is one: the settings
+/// `--config` names, or none, or those `lim check` finds from the current
+/// directory. Otherwise each path is in the site of the nearest
+/// `Liminal.toml` in its directory or above, found as `lim check` finds
+/// one from the current directory, or else in a site of its own directory
+/// with no settings. `None`, after saying why, if a path is not there or
+/// is a file that is not Markdown, or if settings cannot be read.
+fn sites(args: &Fmt) -> Option<Vec<Settled>> {
+    let found = |settings: Settings<'_>| match config::find(settings) {
+        Ok(found) => Some(found),
+        Err(error) => {
+            print::error(&error);
+            None
+        }
+    };
+    let one = match (&args.config, args.no_config) {
+        (Some(file), _) => Some(Settings::File(file, None)),
+        (None, true) => Some(Settings::None(None)),
+        (None, false) if args.paths.is_empty() => Some(Settings::Find(None)),
+        (None, false) => None,
+    };
+    let mut sites: Vec<Settled> = Vec::new();
+    if let Some(settings) = one {
+        let (root, config) = found(settings)?;
+        sites.push(Settled {
+            root,
+            config,
+            paths: Vec::new(),
+        });
+    }
+    for path in &args.paths {
+        let metadata = match std::fs::metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                fail(format_args!("{path}: {error}"));
+                return None;
+            }
+        };
+        if !metadata.is_dir() && !is_markdown(path.as_str()) {
+            fail(format_args!(
+                "{path}: not a Markdown file; lim fmt formats .md and .markdown files"
+            ));
+            return None;
+        }
+        if one.is_some() {
+            sites[0].paths.push(path.clone());
+            continue;
+        }
+        let dir = if metadata.is_dir() {
+            path.as_path()
+        } else {
+            match path.parent() {
+                Some(parent) if !parent.as_str().is_empty() => parent,
+                _ => Utf8Path::new("."),
+            }
+        };
+        let (root, config) = found(Settings::FindFrom(dir))?;
+        // The same site, however its root is spelled.
+        let real = |root: &Utf8Path| std::fs::canonicalize(root).ok();
+        let resolved = real(&root);
+        let same = sites
+            .iter()
+            .position(|site| resolved.is_some() && real(&site.root) == resolved);
+        match same {
+            Some(at) => sites[at].paths.push(path.clone()),
+            None => sites.push(Settled {
+                root,
+                config,
+                paths: vec![path.clone()],
+            }),
+        }
+    }
+    Some(sites)
+}
+
+/// The files to format, in order: those of `paths`, or with none every
+/// Markdown page of the site at `root`. A directory is walked as
+/// `lim build` walks it, leaving out what the settings and `exclude`
+/// leave out, and what `[build] copy` copies as it is; a file is taken as
+/// it is. `None`, after saying why, if a directory cannot be read.
+fn site_files(
+    root: &Utf8Path,
+    config: &Config,
+    paths: &[Utf8PathBuf],
+    exclude: &[String],
+) -> Option<Vec<Utf8PathBuf>> {
     let mut site = Site {
         root,
         config,
@@ -344,7 +443,7 @@ fn files(root: &Utf8Path, config: &Config, args: &Fmt) -> Option<Vec<Utf8PathBuf
             .build
             .exclude
             .iter()
-            .chain(&args.exclude)
+            .chain(exclude)
             .map(|pattern| Glob::new(pattern))
             .collect(),
         skip: config
@@ -355,38 +454,19 @@ fn files(root: &Utf8Path, config: &Config, args: &Fmt) -> Option<Vec<Utf8PathBuf
             .flatten(),
         pages: None,
     };
-    if args.paths.is_empty() {
+    if paths.is_empty() {
         return Some(site.pages()?.iter().map(|(_, path)| path.clone()).collect());
     }
     let mut chosen = Vec::new();
-    let mut seen = BTreeSet::new();
     let root_parts = lexical(root)?;
-    for path in &args.paths {
-        let metadata = match std::fs::metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) => {
-                fail(format_args!("{path}: {error}"));
-                return None;
-            }
-        };
-        let found = if !metadata.is_dir() {
-            if !is_markdown(path.as_str()) {
-                fail(format_args!(
-                    "{path}: not a Markdown file; lim fmt formats .md and .markdown files"
-                ));
-                return None;
-            }
-            vec![path.clone()]
+    for path in paths {
+        if !path.is_dir() {
+            chosen.push(path.clone());
         } else if let Some(inside) = lexical(path)?.strip_prefix(root_parts.as_slice()) {
-            site.under(path, inside)?
+            chosen.extend(site.under(path, inside)?);
         } else {
             let pages = site.walk(path, None)?;
-            pages.into_iter().map(|(_, path)| path).collect()
-        };
-        for file in found {
-            if seen.insert(lexical(&file)?) {
-                chosen.push(file);
-            }
+            chosen.extend(pages.into_iter().map(|(_, path)| path));
         }
     }
     Some(chosen)

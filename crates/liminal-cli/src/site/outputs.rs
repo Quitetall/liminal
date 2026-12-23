@@ -60,16 +60,20 @@ pub(super) struct Outputs {
 }
 
 impl Outputs {
-    pub(super) fn add(&mut self, path: String, content: Option<Content>, from: &str) {
+    /// Add the file at `path`, holding `content`, from the source `from`.
+    /// Returns whether it is written: not if a source added before writes
+    /// that path, which is then a collision.
+    pub(super) fn add(&mut self, path: String, content: Option<Content>, from: &str) -> bool {
         if let Some((_, first)) = self.files.get(&path) {
             let first = first.clone();
             self.collisions
                 .entry(path)
                 .or_insert_with(|| vec![first])
                 .push(from.to_owned());
-            return;
+            return false;
         }
         self.files.insert(path, (content, from.to_owned()));
+        true
     }
 
     /// A problem for every file two or more sources would write. The

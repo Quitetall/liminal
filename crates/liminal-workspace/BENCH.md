@@ -214,3 +214,30 @@ time. The extra memory is the elements' text, about 1.5 MB for 9,000
 headings. A node is checked for an author's id, class or attribute only
 in a file whose text has a `{`, as the class index already was, and the
 problems of `[classes]` are not looked for when none is declared.
+
+# lim lsp timings
+
+`crates/liminal-lsp/tests/lsp/stress.rs` opens a workspace of 1,000 linked
+Markdown files in the language server over its in-memory connection, then
+edits one file 20 times and times each edit until the server publishes its
+problems, and times requests (definition, hover, references) between the
+edits:
+
+```sh
+cargo test --release -p liminal-lsp --test lsp -- --ignored --nocapture \
+    --exact stress::latency_of_an_edit_in_1000_files
+```
+
+The test fails over 100 ms, the budget for an edit. Measured on
+2026-12-22 on the 32-thread machine with other builds running:
+
+| Measure | Budget | Result |
+|---|---|---|
+| Load 1,000 files | none | 101 ms |
+| Edit → problems published, median of 20 | < 100 ms | 50.9 ms |
+| A request between edits | none | 0.5 ms |
+
+Of an edit's 50.9 ms, 50 ms is the debounce (`DEBOUNCE` in
+`crates/liminal-lsp/src/server.rs`), which waits for more typing before
+the file is analysed again; the analysis and its problems take under a
+millisecond.

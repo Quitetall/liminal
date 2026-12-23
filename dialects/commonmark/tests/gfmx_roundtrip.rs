@@ -23,7 +23,7 @@ use liminal_commonmark::{AlertKind, Attributes, CommonMark, Gfm, Gfmx, Kind, Nod
 use liminal_dialect::emit::{Loss, LossWhat, convert};
 use liminal_dialect::html::{Links, render_document};
 use liminal_dialect::view::GraphView;
-use liminal_dialect::{Registry, pipeline};
+use liminal_dialect::{Dialect, Registry, pipeline};
 use liminal_id::ContentHash;
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
@@ -52,6 +52,13 @@ fn registry() -> Registry {
 
 /// `markdown` read as `gfmx@1`, through the graph and back out as
 /// `gfmx@1`, with every loss `convert` reports.
+/// Whether `markdown` is read exactly as written: its parse says nothing,
+/// such as that it leaves out a footnote definition. Only such text is
+/// owed a read-back, as `lim fmt` and `lim convert` decide.
+fn read_as_written(dialect: &dyn Dialect, markdown: &str) -> bool {
+    dialect.parse(markdown).diagnostics().is_empty()
+}
+
 fn emit(registry: &Registry, markdown: &str) -> (String, Vec<Loss>) {
     let resolved = pipeline::graph(registry, &Gfmx, "example.md", markdown)
         .unwrap_or_else(|error| panic!("{error} for {markdown:?}"));
@@ -175,6 +182,44 @@ fn every_superset_case_reads_back_from_its_emitted_text() {
     );
 }
 
+/// A block indented after a definition list, as raw HTML keeps its
+/// indent, stays after it: the definitions are offset further than the
+/// block is indented, or it would be read into the last of them.
+#[test]
+fn a_block_indented_after_definitions_stays_after_them() {
+    let registry = registry();
+    for markdown in ["<\n ~ <\n  <p\n", "Term\n  : Def\n\n  <div>\n"] {
+        let problems = problems(&registry, markdown, false);
+        assert!(problems.is_empty(), "{markdown:?}: {problems:#?}");
+    }
+}
+
+/// In a tight item, text after a list that ends in a paragraph would be
+/// read into that paragraph: the blank line written between them is
+/// reported (found by fuzzing, from an attribute line that attaches to
+/// nothing). Like the other blank lines written in a tight item, it makes
+/// the list loose, so a second write, of a loose list, differs; only a
+/// lossless write is owed a fixed point. A list that ends in a closed
+/// block takes nothing in.
+#[test]
+fn text_after_a_list_ending_in_a_paragraph_is_reported() {
+    let registry = registry();
+    let markdown = "- b\n  - c\n  {.a}\n";
+    let (once, losses) = emit(&registry, markdown);
+    assert_eq!(once, "- b\n  - c\n\n  \\{.a}\n");
+    assert!(
+        notes(&losses)
+            .iter()
+            .any(|note| note.contains("is not read into its last one")),
+        "{:?}",
+        notes(&losses)
+    );
+    let fenced = "- a\n  - b\n    ```\n    code\n    ```\n  c\n";
+    let found = problems(&registry, fenced, false);
+    assert!(found.is_empty(), "{fenced:?}: {found:#?}");
+    assert_eq!(emit(&registry, fenced).0, fenced);
+}
+
 // Graphs lowered from hand-built trees, for the emitter's text.
 
 fn node(kind: Kind, children: Vec<Node>) -> Node {
@@ -218,7 +263,7 @@ fn math(display: bool, tex: &str) -> Node {
 
 /// A tree written as text, its HTML and every loss: the tree is lowered,
 /// resolved, rendered and converted to `to`.
-fn written(tree: &Node, to: &'static dyn liminal_dialect::Dialect) -> (String, String, Vec<Loss>) {
+fn written(tree: &Node, to: &'static dyn Dialect) -> (String, String, Vec<Loss>) {
     let registry = registry();
     let name = "example.md";
     let basis = pipeline::source_basis(name, b"");
@@ -303,7 +348,7 @@ fn attributes_are_written_where_they_read_back() {
         text,
         "## Choice {#db-choice .decision status=\"accepted\"}\n\n\
          ```rust {#main .numbered}\nfn main() {}\n```\n\n\
-         [a](<\\/a>){.external} [Brian]{.person role=\"owner\"}\n"
+         [a](/a){.external} [Brian]{.person role=\"owner\"}\n"
     );
 }
 
@@ -530,7 +575,7 @@ proptest! {
     fn generated_text_reads_back_from_its_emitted_text(source in source()) {
         let registry = registry();
         let (once, losses) = emit(&registry, &source);
-        if losses.is_empty() {
+        if losses.is_empty() && read_as_written(&Gfmx, &source) {
             prop_assert_eq!(html(&registry, &once), html(&registry, &source), "{:?}", once);
         }
         let (twice, _) = emit(&registry, &once);

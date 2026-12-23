@@ -220,7 +220,7 @@ impl Source<'_> {
             .primary_schema(self.chosen)
             .map(|schema| schema.html);
         let mut page = Page::new(self.registry, Links::Verbatim);
-        let mut sink = Sink::new(job, path, target.id(), hold, out, notes);
+        let mut sink = Sink::new(job, self.registry, path, target.id(), hold, out, notes);
         let mut first = true;
         while let Some(piece) = stream
             .next_piece()
@@ -404,6 +404,7 @@ struct Problems {
 /// Where a streamed command's output and lines go: held back, or written.
 struct Sink<'a> {
     job: Job,
+    registry: &'a Registry,
     path: &'a Utf8Path,
     to: &'static str,
     hold: usize,
@@ -428,6 +429,7 @@ struct Sink<'a> {
 impl<'a> Sink<'a> {
     fn new(
         job: Job,
+        registry: &'a Registry,
         path: &'a Utf8Path,
         to: &'static str,
         hold: usize,
@@ -436,6 +438,7 @@ impl<'a> Sink<'a> {
     ) -> Self {
         Self {
             job,
+            registry,
             path,
             to,
             hold,
@@ -558,7 +561,7 @@ impl<'a> Sink<'a> {
         if !losses.is_empty() {
             if !self.said.lossy {
                 self.said.lossy = true;
-                self.problem(lossy_refusal(self.path, self.to));
+                self.problem(lossy_refusal(self.registry, self.path, self.to));
             }
             self.notes(losses);
         }
@@ -587,7 +590,7 @@ impl<'a> Sink<'a> {
                     self.notes(&held.diagnostics);
                     self.notes(&held.resolving);
                 } else if self.found.lossy {
-                    self.problem(lossy_refusal(self.path, self.to));
+                    self.problem(lossy_refusal(self.registry, self.path, self.to));
                     self.notes(&held.losses);
                 } else {
                     self.notes(&held.diagnostics);

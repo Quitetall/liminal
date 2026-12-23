@@ -452,6 +452,8 @@ struct Context {
     /// that), since a closer matches the nearest opener of its own length.
     tildes: usize,
     style: Style,
+    /// How text is escaped.
+    escapes: Escapes,
 }
 
 /// How text written for a paragraph reads back.
@@ -465,11 +467,101 @@ enum ReadBack {
     Different,
 }
 
-/// Escape `text` for CommonMark: ASCII punctuation is backslash-escaped,
-/// spaces and tabs that would be trimmed at the start or end of a line are
-/// written as character references, as are line endings, and NUL becomes
-/// U+FFFD.
-fn escape_text(text: &str, line_start: bool, line_end: bool, out: &mut String) {
+/// How much of the punctuation in text is backslash-escaped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Escapes {
+    /// All ASCII punctuation, so that the text reads back as itself
+    /// wherever it is put.
+    All,
+    /// Only punctuation that could start syntax where it is put, so that
+    /// prose reads as it was written. A paragraph or heading written so is
+    /// read back to check it, and written with `All` where it reads
+    /// otherwise.
+    Syntax {
+        /// Whether `{` and `$` start syntax: GFMX's attributes and math.
+        ext: bool,
+    },
+    /// A fenced code block's info string, which is not read as inlines:
+    /// only `\`, entities, the fence characters `` ` `` and `~`, which
+    /// would lengthen the fence, and in GFMX the braces of attributes.
+    Info {
+        /// Whether a trailing `{...}` is read as attributes.
+        ext: bool,
+    },
+}
+
+/// The characters that can start a block at the start of a line, in any
+/// flavor. Digits can too, as an ordered list's number; see
+/// [`Escapes::escapes`].
+const BLOCK_STARTS: &[u8] = b"#>-+*=_`~<[|:{$";
+
+impl Escapes {
+    /// Whether the ASCII punctuation character at byte `at` of `text` is
+    /// escaped. `block_start` says that `text` starts a line, where a
+    /// block could start, and `line_end` that it ends one.
+    fn escapes(self, text: &str, at: usize, block_start: bool, line_end: bool) -> bool {
+        let bytes = text.as_bytes();
+        let c = bytes[at];
+        let after = bytes.get(at + 1).copied();
+        let ext = match self {
+            Escapes::All => return true,
+            Escapes::Info { ext } => {
+                return match c {
+                    b'\\' | b'`' | b'~' => true,
+                    b'&' => entity_like(&text[at + 1..]),
+                    b'{' | b'}' => ext,
+                    _ => false,
+                };
+            }
+            Escapes::Syntax { ext } => ext,
+        };
+        if at == 0 && block_start && BLOCK_STARTS.contains(&c) {
+            return true;
+        }
+        match c {
+            b'\\' | b'`' | b'*' | b'[' | b']' | b'~' => true,
+            // A tag, a comment or an autolink starts right after the `<`.
+            b'<' => !matches!(after, Some(b' ' | b'\t')),
+            b'{' | b'$' => ext,
+            // `_` between letters or digits can neither open nor close.
+            b'_' => {
+                let before = at.checked_sub(1).map(|i| bytes[i]);
+                !(before.is_some_and(|b| b.is_ascii_alphanumeric())
+                    && after.is_some_and(|b| b.is_ascii_alphanumeric()))
+            }
+            // Before `[`, or at the end of text that a link may follow.
+            b'!' => after == Some(b'[') || (after.is_none() && !line_end),
+            b'&' => entity_like(&text[at + 1..]),
+            // An ATX heading's closing `#`s.
+            b'#' => after.is_none() && line_end,
+            // An ordered list's marker, or GFM's `www.` and `://`, which
+            // start links.
+            b'.' | b')' => {
+                (block_start && (1..=9).contains(&at) && bytes[..at].iter().all(u8::is_ascii_digit))
+                    || (c == b'.' && text[..at].ends_with("www"))
+            }
+            b':' => text[at + 1..].starts_with("//"),
+            _ => false,
+        }
+    }
+}
+
+/// Whether text after an `&` could read as an entity or numeric character
+/// reference: letters, digits or `#`, then `;`.
+fn entity_like(rest: &str) -> bool {
+    let name = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'#')
+        .count();
+    name > 0 && rest.as_bytes().get(name) == Some(&b';')
+}
+
+/// Escape `text` for CommonMark: punctuation is backslash-escaped as
+/// `escapes` says, spaces and tabs that would be trimmed at the start or
+/// end of a line are written as character references, as are line endings,
+/// and NUL becomes U+FFFD. `line_start` says that the text starts a line,
+/// where a block could start, and `line_end` that it ends one.
+fn escape_text(text: &str, line_start: bool, line_end: bool, escapes: Escapes, out: &mut String) {
     let lead = if line_start {
         text.len() - text.trim_start_matches(char::is_whitespace).len()
     } else {
@@ -485,7 +577,9 @@ fn escape_text(text: &str, line_start: bool, line_end: bool, out: &mut String) {
             '\0' => out.push('\u{fffd}'),
             '\n' | '\r' => push_reference(c, out),
             c if c.is_ascii_punctuation() => {
-                out.push('\\');
+                if escapes.escapes(text, at, line_start, line_end) {
+                    out.push('\\');
+                }
                 out.push(c);
             }
             c if c.is_whitespace() && (at < lead || at >= trail) => push_reference(c, out),
@@ -528,17 +622,29 @@ fn is_thematic(line: &str) -> bool {
 
 /// Whether a paragraph line that is not its first could start a block, so
 /// it must be indented to read as a continuation. Text never can, because
-/// its punctuation is escaped; raw HTML and delimiters might. In GFM, a
-/// line starting with `|` or `:` might be a table's delimiter row, which
-/// would make the line before it a header, and one starting with `[^` a
-/// footnote definition, which can interrupt a paragraph. An indented line
-/// is neither.
+/// punctuation that starts a line is escaped; raw HTML and delimiters
+/// might. A fence takes three backticks or tildes, a bullet a space after
+/// it, and a setext underline nothing but its marks. In GFM, a line
+/// starting with `|` or `:` might be a table's delimiter row, which would
+/// make the line before it a header, and one starting with `[^` a footnote
+/// definition, which can interrupt a paragraph. An indented line is
+/// neither.
 fn needs_indent(line: &str, flavor: Flavor) -> bool {
     let bytes = line.as_bytes();
+    let spaced = matches!(bytes.get(1), None | Some(b' ' | b'\t'));
     match bytes.first() {
-        Some(
-            b' ' | b'\t' | b'#' | b'>' | b'`' | b'~' | b'<' | b'=' | b'-' | b'+' | b'*' | b'_',
-        ) => true,
+        Some(b' ' | b'\t' | b'#' | b'>' | b'<' | b'=') => true,
+        Some(&c @ (b'`' | b'~')) => bytes.iter().take_while(|&&b| b == c).count() >= 3,
+        Some(b'-') => {
+            spaced
+                || is_thematic(line)
+                || line
+                    .trim_end_matches([' ', '\t'])
+                    .bytes()
+                    .all(|b| b == b'-')
+        }
+        Some(b'+' | b'*') => spaced || is_thematic(line),
+        Some(b'_') => is_thematic(line),
         Some(b'|' | b':') => flavor.gfm(),
         Some(b'[') => flavor.gfm() && line.starts_with("[^"),
         Some(c) if c.is_ascii_digit() => {
@@ -906,9 +1012,22 @@ struct Writer<'e, 'a> {
     task_box: Option<&'static str>,
 }
 
-/// `gfmx@1`: a link reference definition no link uses (the emitter
-/// writes every link inline), written between two definition lists so
-/// that the second does not join the first.
+/// What the block just written in [`Writer::blocks`] would take in, in a
+/// tight list item, of what is written right after it.
+#[derive(Clone, Copy, Default)]
+struct Takes<'v> {
+    /// A GFM table, or raw HTML CommonMark writes for one or for
+    /// footnotes, which reads the lines after it ([`Writer::absorbs`]).
+    absorber: Option<NodeRef<'v>>,
+    /// A list that ends in a paragraph, which reads a line of text after
+    /// it as a lazy continuation.
+    lazy: Option<NodeRef<'v>>,
+}
+
+/// A link reference definition no link uses (the emitter writes every
+/// link inline): in `gfmx@1`, written between two definition lists so
+/// that the second does not join the first, and in every flavour before
+/// a paragraph whose first line would open an HTML block.
 const LIST_BREAK: &str = "[//]: #";
 
 /// `gfmx@1`: the attributes of a div or span that has none, since the
@@ -933,8 +1052,9 @@ impl Writer<'_, '_> {
     /// inline nodes among them are written as paragraphs.
     ///
     /// A block whose first line is indented (raw HTML can be) must not be
-    /// read as a continuation of a list just before it, so that list's items
-    /// are indented further than the block.
+    /// read as a continuation of a list or a definition list just before
+    /// it, so that list's items, or the definitions, are indented further
+    /// than the block.
     ///
     /// In a tight list, a block right after a GFM table that would be read
     /// as a row of it, or anything right after raw HTML written for a
@@ -955,36 +1075,34 @@ impl Writer<'_, '_> {
         let is_list = |group: &std::ops::Range<usize>| {
             group.len() == 1 && !is_inline(nodes[group.start]) && nodes[group.start].is(LIST)
         };
+        let ext = self.flavor.ext();
+        let is_definitions = |group: &std::ops::Range<usize>| {
+            ext && group.len() == 1
+                && !is_inline(nodes[group.start])
+                && nodes[group.start].is(DEFINITION_LIST)
+        };
         let mut written: Vec<Option<Vec<String>>> = vec![None; groups.len()];
         let mut out: Vec<String> = Vec::new();
         let mut previous_list = None;
         let mut previous_open = false;
         let mut previous_paragraph = false;
-        let mut previous_absorbs = None;
+        let mut takes = Takes::default();
         let mut previous_unclosed = None;
         let mut previous_definitions = false;
         for index in 0..groups.len() {
             let group = groups[index].clone();
+            let unwritten = written[index].is_none();
             let lines = if is_list(&group) {
-                let indent = match groups.get(index + 1) {
-                    Some(next) if !is_list(next) => {
-                        let next_lines = self.group(nodes, next.clone(), tight);
-                        let indent = next_lines.first().map_or(0, |line| {
-                            line.chars()
-                                .take_while(|c| matches!(c, ' ' | '\t'))
-                                .map(|c| if c == '\t' { 4 } else { 1 })
-                                .sum()
-                        });
-                        written[index + 1] = Some(next_lines);
-                        indent
-                    }
-                    _ => 0,
-                };
+                let indent = self.next_indent(nodes, &groups, index, tight, &mut written);
                 let interrupts = tight && previous_paragraph;
                 let (lines, list) =
                     self.list(nodes[group.start], previous_list, indent + 1, interrupts);
                 previous_list = list;
                 lines
+            } else if is_definitions(&group) && unwritten {
+                previous_list = None;
+                let indent = self.next_indent(nodes, &groups, index, tight, &mut written);
+                self.definition_list(nodes[group.start], indent + 1)
             } else {
                 previous_list = None;
                 match written[index].take() {
@@ -1001,30 +1119,16 @@ impl Writer<'_, '_> {
                     "this HTML block has no end, so what is written after it reads back inside it",
                 );
             }
-            if !out.is_empty() && !tight && !previous_open {
-                out.push(String::new());
-            } else if let Some(absorber) = previous_absorbs
-                && !(self.flavor.gfm() && starts_block(&lines[0]))
+            if (!out.is_empty() && !tight && !previous_open)
+                || (tight
+                    && self.tight_blank(
+                        &out,
+                        takes,
+                        &lines[0],
+                        nodes[group.start],
+                        group.len() == 1,
+                    ))
             {
-                self.emission.lose(
-                    absorber,
-                    "a blank line is written after this in its tight list item, \
-                     so that what follows is not read into it, which makes the list loose",
-                );
-                out.push(String::new());
-            } else if tight
-                && self.flavor.ext()
-                && out.last().is_some_and(|line| !line.is_empty())
-                && (lines[0].starts_with('{')
-                    || (group.len() == 1 && nodes[group.start].is(DEFINITION_LIST)))
-            {
-                // An attribute line, or a definition list's term, right
-                // after a line of text would be read into its paragraph.
-                self.emission.lose(
-                    nodes[group.start],
-                    "a blank line is written before this in its tight list item, \
-                     so that the line before does not take it in, which makes the list loose",
-                );
                 out.push(String::new());
             }
             let definitions =
@@ -1037,11 +1141,41 @@ impl Writer<'_, '_> {
             let node = nodes[group.start];
             previous_open = group.len() == 1 && self.ends_open(node);
             previous_paragraph = is_inline(node) || node.is(PARAGRAPH);
-            previous_absorbs = (tight && group.len() == 1 && self.absorbs(node)).then_some(node);
+            takes = Takes {
+                absorber: (tight && group.len() == 1 && self.absorbs(node)).then_some(node),
+                lazy: (tight && is_list(&group) && self.ends_in_paragraph(node)).then_some(node),
+            };
             previous_unclosed =
                 (group.len() == 1 && node.is(HTML_BLOCK) && self.ends_open(node)).then_some(node);
         }
         out
+    }
+
+    /// How far the first line of the group after `groups[index]` is
+    /// indented, unless that group is a list, writing it into `written`.
+    fn next_indent(
+        &mut self,
+        nodes: &[NodeRef<'_>],
+        groups: &[std::ops::Range<usize>],
+        index: usize,
+        tight: bool,
+        written: &mut [Option<Vec<String>>],
+    ) -> usize {
+        let Some(next) = groups.get(index + 1) else {
+            return 0;
+        };
+        if next.len() == 1 && !is_inline(nodes[next.start]) && nodes[next.start].is(LIST) {
+            return 0;
+        }
+        let lines = self.group(nodes, next.clone(), tight);
+        let indent = lines.first().map_or(0, |line| {
+            line.chars()
+                .take_while(|c| matches!(c, ' ' | '\t'))
+                .map(|c| if c == '\t' { 4 } else { 1 })
+                .sum()
+        });
+        written[index + 1] = Some(lines);
+        indent
     }
 
     /// Whether lines written right after `node` are read into it: a GFM
@@ -1056,6 +1190,69 @@ impl Writer<'_, '_> {
                 TABLE | TABLE_ROW | TABLE_CELL | FOOTNOTES | FOOTNOTE_DEFINITION
             )
         }
+    }
+
+    /// Whether a blank line must go before `first`, the first line written
+    /// for `next` (a block, or a run of inline nodes, `single` when one
+    /// node), after `out` in a tight list item, so that what was written
+    /// before does not take it in. The loss is reported: the blank line
+    /// makes the list loose.
+    fn tight_blank(
+        &mut self,
+        out: &[String],
+        takes: Takes<'_>,
+        first: &str,
+        next: NodeRef<'_>,
+        single: bool,
+    ) -> bool {
+        let lost = if let Some(absorber) = takes.absorber
+            && !(self.flavor.gfm() && starts_block(first))
+        {
+            Some((
+                absorber,
+                "a blank line is written after this in its tight list item, so that what \
+                 follows is not read into it, which makes the list loose",
+            ))
+        } else if let Some(list) = takes.lazy
+            && (is_inline(next) || next.is(PARAGRAPH))
+        {
+            // A line of text right after a list that ends in a paragraph is
+            // read into that paragraph.
+            Some((
+                list,
+                "a blank line is written after this list in its tight list item, so that the \
+                 paragraph after it is not read into its last one, which makes the list loose",
+            ))
+        } else if self.flavor.ext()
+            && out.last().is_some_and(|line| !line.is_empty())
+            && (first.starts_with('{') || (single && next.is(DEFINITION_LIST)))
+        {
+            // An attribute line, or a definition list's term, right after
+            // a line of text would be read into its paragraph.
+            Some((
+                next,
+                "a blank line is written before this in its tight list item, so that the line \
+                 before does not take it in, which makes the list loose",
+            ))
+        } else {
+            None
+        };
+        lost.inspect(|(node, note)| self.emission.lose(*node, *note))
+            .is_some()
+    }
+
+    /// Whether the last block `node` ends with is a paragraph, which takes
+    /// in a line of text written after it as a lazy continuation.
+    fn ends_in_paragraph(&self, node: NodeRef<'_>) -> bool {
+        if is_inline(node) || node.is(PARAGRAPH) {
+            return true;
+        }
+        (node.is(LIST) || node.is(ITEM) || node.is(BLOCK_QUOTE))
+            && self
+                .emission
+                .content_children(node)
+                .last()
+                .is_some_and(|last| self.ends_in_paragraph(*last))
     }
 
     /// Whether `node` ends inside an HTML block that only its container's
@@ -1208,11 +1405,13 @@ impl Writer<'_, '_> {
 
     /// Write a `gfmx@1` definition list: its items, a blank line between
     /// each.
-    fn definition_list(&mut self, node: NodeRef<'_>) -> Vec<String> {
+    /// Write a definition list, each definition's content offset by at
+    /// least `width` columns (see [`Self::definition_item`]).
+    fn definition_list(&mut self, node: NodeRef<'_>, width: usize) -> Vec<String> {
         let mut lines = Vec::new();
         for item in self.emission.content_children(node) {
             let written = if item.is(DEFINITION_ITEM) {
-                self.definition_item(item)
+                self.definition_item(item, width)
             } else {
                 self.emission.lose(
                     item,
@@ -1234,9 +1433,12 @@ impl Writer<'_, '_> {
 
     /// Write one definition item: the term's paragraph, then each
     /// definition, `: ` before its first line and two spaces before the
-    /// others. A blank line comes between the term and the first
-    /// definition if the item is loose, and between definitions.
-    fn definition_item(&mut self, item: NodeRef<'_>) -> Vec<String> {
+    /// others, or more spaces after the `:` and before the others to
+    /// offset the content by `width` columns. A blank line comes between
+    /// the term and the first definition if the item is loose, and between
+    /// definitions.
+    fn definition_item(&mut self, item: NodeRef<'_>, width: usize) -> Vec<String> {
+        let offset = " ".repeat(width.max(2));
         let tight = item.bool_attr("tight") != Some(false);
         let children = self.emission.content_children(item);
         let mut rest = children.as_slice();
@@ -1286,14 +1488,14 @@ impl Writer<'_, '_> {
                              read back as written",
                         );
                     }
-                    lines.push(format!(": {first}"));
+                    lines.push(format!(":{}{first}", &offset[1..]));
                 }
             }
             lines.extend(body.map(|line| {
                 if line.is_empty() {
                     line
                 } else {
-                    format!("  {line}")
+                    format!("{offset}{line}")
                 }
             }));
         }
@@ -1328,13 +1530,13 @@ impl Writer<'_, '_> {
             }
             DIV => self.div(node),
             ALERT => self.alert(node),
-            DEFINITION_LIST if ext => self.definition_list(node),
+            DEFINITION_LIST if ext => self.definition_list(node, 0),
             DEFINITION_ITEM if ext => {
                 self.emission.lose(
                     node,
                     "a definition item outside a definition list reads back in one",
                 );
-                self.definition_item(node)
+                self.definition_item(node, 0)
             }
             TERM | DEFINITION if ext => {
                 self.emission.lose(
@@ -1438,7 +1640,7 @@ impl Writer<'_, '_> {
         if text.starts_with('<') {
             let first = text.split('\n').next().unwrap_or("");
             if (1..=7).any(|kind| html_block_opens(first, kind)) {
-                lines.push("[//]: #".to_owned());
+                lines.push(LIST_BREAK.to_owned());
             }
         }
         let after_definition = !lines.is_empty();
@@ -1508,7 +1710,15 @@ impl Writer<'_, '_> {
         // trim, are written as character references, like text at a line's
         // ends.
         let mut opening = fence.clone();
-        escape_text(info, true, true, &mut opening);
+        escape_text(
+            info,
+            true,
+            true,
+            Escapes::Info {
+                ext: self.flavor.ext(),
+            },
+            &mut opening,
+        );
         let spec = self.spec(node);
         if !spec.is_empty() {
             opening.push(' ');
@@ -1607,9 +1817,22 @@ impl Writer<'_, '_> {
              so the HTML is written as text, which shows the disabled tags as GFM does, \
              but its other tags and character references as written too",
         );
-        let mut line = String::new();
-        escape_text(html.trim_end_matches('\n'), true, true, &mut line);
-        vec![line]
+        // Text that reads back as a paragraph is written as a paragraph
+        // would be, so that writing it again gives the same text.
+        let text = html.trim_end_matches('\n');
+        let write = |escapes| {
+            let mut line = String::new();
+            escape_text(text, true, true, escapes, &mut line);
+            line
+        };
+        let all = write(Escapes::All);
+        let lean = write(Escapes::Syntax { ext: false });
+        let rendered = |line: &str| crate::to_html(&crate::parse(line));
+        if rendered(&lean) == rendered(&all) {
+            vec![lean]
+        } else {
+            vec![all]
+        }
     }
 
     /// Write, for CommonMark, a node it has no syntax for (a table, its rows
@@ -1932,6 +2155,22 @@ impl Writer<'_, '_> {
             .str_attr("marker")
             .and_then(|marker| marker.chars().next());
         let items = self.emission.content_children(node);
+        // Only a blank line between two items, or between two blocks of an
+        // item, makes a list loose. A list of one item holding one
+        // paragraph can be loose only by a block the parse left out of it,
+        // such as a GFM footnote definition, so it is written tight.
+        if !tight
+            && let [item] = items.as_slice()
+            && item.is(ITEM)
+            && let [only] = self.emission.content_children(*item).as_slice()
+            && is_paragraph(*only)
+        {
+            self.emission.lose(
+                node,
+                "a loose list of one item holding one paragraph is written tight: only a \
+                 blank line between two items, or between two blocks of one, makes a list loose",
+            );
+        }
         let mut boxes: Vec<Option<&'static str>> = Vec::with_capacity(items.len());
         let mut paragraph_first: Vec<bool> = Vec::with_capacity(items.len());
         let mut bodies: Vec<Vec<String>> = Vec::with_capacity(items.len());
@@ -2048,6 +2287,20 @@ impl Writer<'_, '_> {
                     Some(_) => {}
                 }
             }
+            let mut body = body;
+            // A paragraph whose first line would open an HTML block comes
+            // after `[//]: #` (see `continuation_lines`). After a box, which
+            // starts the line, it opens none, and needs no such line.
+            if boxes[index].is_some()
+                && paragraph_first[index]
+                && body.len() > 1
+                && body[0] == LIST_BREAK
+            {
+                body.remove(0);
+                if body[0].starts_with("    ") {
+                    body[0].drain(..4);
+                }
+            }
             let mut lines = body.into_iter();
             // One to four spaces after the marker; an item whose first line
             // is indented starts on the next line, one column past it.
@@ -2147,7 +2400,17 @@ impl Writer<'_, '_> {
         check: bool,
     ) -> String {
         let mut last = String::new();
-        for style in [Style::Stars, Style::Strict, Style::Raw] {
+        // Text written with only the escapes syntax needs reads as it was
+        // written; where it reads back otherwise, every punctuation
+        // character is escaped. Unchecked text is written so at once.
+        let lean = Escapes::Syntax {
+            ext: self.flavor.ext(),
+        };
+        let attempts = [Style::Stars, Style::Strict, Style::Raw]
+            .into_iter()
+            .flat_map(|style| [(style, lean), (style, Escapes::All)])
+            .filter(|&(_, escapes)| check || escapes == Escapes::All);
+        for (style, escapes) in attempts {
             let context = Context {
                 before: LINE,
                 after: LINE,
@@ -2156,6 +2419,7 @@ impl Writer<'_, '_> {
                 in_link: false,
                 tildes: 2,
                 style,
+                escapes,
             };
             let mut text = String::new();
             self.inlines(nodes, context, &mut text);
@@ -2386,7 +2650,7 @@ impl Writer<'_, '_> {
             }
             let line_end = Self::ends_line(nodes, index + 1, context);
             let mut written = String::new();
-            escape_text(text, false, line_end, &mut written);
+            escape_text(text, false, line_end, context.escapes, &mut written);
             return written.chars().next().map_or(Edge::Punct, Edge::Char);
         }
         match next.kind() {
@@ -2435,7 +2699,11 @@ impl Writer<'_, '_> {
         context: Context,
         out: &mut String,
     ) {
-        let line_start = Self::starts_line(nodes, index, context);
+        // Text starts a line after a line break, or where nothing of the
+        // paragraph is written yet: nodes before it may write nothing.
+        let line_start = Self::starts_line(nodes, index, context)
+            || out.ends_with('\n')
+            || (context.block && out.is_empty());
         let line_end = Self::ends_line(nodes, index, context);
         // A digit right after math would keep its closing `$`
         // from closing it, so it is written as a reference.
@@ -2447,7 +2715,13 @@ impl Writer<'_, '_> {
         if after_math && let Some(digit) = chars.next() {
             push_reference(digit, out);
         }
-        escape_text(chars.as_str(), line_start && !after_math, line_end, out);
+        escape_text(
+            chars.as_str(),
+            line_start && !after_math,
+            line_end,
+            context.escapes,
+            out,
+        );
         // Before a line break, the reader trims the spaces of the
         // last text, character references included; one more space
         // is written for it to trim.
@@ -2505,7 +2779,12 @@ impl Writer<'_, '_> {
                 }
                 CODE => {
                     let spec = self.spec(node);
-                    let span = Self::code_span(node.own_literal().unwrap_or(""), before, out);
+                    let span = Self::code_span(
+                        node.own_literal().unwrap_or(""),
+                        before,
+                        context.escapes,
+                        out,
+                    );
                     if span {
                         out.push_str(&spec);
                     } else if !spec.is_empty() {
@@ -2533,15 +2812,15 @@ impl Writer<'_, '_> {
                     self.emphasis(node, before, after, context, out);
                 }
                 SPAN => self.span(node, context, out),
-                MATH => self.math(node, out),
+                MATH => self.math(node, context.escapes, out),
                 LINK => self.link(node, context, out),
                 IMAGE => {
                     let spec = self.spec(node);
                     self.lose_marks_in_alt(node);
                     out.push_str("![");
-                    escape_text(&alt_text(node), false, false, out);
+                    escape_text(&alt_text(node), false, false, context.escapes, out);
                     out.push(']');
-                    self.destination(node, out);
+                    self.destination(node, context.escapes, out);
                     out.push_str(&spec);
                 }
                 FOOTNOTE_REFERENCE => self.footnote_reference(node, out),
@@ -2644,7 +2923,7 @@ impl Writer<'_, '_> {
         };
         self.inlines(&children, inner, out);
         out.push(']');
-        self.destination(node, out);
+        self.destination(node, context.escapes, out);
         out.push_str(&spec);
     }
 
@@ -2693,7 +2972,7 @@ impl Writer<'_, '_> {
     /// Write math: in `gfmx@1`, between dollars where it reads back, else
     /// as the raw HTML it renders to with its TeX as text; in GFM and
     /// CommonMark as GitHub writes it, `` $`…`$ ``.
-    fn math(&mut self, node: NodeRef<'_>, out: &mut String) {
+    fn math(&mut self, node: NodeRef<'_>, escapes: Escapes, out: &mut String) {
         let tex = node.own_literal().unwrap_or("");
         let display = node.bool_attr("display") == Some(true);
         if !self.flavor.ext() {
@@ -2702,7 +2981,7 @@ impl Writer<'_, '_> {
                 "math is written as GitHub writes it, $`…`$, which reads back as text and code",
             );
             out.push('$');
-            Self::code_span(tex, Edge::Char('$'), out);
+            Self::code_span(tex, Edge::Char('$'), escapes, out);
             out.push('$');
             return;
         }
@@ -2720,7 +2999,7 @@ impl Writer<'_, '_> {
         );
         let (open, close) = math_html_parts(display);
         out.push_str(open);
-        escape_text(&math_text(tex, display), false, false, out);
+        escape_text(&math_text(tex, display), false, false, escapes, out);
         out.push_str(close);
     }
 
@@ -2810,10 +3089,10 @@ impl Writer<'_, '_> {
     /// `<code>` tags around escaped text.
     ///
     /// Returns whether it was written as a code span.
-    fn code_span(code: &str, before: Edge, out: &mut String) -> bool {
+    fn code_span(code: &str, before: Edge, escapes: Escapes, out: &mut String) -> bool {
         if code.is_empty() || code.contains(['\n', '\r']) || before == Edge::Char('`') {
             out.push_str("<code>");
-            escape_text(code, false, false, out);
+            escape_text(code, false, false, escapes, out);
             out.push_str("</code>");
             return false;
         }
@@ -2834,30 +3113,46 @@ impl Writer<'_, '_> {
         true
     }
 
-    /// Write `(<destination> "title")` for a link or image.
-    fn destination(&mut self, node: NodeRef<'_>, out: &mut String) {
+    /// Write `(destination "title")` for a link or image. With
+    /// [`Escapes::All`], the destination is written `<destination>` and
+    /// all its punctuation and the title's is escaped. Otherwise it is
+    /// written bare where it can be, and only what would be read as an
+    /// escape, an entity or the title's end is escaped.
+    fn destination(&mut self, node: NodeRef<'_>, escapes: Escapes, out: &mut String) {
         let destination = node.str_attr("destination").unwrap_or("");
         let normalized = normalize_uri(destination);
         if normalized != destination {
             self.emission
                 .lose(node, "the link destination is written percent-encoded");
         }
-        out.push_str("(<");
-        for c in normalized.chars() {
-            if c.is_ascii_punctuation() {
+        let all = escapes == Escapes::All;
+        // Percent-encoding leaves no spaces, controls, `<` or `>`; a bare
+        // destination must also not be empty or hold parentheses.
+        let bare = !all && !normalized.is_empty() && !normalized.contains(['(', ')']);
+        out.push_str(if bare { "(" } else { "(<" });
+        for (at, c) in normalized.char_indices() {
+            if c.is_ascii_punctuation()
+                && (all || c == '\\' || (c == '&' && entity_like(&normalized[at + 1..])))
+            {
                 out.push('\\');
             }
             out.push(c);
         }
-        out.push('>');
+        if !bare {
+            out.push('>');
+        }
         let title = node.str_attr("title").unwrap_or("");
         if !title.is_empty() {
             out.push_str(" \"");
-            for c in title.chars() {
+            for (at, c) in title.char_indices() {
                 match c {
                     '\n' | '\r' => push_reference(c, out),
                     '\0' => out.push('\u{fffd}'),
-                    c if c.is_ascii_punctuation() => {
+                    c if c.is_ascii_punctuation()
+                        && (all
+                            || matches!(c, '"' | '\\')
+                            || (c == '&' && entity_like(&title[at + 1..]))) =>
+                    {
                         out.push('\\');
                         out.push(c);
                     }

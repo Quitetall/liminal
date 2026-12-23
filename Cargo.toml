@@ -8,13 +8,13 @@ members = ["crates/*", "dialects/*"]
 exclude = ["fuzz"]                   # cargo-fuzz targets: a workspace of their own
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-rust-version = "1.100"                                  # tracks rust-toolchain.toml (stable)
+rust-version = "1.100"                              # tracks rust-toolchain.toml (stable)
 license = "Apache-2.0"
-repository = "https://github.com/briankhanglam/liminal"
+repository = "https://github.com/Quitetall/liminal"
 authors = ["Brian Lam <briankhanglam@gmail.com>"]
-publish = false                                         # binaries ship through GitHub releases, not crates.io
+publish = false                                     # binaries ship through GitHub releases, not crates.io
 
 [workspace.dependencies]
 # ---- external: few, each recorded in docs/decisions.md ----

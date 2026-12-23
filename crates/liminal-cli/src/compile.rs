@@ -187,15 +187,18 @@ pub(crate) fn misread_refusal(path: &Utf8Path) -> Problem {
 }
 
 /// The refusal of a canonical form of the file at `path` because its
-/// dialect `id` cannot carry everything in it.
-pub(crate) fn lossy_refusal(path: &Utf8Path, id: &str) -> Problem {
+/// dialect `id` cannot carry everything in it. The help gives the
+/// `lim convert` command that writes it anyway (see
+/// [`crate::lossy_convert_command`]).
+pub(crate) fn lossy_refusal(registry: &Registry, path: &Utf8Path, id: &str) -> Problem {
     Problem::new(
         Code::NoCanonicalForm,
         format!("no canonical form: {id} cannot carry everything in it"),
     )
     .in_file(path)
     .with_help(format!(
-        "`lim convert --to {id} --accept-loss` writes it without what is listed below"
+        "`{}` writes it without what is listed below",
+        crate::convert::lossy_convert_command(registry, path, id)
     ))
 }
 
@@ -321,7 +324,7 @@ fn canonical(
         return Err(NoCanonicalForm { problems }.into());
     }
     if converted.refused {
-        let mut problems = vec![lossy_refusal(path, chosen.id())];
+        let mut problems = vec![lossy_refusal(registry, path, chosen.id())];
         problems.extend(converted.losses);
         return Err(NoCanonicalForm { problems }.into());
     }

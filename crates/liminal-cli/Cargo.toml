@@ -4,7 +4,9 @@ description = "lim: compile, convert, build, serve and check documents written i
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Apache-2.0, and MIT for the two blocks of src/site.css adapted from
+# pulldown-latex and syntect's themes (THIRD_PARTY_NOTICES.md).
+license = "Apache-2.0 AND MIT"
 repository.workspace = true
 authors.workspace = true
 publish.workspace = true
@@ -12,6 +14,17 @@ publish.workspace = true
 [[bin]]
 name = "lim"
 path = "src/main.rs"
+
+# `cargo binstall --git https://github.com/Quitetall/liminal liminal-cli`
+# downloads the release archive that `.github/workflows/release.yml` makes.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/lim-{ version }-{ target }.tar.gz"
+bin-dir = "lim-{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/lim-{ version }-{ target }.zip"
+pkg-fmt = "zip"
 
 [dependencies]
 anyhow.workspace = true

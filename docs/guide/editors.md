@@ -29,8 +29,12 @@ any editor with a language server client can use it.
 - **Quick fixes.** For a broken link, and for a footnote with no note.
 - **Outline.** Headings as document symbols, and headings and files across
   the workspace as workspace symbols. Folding by section.
-- **Preview.** The `liminal.preview` command starts `lim serve` for the
-  workspace and returns its address.
+- **Preview.** The `liminal.preview` command starts `lim serve` for a
+  workspace folder and returns its address, as
+  `{"url": "http://127.0.0.1:PORT/"}`. Given a document's URI, it serves
+  the folder that holds the document; without one, the first folder.
+  Asked again for the same folder, it returns the address of the server
+  already running.
 - **Queries.** The `liminal.query` command takes `{"query": "..."}` and
   returns what the [query](query.md) finds across the workspace, as a list
   of `{uri, range, kind, id, text, classes, attributes}`. A query that does
@@ -68,12 +72,19 @@ Liminal:
 2. Open the command palette and run `zed: install dev extension`.
 3. Pick the `integrations/zed` directory.
 
-The extension runs `lim lsp` on Markdown files. It looks for `lim` in
+The extension runs `lim lsp` on Markdown files. Zed starts no language
+server in a folder it has not been told to trust: if it opens your notes
+in Restricted Mode, choose *Trust and Continue*. It looks for `lim` in
 this order:
 
 1. the path in the `lsp.liminal.binary.path` setting;
 2. `lim` on your PATH;
-3. the latest `lim` release from GitHub, downloaded once.
+3. the latest `lim` release from GitHub.
+
+In the third case, each time Zed runs, the extension asks GitHub for the
+latest release when it first starts the server, and downloads it if it is
+new. When GitHub cannot be reached, it uses the release it downloaded
+before.
 
 ```json
 {
@@ -85,9 +96,20 @@ this order:
 }
 ```
 
-Zed has no way yet for an extension to run a language server's
-command, so run code blocks with `lim run` in Zed's terminal. Hovering
-over a block then shows its output.
+Zed asks a language server for lenses only when its `code_lens` setting
+is `"on"` or `"menu"`, and it is `"off"` by default. To run code blocks
+from the editor, turn it on:
+
+```json
+{
+  "code_lens": "on"
+}
+```
+
+A *Run* lens then sits over each code block marked `run`. Save the page
+and click the lens to run the block; hover over the block to see its
+output. `"code_lens": "menu"` puts the lenses in the code actions menu
+instead. `lim run` in Zed's terminal works too.
 
 To use Liminal beside another Markdown language server, list both:
 

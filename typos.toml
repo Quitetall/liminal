@@ -26,6 +26,10 @@ acn = "acn"
 multline = "multline"
 # A misspelled `Liminal.toml` key, in tests of problem L0702.
 titel = "titel"
+# A mistyped `--format` and `--no-config`, in tests of lim query's usage
+# errors.
+formt = "formt"
+confg = "confg"
 
 [files]
 extend-exclude = [
@@ -43,4 +47,6 @@ extend-exclude = [
   "dialects/commonmark/tests/data/gfm-*.json",
   # Fuzz seeds: those examples and test data again, one input a file.
   "fuzz/seeds/**",
+  # Generated: crate names and the crates' licence texts, word for word.
+  "THIRD_PARTY_LICENSES.md",
 ]

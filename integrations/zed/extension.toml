@@ -1,9 +1,9 @@
-id = "liminal"
+id = "liminal-lsp"
 name = "Liminal"
-version = "0.1.0"
+version = "0.2.0"
 schema_version = 1
 authors = ["Brian Lam"]
-description = "Live diagnostics, links, backlinks and rename for Markdown and Org notes, from lim lsp."
+description = "Live diagnostics, links, backlinks and rename for Markdown notes, from lim lsp."
 repository = "https://github.com/Quitetall/liminal"
 
 [language_servers.liminal]

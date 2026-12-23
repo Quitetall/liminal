@@ -727,7 +727,14 @@ pub fn problems(file: &str, blocks: &[RunBlock], lines: &LineIndex, present: boo
                 .in_file(file)
                 .at(range.clone(), lines)
         };
-        let alone = format!("`--block {}` runs this one alone", block.name);
+        // `--block` refuses a name another block has too.
+        let then = |run: &str| {
+            if block.shared {
+                run.to_owned()
+            } else {
+                format!("{run}; `--block {}` runs this one alone", block.name)
+            }
+        };
         match &block.state {
             RunState::Unsupported => {
                 let says = if block.language.is_empty() {
@@ -745,7 +752,7 @@ pub fn problems(file: &str, blocks: &[RunBlock], lines: &LineIndex, present: boo
                     Code::NoReceipt,
                     "this block has not been run yet".to_owned(),
                 )
-                .with_help(format!("run it with `lim run`; {alone}")),
+                .with_help(then("run it with `lim run`")),
             ),
             RunState::Stale(_) => found.push(
                 at(
@@ -753,7 +760,7 @@ pub fn problems(file: &str, blocks: &[RunBlock], lines: &LineIndex, present: boo
                     "this block changed since it was run; the output shown is from before"
                         .to_owned(),
                 )
-                .with_help(format!("run it again with `lim run`; {alone}")),
+                .with_help(then("run it again with `lim run`")),
             ),
             RunState::Ran(receipt) if receipt.status == Status::Failed => {
                 let why = receipt
@@ -766,9 +773,7 @@ pub fn problems(file: &str, blocks: &[RunBlock], lines: &LineIndex, present: boo
                         Code::FailedReceipt,
                         format!("this block could not be run: {why}"),
                     )
-                    .with_help(format!(
-                        "fix that, then run it again with `lim run`; {alone}"
-                    )),
+                    .with_help(then("fix that, then run it again with `lim run`")),
                 );
             }
             RunState::NotRun | RunState::Ran(_) => {}

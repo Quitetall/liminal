@@ -150,7 +150,7 @@ Examples:
   lim run notes/stats.md --block tally
   lim run notes/stats.md --env PYTHONPATH";
 
-const BUILD_ABOUT: &str = "\"
+const BUILD_ABOUT: &str = "\
 Build a directory into a site of linked HTML pages.
 
 Each file a dialect reads becomes a page, with backlinks and an index;
@@ -180,7 +180,9 @@ Format Markdown files in place.
 Rewrites each file as `lim convert` writes its dialect. A file that
 cannot be rewritten without losing something is named, with why, and
 left as it is (exit 3). Without PATHS, formats every Markdown page of
-the site, found as `lim check` finds it, honouring its Liminal.toml.";
+the site, found as `lim check` finds it, honouring its Liminal.toml. A
+path given is formatted with the settings of the site it is in: the
+nearest Liminal.toml in its directory or above.";
 
 const FMT_EXAMPLES: &str = "\
 Examples:
@@ -279,6 +281,8 @@ enum Cmd {
     )]
     Query {
         /// What to find, such as 'class:task attr.status=open'
+        // A query may start with a negated term: `-path:archive`.
+        #[arg(allow_hyphen_values = true, value_parser = QueryText)]
         query: String,
         #[command(flatten)]
         site: SiteArgs,
@@ -475,9 +479,8 @@ enum Cmd {
         shell: clap_complete::Shell,
     },
     /// Write the manual pages, lim.1 and one for each command
-    #[command(hide = true)]
     Man {
-        /// The directory to write them to
+        /// The directory to write them to; the current one if not given
         #[arg(short = 'o', long, default_value = ".", value_name = "DIR")]
         out: Utf8PathBuf,
     },
@@ -638,6 +641,36 @@ impl clap::builder::TypedValueParser for CompileTo {
                 .iter()
                 .filter_map(clap::ValueEnum::to_possible_value),
         ))
+    }
+}
+
+/// `lim query`'s QUERY. It may start with a negated term, as in
+/// `-path:archive`, so it takes a word that starts with `-`. Clap also
+/// gives it an option it does not know, so a word that starts with `--`,
+/// such as `--formt`, is refused as such an option is: as a usage error.
+#[derive(Clone)]
+struct QueryText;
+
+impl clap::builder::TypedValueParser for QueryText {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        cmd: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<String, clap::Error> {
+        let query = clap::builder::StringValueParser::new().parse_ref(cmd, arg, value)?;
+        if query.starts_with("--") {
+            return Err(cmd.clone().error(
+                clap::error::ErrorKind::UnknownArgument,
+                format!(
+                    "unexpected argument '{query}' found\n\n  tip: one `-` before a term \
+                     negates it, as in `-path:archive`"
+                ),
+            ));
+        }
+        Ok(query)
     }
 }
 

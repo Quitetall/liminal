@@ -17,6 +17,9 @@ just ci                # everything CI runs
 - Every public item has a doc comment. No `unsafe`.
 - A new external crate needs a reason, written as one dated line in
   [`docs/decisions.md`](docs/decisions.md), and must pass `cargo deny`.
+  When a change to `Cargo.lock` adds or removes a crate, or changes a
+  crate's licence, run `just third-party` and commit the
+  `THIRD_PARTY_LICENSES.md` it writes; CI fails until you do.
 - Output is deterministic: the same input gives the same bytes. Tests check it.
 - A change in behaviour comes with a test that fails without it.
 - Never read, list, search or tune against `conformance/corpora/heldout/`. It
@@ -70,7 +73,10 @@ A dialect is a Rust crate under `dialects/` that implements the traits in
 4. **Emitter (optional, but every dialect `lim` ships has one).** An `Emitter`
    with a `Coverage` that lists the kinds and attributes it writes. What it
    does not cover is reported as loss.
-5. **Register it** in `crates/liminal-cli/src/compile.rs`.
+5. **Register it** in `dialects()`, in
+   `crates/liminal-workspace/src/load.rs`, the list of every dialect `lim`
+   and the language server read. Add the crate to `[workspace.dependencies]`
+   in the root `Cargo.toml` and to `crates/liminal-workspace/Cargo.toml`.
 
 A dialect can also say that a document calls for outside work (`requests`).
 `dialects/chess` uses `links`, `embedded` and `requests`;
@@ -93,16 +99,21 @@ A dialect can also say that a document calls for outside work (`requests`).
   conversion makes a tag that the tag filter disables live again
   (`tests/gfm_safety.rs`). `dialects/commonmark/tools/gfm-diff.sh` compares
   `lim` with cmark-gfm (front matter stripped) and with `cmark` over a
-  directory, and reads the GFM emitter's text back. Measured in December
-  2026, before the site examples were added: of the 198 Markdown files
-  in this repository's `docs/`, `examples/`, `README.md` and `dialects/` (72
-  of them with front matter), 196 render as cmark-gfm renders them and all
-  198 read back; the other two hold `pgn` and `fen` code blocks, which `lim`
-  draws as chess boards. Of the 10,766 `.md` files in a local cargo registry, 10,762
-  render as cmark-gfm renders them and all read back. The other four are
-  where `lim` follows CommonMark 0.31.2 or the specification: three have a
-  raw HTML line that continues a paragraph lazily, which 0.29 does not
-  allow, and one meets `cmark`'s unclosed code span bug in a table cell.
+  directory, and reads the GFM emitter's text back. On 23 December 2026,
+  of the 49 Markdown files in this repository's `docs/`, `examples/`,
+  `README.md` and `dialects/`, 43 rendered as cmark-gfm renders them and
+  48 read back. The other six hold blocks `lim` renders its own way: four
+  hold `pgn` or `fen` blocks, drawn as chess boards; one a `tessel` block,
+  which the Tessel dialect renders; and one,
+  `examples/notes/snippets/scripts.md`, a block marked `run`, shown with
+  the output `lim run` kept for it. That output is why this file alone
+  does not read back the same: the copy read back has none. On 22
+  December 2026, of the 10,766 `.md` files in a local cargo registry,
+  10,762 rendered as cmark-gfm renders them and all read back. The other
+  four are where `lim` follows CommonMark 0.31.2 or the specification:
+  three have a raw HTML line that continues a paragraph lazily, which 0.29
+  does not allow, and one meets `cmark`'s unclosed code span bug in a
+  table cell.
 - **Chess:** `dialects/chess/tools/python-chess-diff.py` compares every
   main-line move with python-chess: the notation, the UCI move and the position
   after it. On 167,005 Lichess games (11.1 million moves), including 19,625

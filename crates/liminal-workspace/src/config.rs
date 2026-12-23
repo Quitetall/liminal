@@ -334,6 +334,38 @@ impl Kind {
 type Key = (&'static str, Kind, &'static str);
 
 /// Every section and its keys.
+/// The name of `names` closest to `name`, a mistyped one: no more than
+/// two edits away, or a third of the longer name's length.
+fn near<'n>(name: &str, names: &[&'n str]) -> Option<&'n str> {
+    let distance = |a: &str, b: &str| {
+        let b: Vec<char> = b.chars().collect();
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.chars().enumerate() {
+            let mut diagonal = row[0];
+            row[0] = i + 1;
+            for (j, &cb) in b.iter().enumerate() {
+                let above = row[j + 1];
+                row[j + 1] = if ca == cb {
+                    diagonal
+                } else {
+                    1 + diagonal.min(above).min(row[j])
+                };
+                diagonal = above;
+            }
+        }
+        row[b.len()]
+    };
+    let wanted = name.to_lowercase();
+    names
+        .iter()
+        .map(|candidate| (distance(&wanted, candidate), *candidate))
+        .filter(|&(d, candidate)| {
+            d > 0 && d <= (wanted.chars().count().max(candidate.len()) / 3).max(2)
+        })
+        .min()
+        .map(|(_, candidate)| candidate)
+}
+
 const SECTIONS: &[(&str, &[Key])] = &[
     (
         "site",
@@ -440,11 +472,20 @@ impl Reader<'_> {
 
     fn unknown_section(&mut self, key: &Spanned<std::borrow::Cow<'_, str>>) {
         let name = key.get_ref();
-        let help = match Self::home(name) {
-            Some(section) => format!("put it under [{section}]"),
-            None => "the sections are [site], [build], [style], [scripts], [nav], [classes] \
-                     and [run]"
-                .to_owned(),
+        let help = if let Some(section) = Self::home(name) {
+            format!("put it under [{section}]")
+        } else {
+            let names: Vec<&str> = SECTIONS.iter().map(|(section, _)| *section).collect();
+            let listed: Vec<String> = names.iter().map(|name| format!("[{name}]")).collect();
+            let all = match listed.split_last() {
+                Some((last, [])) => last.clone(),
+                Some((last, first)) => format!("{} and {last}", first.join(", ")),
+                None => String::new(),
+            };
+            match near(name, &names) {
+                Some(near) => format!("did you mean [{near}]? The sections are {all}"),
+                None => format!("the sections are {all}"),
+            }
         };
         let says = format!("`{name}` is not a section of {FILE}");
         self.problem(Code::UnknownConfigKey, key.span(), says, help);
@@ -461,7 +502,13 @@ impl Reader<'_> {
             Some(home) if home != section => format!("put it under [{home}]"),
             _ => {
                 let names: Vec<&str> = keys.iter().map(|(name, ..)| *name).collect();
-                format!("the keys of [{section}] are {}", names.join(", "))
+                let all = names.join(", ");
+                match near(name, &names) {
+                    Some(near) => {
+                        format!("did you mean `{near}`? The keys of [{section}] are {all}")
+                    }
+                    None => format!("the keys of [{section}] are {all}"),
+                }
             }
         };
         let says = format!("`{name}` is not a key of [{section}]");
@@ -1010,6 +1057,11 @@ pub enum Settings<'a> {
     /// [`FILE`] that is a symbolic link is passed over, since nobody asked
     /// for this folder to be built.
     FindAbove(&'a Utf8Path),
+    /// Look for a [`FILE`] in `dir` and the directories above it, as
+    /// `FindAbove` does, but counting a [`FILE`] that is a symbolic link,
+    /// as `Find(None)` counts one: for `lim fmt`, whose paths may be in a
+    /// site other than the current directory's.
+    FindFrom(&'a Utf8Path),
 }
 
 /// The root of a site and its settings, as `settings` asks.
@@ -1022,11 +1074,12 @@ pub enum Settings<'a> {
 /// where the file system changes, as at a mount point. With none found, the
 /// root is the current directory.
 ///
-/// With [`Settings::FindAbove`], the search starts at the directory given,
-/// with the same stops and checks, and the root is the directory of the
-/// file found, spelled from the one given when that names the same
-/// directory (`/site/notes` up one is `/site`), and else with symbolic
-/// links resolved. With none found, the root is the directory given.
+/// With [`Settings::FindAbove`] or [`Settings::FindFrom`], the search
+/// starts at the directory given, with the same stops and checks, and the
+/// root is the directory of the file found, spelled from the one given
+/// when that names the same directory (`/site/notes` up one is `/site`),
+/// and else with symbolic links resolved. With none found, the root is the
+/// directory given.
 ///
 /// # Errors
 ///
@@ -1070,26 +1123,30 @@ pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
                 None => Ok((Utf8PathBuf::from("."), Config::default())),
             }
         }
-        Settings::FindAbove(dir) => {
-            let given = given(Some(dir));
-            // Resolved, as `Find(None)` resolves the current directory.
-            let Ok(start) = std::fs::canonicalize(&given) else {
-                return Ok((given, Config::default()));
-            };
-            let Some((levels, found)) = nearest(&start, false) else {
-                return Ok((given, Config::default()));
-            };
-            let lexical = up(&given, levels);
-            let root = if std::fs::canonicalize(&lexical).is_ok_and(|real| real == found) {
-                lexical
-            } else {
-                Utf8PathBuf::from_path_buf(found)
-                    .map_err(|found| anyhow::anyhow!("{} is not a UTF-8 path", found.display()))?
-            };
-            let file = under(&root, FILE);
-            Ok((root, read_found(&file)?))
-        }
+        Settings::FindAbove(dir) => above(&given(Some(dir)), false),
+        Settings::FindFrom(dir) => above(&given(Some(dir)), true),
     }
+}
+
+/// [`find`] from the directory `given` and up: the root and settings of
+/// [`Settings::FindAbove`], or with `links` of [`Settings::FindFrom`].
+fn above(given: &Utf8Path, links: bool) -> Result<(Utf8PathBuf, Config)> {
+    // Resolved, as `Find(None)` resolves the current directory.
+    let Ok(start) = std::fs::canonicalize(given) else {
+        return Ok((given.to_owned(), Config::default()));
+    };
+    let Some((levels, found)) = nearest(&start, links) else {
+        return Ok((given.to_owned(), Config::default()));
+    };
+    let lexical = up(given, levels);
+    let root = if std::fs::canonicalize(&lexical).is_ok_and(|real| real == found) {
+        lexical
+    } else {
+        Utf8PathBuf::from_path_buf(found)
+            .map_err(|found| anyhow::anyhow!("{} is not a UTF-8 path", found.display()))?
+    };
+    let file = under(&root, FILE);
+    Ok((root, read_found(&file)?))
 }
 
 /// The nearest directory at or above `start`, a resolved path, that holds
@@ -1587,6 +1644,20 @@ mod tests {
             Some("put it under [site]")
         );
         assert_eq!(
+            config.problems[1].help.as_deref(),
+            Some(
+                "did you mean `title`? The keys of [site] are title, base_url, lang, \
+                 description, favicon, head, footer, index, feed"
+            )
+        );
+        assert_eq!(
+            config.problems[7].help.as_deref(),
+            Some(
+                "the sections are [site], [build], [style], [scripts], [nav], [links], \
+                 [classes] and [run]"
+            )
+        );
+        assert_eq!(
             config.problems[4].help.as_deref(),
             Some("write it like exclude = [\"drafts\"]")
         );
@@ -1887,6 +1958,12 @@ mod tests {
         .expect("link");
         let (found, config) = above(&root.join("other")).expect("other");
         assert_eq!((found, config.file), (root.join("other"), None));
+        // Unless asked for as `Find(None)` looks for one, as `lim fmt` asks.
+        let (found, config) = find(Settings::FindFrom(&root.join("other"))).expect("from");
+        assert_eq!(found, root.join("other"));
+        assert_eq!(config.site.title.as_deref(), Some("S"));
+        let (found, _) = find(Settings::FindFrom(&root.join("site/notes"))).expect("from");
+        assert_eq!(found, root.join("site"));
         // A directory that is gone is its own root, with no settings.
         let (found, config) = above(&root.join("gone")).expect("gone");
         assert_eq!((found, config.file), (root.join("gone"), None));

@@ -61,3 +61,11 @@ at the `archive/governance` tag (`docs/adr/`).
 - 2026-11-13: BLUT (AGPL-3.0, a separate project) runs effects. Liminal and
   BLUT share only files: requests, plans and receipts.
 - Apache-2.0, single license.
+- 2026-12-23: `THIRD_PARTY_LICENSES.md` holds the licence files of every
+  crate `lim` links, written by `scripts/third_party_licenses.py` from
+  `cargo metadata`, committed, checked in CI and shipped in every archive
+  and AUR package.
+- 2026-12-23: The Zed extension's id is `liminal-lsp`, as Zed asks of an
+  extension that only provides a language server.
+- 2026-12-23: The guide is published to GitHub Pages by `pages.yml`, with
+  GitHub Actions as the Pages source.
