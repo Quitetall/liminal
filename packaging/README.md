@@ -6,11 +6,11 @@
 
 Both are updated for each release; see [docs/releasing.md](../docs/releasing.md).
 Their `sha256sums` are filled in once a release is published, so between a
-version bump and then, `makepkg` refuses them; install from the AUR
-instead. To build one from this directory once its sums are filled in:
+version bump and then, `makepkg` refuses them. They are not on the AUR
+yet. To build one from this directory once its sums are filled in:
 
 ```sh
-cd packaging/aur/liminal
+cd packaging/aur/liminal-bin
 makepkg --syncdeps --install
 ```
 
