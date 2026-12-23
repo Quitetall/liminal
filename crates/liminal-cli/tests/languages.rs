@@ -436,8 +436,9 @@ fn the_example_programs_build_with_each_backend() {
             .output()
             .unwrap();
         assert!(made.status.success(), "{backend}: {}", said(&made));
+        let polyglot = format!("polyglot{} (", std::env::consts::EXE_SUFFIX);
         assert!(
-            said(&made).contains("polyglot (") && said(&made).contains("; c, tessel, plumb, rust)"),
+            said(&made).contains(&polyglot) && said(&made).contains("; c, tessel, plumb, rust)"),
             "{}",
             said(&made)
         );
