@@ -168,7 +168,9 @@ are recorded one line each in [`docs/decisions.md`](docs/decisions.md).
 Apache-2.0; see [`LICENSE`](LICENSE). A few files keep their own
 licences, such as the specification examples the tests use, and
 `integrations/blut-cookbook` is AGPL-3.0-only because it links BLUT. They
-are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The
+licences of the crates `lim` is built from are in
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 
 Unless you say otherwise, anything you contribute is licensed as
 Apache-2.0.

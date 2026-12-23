@@ -79,7 +79,9 @@ CommonMark 0.31.2 parser, and GitHub with cmark, the reference one:
 
 Each Markdown file in Liminal's own `docs/`, `examples/`, `README.md` and
 `dialects/` renders as cmark-gfm renders it, but where it holds a `pgn` or
-`fen` block, which `lim` draws as a chess board. To check it again, run
+`fen` block, which `lim` draws as a chess board, a `tessel` block, which it
+shows as a program, or a code block whose output `lim run` kept, which it
+shows under the block. To check it again, run
 this from the repository root, with cmark-gfm 0.29.0.gfm.14 and cmark
 0.31.2 installed:
 
@@ -87,9 +89,10 @@ this from the repository root, with cmark-gfm 0.29.0.gfm.14 and cmark
 dialects/commonmark/tools/gfm-diff.sh ./target/debug/lim docs examples README.md dialects
 ```
 
-It lists each file that renders otherwise, and counts them. On 22
-December 2026, 42 of the 47 files rendered the same, and the other five
-hold chess blocks.
+It lists each file that renders otherwise, and counts them. On 23
+December 2026, 43 of the 49 files rendered the same. Of the other six,
+four hold chess blocks, one a `tessel` block, and one the output of a
+block `lim run` ran.
 
 On the same day, of 10,766 `.md` files in a local cargo registry, 10,762
 rendered as cmark-gfm renders them. Three of the other four have a raw

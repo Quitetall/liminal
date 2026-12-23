@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-23
 
 The first published release. Version 0.1.0 was prepared and never
 published; everything in it is here too. Pre-alpha: the JSON outputs and
@@ -14,8 +14,9 @@ the problem codes may still change.
 - `lim init` starts a site: a `Liminal.toml` that reads Markdown as
   `gfmx`, two linked pages and a `.gitignore`.
 - `lim check` reports a directory's problems and writes nothing. Each
-  problem has a code (`L0301`), a file, line and column, and a `help:`
-  line that says what to do; `docs/guide/problems.md` explains each code.
+  problem has a code (`L0301`), its place (file, line and column, where it
+  has one) and, for most codes, a `help:` line that says what to do;
+  `docs/guide/problems.md` explains each code.
   `--message-format json` prints the same for scripts and editors. It
   exits 4 when it finds an error.
 - `Liminal.toml` (optional) holds the site's title, base URL, language,
@@ -24,11 +25,12 @@ the problem codes may still change.
   and a misspelt section or key gets a "did you mean".
 - Links are checked across the whole directory: files, `#fragments` to
   headings and `{#id}`s, footnotes, and links in tables. A fragment that
-  misses by case or punctuation gets a "did you mean" fix, one that misses
-  otherwise is told the ids the page has, and
+  misses only by case or by a `.` gets a "did you mean" fix, one that
+  misses otherwise is told the ids the page has, and
   `[links] ignore` leaves the links you name unchecked.
-- `lim fmt [--check]` formats Markdown in place, escaping punctuation only
-  where it would otherwise start syntax, and refuses a file it cannot
+- `lim fmt [--check]` formats Markdown in place, with the settings of the
+  site each file is in, escaping punctuation only where it would
+  otherwise start syntax, and refuses a file it cannot
   format without losing something, such as a footnote definition no
   reference uses yet (L0150, a warning).
 
@@ -40,15 +42,16 @@ the problem codes may still change.
   that updates every link, code actions for broken links and missing
   footnotes, outlines, folding, and workspace symbols. Edits are
   re-checked incrementally: under 100 ms on 1,000 files.
-- A Zed extension (`integrations/zed`) and a Neovim plugin
+- A Zed extension (`integrations/zed`, id `liminal-lsp`) and a Neovim plugin
   (`integrations/nvim`, with a LazyVim spec) with `:LimCheck`,
   `:LimPreview`, `:LimQuery` and `:LimRun`.
 
 ### Sites
 
-- `lim build` rebuilds only the pages an edit changes; `lim serve`
-  previews the site and reloads pages after each build, and `--open`
-  opens it. `--drafts` includes pages marked `draft: true`.
+- `lim build` writes the site. `lim build --watch` and `lim serve`
+  rebuild only the pages an edit changes; `lim serve` previews the site
+  and reloads pages after each build, and `--open` opens it. `--drafts`
+  includes pages marked `draft: true`.
 - Pages are accessible (skip link, labelled navigation, breadcrumbs,
   underlined links, scrollable tables), work on phones, and have light and
   dark themes, a sidebar, a table of contents, previous and next links, and
@@ -87,9 +90,12 @@ the problem codes may still change.
   `.liminal/receipts/`, shown under the block in the built page, and
   marked stale (L0605) once the block changes.
 - Nothing runs during `build`, `serve`, `check` or in the editor; only
-  `lim run`, or the editor's run command (`:LimRun` in Neovim).
-- Blocks run with a timeout, a cap on their output, a clean environment
-  (`--env NAME` passes more) and a private scratch directory.
+  `lim run`, or the editor's run command (`:LimRun` in Neovim, the Run
+  lens in Zed with `code_lens` on).
+- Blocks run as you, in their page's directory, with a timeout, a cap on
+  their output and a clean environment (`--env NAME` passes more); their
+  code is written and compiled in a private scratch directory. There is
+  no sandbox: run only pages you trust.
 
 ### Dialects and other commands
 
@@ -112,11 +118,13 @@ the problem codes may still change.
 
 ### Install
 
-- Release archives for Linux (x86-64), macOS (Apple silicon) and Windows
-  (x86-64), each with the manual pages and completions, and a
-  `SHA256SUMS`.
+- Release archives for Linux (x86-64, glibc 2.34 or later), macOS (Apple
+  silicon) and Windows (x86-64), each with the manual pages, the
+  completions and the licences, among them `THIRD_PARTY_LICENSES.md` for
+  the crates `lim` is built from, and a `SHA256SUMS`.
 - `cargo binstall --git https://github.com/Quitetall/liminal liminal-cli`,
-  and Arch Linux packages in `packaging/aur`.
+  and the Arch Linux packages `liminal` and `liminal-bin` (in
+  `packaging/aur`, and on the AUR).
 
 ### Removed
 

@@ -16,7 +16,9 @@ release. A person reads the draft and publishes it.
      so `integrations/zed/Cargo.lock` agrees. The extension is its own
      workspace, and CI builds it with `--locked`;
    - `pkgver` in `packaging/aur/liminal/PKGBUILD` and
-     `packaging/aur/liminal-bin/PKGBUILD` (set `pkgrel=1`);
+     `packaging/aur/liminal-bin/PKGBUILD` (set `pkgrel=1`, and set
+     `sha256sums` back to zeros, so a PKGBUILD not yet filled in after the
+     release is plain to see);
    - the `lim --version` output shown in `docs/guide/install.md`.
 2. In `CHANGELOG.md`, give the section its version and date:
    `## [X.Y.Z] - YYYY-MM-DD`. The release notes are this section, word
@@ -39,7 +41,9 @@ git push origin vX.Y.Z
 ```
 
 The workflow fails if the tag does not match the version in `Cargo.toml`,
-or if `CHANGELOG.md` has no section for it. When it passes, open the draft
+if `CHANGELOG.md` has no section for it or the section's heading has no
+date (`## [X.Y.Z] - YYYY-MM-DD`), or if `THIRD_PARTY_LICENSES.md` is not
+current (`just third-party` writes it). When it passes, open the draft
 release and check that it has three archives and `SHA256SUMS`, and that the
 notes read well. Then publish it.
 

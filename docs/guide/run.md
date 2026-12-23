@@ -160,8 +160,10 @@ What `lim` does make sure of:
   asks a compiler its version, the compiler runs in an empty scratch
   directory with the clean environment, so it reads no `lean-toolchain`
   or `rust-toolchain.toml` of the folder you are in.
-- Code and compilers run in a private scratch directory: in `TMPDIR` if
-  you set it, else in `XDG_RUNTIME_DIR` or `~/.cache/liminal/scratch`.
+- A block's code is written, and compiled, in a private scratch
+  directory: in `TMPDIR` if you set it, else in `XDG_RUNTIME_DIR` or
+  `~/.cache/liminal/scratch`. The block itself then runs in its page's
+  directory, as above.
   A place that sits in a directory other users can write to, such as
   `/tmp`, where a toolchain file could choose the compiler, is passed over
   for the next; `lim run` and `lim make` refuse to run when none of them

@@ -437,10 +437,12 @@ mtr.menv-hdashline { border-top: 0.06em dashed; }
 .org-todo { border-color: var(--note); color: var(--note); }
 .org-done { border-color: var(--tip); color: var(--tip); }
 .org-tags { display: inline-flex; flex-wrap: wrap; gap: 0.3em; margin-left: 0.3em; vertical-align: middle; }
-/* Highlighted code. Written by liminal_prose::theme_css() from syntect's
-   InspiredGitHub and base16-ocean.dark themes (MIT), with each colour made
-   readable on --panel, or on its own background, with a margin for a
-   tinted --panel; a test checks that this block is what it writes. */
+/* Highlighted code. Written by liminal_prose::theme_css() from the
+   InspiredGitHub (Seth Lopez) and base16-ocean.dark (Chris Kempson) themes
+   that syntect bundles, both MIT (see Liminal's THIRD_PARTY_NOTICES.md).
+   Each colour is made readable on --panel, or on its own background, with
+   a margin for a tinted --panel; a test checks that this block is what it
+   writes. */
 @media (prefers-color-scheme: light) { /* InspiredGitHub */
   .hl-comment { color: #6c6d6c; font-style: italic; }
   .hl-string { color: #183691; }

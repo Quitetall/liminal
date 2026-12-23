@@ -30,8 +30,9 @@ is cached on its own: running the same plan again recomputes nothing and gives
 byte-identical receipts. A request that fails gets a `failed` receipt; the
 others still run.
 
-The job directory defaults to `/mnt/4tb/artifacts/liminal/expire/blut-liminal`;
-pass `--job-dir DIR` to change it. Every other command (`blut-liminal --help`)
+The job directory defaults to `blut-liminal` in your cache directory
+(`$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS,
+`%LOCALAPPDATA%` on Windows); pass `--job-dir DIR` to change it. Every other command (`blut-liminal --help`)
 is the ordinary BLUT command line with this cookbook registered.
 
 ## Building
@@ -48,5 +49,5 @@ cargo test                 # the engine tests skip when stockfish is missing
 
 ## License
 
-AGPL-3.0-only, because it links BLUT. The rest of the Liminal repository is
+AGPL-3.0-only (see [`LICENSE`](LICENSE)), because it links BLUT. The rest of the Liminal repository is
 Apache-2.0 and does not link this crate.

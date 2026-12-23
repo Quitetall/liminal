@@ -23,6 +23,9 @@ as it always has. `lim init` writes one, with comments, to start from.
   does not read (unless you run `lim` there), and where the file system
   changes, as at a mount point. With none found, the root is the current
   directory.
+- `lim fmt PATHS` looks for each path's settings from its own directory
+  up, as with no directory given, so each file is formatted with the
+  settings of the site it is in.
 - `--config FILE` reads that file instead. The root is `DIR` if one is
   given, else the file's directory. `--no-config` reads none; the root is
   `DIR` or the current directory.

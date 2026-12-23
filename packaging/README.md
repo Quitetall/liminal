@@ -5,7 +5,9 @@
 - `aur/liminal-bin`: the same, from the release's Linux binary.
 
 Both are updated for each release; see [docs/releasing.md](../docs/releasing.md).
-To build one from this directory before it is on the AUR:
+Their `sha256sums` are filled in once a release is published, so between a
+version bump and then, `makepkg` refuses them; install from the AUR
+instead. To build one from this directory once its sums are filled in:
 
 ```sh
 cd packaging/aur/liminal

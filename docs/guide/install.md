@@ -20,8 +20,9 @@ older system, build `lim` [from source](#from-source).
 
 Each archive holds `lim` (or `lim.exe`), its manual pages in `man/`, shell
 completions in `completions/`, the README and the licences: `LICENSE` for
-Liminal itself, and `THIRD_PARTY_NOTICES.md` and `LICENSES/` for the
-material it takes from other projects. The release's `SHA256SUMS` file
+Liminal itself, `THIRD_PARTY_NOTICES.md` and `LICENSES/` for the material
+it takes from other projects, and `THIRD_PARTY_LICENSES.md` for the crates
+it is built from. The release's `SHA256SUMS` file
 lists a checksum for each archive. Check the one you downloaded before you
 unpack it:
 
