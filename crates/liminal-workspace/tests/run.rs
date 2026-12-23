@@ -307,3 +307,45 @@ fn a_failed_run_says_why() {
         body.html
     );
 }
+
+/// The help of a block not run yet says how to run it alone, but not for
+/// a name another block has too, which `lim run --block` refuses.
+#[test]
+fn a_shared_name_is_not_offered_to_run_alone() {
+    let dir = liminal_scratch::ScratchDir::new("run-shared-help").expect("scratch");
+    let root = dir.path();
+    write(
+        root,
+        &[(
+            "a.md",
+            "```sh run {#t}\necho a\n```\n\n```sh run {#t}\necho b\n```\n\n\
+             ```sh run {#u}\necho c\n```\n",
+        )],
+    );
+    fs::create_dir_all(root.join(run::RECEIPTS)).expect("receipts");
+    let loaded = loaded(root, Markdown::Gfmx);
+    let helps: Vec<(String, String)> = loaded
+        .workspace
+        .problems("a.md")
+        .iter()
+        .filter(|problem| problem.code.as_str() == "L0601")
+        .map(|problem| {
+            let line = problem
+                .span
+                .as_ref()
+                .map_or(0, |span| span.start.one_based().0);
+            (line.to_string(), problem.help.clone().unwrap_or_default())
+        })
+        .collect();
+    assert_eq!(
+        helps,
+        [
+            ("1".to_owned(), "run it with `lim run`".to_owned()),
+            ("5".to_owned(), "run it with `lim run`".to_owned()),
+            (
+                "9".to_owned(),
+                "run it with `lim run`; `--block u` runs this one alone".to_owned()
+            ),
+        ]
+    );
+}
