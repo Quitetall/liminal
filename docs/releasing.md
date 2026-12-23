@@ -61,8 +61,9 @@ notes read well. Then publish it.
   the same name (`ssh://aur@aur.archlinux.org/liminal.git`, and
   `liminal-bin.git`). The first push creates the package.
 - **Zed.** Zed lists extensions from
-  [zed-industries/extensions](https://github.com/zed-industries/extensions),
-  where this one has the id `liminal-lsp`. Each pull request there adds or
+  [zed-industries/extensions](https://github.com/zed-industries/extensions).
+  This extension's id is `liminal-lsp`, set in
+  `integrations/zed/extension.toml`. Each pull request there adds or
   updates one extension. Before the first, install `integrations/zed` at
   the tag as a dev extension and check that it starts `lim lsp`. Then, in a
   clone of your fork of that repository:
@@ -86,8 +87,21 @@ notes read well. Then publish it.
   and `.gitmodules` in the order the registry's CI checks for. Commit, and
   open the pull request.
 
-  For later releases, check out the new tag in the submodule, `git add` it,
-  and update `version`. The version must match
+  For later releases, first bring your fork up to date with
+  zed-industries/extensions, so that it has the `liminal-lsp` submodule.
+  Then, in a clone of the fork:
+
+  ```sh
+  git submodule update --init extensions/liminal-lsp
+  git -C extensions/liminal-lsp fetch --tags
+  git -C extensions/liminal-lsp checkout vX.Y.Z
+  git add extensions/liminal-lsp
+  ```
+
+  Set `version` in `extensions.toml` to the new version, commit, and open
+  the pull request.
+
+  Each time, the version in `extensions.toml` must match
   `integrations/zed/extension.toml`. The registry's CI also checks
   `integrations/zed/LICENSE`: keep it the Apache-2.0 text from apache.org,
   word for word.
