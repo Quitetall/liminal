@@ -118,7 +118,7 @@ fn declared(files: &[&Utf8Path]) -> Result<(Vec<FileFunctions>, Vec<Problem>)> {
                 noreturn: p.noreturn,
             }
         }));
-        found.push((file.as_str().to_owned(), functions));
+        found.push((commented(file.as_str()), functions));
     }
     Ok((found, problems))
 }
@@ -146,6 +146,18 @@ pub fn bindings(files: &[&Utf8Path], to: Bindings) -> Result<Result<String, Vec<
         Bindings::Rust => rust(&from, &found),
         Bindings::Lean => lean(&from, &found),
     }))
+}
+
+/// `text` fit to write in a comment of any of the three languages: a
+/// control character, such as a newline, which would end a line comment,
+/// is `?`, and `*/` and `/*`, which would end or start a block comment,
+/// are broken up.
+fn commented(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect::<String>()
+        .replace("*/", "* /")
+        .replace("/*", "/ *")
 }
 
 /// `name` if it is a plain identifier: a letter or `_`, then letters,
@@ -192,6 +204,14 @@ fn c(from: &str, found: &[FileFunctions]) -> String {
     for (file, functions) in found {
         let _ = write!(out, "\n/* {file} */\n");
         for f in functions {
+            if !plain(&f.name) || C_KEYWORDS.contains(&f.name.as_str()) {
+                let _ = writeln!(
+                    out,
+                    "/* `{}` has a name C cannot give a function */",
+                    commented(&f.name)
+                );
+                continue;
+            }
             let params: Vec<String> = f
                 .params
                 .iter()
@@ -274,7 +294,7 @@ fn rust(from: &str, found: &[FileFunctions]) -> String {
                 let _ = writeln!(
                     out,
                     "    // `{}` has a name Rust cannot give a function",
-                    f.name
+                    commented(&f.name)
                 );
                 continue;
             };
@@ -371,10 +391,18 @@ fn lean(from: &str, found: &[FileFunctions]) -> String {
     for (file, functions) in found {
         let _ = write!(out, "\n-- {file}\n");
         for f in functions {
-            let name = if plain(&f.name) && !LEAN_KEYWORDS.contains(&f.name.as_str()) {
-                f.name.clone()
-            } else {
+            if !plain(&f.name) {
+                let _ = writeln!(
+                    out,
+                    "-- `{}` has a name Lean cannot give a function",
+                    commented(&f.name)
+                );
+                continue;
+            }
+            let name = if LEAN_KEYWORDS.contains(&f.name.as_str()) {
                 format!("«{}»", f.name)
+            } else {
+                f.name.clone()
             };
             let why = match (f.ret, f.params.is_empty()) {
                 // Lean returns a `Unit` as an object, where C returns
@@ -402,4 +430,61 @@ fn lean(from: &str, found: &[FileFunctions]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn odd() -> Vec<FileFunctions> {
+        vec![(
+            commented("a*/\nb/*.iface"),
+            vec![Declared {
+                name: "x */ y\nz".to_owned(),
+                params: vec![("p".to_owned(), Type::I64)],
+                ret: Some(Type::I64),
+                noreturn: false,
+            }],
+        )]
+    }
+
+    #[test]
+    fn a_comment_cannot_end_early_or_break_its_line() {
+        assert_eq!(commented("a*/\nb/*\rc"), "a* /?b/ *?c");
+        let from = commented("a*/\nb");
+        for written in [c(&from, &odd()), rust(&from, &odd()), lean(&from, &odd())] {
+            // Each line is a whole comment, or code with no odd name in it.
+            for line in written.lines() {
+                assert!(!line.contains("x */"), "{written}");
+                assert!(
+                    !line.starts_with('z') && !line.starts_with("b/*"),
+                    "{written}"
+                );
+            }
+            assert_eq!(
+                written.matches("*/").count(),
+                written.matches("/*").count(),
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_a_language_cannot_give_is_said_in_a_comment() {
+        let written = c("f", &odd());
+        assert!(
+            written.contains("/* `x * / y?z` has a name C cannot give a function */"),
+            "{written}"
+        );
+        let written = rust("f", &odd());
+        assert!(
+            written.contains("    // `x * / y?z` has a name Rust cannot give a function"),
+            "{written}"
+        );
+        let written = lean("f", &odd());
+        assert!(
+            written.contains("-- `x * / y?z` has a name Lean cannot give a function"),
+            "{written}"
+        );
+    }
 }
