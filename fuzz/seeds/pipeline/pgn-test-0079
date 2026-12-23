@@ -1,0 +1,5 @@
+% an escape line
+[Event "All kinds"]
+[Site "<here> & \"there\""]
+
+1. e4 {a comment <b>} e5 $1 2. Nf3 (2. Nc3 $14 {alt} Nf6 (2... d6 $200)) 2... Nc6 ?! junk 3. Bb5 $6 *

@@ -1,0 +1,7 @@
+
+            );
+        }
+        // Whole names only: \left is not \let, and \def is a line
+        // break and three letters.
+        for tex in [
+            r

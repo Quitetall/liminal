@@ -1,0 +1,17 @@
+u a.md
+# A {#top}
+
+[b](b.md#x) [c](c.html) [d](d/)
+u b.md
+# X
+
+[a](a.md#top) [self](#x)
+u d/README.md
+Readme [up](../a.md)
+i a.md top
+startm b.md e/b.md
+u c.org
+* Heading
+[[file:a.md][a]]
+q a.md 3
+r d/README.md

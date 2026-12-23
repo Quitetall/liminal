@@ -1,0 +1,8 @@
+,
+        ] {
+            for display in [false, true] {
+                let out = render(tex, display);
+                let mut source = String::new();
+                escape_html(tex, &mut source);
+                let fallback =
+                    refusal(&out).is_some() && out.ends_with(&format!(

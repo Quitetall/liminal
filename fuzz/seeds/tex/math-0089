@@ -1,0 +1,6 @@
+,
+        ] {
+            let out = render(tex, false);
+            assert_ne!(
+                refusal(&out),
+                Some(

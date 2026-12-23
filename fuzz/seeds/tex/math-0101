@@ -1,0 +1,7 @@
+.repeat(1000)
+        );
+        for tex in [chain, argument] {
+            let started = std::time::Instant::now();
+            let out = render(&tex, true);
+            let took = started.elapsed();
+            assert!(took < std::time::Duration::from_millis(250), 

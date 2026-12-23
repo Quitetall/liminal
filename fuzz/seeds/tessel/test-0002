@@ -1,0 +1,19 @@
+-- numbers
+extern fn sq(x)
+
+fn gcd(a, b) = if b == 0 then a else gcd(b, a % b)
+
+export fn collatz(n) {
+  let steps = 0
+  while n != 1 {
+    n = if n % 2 == 0 then n / 2 else 3 * n + 1
+    steps = steps + 1
+  }
+  steps
+}
+
+fn main() {
+  for i in 1..4 { i |> sq |> print }
+  assert(gcd(12, 18) == 6)
+  0
+}

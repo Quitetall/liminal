@@ -1,0 +1,5 @@
+[Variant "Chess960"]
+[SetUp "1"]
+[FEN "4k3/8/8/8/8/8/8/RR2K3 w {right} - 0 1"]
+
+1. O-O-O *

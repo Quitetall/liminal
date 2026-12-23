@@ -1,0 +1,10 @@
+));
+    }
+
+    /// TeX that would expand past every limit is refused at once.
+    #[test]
+    fn expanding_tex_is_refused_quickly() {
+        use std::fmt::Write as _;
+        // `\a` doubles its argument and each later macro applies the one
+        // before it twice, squaring the copies of `x`: 4^(2^19) of them.
+        let mut chain = String::from(r

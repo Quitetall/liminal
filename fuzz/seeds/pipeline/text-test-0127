@@ -1,0 +1,7 @@
+document 0..8
+  paragraph 0..5
+    text 0..1 "a"
+    soft-break 1..4
+    text 4..5 "b"
+  paragraph 7..8
+    text 7..8 "c"

@@ -1,0 +1,6 @@
+);
+        }
+        for name in tags_and_attributes(out) {
+            match name.strip_prefix('@') {
+                Some(attribute) => assert!(
+                    ATTRIBUTES.contains(&attribute) || attribute == 

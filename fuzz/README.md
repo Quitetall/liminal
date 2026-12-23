@@ -1,0 +1,79 @@
+# Fuzzing
+
+cargo-fuzz targets for the Liminal pipeline. `fuzz/` is a workspace of its
+own, excluded from the main one, so `cargo test --workspace` and CI never
+build it.
+
+## Running
+
+You need a nightly toolchain and cargo-fuzz:
+
+```sh
+rustup toolchain install nightly --profile minimal
+cargo install cargo-fuzz --locked
+```
+
+Run a target for a while from its seeds:
+
+```sh
+fuzz/run.sh parse_commonmark 600          # ten minutes
+fuzz/run.sh math 120 -jobs=2              # more libFuzzer flags after the time
+```
+
+`run.sh` picks the target's seeds and input size, and runs
+`cargo +nightly fuzz run` with debug assertions on and no sanitizer (the
+crates forbid `unsafe`), a 2 GB memory limit and a 20-second limit for one
+input. A run grows `fuzz/corpus/TARGET/` and writes what fails to
+`fuzz/artifacts/TARGET/`; neither is committed. The first run copies the
+workspace's `Cargo.lock` into `fuzz/`, so the fuzzed code builds with the
+versions the workspace tests.
+
+To replay or shrink a failure:
+
+```sh
+cd fuzz
+cargo +nightly fuzz run -a -s none TARGET artifacts/TARGET/crash-…
+cargo +nightly fuzz tmin -a -s none TARGET artifacts/TARGET/crash-…
+```
+
+A bug found this way gets a regression test in the tests of the crate that
+has it, with the shrunk input. A bug left for later is pinned by an ignored
+test in `crates/liminal-cli/tests/fuzz_found.rs`, its shrunk input kept in
+`fuzz/regressions/TARGET/`, and the target steps around it with a comment
+that names the test; drop both with the fix.
+
+## Targets
+
+Every target takes arbitrary bytes; bytes that are not UTF-8 are read with
+U+FFFD in their place. Each check is something the code claims in its own
+documentation or tests.
+
+| Target | What it runs | What it checks |
+|---|---|---|
+| `parse_commonmark` | CommonMark, GFM and `gfmx@1` | parse and lower to Human IR, whole and in parts; diagnostics in the text |
+| `parse_chess` | PGN and FEN | as above; written the same from parts as whole; read as a stream, the diagnostics of the whole |
+| `parse_data` | JSON and CSV | as `parse_commonmark` |
+| `parse_org` | Org | as `parse_commonmark` |
+| `parse_plaintext` | plain text | as `parse_commonmark` |
+| `parse_tessel` | Tessel | as `parse_commonmark`; written the same from parts as whole; written back byte for byte unless `lim convert` would refuse |
+| `pipeline` | any dialect to a site page with every `SiteOptions` on | every graph resolves; link places in the HTML in order; no live raw HTML tag GFM filters; the same HTML and diagnostics rendered in parts |
+| `convert_roundtrip` | each Markdown dialect to itself and one other, and back | no panic; no live raw HTML read back; where `lim convert` reports no loss, the same HTML read back, and the same text written twice |
+| `analyze` | `liminal_workspace::analyze` | every range a slice of the text; line and column round trips; body links in order; anchors are the ids of the rendered page |
+| `workspace_ops` | a run of workspace operations (see `src/ops.rs`) | rename edits sorted and in the text; a move keeps the links to the file; the workspace answers as one made at once from the same files |
+| `math` | TeX in a `gfmx@1` page, rendered with `SiteOptions::math` | no panic; no script, event handler or `javascript:` URL in the math |
+
+`pipeline` and `analyze` read `\x01` and a byte that picks a dialect (in
+the order `liminal_workspace::dialects` registers them) before the text;
+without it they read `gfmx@1` and GFM.
+
+## Seeds
+
+`fuzz/seeds/` holds inputs from the repository's own examples, guide,
+spec examples and dialect tests, one a file, by family: `markdown`,
+`chess`, `data`, `org`, `text`, `tessel`, `tex`, `workspace`, and
+`pipeline` (the other dialects behind their selector). The held-out
+conformance corpus is never used. Keep the directory under 2 MB.
+
+## Not yet fuzzed
+
+The language server's message handler and `lim serve`'s request parser.

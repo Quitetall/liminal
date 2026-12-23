@@ -2,6 +2,15 @@
 /target
 **/*.rs.bk
 
+# cargo-fuzz: its build, the corpora a run grows, crashes it finds, and its
+# lock file (a run starts from a copy of the workspace's; see fuzz/README.md).
+# Seeds worth keeping go in fuzz/seeds/.
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+/fuzz/coverage
+/fuzz/Cargo.lock
+
 # Profiling and coverage litter
 perf.data*
 flamegraph.svg

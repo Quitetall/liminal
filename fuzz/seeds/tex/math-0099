@@ -1,0 +1,5 @@
+).unwrap();
+        // A kilobyte argument repeated 512 times: 5 MB of MathML when
+        // macros were expanded.
+        let argument = format!(
+            r

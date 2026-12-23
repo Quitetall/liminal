@@ -108,6 +108,15 @@ pub(crate) fn lex(source: &str, at: usize) -> (Vec<Token>, Vec<Diagnostic>) {
             }
             b'-' if bytes.get(i + 1) == Some(&b'-') => {
                 while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
+                    // A node holds NUL as U+FFFD, so the file would not
+                    // read back as written; in code, NUL has no meaning.
+                    if bytes[i] == 0 {
+                        diagnostics.push(Diagnostic {
+                            code: Code::TesselSyntax,
+                            range: i..i + 1,
+                            message: "a NUL in a comment is read as U+FFFD".to_owned(),
+                        });
+                    }
                     i += 1;
                 }
                 Tok::Comment

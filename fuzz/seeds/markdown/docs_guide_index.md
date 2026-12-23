@@ -1,0 +1,124 @@
+# Liminal
+
+Liminal is a compiler for your own writing. You keep plain files in the
+editor you already use: Markdown, Org, plain text, JSON, CSV and chess
+games. Its command, `lim`, reads a directory of them into one graph,
+checks every link between them, and builds them into a static site.
+
+This guide is a directory of Markdown files too. `lim check` checks it,
+and `lim build` builds it into the pages you are reading.
+
+Liminal is pre-alpha. Version 0.1.0 is not released yet, and the JSON
+outputs will change.
+
+## Quickstart
+
+You need `lim` on your PATH first: see [Install](install.md). Then follow
+these five steps.
+
+### 1. Start a site
+
+```sh
+lim init notes
+cd notes
+```
+
+```text
+wrote notes/Liminal.toml
+wrote notes/index.md
+wrote notes/notes/first-note.md
+wrote notes/.gitignore
+next: lim serve notes, then open the address it prints
+```
+
+`lim init` writes a settings file, a welcome page, a second page it links
+to, and a `.gitignore` for the output directory, `site`. It writes nothing
+if any of these files is there already.
+
+### 2. Write a page
+
+Save this as `ideas.md`, beside `index.md`:
+
+```markdown
+# Ideas
+
+- Start from the [first note](notes/first-note.md).
+- Plan the [garden](garden.md).
+```
+
+### 3. Check it
+
+```sh
+lim check
+```
+
+```text
+ideas.md:4:12: error[L0301]: broken local link to garden.md
+  help: fix the path, which is relative to this file (or, with a leading /, to the directory being built), or add the file
+1 problem in 1 of 4 files
+```
+
+Each problem names the file, line and column, then says what to do. The
+code, `L0301`, is explained in [Problems](problems.md#l0301-a-broken-local-link-error).
+`lim check` exits with status 4 when it finds an error, so a script or CI
+job can stop on it.
+
+Add the missing page, and check again:
+
+```sh
+printf '# Garden\n\nBeds, paths and a pond.\n' > garden.md
+lim check
+```
+
+No output means no problems.
+
+### 4. Preview
+
+```sh
+lim serve
+```
+
+```text
+serving site at http://127.0.0.1:8000/ (Ctrl-C to stop)
+built site (4 pages, 0 files copied); watching . for changes
+```
+
+Open the address. Edit a file and save it: `lim serve` builds again, and
+the page in your browser reloads.
+
+### 5. Build
+
+Stop the server with Ctrl-C, then:
+
+```sh
+lim build
+```
+
+The site is in `site/`, one `.html` page for each source file. A build
+without problems prints nothing. To publish it, see
+[Publishing to GitHub Pages](sites.md#publishing-to-github-pages).
+
+## A map of this guide
+
+| Page | What it covers |
+|---|---|
+| [Install](install.md) | Building `lim` from source, release binaries |
+| [Writing](writing.md) | Markdown flavours, the superset, code, math, chess, front matter |
+| [Linking](linking.md) | Links between files, heading ids, footnotes, what `lim check` reports |
+| [Sites](sites.md) | `lim build`, the output, styles, `lim serve`, GitHub Pages |
+| [Editors](editors.md) | Zed, Neovim and any editor with a language server client |
+| [Dialects](dialects.md) | Every format `lim` reads, and converting between them |
+| [Programs and effects](programs.md) | `lim make` and `lim effects` |
+| [Settings](config.md) | Every key of `Liminal.toml` |
+| [Problems](problems.md) | Every problem code, and the JSON format |
+| [Differences from GitHub](github-differences.md) | Where a page differs from GitHub's rendering |
+| [Command reference](reference.md) | Every command, flag and exit status |
+
+## What is planned
+
+These are planned and not built yet:
+
+- `lim lsp`, the language server, in 0.2.0 (see [Editors](editors.md));
+- `lim query`, to list tasks and other typed blocks across files;
+- `lim run`, to run code blocks and keep their output;
+- shell completions and a man page.

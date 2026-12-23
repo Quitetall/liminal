@@ -3,6 +3,10 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-22: Fuzzing uses cargo-fuzz on nightly, with libfuzzer-sys only
+  in `fuzz/`, a workspace of its own outside the main one; CI runs each
+  target two minutes a week, optionally. Seeds come from the repository's
+  own examples, docs and spec tests, never the held-out corpus.
 - 2026-12-22: `lim completions` and the manual pages (`lim man`, which the
   release workflow runs) are written by clap_complete 4.6 and clap_mangen
   0.3 (which brings roff 1; all MIT or Apache-2.0), each checked by `cargo

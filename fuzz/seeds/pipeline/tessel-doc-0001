@@ -1,0 +1,18 @@
+	extern fn rust_square(x)
+
+-- How many steps the Collatz sequence takes from n to 1.
+export fn collatz(n) {
+  let steps = 0
+  while n != 1 {
+    n = if n % 2 == 0 then n / 2 else 3 * n + 1
+    steps = steps + 1
+  }
+  steps
+}
+
+-- 1² + 2² + … + n², each square computed by Rust.
+export fn sum_of_squares(n) {
+  let total = 0
+  for i in 1..n + 1 { total = total + (i |> rust_square) }
+  total
+}

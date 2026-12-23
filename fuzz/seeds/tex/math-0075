@@ -1,0 +1,7 @@
+').next()
+    }
+
+    #[test]
+    fn macro_definitions_are_refused() {
+        for tex in [
+            r

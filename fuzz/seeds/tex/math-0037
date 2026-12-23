@@ -1,0 +1,14 @@
+, word.to_ascii_lowercase())),
+                    c if !quoted && (c.is_ascii_whitespace() || c == '/') => word.clear(),
+                    c if !quoted => word.push(c),
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
+
+    /// TeX written to put markup on the page: as text, as an operator's
+    /// name, closing the annotation, or breaking out of an attribute.
+    const HOSTILE: [&str; 4] = [
+        r

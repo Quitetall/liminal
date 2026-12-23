@@ -1,0 +1,19 @@
+* Lists
+
+- a tight item
+- another, with a nested list
+  + nested one
+  + nested two
+
+1) first
+2) second
+
+   with a second paragraph
+
+5. [@5] counts from five
+6. and goes on
+
+
+- a new list after two blank lines
+-
+  an item whose text starts on the next line

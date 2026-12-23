@@ -1,0 +1,6 @@
+,
+        ] {
+            let out = render(tex, false);
+            assert_eq!(
+                refusal(&out),
+                Some(

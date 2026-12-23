@@ -1,0 +1,5 @@
+
+    );
+    // A link with no description shows its target as written.
+    assert!(
+        html.contains(

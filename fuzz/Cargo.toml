@@ -1,0 +1,114 @@
+# cargo-fuzz targets for the Liminal pipeline. A workspace of its own,
+# excluded from the main one, so `cargo test --workspace` and CI never build
+# it. Run with `cargo +nightly fuzz run <target>`; see README.md.
+
+[package]
+name = "liminal-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+camino = "1"
+liminal-chess = { path = "../dialects/chess" }
+liminal-cir = { path = "../crates/liminal-cir" }
+liminal-commonmark = { path = "../dialects/commonmark" }
+liminal-data = { path = "../dialects/data" }
+liminal-dialect = { path = "../crates/liminal-dialect" }
+liminal-id = { path = "../crates/liminal-id" }
+liminal-org = { path = "../dialects/org" }
+liminal-plaintext = { path = "../dialects/plaintext" }
+liminal-prose = { path = "../crates/liminal-prose" }
+liminal-tessel = { path = "../dialects/tessel" }
+liminal-workspace = { path = "../crates/liminal-workspace" }
+
+[lib]
+path = "src/lib.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "parse_commonmark"
+path = "fuzz_targets/parse_commonmark.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_chess"
+path = "fuzz_targets/parse_chess.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_data"
+path = "fuzz_targets/parse_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_org"
+path = "fuzz_targets/parse_org.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_plaintext"
+path = "fuzz_targets/parse_plaintext.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_tessel"
+path = "fuzz_targets/parse_tessel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pipeline"
+path = "fuzz_targets/pipeline.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "convert_roundtrip"
+path = "fuzz_targets/convert_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "analyze"
+path = "fuzz_targets/analyze.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "workspace_ops"
+path = "fuzz_targets/workspace_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "math"
+path = "fuzz_targets/math.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = "line-tables-only" # readable backtraces in crash reports

@@ -100,11 +100,13 @@ pub(crate) fn game_at(
 
 /// The first [`fen::MAX_DIAGNOSTICS`](crate::fen::MAX_DIAGNOSTICS)
 /// diagnostics in source order, then, if there were more, a note at the
-/// first one left out.
+/// first one left out. A variation left open is reported at its `(` when
+/// the game ends, after the problems inside it, so the order found is not
+/// always the source's.
 fn cap(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     use crate::fen::{MAX_DIAGNOSTICS, MORE};
+    diagnostics.sort_by_key(|d| d.range.start);
     if diagnostics.len() > MAX_DIAGNOSTICS {
-        diagnostics.sort_by_key(|d| d.range.start);
         diagnostics.truncate(MAX_DIAGNOSTICS + 1);
         if let Some(first_left_out) = diagnostics.last_mut() {
             first_left_out.code = Code::MoreProblems;

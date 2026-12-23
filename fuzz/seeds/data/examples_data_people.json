@@ -1,0 +1,35 @@
+[
+  {
+    "name": "Ada Lovelace",
+    "born": 1815,
+    "fields": [
+      "mathematics"
+    ]
+  },
+  {
+    "name": "Grace Hopper",
+    "born": 1906,
+    "fields": [
+      "mathematics",
+      "computer science"
+    ]
+  },
+  {
+    "name": "Alan Turing",
+    "born": 1912,
+    "fields": [
+      "mathematics",
+      "computer science",
+      "biology"
+    ]
+  },
+  {
+    "name": "Charles Babbage",
+    "born": 1791,
+    "fields": [
+      "mathematics",
+      "engineering"
+    ],
+    "note": null
+  }
+]

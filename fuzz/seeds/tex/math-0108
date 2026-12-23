@@ -1,0 +1,8 @@
+));
+    }
+
+    /// pulldown-latex 0.8.0 panicked on all but the last two of these.
+    #[test]
+    fn non_ascii_after_a_command_is_its_source_not_a_panic() {
+        for tex in [
+            

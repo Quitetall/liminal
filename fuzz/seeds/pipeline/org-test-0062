@@ -1,0 +1,7 @@
+example {}: {:?}
+--- org
+{text:?}
+--- expected
+{expected:?}
+--- actual
+{actual:?}
