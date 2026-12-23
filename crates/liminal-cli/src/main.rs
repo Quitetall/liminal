@@ -243,13 +243,24 @@ file in Tessel or a defined language that has an entry, such as `main`,
 is a program named after the file.
 
 Liminal compiles Tessel and the defined languages itself, with Cranelift
-or, with --backend llvm, with LLVM through `clang`.";
+or, with --backend llvm, with LLVM through `clang`.
+
+With no FILE, or a directory, it builds the [programs] of the project
+there, each from its source files, and first checks the calls their
+parts make to one another.
+
+--target builds for another machine. Its C is compiled and the program
+linked by $CC, or else a GNU or MinGW compiler named for the target
+(such as aarch64-linux-gnu-gcc), or else `zig cc`; its Rust needs that
+target's standard library (`rustup target add`). Lean is built for this
+machine only.";
 
 const MAKE_EXAMPLES: &str = "\
 Examples:
   lim make fib.md
   lim make fib.md -o bin
-  lim make answer.tessel --backend llvm";
+  lim make answer.tessel --backend llvm
+  lim make --target aarch64-unknown-linux-gnu -o bin/arm64";
 
 const DIALECTS_ABOUT: &str = "\
 List the dialects lim reads, with the file extensions each claims.
@@ -460,6 +471,10 @@ enum Cmd {
         /// grammars define
         #[arg(long, value_enum, default_value_t = BackendArg::Cranelift)]
         backend: BackendArg,
+        /// The machine to build for, as a target triple, such as
+        /// aarch64-unknown-linux-gnu [default: this one]
+        #[arg(long, value_name = "TRIPLE", value_parser = target_triple)]
+        target: Option<liminal_codegen::Target>,
     },
     #[command(
         about = "Declare the functions code Liminal compiles defines, for C, Rust or Lean",
@@ -1374,7 +1389,13 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
             out,
             dialect,
             backend,
-        } => make(file.as_deref(), &out, dialect.as_deref(), backend.into()),
+            target,
+        } => make(
+            file.as_deref(),
+            &out,
+            dialect.as_deref(),
+            (backend.into(), target.as_ref()),
+        ),
         Cmd::Run {
             file,
             blocks,
@@ -1730,6 +1751,11 @@ impl From<BindingsArg> for liminal_cli::bindings::Bindings {
     }
 }
 
+/// The target `--target` names, if Liminal compiles for it.
+fn target_triple(triple: &str) -> Result<liminal_codegen::Target, String> {
+    liminal_codegen::Target::parse(triple).map_err(|e| e.to_string())
+}
+
 /// A backend `lim make` may compile with.
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 enum BackendArg {
@@ -1790,7 +1816,7 @@ fn make(
     file: Option<&Utf8Path>,
     out: &Utf8Path,
     dialect: Option<&str>,
-    backend: liminal_codegen::Backend,
+    (backend, target): (liminal_codegen::Backend, Option<&liminal_codegen::Target>),
 ) -> ExitCode {
     use std::io::Write as _;
     let project = file.is_none_or(Utf8Path::is_dir);
@@ -1814,6 +1840,7 @@ fn make(
         .into_iter()
         .filter(|r| r.kind == liminal_cli::PROGRAM_BUILD)
         .map(|r| liminal_cli::with_backend(&r, backend))
+        .map(|r| target.map_or(r.clone(), |target| liminal_cli::with_target(&r, target)))
         .collect();
     if programs.is_empty() {
         fail(format_args!(

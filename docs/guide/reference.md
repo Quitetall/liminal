@@ -263,7 +263,7 @@ keeps its permissions, and a symbolic link is written through. See
 ### `lim make`
 
 ```text
-lim make [FILE] [-o DIR] [--dialect DIALECT] [--backend cranelift|llvm]
+lim make [FILE] [-o DIR] [--dialect DIALECT] [--backend cranelift|llvm] [--target TRIPLE]
 ```
 
 Builds the program the document `FILE` names into `DIR`, the current
@@ -275,6 +275,7 @@ directory by default. With no `FILE`, or a directory, it builds the
 |---|---|
 | `--backend cranelift` | Compile code in Tessel and the languages grammars define with Cranelift, inside `lim`. The default |
 | `--backend llvm` | Compile it with LLVM, through `clang` (or `$CLANG`): slower to compile, faster code |
+| `--target TRIPLE` | Build for another machine, such as `aarch64-unknown-linux-gnu`. See [Programs](programs.md#building-for-another-machine) |
 
 Before it compiles anything, it checks the calls the program's parts make
 to one another ([L0143 to L0145](problems.md#l0143-a-call-across-languages-with-the-wrong-number-of-values-error)).

@@ -417,6 +417,132 @@ pub fn with_backend(request: &Request, backend: Backend) -> Request {
     )
 }
 
+/// `request` asking that the program be built for `target`, if it is a
+/// program build and `target` is not the machine `lim` runs on.
+#[must_use]
+pub fn with_target(request: &Request, target: &Target) -> Request {
+    if request.kind != PROGRAM_BUILD || *target == Target::host() {
+        return request.clone();
+    }
+    let mut input = request.input.clone();
+    if let Some(fields) = input.as_object_mut() {
+        fields.insert("target".to_owned(), json!(target.triple));
+    }
+    Request::new(
+        &request.kind,
+        request.subject.clone(),
+        input,
+        request.declared.clone(),
+        &request.result_kind,
+        &request.relation,
+    )
+}
+
+/// The machine a request asks the program be built for.
+fn target_of(input: &Value) -> Result<Target, Failed> {
+    match input.get("target").and_then(Value::as_str) {
+        None => Ok(Target::host()),
+        Some(triple) => Target::parse(triple).map_err(|e| Failed::new("request", e.to_string())),
+    }
+}
+
+/// A C compiler, and the arguments that come before any others: `zig`
+/// with `cc -target …`, or a compiler with none.
+struct CTool {
+    program: String,
+    first: Vec<String>,
+}
+
+impl CTool {
+    /// `args`, after the arguments this compiler always takes.
+    fn args<'a>(&'a self, args: &[&'a str]) -> Vec<&'a str> {
+        self.first
+            .iter()
+            .map(String::as_str)
+            .chain(args.iter().copied())
+            .collect()
+    }
+}
+
+/// Whether `program` is on `PATH`.
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| {
+            let file = dir.join(program);
+            file.is_file() || file.with_extension("exe").is_file()
+        })
+    })
+}
+
+/// The GNU or MinGW C compiler named for `target`, if there is a
+/// convention for one (`aarch64-linux-gnu-gcc`), and the target as `zig
+/// cc -target` names it (`aarch64-linux-gnu`).
+fn cross_names(target: &Target) -> (String, String) {
+    let arch = match target.arch {
+        liminal_codegen::Arch::X86_64 => "x86_64",
+        liminal_codegen::Arch::Aarch64 => "aarch64",
+        liminal_codegen::Arch::Riscv64 => "riscv64",
+    };
+    let env = target.triple.rsplit('-').next().unwrap_or("gnu");
+    match target.os {
+        liminal_codegen::Os::Linux => {
+            let env = if env.starts_with("gnu") || env.starts_with("musl") {
+                env
+            } else {
+                "gnu"
+            };
+            (
+                format!("{arch}-linux-{env}-gcc"),
+                format!("{arch}-linux-{env}"),
+            )
+        }
+        liminal_codegen::Os::Windows => (
+            format!("{arch}-w64-mingw32-gcc"),
+            format!("{arch}-windows-gnu"),
+        ),
+        liminal_codegen::Os::Macos => (String::new(), format!("{arch}-macos")),
+    }
+}
+
+/// The C compiler, and linker, that builds for `target`: `$CC` or `cc`
+/// for this machine. For another, `$CC`, or else a GNU or MinGW compiler
+/// named for the target (`aarch64-linux-gnu-gcc`), or else `zig cc`.
+fn c_tool(target: &Target) -> Result<CTool, Failed> {
+    let plain = |program: String| CTool {
+        program,
+        first: Vec::new(),
+    };
+    if *target == Target::host() {
+        return Ok(plain(crate::process::tool("CC", "cc")));
+    }
+    if let Some(cc) = std::env::var("CC").ok().filter(|v| !v.trim().is_empty()) {
+        return Ok(plain(cc));
+    }
+    let (named, zig) = cross_names(target);
+    if !named.is_empty() && on_path(&named) {
+        return Ok(plain(named));
+    }
+    if on_path("zig") {
+        return Ok(CTool {
+            program: "zig".to_owned(),
+            first: vec!["cc".to_owned(), "-target".to_owned(), zig],
+        });
+    }
+    let try_named = if named.is_empty() {
+        String::new()
+    } else {
+        format!("install {named}, ")
+    };
+    Err(Failed::new(
+        "link",
+        format!(
+            "building for {} needs a C compiler and linker for it: {try_named}install zig, \
+             which lim runs as `zig cc -target {zig}`, or set CC to one",
+            target.triple
+        ),
+    ))
+}
+
 /// The backend a request asks for.
 fn backend_of(input: &Value) -> Result<Backend, Failed> {
     match input.get("backend").and_then(Value::as_str) {
@@ -1016,7 +1142,7 @@ pub fn interop_check(request: &Request) -> Vec<Problem> {
 fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     let program = read_parts(&request.input)?;
     let backend = backend_of(&request.input)?;
-    let target = Target::host();
+    let target = target_of(&request.input)?;
     // Before anything is compiled: the code Liminal compiles, read and
     // checked, and the functions the parts share.
     let groups = read_groups(&program)?;
@@ -1045,7 +1171,8 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     };
     let (c_parts, rust_parts, lean_parts) =
         (of(Language::C), of(Language::Rust), of(Language::Lean));
-    let cc = crate::process::tool("CC", "cc");
+    let cc = c_tool(&target)?;
+    let cross = target != Target::host();
     let rustc = crate::process::tool("RUSTC", "rustc");
     let mut tools = serde_json::Map::new();
     let mut objects: Vec<String> = Vec::new();
@@ -1065,11 +1192,21 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     let compile_c = |step: &str, file: &str, object: &str| -> Result<(), Failed> {
         let mut args: Vec<&str> = c_flags.clone();
         args.extend(["-o", object, file]);
-        run(step, &cc, &args, &dir).map(|_| ())
+        run(step, &cc.program, &cc.args(&args), &dir).map(|_| ())
     };
 
     let mut lean_link = None;
     if !lean_parts.is_empty() {
+        if cross {
+            return Err(Failed::new(
+                "lean",
+                format!(
+                    "Lean blocks are built for this machine only, not {}: build without \
+                     --target, or without the Lean",
+                    target.triple
+                ),
+            ));
+        }
         languages.push("lean".to_owned());
         let lean = crate::process::lean_program();
         tools.insert("lean".to_owned(), json!(version(&lean)));
@@ -1125,7 +1262,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
         lean_link = Some(leanc);
     }
     // The document is always in the program, as C.
-    tools.insert("c".to_owned(), json!(version(&cc)));
+    tools.insert("c".to_owned(), json!(version(&cc.program)));
     if !c_parts.is_empty() {
         languages.push("c".to_owned());
         let mut c = String::new();
@@ -1161,29 +1298,28 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
             line.trim_start().starts_with("#![")
         });
         scratch.write("rust_part.rs", &krate.text)?;
+        let mut rust_args: Vec<&str> = vec![
+            "--edition",
+            "2024",
+            "--crate-type",
+            "staticlib",
+            "--crate-name",
+            "liminal_program",
+            "-C",
+            "panic=abort",
+            "-C",
+            "opt-level=2",
+            "-o",
+            "librust_part.a",
+            "--print",
+            "native-static-libs",
+            "rust_part.rs",
+        ];
+        if cross {
+            rust_args.extend(["--target", &target.triple]);
+        }
         let log = relocated(
-            run(
-                "rust",
-                &rustc,
-                &[
-                    "--edition",
-                    "2024",
-                    "--crate-type",
-                    "staticlib",
-                    "--crate-name",
-                    "liminal_program",
-                    "-C",
-                    "panic=abort",
-                    "-C",
-                    "opt-level=2",
-                    "-o",
-                    "librust_part.a",
-                    "--print",
-                    "native-static-libs",
-                    "rust_part.rs",
-                ],
-                &dir,
-            ),
+            run("rust", &rustc, &rust_args, &dir),
             &krate,
             "rust_part.rs",
         )?;
@@ -1201,7 +1337,8 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     objects.push("document.o".to_owned());
 
     std::fs::create_dir_all(out).map_err(|e| Failed::new("link", format!("create {out}: {e}")))?;
-    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let file = format!("{name}{}", target.exe_suffix());
+    let triple = target.triple.clone();
     let target = out.join(&file);
     let partial = out.join(format!(".{file}.lim-{}", std::process::id()));
     let partial_abs = if partial.is_absolute() {
@@ -1218,9 +1355,12 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     if maths {
         args.push("-lm".to_owned());
     }
-    let linker = lean_link.as_deref().unwrap_or(&cc);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    if let Err(failed) = run("link", linker, &args, &dir) {
+    let linked = match &lean_link {
+        Some(leanc) => run("link", leanc, &args, &dir),
+        None => run("link", &cc.program, &cc.args(&args), &dir),
+    };
+    if let Err(failed) = linked {
         let _ = std::fs::remove_file(&partial_abs);
         return Err(failed);
     }
@@ -1235,12 +1375,50 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
         "blake3": ContentHash::of(&bytes).to_hex(),
         "languages": languages,
         "tools": tools,
+        "target": triple,
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cross_compiler_is_named_for_its_target() {
+        let names = |triple: &str| cross_names(&Target::parse(triple).unwrap());
+        assert_eq!(
+            names("aarch64-unknown-linux-gnu"),
+            (
+                "aarch64-linux-gnu-gcc".to_owned(),
+                "aarch64-linux-gnu".to_owned()
+            )
+        );
+        assert_eq!(
+            names("x86_64-unknown-linux-musl"),
+            (
+                "x86_64-linux-musl-gcc".to_owned(),
+                "x86_64-linux-musl".to_owned()
+            )
+        );
+        assert_eq!(
+            names("riscv64gc-unknown-linux-gnu"),
+            (
+                "riscv64-linux-gnu-gcc".to_owned(),
+                "riscv64-linux-gnu".to_owned()
+            )
+        );
+        assert_eq!(
+            names("x86_64-pc-windows-msvc"),
+            (
+                "x86_64-w64-mingw32-gcc".to_owned(),
+                "x86_64-windows-gnu".to_owned()
+            )
+        );
+        assert_eq!(
+            names("aarch64-apple-darwin"),
+            (String::new(), "aarch64-macos".to_owned())
+        );
+    }
 
     #[test]
     fn languages_from_info_strings() {

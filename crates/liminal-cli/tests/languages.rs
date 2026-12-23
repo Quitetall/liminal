@@ -452,3 +452,54 @@ fn the_example_programs_build_with_each_backend() {
         let _ = std::fs::remove_dir_all(&out);
     }
 }
+
+/// A project built for ARM64 Linux with each backend, by the GNU cross
+/// compiler, and run in qemu: where both are here.
+#[test]
+fn a_project_builds_for_another_machine() {
+    let tools = ["aarch64-linux-gnu-gcc", "qemu-aarch64"];
+    let sysroot = std::path::Path::new("/usr/aarch64-linux-gnu");
+    if !tools.iter().all(|t| {
+        Command::new(t)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }) || !sysroot.is_dir()
+    {
+        eprintln!("note: no aarch64-linux-gnu-gcc, qemu-aarch64 or sysroot; skipped");
+        return;
+    }
+    let project = Project::new("cross", TOY, "fn 1\n");
+    project.write(
+        "Liminal.toml",
+        "[programs.arm]\nsources = [\"main.c\", \"quad.tessel\"]\n",
+    );
+    project.write(
+        "main.c",
+        "#include <stdio.h>\nlong long quad(long long);\n\
+         int main(void) { printf(\"%lld\\n\", quad(6)); return 0; }\n",
+    );
+    project.write("quad.tessel", "export fn quad(x) = x * 4\n");
+    for backend in backends() {
+        let made = project.lim(&[
+            "make",
+            "--target",
+            "aarch64-unknown-linux-gnu",
+            "--backend",
+            backend,
+            "--out",
+            backend,
+        ]);
+        assert!(made.status.success(), "{backend}: {}", said(&made));
+        let ran = Command::new("qemu-aarch64")
+            .arg("-L")
+            .arg(sysroot)
+            .arg(project.0.join(backend).join("arm"))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "24\n", "{backend}");
+    }
+    let refused = project.lim(&["make", "--target", "sparc-sun-solaris"]);
+    assert_eq!(refused.status.code(), Some(2), "{}", said(&refused));
+    assert!(said(&refused).contains("Liminal does not compile for `sparc-sun-solaris`"));
+}

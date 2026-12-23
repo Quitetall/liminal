@@ -101,6 +101,25 @@ grammar of `[languages]` claims.
 - Messages name each file and its lines, such as `quad.tessel:3:`.
 - The program holds no document: `liminal_document` is empty.
 
+## Building for another machine
+
+`--target` builds a program for another processor or system, named by
+its target triple:
+
+```sh
+lim make --target aarch64-unknown-linux-gnu -o bin/arm64
+lim make --target x86_64-pc-windows-gnu -o bin/windows
+```
+
+Liminal compiles for x86-64, ARM64 and RISC-V 64 on Linux, and x86-64 and
+ARM64 on macOS and Windows, with either backend. The C, and the linking,
+need a C compiler for the target. `lim make` uses `$CC` if it is set, or
+else the GNU or MinGW compiler named for the target if it is on `PATH`
+(`aarch64-linux-gnu-gcc`, `x86_64-w64-mingw32-gcc`), or else
+[zig](https://ziglang.org/), as `zig cc -target aarch64-linux-gnu`. Rust
+needs the target's standard library: `rustup target add
+aarch64-unknown-linux-gnu`. Lean is built for this machine only.
+
 ## Languages of your own
 
 A grammar file defines a language: its tokens, its rules, and what each
