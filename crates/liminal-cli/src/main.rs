@@ -447,7 +447,7 @@ enum Cmd {
     )]
     Make {
         /// The document, or the project's directory (by default the one
-        /// with the Liminal.toml at or above this one), whose [programs]
+        /// with the Liminal.toml at or above this one), whose `[programs]`
         /// are built
         file: Option<Utf8PathBuf>,
         /// The directory to write the program to

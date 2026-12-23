@@ -1025,6 +1025,7 @@ dependencies = [
  "liminal-graph",
  "liminal-hir",
  "liminal-id",
+ "liminal-ir",
  "liminal-org",
  "liminal-plaintext",
  "liminal-prose",

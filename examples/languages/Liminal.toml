@@ -13,9 +13,9 @@ sources = ["plumb/main.c", "plumb/geometry.plumb"]
 # calls Rust, and Rust calls Tessel.
 [programs.polyglot]
 sources = [
-    "polyglot/main.c",
-    "polyglot/steps.tessel",
-    "polyglot/mean.plumb",
-    "polyglot/bridge.rs",
-    "polyglot/bridge.iface",
+  "polyglot/main.c",
+  "polyglot/steps.tessel",
+  "polyglot/mean.plumb",
+  "polyglot/bridge.rs",
+  "polyglot/bridge.iface",
 ]
