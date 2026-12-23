@@ -14,6 +14,11 @@ use crate::lex::Tok;
 use crate::syntax::Class;
 use crate::tree::{Item, Tree, Value};
 
+/// How deep making IR may recurse: nodes inside nodes, and the parts of
+/// their templates. The IR it makes is checked to
+/// [`liminal_ir::MAX_CHECK_DEPTH`] levels.
+const MAX_LOWER_DEPTH: usize = 4 * liminal_ir::MAX_CHECK_DEPTH;
+
 /// Which values a hole takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FieldRef {
@@ -49,11 +54,34 @@ pub(crate) enum Part {
 #[derive(Debug, Clone)]
 pub(crate) struct Tpl {
     parts: Vec<Part>,
+    /// How deep its parts nest.
+    depth: usize,
+}
+
+/// How deep `parts` nest, lists and forms alike.
+fn depth_of(parts: &[Part]) -> usize {
+    parts
+        .iter()
+        .map(|p| match p {
+            Part::List(inner) | Part::Each(_, inner) | Part::At(_, inner) => 1 + depth_of(inner),
+            Part::If(_, a, b) => 1 + depth_of(a).max(depth_of(b)),
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 impl Tpl {
     pub(crate) fn empty() -> Self {
-        Self { parts: Vec::new() }
+        Self {
+            parts: Vec::new(),
+            depth: 0,
+        }
+    }
+
+    /// How deep its parts nest.
+    pub(crate) fn depth(&self) -> usize {
+        self.depth
     }
 
     /// Whether it defines a function or data (not an import).
@@ -89,7 +117,8 @@ pub(crate) fn compile_template(
     };
     let parts = c.parts(std::slice::from_ref(sexpr));
     if c.problems.is_empty() {
-        Ok(Tpl { parts })
+        let depth = depth_of(&parts);
+        Ok(Tpl { parts, depth })
     } else {
         Err(c.problems)
     }
@@ -291,26 +320,48 @@ pub(crate) struct Lowerer<'a> {
     /// twice, inside each other, would otherwise make IR exponential in
     /// the file.
     pub budget: usize,
-    /// How deep the IR being made nests.
+    /// How deep making IR has recursed.
     pub depth: usize,
+    /// How deep the lists of the IR being made nest.
+    pub lists: usize,
     /// Whether making IR stopped, at a limit: the IR is incomplete.
     pub stopped: bool,
 }
 
 impl Lowerer<'_> {
-    /// Make one part of IR, if the budget allows; stop if not.
-    fn spend(&mut self, span: &Range<usize>) -> bool {
+    /// Do `cost` of the work of making IR (a step, or bytes), if the
+    /// budget allows; stop if not.
+    fn spend(&mut self, span: &Range<usize>, cost: usize) -> bool {
         if self.stopped {
             return false;
         }
-        if self.budget == 0 {
+        if self.budget < cost {
             self.stop(
                 span,
                 "the grammar's templates make more IR for this file than is checked".to_owned(),
             );
             return false;
         }
-        self.budget -= 1;
+        self.budget -= cost;
+        true
+    }
+
+    /// Go one step deeper in making IR, if the limit allows; stop if not.
+    fn deeper(&mut self, span: &Range<usize>) -> bool {
+        if self.stopped {
+            return false;
+        }
+        if self.depth >= MAX_LOWER_DEPTH {
+            self.stop(
+                span,
+                format!(
+                    "the IR the grammar makes here nests deeper than {} levels",
+                    liminal_ir::MAX_CHECK_DEPTH
+                ),
+            );
+            return false;
+        }
+        self.depth += 1;
         true
     }
 
@@ -344,7 +395,7 @@ impl Lowerer<'_> {
                 let tok = self.tokens[t as usize];
                 let span = tok.start..tok.end;
                 let text = &self.source[span.clone()];
-                if !self.spend(&span) {
+                if !self.spend(&span, 1 + text.len()) {
                     return;
                 }
                 let sexpr = match self.grammar.kind_class(tok.kind) {
@@ -360,6 +411,15 @@ impl Lowerer<'_> {
     /// The IR of a node: its template filled in, or, without one, the IR
     /// of the one thing it read.
     pub(crate) fn node(&mut self, node: u32, out: &mut Vec<Sexpr>) {
+        let span = self.tree.nodes[node as usize].span.clone();
+        if !self.spend(&span, 1) || !self.deeper(&span) {
+            return;
+        }
+        self.node_here(node, out);
+        self.depth -= 1;
+    }
+
+    fn node_here(&mut self, node: u32, out: &mut Vec<Sexpr>) {
         let n = &self.tree.nodes[node as usize];
         let Some(t) = n.template else {
             let meaningful: Vec<Value> = n
@@ -413,18 +473,31 @@ impl Lowerer<'_> {
         fresh: &mut Option<String>,
         out: &mut Vec<Sexpr>,
     ) {
+        if !self.deeper(span) {
+            return;
+        }
+        self.parts_here(parts, node, it, span, fresh, out);
+        self.depth -= 1;
+    }
+
+    fn parts_here(
+        &mut self,
+        parts: &[Part],
+        node: u32,
+        it: Option<Value>,
+        span: &Range<usize>,
+        fresh: &mut Option<String>,
+        out: &mut Vec<Sexpr>,
+    ) {
         for part in parts {
-            let makes = matches!(
-                part,
-                Part::Atom(_)
-                    | Part::Str(_)
-                    | Part::Name(_)
-                    | Part::List(_)
-                    | Part::Fresh
-                    | Part::Text
-                    | Part::Line
-            );
-            if self.stopped || (makes && !self.spend(span)) {
+            // Every part is work, and what holds text costs its bytes.
+            let cost = 1 + match part {
+                Part::Atom(text) | Part::Name(text) => text.len(),
+                Part::Str(bytes) => bytes.len(),
+                Part::Text => span.len(),
+                _ => 0,
+            };
+            if !self.spend(span, cost) {
                 return;
             }
             match part {
@@ -432,7 +505,7 @@ impl Lowerer<'_> {
                 Part::Str(b) => out.push(Sexpr::string(b.clone(), span.clone())),
                 Part::Name(n) => out.push(Sexpr::name(n.clone(), span.clone())),
                 Part::List(items) => {
-                    if self.depth >= liminal_ir::MAX_CHECK_DEPTH {
+                    if self.lists >= liminal_ir::MAX_CHECK_DEPTH {
                         self.stop(
                             span,
                             format!(
@@ -442,10 +515,10 @@ impl Lowerer<'_> {
                         );
                         return;
                     }
-                    self.depth += 1;
+                    self.lists += 1;
                     let mut inner = Vec::new();
                     self.parts(items, node, it, span, fresh, &mut inner);
-                    self.depth -= 1;
+                    self.lists -= 1;
                     out.push(Sexpr::list(inner, span.clone()));
                 }
                 Part::Hole(f, splice) => {

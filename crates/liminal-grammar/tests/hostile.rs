@@ -1,6 +1,8 @@
 //! Grammars, and files of their languages, made to exhaust: each is refused
 //! with a problem, in bounded time and stack.
 
+use std::fmt::Write as _;
+
 use liminal_grammar::Grammar;
 
 /// Run `f` on a thread with a small stack, as a caller might have.
@@ -87,4 +89,56 @@ fn templates_that_nest_deep_are_stopped_at_a_depth() {
     let found = small_stack(|| grammar.read(&source).diagnostics);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].message.contains("nests deeper"), "{found:?}");
+}
+
+#[test]
+fn stacked_repetition_marks_are_refused() {
+    let grammar = format!(
+        "language toy 1\nitems item\nitem = \"a\"{}\n",
+        "?".repeat(100_000)
+    );
+    let problems = small_stack(|| load_problems(&grammar));
+    assert!(
+        problems.iter().any(|m| m.contains("at most two")),
+        "{problems:?}"
+    );
+}
+
+/// Hidden rules that each use the next twice: walking them as paths
+/// would take 2^60 steps.
+#[test]
+fn hidden_rules_used_twice_over_are_walked_once() {
+    let mut grammar = String::from(
+        "language toy 1\ntoken number /[0-9]+/ number\nitems item\nitem = \"x\" v:_r0 => (func main entry () i64 0)\n",
+    );
+    for i in 0..60 {
+        let _ = writeln!(grammar, "_r{i} = _r{} _r{}", i + 1, i + 1);
+    }
+    grammar.push_str("_r60 = n:number\n");
+    let started = std::time::Instant::now();
+    let _ = small_stack(|| load_problems(&grammar));
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+}
+
+/// `@each` and `@if` inside each other recurse as lists do, and text
+/// costs its bytes.
+#[test]
+fn template_forms_and_text_count_against_the_limits() {
+    let forms = "(@if $inner ".repeat(30) + "$inner" + &")".repeat(30);
+    let grammar = DOUBLING.replace("(add $inner $inner)", &forms);
+    let grammar = Grammar::load(&grammar).expect("the grammar loads");
+    let source = format!("fn {}1{}\n", "(".repeat(500), ")".repeat(500));
+    let found = small_stack(|| grammar.read(&source).diagnostics);
+    assert!(
+        found.iter().any(|d| d.message.contains("nests deeper")),
+        "{found:?}"
+    );
+    let texts = DOUBLING.replace("(add $inner $inner)", "(do $@text $@text $inner $inner)");
+    let texts = Grammar::load(&texts).expect("the grammar loads");
+    let source = format!("fn {}1{}\n", "(".repeat(30), ")".repeat(30));
+    let found = small_stack(|| texts.read(&source).diagnostics);
+    assert!(
+        found.iter().any(|d| d.message.contains("more IR")),
+        "{found:?}"
+    );
 }

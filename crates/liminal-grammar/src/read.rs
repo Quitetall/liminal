@@ -203,6 +203,7 @@ impl Grammar {
                 problems: Vec::new(),
                 budget: (1 << 20) + 64 * source.len(),
                 depth: 0,
+                lists: 0,
                 stopped: false,
             };
             let mut out = Vec::new();
@@ -218,9 +219,9 @@ impl Grammar {
             }
             (out, lowerer.problems)
         };
-        // Templates are filled in by recursion, as deep as the tree; a deep
-        // tree is filled in on a thread with room for it.
-        if tree.depth > 48 {
+        // Templates are filled in by recursion, as deep as the tree times
+        // the templates; deep IR is made on a thread with room for it.
+        if tree.depth.saturating_mul(self.template_depth + 2) > 96 {
             let deep = std::thread::scope(|scope| {
                 std::thread::Builder::new()
                     .stack_size(256 << 20)

@@ -2,6 +2,7 @@
 //! and compiled to a program for the parser (`vm`), templates to their
 //! instructions (`lower`).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use liminal_ir::{Sexpr, Unit};
@@ -148,6 +149,8 @@ pub struct Grammar {
     pub(crate) exposes: Option<Vec<String>>,
     /// The non-hidden rules an item can be.
     pub(crate) item_rules: Vec<u16>,
+    /// How deep the deepest template nests.
+    pub(crate) template_depth: usize,
 }
 
 impl std::fmt::Debug for Grammar {
@@ -277,6 +280,9 @@ struct Compiler<'p> {
     hidden_bodies: HashMap<u16, Vec<Pat>>,
     /// Whether the program has grown past [`MAX_PROGRAM`].
     too_big: bool,
+    /// What each hidden rule yields, counted once: rules that use each
+    /// other twice over would be counted an exponential number of times.
+    counted: RefCell<HashMap<(u16, bool), Count>>,
 }
 
 impl<'p> Compiler<'p> {
@@ -297,6 +303,7 @@ impl<'p> Compiler<'p> {
             ops: Vec::new(),
             hidden_bodies: HashMap::new(),
             too_big: false,
+            counted: RefCell::new(HashMap::new()),
         }
     }
 
@@ -487,6 +494,7 @@ impl<'p> Compiler<'p> {
         if !self.problems.is_empty() {
             return None;
         }
+        let template_depth = self.templates.iter().map(Tpl::depth).max().unwrap_or(0);
         Some(Grammar {
             text: self.text,
             language,
@@ -511,6 +519,7 @@ impl<'p> Compiler<'p> {
             runtime,
             exposes: spec.builtins,
             item_rules,
+            template_depth,
         })
     }
 
@@ -989,7 +998,7 @@ impl<'p> Compiler<'p> {
 
     fn template(&mut self, rule: u16, sexpr: &Sexpr, pat: &Pat, operator: bool) -> u16 {
         let mut allowed = HashSet::new();
-        self.fields_in(pat, &mut allowed, &mut Vec::new());
+        self.fields_in(pat, &mut allowed, &mut HashSet::new(), 0);
         if operator {
             allowed.insert("left".to_owned());
             allowed.insert("right".to_owned());
@@ -1168,6 +1177,9 @@ impl<'p> Compiler<'p> {
                 if !rule.hidden || rule.operators {
                     return Some((1, 1));
                 }
+                if let Some(&known) = self.counted.borrow().get(&(r, in_field)) {
+                    return known;
+                }
                 if visiting.contains(&r) || visiting.len() > MAX_HIDDEN_CHAIN {
                     return Some((0, u32::MAX));
                 }
@@ -1178,6 +1190,7 @@ impl<'p> Compiler<'p> {
                         .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
                 });
                 visiting.pop();
+                self.counted.borrow_mut().insert((r, in_field), counted);
                 counted
             }
             Pat::Seq(items, _) => {
@@ -1208,29 +1221,34 @@ impl<'p> Compiler<'p> {
         }
     }
 
-    /// The names of the fields `pat` reads, through hidden rules.
-    fn fields_in(&self, pat: &Pat, out: &mut HashSet<String>, visiting: &mut Vec<u16>) {
+    /// The names of the fields `pat` reads, through hidden rules: each
+    /// hidden rule once (`seen`), to a chain `depth` deep.
+    fn fields_in(
+        &self,
+        pat: &Pat,
+        out: &mut HashSet<String>,
+        seen: &mut HashSet<u16>,
+        depth: usize,
+    ) {
         match pat {
             Pat::Field(name, _, inner) => {
                 out.insert(name.clone());
-                self.fields_in(inner, out, visiting);
+                self.fields_in(inner, out, seen, depth);
             }
             Pat::Ref(name, _) => {
                 if let Some(&r) = self.rule_index.get(name)
-                    && !visiting.contains(&r)
-                    && visiting.len() <= MAX_HIDDEN_CHAIN
+                    && depth < MAX_HIDDEN_CHAIN
                     && let Some(pats) = self.hidden_bodies.get(&r)
+                    && seen.insert(r)
                 {
-                    visiting.push(r);
                     for p in pats {
-                        self.fields_in(p, out, visiting);
+                        self.fields_in(p, out, seen, depth + 1);
                     }
-                    visiting.pop();
                 }
             }
             Pat::Seq(items, _) | Pat::Choice(items) => {
                 for p in items {
-                    self.fields_in(p, out, visiting);
+                    self.fields_in(p, out, seen, depth);
                 }
             }
             Pat::Opt(i)
@@ -1239,10 +1257,10 @@ impl<'p> Compiler<'p> {
             | Pat::Not(i)
             | Pat::And(i)
             | Pat::Expect(i, _)
-            | Pat::Mode { inner: i, .. } => self.fields_in(i, out, visiting),
+            | Pat::Mode { inner: i, .. } => self.fields_in(i, out, seen, depth),
             Pat::Sep(a, b, _) => {
-                self.fields_in(a, out, visiting);
-                self.fields_in(b, out, visiting);
+                self.fields_in(a, out, seen, depth);
+                self.fields_in(b, out, seen, depth);
             }
             Pat::Lit(..) | Pat::Eof | Pat::Fail(..) => {}
         }
@@ -1260,13 +1278,13 @@ impl<'p> Compiler<'p> {
         }
         // field → (literal, token, node, repeated)
         let mut found: BTreeMap<String, (bool, bool, bool, bool)> = BTreeMap::new();
-        let mut visiting = vec![id];
+        let mut seen = HashSet::new();
         let pats: Vec<&Pat> = match &spec.body {
             Body::Alts(alts) => alts.iter().map(|a| &a.pat).collect(),
             Body::Operators { .. } => Vec::new(),
         };
         for p in pats {
-            self.field_kinds(p, None, false, specs, &mut visiting, &mut found);
+            self.field_kinds(p, None, false, specs, (&mut seen, 0), &mut found);
         }
         let mut attributes = Vec::new();
         for (name, (literal, token, node, repeated)) in found {
@@ -1295,7 +1313,7 @@ impl<'p> Compiler<'p> {
         field: Option<&str>,
         repeated: bool,
         specs: &BTreeMap<u16, &syntax::RuleSpec>,
-        visiting: &mut Vec<u16>,
+        (seen, depth): (&mut HashSet<(u16, Option<String>, bool)>, usize),
         found: &mut BTreeMap<String, (bool, bool, bool, bool)>,
     ) {
         let mut note = |name: &str, lit: bool, tok: bool, node: bool| {
@@ -1319,40 +1337,55 @@ impl<'p> Compiler<'p> {
                 } else if let Some(&r) = self.rule_index.get(name) {
                     let rule = &self.rules[usize::from(r)];
                     if rule.hidden && !rule.operators {
-                        if visiting.contains(&r) || visiting.len() > MAX_HIDDEN_CHAIN {
+                        // Each hidden rule once in each place it may be.
+                        if depth >= MAX_HIDDEN_CHAIN
+                            || !seen.insert((r, field.map(str::to_owned), repeated))
+                        {
                             return;
                         }
-                        visiting.push(r);
                         if let Some(spec) = specs.get(&r)
                             && let Body::Alts(alts) = &spec.body
                         {
                             for a in alts {
-                                self.field_kinds(&a.pat, field, repeated, specs, visiting, found);
+                                self.field_kinds(
+                                    &a.pat,
+                                    field,
+                                    repeated,
+                                    specs,
+                                    (&mut *seen, depth + 1),
+                                    found,
+                                );
                             }
                         }
-                        visiting.pop();
                     } else if let Some(f) = field {
                         note(f, false, false, true);
                     }
                 }
             }
             Pat::Field(name, _, inner) => {
-                self.field_kinds(inner, Some(name), repeated, specs, visiting, found);
+                self.field_kinds(
+                    inner,
+                    Some(name),
+                    repeated,
+                    specs,
+                    (&mut *seen, depth),
+                    found,
+                );
             }
             Pat::Seq(items, _) | Pat::Choice(items) => {
                 for p in items {
-                    self.field_kinds(p, field, repeated, specs, visiting, found);
+                    self.field_kinds(p, field, repeated, specs, (&mut *seen, depth), found);
                 }
             }
             Pat::Star(inner, _) | Pat::Plus(inner, _) => {
-                self.field_kinds(inner, field, true, specs, visiting, found);
+                self.field_kinds(inner, field, true, specs, (&mut *seen, depth), found);
             }
             Pat::Sep(a, b, _) => {
-                self.field_kinds(a, field, true, specs, visiting, found);
-                self.field_kinds(b, field, true, specs, visiting, found);
+                self.field_kinds(a, field, true, specs, (&mut *seen, depth), found);
+                self.field_kinds(b, field, true, specs, (&mut *seen, depth), found);
             }
             Pat::Opt(inner) | Pat::Expect(inner, _) | Pat::Mode { inner, .. } => {
-                self.field_kinds(inner, field, repeated, specs, visiting, found);
+                self.field_kinds(inner, field, repeated, specs, (&mut *seen, depth), found);
             }
             Pat::Not(_) | Pat::And(_) | Pat::Eof | Pat::Fail(..) => {}
         }

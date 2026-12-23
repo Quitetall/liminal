@@ -837,8 +837,17 @@ impl Decl<'_, '_> {
         }
         let start = self.span().start;
         let mut p = self.primary()?;
+        let mut wraps = 0;
         loop {
             let end = self.span().end;
+            if matches!(self.peek(), Some(T::Punct("?" | "*" | "+"))) {
+                // More than two in a row means nothing more, and each is a
+                // level of the pattern.
+                wraps += 1;
+                if wraps > 2 {
+                    return self.fail("a pattern takes at most two of `?`, `*` and `+` in a row");
+                }
+            }
             if self.punct("?") {
                 p = Pat::Opt(Box::new(p));
             } else if self.punct("*") {
