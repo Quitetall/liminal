@@ -281,6 +281,8 @@ enum Cmd {
     )]
     Query {
         /// What to find, such as 'class:task attr.status=open'
+        // A query may start with a negated term: `-path:archive`.
+        #[arg(allow_hyphen_values = true)]
         query: String,
         #[command(flatten)]
         site: SiteArgs,
