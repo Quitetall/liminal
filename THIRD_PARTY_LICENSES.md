@@ -23,126 +23,128 @@ written once.
 
 These crates ship no licence file, so their entries give the standard
 text of the licence their `Cargo.toml` names, with the crate's authors
-as the copyright holders: cozy-chess 0.3.4, cozy-chess-types 0.2.2.
+as the copyright holders: cozy-chess, cozy-chess-types.
 
 `scripts/third_party_licenses.py` writes this file from `cargo metadata`
-and the crates' own files, and CI fails when it no longer matches
-`Cargo.lock`. Do not edit it by hand.
+and the crates' own files. It names a crate's version only when two
+versions are in the graph, so it changes when a crate is added or
+removed or a crate's licence or licence files change, and CI fails
+until it is written again. Do not edit it by hand.
 
 ## Crates (104)
 
 | Crate | Licence | Texts |
 |---|---|---|
-| adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 | [1](#text-1), [2](#text-2), [3](#text-3) |
-| aho-corasick 1.1.5 | Unlicense OR MIT | [4](#text-4), [5](#text-5), [6](#text-6) |
-| anstream 1.0.0 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| anstyle 1.0.14 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| anstyle-parse 1.0.0 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| anstyle-query 1.1.5 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| anstyle-wincon 3.0.11 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| anyhow 1.0.104 | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
-| arrayvec 0.7.8 | MIT OR Apache-2.0 | [10](#text-10), [11](#text-11) |
-| base64 0.23.1 | MIT OR Apache-2.0 | [10](#text-10), [12](#text-12) |
-| bincode 1.3.3 | MIT | [13](#text-13) |
-| bit-set 0.8.0 | Apache-2.0 OR MIT | [10](#text-10), [14](#text-14) |
-| bit-vec 0.8.0 | Apache-2.0 OR MIT | [10](#text-10), [14](#text-14) |
-| bitflags 1.3.2 | MIT/Apache-2.0 | [10](#text-10), [15](#text-15) |
-| blake3 1.8.9 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception | [16](#text-16), [17](#text-17), [18](#text-18) |
-| bumpalo 3.20.3 | MIT OR Apache-2.0 | [10](#text-10), [19](#text-19) |
-| camino 1.2.6 | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
-| cfg-if 1.0.4 | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
-| clap 4.6.7 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| clap_builder 4.6.7 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| clap_complete 4.6.12 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| clap_lex 1.1.0 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| clap_mangen 0.3.4 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| colorchoice 1.0.5 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| constant_time_eq 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | [9](#text-9), [18](#text-18), [22](#text-22) |
-| countme 3.0.1 | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
-| cozy-chess 0.3.4 | MIT | [23](#text-23) |
-| cozy-chess-types 0.2.2 | MIT | [23](#text-23) |
-| cpufeatures 0.3.0 | MIT OR Apache-2.0 | [10](#text-10), [24](#text-24) |
-| crc32fast 1.5.6 | MIT OR Apache-2.0 | [7](#text-7), [25](#text-25) |
-| crossbeam-channel 0.5.17 | MIT OR Apache-2.0 | [10](#text-10), [26](#text-26), [27](#text-27) |
-| crossbeam-utils 0.8.23 | MIT OR Apache-2.0 | [10](#text-10), [26](#text-26) |
-| deranged 0.5.9 | MIT OR Apache-2.0 | [28](#text-28), [29](#text-29) |
-| equivalent 1.0.2 | Apache-2.0 OR MIT | [10](#text-10), [30](#text-30) |
-| fancy-regex 0.16.2 | MIT | [31](#text-31), [32](#text-32) |
-| flate2 1.1.11 | MIT OR Apache-2.0 | [10](#text-10), [33](#text-33) |
-| fluent-uri 0.1.4 | MIT | [34](#text-34) |
-| fnv 1.0.7 | Apache-2.0 / MIT | [10](#text-10), [35](#text-35) |
-| futures-core 0.3.32 | MIT OR Apache-2.0 | [36](#text-36), [37](#text-37) |
-| futures-task 0.3.32 | MIT OR Apache-2.0 | [36](#text-36), [37](#text-37) |
-| futures-util 0.3.32 | MIT OR Apache-2.0 | [36](#text-36), [37](#text-37) |
-| getrandom 0.4.3 | MIT OR Apache-2.0 | [38](#text-38), [39](#text-39) |
+| adler2 | 0BSD OR MIT OR Apache-2.0 | [1](#text-1), [2](#text-2), [3](#text-3) |
+| aho-corasick | Unlicense OR MIT | [4](#text-4), [5](#text-5), [6](#text-6) |
+| anstream | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| anstyle | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| anstyle-parse | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| anstyle-query | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| anstyle-wincon | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| anyhow | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
+| arrayvec | MIT OR Apache-2.0 | [10](#text-10), [11](#text-11) |
+| base64 | MIT OR Apache-2.0 | [10](#text-10), [12](#text-12) |
+| bincode | MIT | [13](#text-13) |
+| bit-set | Apache-2.0 OR MIT | [10](#text-10), [14](#text-14) |
+| bit-vec | Apache-2.0 OR MIT | [10](#text-10), [14](#text-14) |
+| bitflags | MIT/Apache-2.0 | [10](#text-10), [15](#text-15) |
+| blake3 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception | [16](#text-16), [17](#text-17), [18](#text-18) |
+| bumpalo | MIT OR Apache-2.0 | [10](#text-10), [19](#text-19) |
+| camino | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
+| cfg-if | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
+| clap | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| clap_builder | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| clap_complete | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| clap_lex | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| clap_mangen | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| colorchoice | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| constant_time_eq | CC0-1.0 OR MIT-0 OR Apache-2.0 | [9](#text-9), [18](#text-18), [22](#text-22) |
+| countme | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
+| cozy-chess | MIT | [23](#text-23) |
+| cozy-chess-types | MIT | [23](#text-23) |
+| cpufeatures | MIT OR Apache-2.0 | [10](#text-10), [24](#text-24) |
+| crc32fast | MIT OR Apache-2.0 | [7](#text-7), [25](#text-25) |
+| crossbeam-channel | MIT OR Apache-2.0 | [10](#text-10), [26](#text-26), [27](#text-27) |
+| crossbeam-utils | MIT OR Apache-2.0 | [10](#text-10), [26](#text-26) |
+| deranged | MIT OR Apache-2.0 | [28](#text-28), [29](#text-29) |
+| equivalent | Apache-2.0 OR MIT | [10](#text-10), [30](#text-30) |
+| fancy-regex | MIT | [31](#text-31), [32](#text-32) |
+| flate2 | MIT OR Apache-2.0 | [10](#text-10), [33](#text-33) |
+| fluent-uri | MIT | [34](#text-34) |
+| fnv | Apache-2.0 / MIT | [10](#text-10), [35](#text-35) |
+| futures-core | MIT OR Apache-2.0 | [36](#text-36), [37](#text-37) |
+| futures-task | MIT OR Apache-2.0 | [36](#text-36), [37](#text-37) |
+| futures-util | MIT OR Apache-2.0 | [36](#text-36), [37](#text-37) |
+| getrandom | MIT OR Apache-2.0 | [38](#text-38), [39](#text-39) |
 | hashbrown 0.14.5 | MIT OR Apache-2.0 | [10](#text-10), [40](#text-40) |
 | hashbrown 0.17.1 | MIT OR Apache-2.0 | [10](#text-10), [40](#text-40) |
-| indexmap 2.14.0 | Apache-2.0 OR MIT | [10](#text-10), [41](#text-41) |
-| is_terminal_polyfill 1.70.2 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| itoa 1.0.18 | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
-| js-sys 0.3.103 | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
-| libc 0.2.186 | MIT OR Apache-2.0 | [9](#text-9), [42](#text-42) |
-| linked-hash-map 0.5.6 | MIT/Apache-2.0 | [10](#text-10), [43](#text-43) |
-| log 0.4.35 | MIT OR Apache-2.0 | [10](#text-10), [15](#text-15) |
-| lsp-server 0.10.0 | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
-| lsp-types 0.97.0 | MIT | [44](#text-44) |
-| memchr 2.8.3 | Unlicense OR MIT | [4](#text-4), [5](#text-5), [6](#text-6) |
-| miniz_oxide 0.9.1 | MIT OR Zlib OR Apache-2.0 | [9](#text-9), [45](#text-45), [46](#text-46) |
-| num-conv 0.2.2 | MIT OR Apache-2.0 | [9](#text-9), [47](#text-47) |
-| once_cell 1.21.4 | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
-| once_cell_polyfill 1.70.2 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| pin-project-lite 0.2.19 | Apache-2.0 OR MIT | [9](#text-9), [3](#text-3) |
-| plist 1.11.0 | MIT | [48](#text-48) |
-| powerfmt 0.2.1 | MIT OR Apache-2.0 | [49](#text-49), [50](#text-50) |
-| pulldown-latex 0.8.0 | MIT | [51](#text-51) |
-| quick-xml 0.42.0 | MIT | [52](#text-52) |
-| r-efi 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | [53](#text-53) |
-| rand_core 0.10.1 | MIT OR Apache-2.0 | [54](#text-54), [55](#text-55), [56](#text-56) |
-| regex-automata 0.4.18 | MIT OR Apache-2.0 | [10](#text-10), [15](#text-15) |
-| regex-syntax 0.8.11 | MIT OR Apache-2.0 | [10](#text-10), [15](#text-15) |
-| roff 1.1.1 | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
-| ropey 1.6.1 | MIT | [57](#text-57) |
-| rowan 0.16.1 | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
-| rustc-hash 1.1.0 | Apache-2.0/MIT | [10](#text-10), [3](#text-3) |
-| same-file 1.0.6 | Unlicense/MIT | [4](#text-4), [58](#text-58), [6](#text-6) |
-| serde 1.0.228 | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
-| serde_core 1.0.228 | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
-| serde_json 1.0.157 | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
-| serde_spanned 1.1.3 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| sha1_smol 1.0.1 | BSD-3-Clause | [59](#text-59), [60](#text-60) |
-| simd-adler32 0.3.10 | MIT | [61](#text-61) |
-| slab 0.4.12 | MIT | [62](#text-62) |
-| smallvec 1.15.2 | MIT OR Apache-2.0 | [10](#text-10), [63](#text-63) |
-| str_indices 0.4.4 | MIT OR Apache-2.0 | [38](#text-38), [64](#text-64) |
-| strsim 0.11.1 | MIT | [65](#text-65) |
-| syntect 5.3.0 | MIT | [66](#text-66) |
-| text-size 1.1.1 | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
-| thiserror 2.0.21 | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
-| time 0.3.55 | MIT OR Apache-2.0 | [9](#text-9), [67](#text-67) |
-| time-core 0.1.9 | MIT OR Apache-2.0 | [9](#text-9), [67](#text-67) |
-| toml 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| toml_datetime 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| toml_parser 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| toml_writer 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
-| unicode-ident 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 | [9](#text-9), [3](#text-3), [68](#text-68) |
-| utf8parse 0.2.2 | Apache-2.0 OR MIT | [9](#text-9), [69](#text-69) |
-| uuid 1.24.0 | Apache-2.0 OR MIT | [10](#text-10), [70](#text-70) |
-| walkdir 2.5.1 | Unlicense/MIT | [4](#text-4), [5](#text-5), [6](#text-6) |
-| wasm-bindgen 0.2.126 | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
-| wasm-bindgen-shared 0.2.126 | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
-| winapi-util 0.1.11 | Unlicense OR MIT | [4](#text-4), [58](#text-58), [6](#text-6) |
-| windows-link 0.2.1 | MIT OR Apache-2.0 | [71](#text-71), [72](#text-72) |
-| windows-sys 0.61.2 | MIT OR Apache-2.0 | [71](#text-71), [72](#text-72) |
-| winnow 1.0.5 | MIT | [3](#text-3) |
-| yaml-rust 0.4.5 | MIT/Apache-2.0 | [10](#text-10), [73](#text-73) |
-| zlib-rs 0.6.10 | Zlib | [74](#text-74) |
-| zmij 1.0.23 | MIT | [3](#text-3) |
+| indexmap | Apache-2.0 OR MIT | [10](#text-10), [41](#text-41) |
+| is_terminal_polyfill | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| itoa | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
+| js-sys | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
+| libc | MIT OR Apache-2.0 | [9](#text-9), [42](#text-42) |
+| linked-hash-map | MIT/Apache-2.0 | [10](#text-10), [43](#text-43) |
+| log | MIT OR Apache-2.0 | [10](#text-10), [15](#text-15) |
+| lsp-server | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
+| lsp-types | MIT | [44](#text-44) |
+| memchr | Unlicense OR MIT | [4](#text-4), [5](#text-5), [6](#text-6) |
+| miniz_oxide | MIT OR Zlib OR Apache-2.0 | [9](#text-9), [45](#text-45), [46](#text-46) |
+| num-conv | MIT OR Apache-2.0 | [9](#text-9), [47](#text-47) |
+| once_cell | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
+| once_cell_polyfill | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| pin-project-lite | Apache-2.0 OR MIT | [9](#text-9), [3](#text-3) |
+| plist | MIT | [48](#text-48) |
+| powerfmt | MIT OR Apache-2.0 | [49](#text-49), [50](#text-50) |
+| pulldown-latex | MIT | [51](#text-51) |
+| quick-xml | MIT | [52](#text-52) |
+| r-efi | MIT OR Apache-2.0 OR LGPL-2.1-or-later | [53](#text-53) |
+| rand_core | MIT OR Apache-2.0 | [54](#text-54), [55](#text-55), [56](#text-56) |
+| regex-automata | MIT OR Apache-2.0 | [10](#text-10), [15](#text-15) |
+| regex-syntax | MIT OR Apache-2.0 | [10](#text-10), [15](#text-15) |
+| roff | MIT OR Apache-2.0 | [7](#text-7), [8](#text-8) |
+| ropey | MIT | [57](#text-57) |
+| rowan | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
+| rustc-hash | Apache-2.0/MIT | [10](#text-10), [3](#text-3) |
+| same-file | Unlicense/MIT | [4](#text-4), [58](#text-58), [6](#text-6) |
+| serde | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
+| serde_core | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
+| serde_json | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
+| serde_spanned | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| sha1_smol | BSD-3-Clause | [59](#text-59), [60](#text-60) |
+| simd-adler32 | MIT | [61](#text-61) |
+| slab | MIT | [62](#text-62) |
+| smallvec | MIT OR Apache-2.0 | [10](#text-10), [63](#text-63) |
+| str_indices | MIT OR Apache-2.0 | [38](#text-38), [64](#text-64) |
+| strsim | MIT | [65](#text-65) |
+| syntect | MIT | [66](#text-66) |
+| text-size | MIT OR Apache-2.0 | [10](#text-10), [3](#text-3) |
+| thiserror | MIT OR Apache-2.0 | [9](#text-9), [3](#text-3) |
+| time | MIT OR Apache-2.0 | [9](#text-9), [67](#text-67) |
+| time-core | MIT OR Apache-2.0 | [9](#text-9), [67](#text-67) |
+| toml | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| toml_datetime | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| toml_parser | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| toml_writer | MIT OR Apache-2.0 | [21](#text-21), [8](#text-8) |
+| unicode-ident | (MIT OR Apache-2.0) AND Unicode-3.0 | [9](#text-9), [3](#text-3), [68](#text-68) |
+| utf8parse | Apache-2.0 OR MIT | [9](#text-9), [69](#text-69) |
+| uuid | Apache-2.0 OR MIT | [10](#text-10), [70](#text-70) |
+| walkdir | Unlicense/MIT | [4](#text-4), [5](#text-5), [6](#text-6) |
+| wasm-bindgen | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
+| wasm-bindgen-shared | MIT OR Apache-2.0 | [10](#text-10), [20](#text-20) |
+| winapi-util | Unlicense OR MIT | [4](#text-4), [58](#text-58), [6](#text-6) |
+| windows-link | MIT OR Apache-2.0 | [71](#text-71), [72](#text-72) |
+| windows-sys | MIT OR Apache-2.0 | [71](#text-71), [72](#text-72) |
+| winnow | MIT | [3](#text-3) |
+| yaml-rust | MIT/Apache-2.0 | [10](#text-10), [73](#text-73) |
+| zlib-rs | Zlib | [74](#text-74) |
+| zmij | MIT | [3](#text-3) |
 
 ## Texts (74)
 
 ### Text 1
 
-From adler2 2.0.1 (`LICENSE-0BSD`).
+From adler2 (`LICENSE-0BSD`).
 
 ```text
 Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
@@ -161,7 +163,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### Text 2
 
-From adler2 2.0.1 (`LICENSE-APACHE`).
+From adler2 (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -369,7 +371,7 @@ limitations under the License.
 
 ### Text 3
 
-From adler2 2.0.1 (`LICENSE-MIT`), anyhow 1.0.104 (`LICENSE-MIT`), camino 1.2.6 (`LICENSE-MIT`), countme 3.0.1 (`LICENSE-MIT`), itoa 1.0.18 (`LICENSE-MIT`), lsp-server 0.10.0 (`LICENSE-MIT`), once_cell 1.21.4 (`LICENSE-MIT`), pin-project-lite 0.2.19 (`LICENSE-MIT`), rowan 0.16.1 (`LICENSE-MIT`), rustc-hash 1.1.0 (`LICENSE-MIT`), serde 1.0.228 (`LICENSE-MIT`), serde_core 1.0.228 (`LICENSE-MIT`), serde_json 1.0.157 (`LICENSE-MIT`), text-size 1.1.1 (`LICENSE-MIT`), thiserror 2.0.21 (`LICENSE-MIT`), unicode-ident 1.0.24 (`LICENSE-MIT`), winnow 1.0.5 (`LICENSE-MIT`), zmij 1.0.23 (`LICENSE-MIT`).
+From adler2 (`LICENSE-MIT`), anyhow (`LICENSE-MIT`), camino (`LICENSE-MIT`), countme (`LICENSE-MIT`), itoa (`LICENSE-MIT`), lsp-server (`LICENSE-MIT`), once_cell (`LICENSE-MIT`), pin-project-lite (`LICENSE-MIT`), rowan (`LICENSE-MIT`), rustc-hash (`LICENSE-MIT`), serde (`LICENSE-MIT`), serde_core (`LICENSE-MIT`), serde_json (`LICENSE-MIT`), text-size (`LICENSE-MIT`), thiserror (`LICENSE-MIT`), unicode-ident (`LICENSE-MIT`), winnow (`LICENSE-MIT`), zmij (`LICENSE-MIT`).
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -399,7 +401,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 4
 
-From aho-corasick 1.1.5 (`COPYING`), memchr 2.8.3 (`COPYING`), same-file 1.0.6 (`COPYING`), walkdir 2.5.1 (`COPYING`), winapi-util 0.1.11 (`COPYING`).
+From aho-corasick (`COPYING`), memchr (`COPYING`), same-file (`COPYING`), walkdir (`COPYING`), winapi-util (`COPYING`).
 
 ```text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -409,7 +411,7 @@ You may use this code under the terms of either license.
 
 ### Text 5
 
-From aho-corasick 1.1.5 (`LICENSE-MIT`), memchr 2.8.3 (`LICENSE-MIT`), walkdir 2.5.1 (`LICENSE-MIT`).
+From aho-corasick (`LICENSE-MIT`), memchr (`LICENSE-MIT`), walkdir (`LICENSE-MIT`).
 
 ```text
 The MIT License (MIT)
@@ -437,7 +439,7 @@ THE SOFTWARE.
 
 ### Text 6
 
-From aho-corasick 1.1.5 (`UNLICENSE`), memchr 2.8.3 (`UNLICENSE`), same-file 1.0.6 (`UNLICENSE`), walkdir 2.5.1 (`UNLICENSE`), winapi-util 0.1.11 (`UNLICENSE`).
+From aho-corasick (`UNLICENSE`), memchr (`UNLICENSE`), same-file (`UNLICENSE`), walkdir (`UNLICENSE`), winapi-util (`UNLICENSE`).
 
 ```text
 This is free and unencumbered software released into the public domain.
@@ -468,7 +470,7 @@ For more information, please refer to <http://unlicense.org/>
 
 ### Text 7
 
-From anstream 1.0.0 (`LICENSE-APACHE`), anstyle 1.0.14 (`LICENSE-APACHE`), anstyle-parse 1.0.0 (`LICENSE-APACHE`), anstyle-query 1.1.5 (`LICENSE-APACHE`), anstyle-wincon 3.0.11 (`LICENSE-APACHE`), clap_lex 1.1.0 (`LICENSE-APACHE`), colorchoice 1.0.5 (`LICENSE-APACHE`), crc32fast 1.5.6 (`LICENSE-APACHE`), is_terminal_polyfill 1.70.2 (`LICENSE-APACHE`), once_cell_polyfill 1.70.2 (`LICENSE-APACHE`), roff 1.1.1 (`LICENSE-APACHE`).
+From anstream (`LICENSE-APACHE`), anstyle (`LICENSE-APACHE`), anstyle-parse (`LICENSE-APACHE`), anstyle-query (`LICENSE-APACHE`), anstyle-wincon (`LICENSE-APACHE`), clap_lex (`LICENSE-APACHE`), colorchoice (`LICENSE-APACHE`), crc32fast (`LICENSE-APACHE`), is_terminal_polyfill (`LICENSE-APACHE`), once_cell_polyfill (`LICENSE-APACHE`), roff (`LICENSE-APACHE`).
 
 ```text
                                  Apache License
@@ -676,7 +678,7 @@ From anstream 1.0.0 (`LICENSE-APACHE`), anstyle 1.0.14 (`LICENSE-APACHE`), ansty
 
 ### Text 8
 
-From anstream 1.0.0 (`LICENSE-MIT`), anstyle 1.0.14 (`LICENSE-MIT`), anstyle-parse 1.0.0 (`LICENSE-MIT`), anstyle-query 1.1.5 (`LICENSE-MIT`), anstyle-wincon 3.0.11 (`LICENSE-MIT`), clap 4.6.7 (`LICENSE-MIT`), clap_builder 4.6.7 (`LICENSE-MIT`), clap_complete 4.6.12 (`LICENSE-MIT`), clap_lex 1.1.0 (`LICENSE-MIT`), clap_mangen 0.3.4 (`LICENSE-MIT`), colorchoice 1.0.5 (`LICENSE-MIT`), is_terminal_polyfill 1.70.2 (`LICENSE-MIT`), once_cell_polyfill 1.70.2 (`LICENSE-MIT`), roff 1.1.1 (`LICENSE-MIT`), serde_spanned 1.1.3 (`LICENSE-MIT`), toml 1.2.3+spec-1.1.0 (`LICENSE-MIT`), toml_datetime 1.1.3+spec-1.1.0 (`LICENSE-MIT`), toml_parser 1.1.7+spec-1.1.0 (`LICENSE-MIT`), toml_writer 1.2.0+spec-1.1.0 (`LICENSE-MIT`).
+From anstream (`LICENSE-MIT`), anstyle (`LICENSE-MIT`), anstyle-parse (`LICENSE-MIT`), anstyle-query (`LICENSE-MIT`), anstyle-wincon (`LICENSE-MIT`), clap (`LICENSE-MIT`), clap_builder (`LICENSE-MIT`), clap_complete (`LICENSE-MIT`), clap_lex (`LICENSE-MIT`), clap_mangen (`LICENSE-MIT`), colorchoice (`LICENSE-MIT`), is_terminal_polyfill (`LICENSE-MIT`), once_cell_polyfill (`LICENSE-MIT`), roff (`LICENSE-MIT`), serde_spanned (`LICENSE-MIT`), toml (`LICENSE-MIT`), toml_datetime (`LICENSE-MIT`), toml_parser (`LICENSE-MIT`), toml_writer (`LICENSE-MIT`).
 
 ```text
 Copyright (c) Individual contributors
@@ -702,7 +704,7 @@ SOFTWARE.
 
 ### Text 9
 
-From anyhow 1.0.104 (`LICENSE-APACHE`), constant_time_eq 0.6.2 (`LICENSE-APACHE`), itoa 1.0.18 (`LICENSE-APACHE`), libc 0.2.186 (`LICENSE-APACHE`), lsp-server 0.10.0 (`LICENSE-APACHE`), miniz_oxide 0.9.1 (`LICENSE-APACHE.md`), num-conv 0.2.2 (`LICENSE-Apache`), pin-project-lite 0.2.19 (`LICENSE-APACHE`), serde 1.0.228 (`LICENSE-APACHE`), serde_core 1.0.228 (`LICENSE-APACHE`), serde_json 1.0.157 (`LICENSE-APACHE`), thiserror 2.0.21 (`LICENSE-APACHE`), time 0.3.55 (`LICENSE-Apache`), time-core 0.1.9 (`LICENSE-Apache`), unicode-ident 1.0.24 (`LICENSE-APACHE`), utf8parse 0.2.2 (`LICENSE-APACHE`).
+From anyhow (`LICENSE-APACHE`), constant_time_eq (`LICENSE-APACHE`), itoa (`LICENSE-APACHE`), libc (`LICENSE-APACHE`), lsp-server (`LICENSE-APACHE`), miniz_oxide (`LICENSE-APACHE.md`), num-conv (`LICENSE-Apache`), pin-project-lite (`LICENSE-APACHE`), serde (`LICENSE-APACHE`), serde_core (`LICENSE-APACHE`), serde_json (`LICENSE-APACHE`), thiserror (`LICENSE-APACHE`), time (`LICENSE-Apache`), time-core (`LICENSE-Apache`), unicode-ident (`LICENSE-APACHE`), utf8parse (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -885,7 +887,7 @@ END OF TERMS AND CONDITIONS
 
 ### Text 10
 
-From arrayvec 0.7.8 (`LICENSE-APACHE`), base64 0.23.1 (`LICENSE-APACHE`), bit-set 0.8.0 (`LICENSE-APACHE`), bit-vec 0.8.0 (`LICENSE-APACHE`), bitflags 1.3.2 (`LICENSE-APACHE`), bumpalo 3.20.3 (`LICENSE-APACHE`), camino 1.2.6 (`LICENSE-APACHE`), cfg-if 1.0.4 (`LICENSE-APACHE`), countme 3.0.1 (`LICENSE-APACHE`), cpufeatures 0.3.0 (`LICENSE-APACHE`), crossbeam-channel 0.5.17 (`LICENSE-APACHE`), crossbeam-utils 0.8.23 (`LICENSE-APACHE`), equivalent 1.0.2 (`LICENSE-APACHE`), flate2 1.1.11 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), hashbrown 0.14.5 (`LICENSE-APACHE`), hashbrown 0.17.1 (`LICENSE-APACHE`), indexmap 2.14.0 (`LICENSE-APACHE`), js-sys 0.3.103 (`LICENSE-APACHE`), linked-hash-map 0.5.6 (`LICENSE-APACHE`), log 0.4.35 (`LICENSE-APACHE`), once_cell 1.21.4 (`LICENSE-APACHE`), regex-automata 0.4.18 (`LICENSE-APACHE`), regex-syntax 0.8.11 (`LICENSE-APACHE`), rowan 0.16.1 (`LICENSE-APACHE`), rustc-hash 1.1.0 (`LICENSE-APACHE`), smallvec 1.15.2 (`LICENSE-APACHE`), text-size 1.1.1 (`LICENSE-APACHE`), uuid 1.24.0 (`LICENSE-APACHE`), wasm-bindgen 0.2.126 (`LICENSE-APACHE`), wasm-bindgen-shared 0.2.126 (`LICENSE-APACHE`), yaml-rust 0.4.5 (`LICENSE-APACHE`).
+From arrayvec (`LICENSE-APACHE`), base64 (`LICENSE-APACHE`), bit-set (`LICENSE-APACHE`), bit-vec (`LICENSE-APACHE`), bitflags (`LICENSE-APACHE`), bumpalo (`LICENSE-APACHE`), camino (`LICENSE-APACHE`), cfg-if (`LICENSE-APACHE`), countme (`LICENSE-APACHE`), cpufeatures (`LICENSE-APACHE`), crossbeam-channel (`LICENSE-APACHE`), crossbeam-utils (`LICENSE-APACHE`), equivalent (`LICENSE-APACHE`), flate2 (`LICENSE-APACHE`), fnv (`LICENSE-APACHE`), hashbrown 0.14.5 (`LICENSE-APACHE`), hashbrown 0.17.1 (`LICENSE-APACHE`), indexmap (`LICENSE-APACHE`), js-sys (`LICENSE-APACHE`), linked-hash-map (`LICENSE-APACHE`), log (`LICENSE-APACHE`), once_cell (`LICENSE-APACHE`), regex-automata (`LICENSE-APACHE`), regex-syntax (`LICENSE-APACHE`), rowan (`LICENSE-APACHE`), rustc-hash (`LICENSE-APACHE`), smallvec (`LICENSE-APACHE`), text-size (`LICENSE-APACHE`), uuid (`LICENSE-APACHE`), wasm-bindgen (`LICENSE-APACHE`), wasm-bindgen-shared (`LICENSE-APACHE`), yaml-rust (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -1093,7 +1095,7 @@ limitations under the License.
 
 ### Text 11
 
-From arrayvec 0.7.8 (`LICENSE-MIT`).
+From arrayvec (`LICENSE-MIT`).
 
 ```text
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
@@ -1125,7 +1127,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 12
 
-From base64 0.23.1 (`LICENSE-MIT`).
+From base64 (`LICENSE-MIT`).
 
 ```text
 The MIT License (MIT)
@@ -1153,7 +1155,7 @@ THE SOFTWARE.
 
 ### Text 13
 
-From bincode 1.3.3 (`LICENSE.md`).
+From bincode (`LICENSE.md`).
 
 ```text
 The MIT License (MIT)
@@ -1181,7 +1183,7 @@ SOFTWARE.
 
 ### Text 14
 
-From bit-set 0.8.0 (`LICENSE-MIT`), bit-vec 0.8.0 (`LICENSE-MIT`).
+From bit-set (`LICENSE-MIT`), bit-vec (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2023 The Rust Project Developers
@@ -1213,7 +1215,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 15
 
-From bitflags 1.3.2 (`LICENSE-MIT`), log 0.4.35 (`LICENSE-MIT`), regex-automata 0.4.18 (`LICENSE-MIT`), regex-syntax 0.8.11 (`LICENSE-MIT`).
+From bitflags (`LICENSE-MIT`), log (`LICENSE-MIT`), regex-automata (`LICENSE-MIT`), regex-syntax (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -1245,7 +1247,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 16
 
-From blake3 1.8.9 (`LICENSE_A2`).
+From blake3 (`LICENSE_A2`).
 
 ```text
                                  Apache License
@@ -1453,7 +1455,7 @@ From blake3 1.8.9 (`LICENSE_A2`).
 
 ### Text 17
 
-From blake3 1.8.9 (`LICENSE_A2LLVM`).
+From blake3 (`LICENSE_A2LLVM`).
 
 ```text
                                  Apache License
@@ -1678,7 +1680,7 @@ Software.
 
 ### Text 18
 
-From blake3 1.8.9 (`LICENSE_CC0`), constant_time_eq 0.6.2 (`LICENSE-CC0`).
+From blake3 (`LICENSE_CC0`), constant_time_eq (`LICENSE-CC0`).
 
 ```text
 Creative Commons Legal Code
@@ -1806,7 +1808,7 @@ express Statement of Purpose.
 
 ### Text 19
 
-From bumpalo 3.20.3 (`LICENSE-MIT`).
+From bumpalo (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2019 Nick Fitzgerald
@@ -1838,7 +1840,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 20
 
-From cfg-if 1.0.4 (`LICENSE-MIT`), js-sys 0.3.103 (`LICENSE-MIT`), wasm-bindgen 0.2.126 (`LICENSE-MIT`), wasm-bindgen-shared 0.2.126 (`LICENSE-MIT`).
+From cfg-if (`LICENSE-MIT`), js-sys (`LICENSE-MIT`), wasm-bindgen (`LICENSE-MIT`), wasm-bindgen-shared (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2014 Alex Crichton
@@ -1870,7 +1872,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 21
 
-From clap 4.6.7 (`LICENSE-APACHE`), clap_builder 4.6.7 (`LICENSE-APACHE`), clap_complete 4.6.12 (`LICENSE-APACHE`), clap_mangen 0.3.4 (`LICENSE-APACHE`), serde_spanned 1.1.3 (`LICENSE-APACHE`), toml 1.2.3+spec-1.1.0 (`LICENSE-APACHE`), toml_datetime 1.1.3+spec-1.1.0 (`LICENSE-APACHE`), toml_parser 1.1.7+spec-1.1.0 (`LICENSE-APACHE`), toml_writer 1.2.0+spec-1.1.0 (`LICENSE-APACHE`).
+From clap (`LICENSE-APACHE`), clap_builder (`LICENSE-APACHE`), clap_complete (`LICENSE-APACHE`), clap_mangen (`LICENSE-APACHE`), serde_spanned (`LICENSE-APACHE`), toml (`LICENSE-APACHE`), toml_datetime (`LICENSE-APACHE`), toml_parser (`LICENSE-APACHE`), toml_writer (`LICENSE-APACHE`).
 
 ```text
                                  Apache License
@@ -2078,7 +2080,7 @@ From clap 4.6.7 (`LICENSE-APACHE`), clap_builder 4.6.7 (`LICENSE-APACHE`), clap_
 
 ### Text 22
 
-From constant_time_eq 0.6.2 (`LICENSE-MIT0`).
+From constant_time_eq (`LICENSE-MIT0`).
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a
@@ -2099,7 +2101,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 23
 
-From cozy-chess 0.3.4 (the standard MIT text), cozy-chess-types 0.2.2 (the standard MIT text).
+From cozy-chess (the standard MIT text), cozy-chess-types (the standard MIT text).
 
 ```text
 MIT License
@@ -2127,7 +2129,7 @@ SOFTWARE.
 
 ### Text 24
 
-From cpufeatures 0.3.0 (`LICENSE-MIT`).
+From cpufeatures (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2020-2025 The RustCrypto Project Developers
@@ -2159,7 +2161,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 25
 
-From crc32fast 1.5.6 (`LICENSE-MIT`).
+From crc32fast (`LICENSE-MIT`).
 
 ```text
 MIT License
@@ -2187,7 +2189,7 @@ SOFTWARE.
 
 ### Text 26
 
-From crossbeam-channel 0.5.17 (`LICENSE-MIT`), crossbeam-utils 0.8.23 (`LICENSE-MIT`).
+From crossbeam-channel (`LICENSE-MIT`), crossbeam-utils (`LICENSE-MIT`).
 
 ```text
 The MIT License (MIT)
@@ -2221,7 +2223,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 27
 
-From crossbeam-channel 0.5.17 (`LICENSE-THIRD-PARTY`).
+From crossbeam-channel (`LICENSE-THIRD-PARTY`).
 
 ```text
 ===============================================================================
@@ -2821,7 +2823,7 @@ limitations under the License.
 
 ### Text 28
 
-From deranged 0.5.9 (`LICENSE-Apache`).
+From deranged (`LICENSE-Apache`).
 
 ```text
                                  Apache License
@@ -3029,7 +3031,7 @@ From deranged 0.5.9 (`LICENSE-Apache`).
 
 ### Text 29
 
-From deranged 0.5.9 (`LICENSE-MIT`).
+From deranged (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2024 Jacob Pratt et al.
@@ -3055,7 +3057,7 @@ SOFTWARE.
 
 ### Text 30
 
-From equivalent 1.0.2 (`LICENSE-MIT`).
+From equivalent (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2016--2023
@@ -3087,7 +3089,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 31
 
-From fancy-regex 0.16.2 (`AUTHORS`).
+From fancy-regex (`AUTHORS`).
 
 ```text
 # This is the list of Fancy Regex authors for copyright purposes.
@@ -3104,7 +3106,7 @@ Jon Perry
 
 ### Text 32
 
-From fancy-regex 0.16.2 (`LICENSE`).
+From fancy-regex (`LICENSE`).
 
 ```text
 The MIT License
@@ -3132,7 +3134,7 @@ THE SOFTWARE.
 
 ### Text 33
 
-From flate2 1.1.11 (`LICENSE-MIT`).
+From flate2 (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2014-2026 Alex Crichton
@@ -3164,7 +3166,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 34
 
-From fluent-uri 0.1.4 (`LICENSE`).
+From fluent-uri (`LICENSE`).
 
 ```text
 MIT License
@@ -3192,7 +3194,7 @@ SOFTWARE.
 
 ### Text 35
 
-From fnv 1.0.7 (`LICENSE-MIT`).
+From fnv (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2017 Contributors
@@ -3224,7 +3226,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 36
 
-From futures-core 0.3.32 (`LICENSE-APACHE`), futures-task 0.3.32 (`LICENSE-APACHE`), futures-util 0.3.32 (`LICENSE-APACHE`).
+From futures-core (`LICENSE-APACHE`), futures-task (`LICENSE-APACHE`), futures-util (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -3433,7 +3435,7 @@ limitations under the License.
 
 ### Text 37
 
-From futures-core 0.3.32 (`LICENSE-MIT`), futures-task 0.3.32 (`LICENSE-MIT`), futures-util 0.3.32 (`LICENSE-MIT`).
+From futures-core (`LICENSE-MIT`), futures-task (`LICENSE-MIT`), futures-util (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2016 Alex Crichton
@@ -3466,7 +3468,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 38
 
-From getrandom 0.4.3 (`LICENSE-APACHE`), str_indices 0.4.4 (`LICENSE-APACHE`).
+From getrandom (`LICENSE-APACHE`), str_indices (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -3674,7 +3676,7 @@ limitations under the License.
 
 ### Text 39
 
-From getrandom 0.4.3 (`LICENSE-MIT`).
+From getrandom (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -3739,7 +3741,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 41
 
-From indexmap 2.14.0 (`LICENSE-MIT`).
+From indexmap (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2016--2017
@@ -3771,7 +3773,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 42
 
-From libc 0.2.186 (`LICENSE-MIT`).
+From libc (`LICENSE-MIT`).
 
 ```text
 Copyright (c) The Rust Project Developers
@@ -3803,7 +3805,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 43
 
-From linked-hash-map 0.5.6 (`LICENSE-MIT`).
+From linked-hash-map (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2015 The Rust Project Developers
@@ -3835,7 +3837,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 44
 
-From lsp-types 0.97.0 (`LICENSE`).
+From lsp-types (`LICENSE`).
 
 ```text
 The MIT License (MIT)
@@ -3863,7 +3865,7 @@ THE SOFTWARE.
 
 ### Text 45
 
-From miniz_oxide 0.9.1 (`LICENSE-MIT.md`), miniz_oxide 0.9.1 (`LICENSE`).
+From miniz_oxide (`LICENSE-MIT.md`), miniz_oxide (`LICENSE`).
 
 ```text
 MIT License
@@ -3894,7 +3896,7 @@ SOFTWARE.
 
 ### Text 46
 
-From miniz_oxide 0.9.1 (`LICENSE-ZLIB.md`).
+From miniz_oxide (`LICENSE-ZLIB.md`).
 
 ```text
 Copyright 2013-2014 RAD Game Tools and Valve Software
@@ -3915,7 +3917,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ### Text 47
 
-From num-conv 0.2.2 (`LICENSE-MIT`).
+From num-conv (`LICENSE-MIT`).
 
 ```text
 Copyright (c) Jacob Pratt
@@ -3941,7 +3943,7 @@ SOFTWARE.
 
 ### Text 48
 
-From plist 1.11.0 (`LICENCE`).
+From plist (`LICENCE`).
 
 ```text
 Copyright (c) 2015 Edward Barnard
@@ -3967,7 +3969,7 @@ SOFTWARE.
 
 ### Text 49
 
-From powerfmt 0.2.1 (`LICENSE-Apache`).
+From powerfmt (`LICENSE-Apache`).
 
 ```text
                                  Apache License
@@ -4175,7 +4177,7 @@ From powerfmt 0.2.1 (`LICENSE-Apache`).
 
 ### Text 50
 
-From powerfmt 0.2.1 (`LICENSE-MIT`).
+From powerfmt (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2023 Jacob Pratt et al.
@@ -4201,7 +4203,7 @@ SOFTWARE.
 
 ### Text 51
 
-From pulldown-latex 0.8.0 (`LICENSE`).
+From pulldown-latex (`LICENSE`).
 
 ```text
 MIT License
@@ -4217,7 +4219,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Text 52
 
-From quick-xml 0.42.0 (`LICENSE-MIT.md`).
+From quick-xml (`LICENSE-MIT.md`).
 
 ```text
 The MIT License (MIT)
@@ -4247,7 +4249,7 @@ THE SOFTWARE.
 
 ### Text 53
 
-From r-efi 6.0.0 (`AUTHORS`).
+From r-efi (`AUTHORS`).
 
 ```text
 LICENSE:
@@ -4329,7 +4331,7 @@ AUTHORS: (ordered alphabetically)
 
 ### Text 54
 
-From rand_core 0.10.1 (`COPYRIGHT`).
+From rand_core (`COPYRIGHT`).
 
 ```text
 Copyrights in the Rand project are retained by their contributors. No
@@ -4345,7 +4347,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 
 ### Text 55
 
-From rand_core 0.10.1 (`LICENSE-APACHE`).
+From rand_core (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -4539,7 +4541,7 @@ APPENDIX: How to apply the Apache License to your work.
 
 ### Text 56
 
-From rand_core 0.10.1 (`LICENSE-MIT`).
+From rand_core (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2018-2026 The Rand Project Developers
@@ -4571,7 +4573,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 57
 
-From ropey 1.6.1 (`LICENSE.md`).
+From ropey (`LICENSE.md`).
 
 ```text
 Copyright (c) 2017 Nathan Vegdahl
@@ -4597,7 +4599,7 @@ SOFTWARE.
 
 ### Text 58
 
-From same-file 1.0.6 (`LICENSE-MIT`), winapi-util 0.1.11 (`LICENSE-MIT`).
+From same-file (`LICENSE-MIT`), winapi-util (`LICENSE-MIT`).
 
 ```text
 The MIT License (MIT)
@@ -4625,7 +4627,7 @@ THE SOFTWARE.
 
 ### Text 59
 
-From sha1_smol 1.0.1 (`AUTHORS`).
+From sha1_smol (`AUTHORS`).
 
 ```text
 - Armin Ronacher
@@ -4634,7 +4636,7 @@ From sha1_smol 1.0.1 (`AUTHORS`).
 
 ### Text 60
 
-From sha1_smol 1.0.1 (`LICENSE`).
+From sha1_smol (`LICENSE`).
 
 ```text
 BSD 3-Clause License
@@ -4701,7 +4703,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 61
 
-From simd-adler32 0.3.10 (`LICENSE.md`).
+From simd-adler32 (`LICENSE.md`).
 
 ```text
 MIT License
@@ -4729,7 +4731,7 @@ SOFTWARE.
 
 ### Text 62
 
-From slab 0.4.12 (`LICENSE`).
+From slab (`LICENSE`).
 
 ```text
 Copyright (c) 2019 Carl Lerche
@@ -4761,7 +4763,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 63
 
-From smallvec 1.15.2 (`LICENSE-MIT`).
+From smallvec (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2018 The Servo Project Developers
@@ -4793,7 +4795,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 64
 
-From str_indices 0.4.4 (`LICENSE-MIT`).
+From str_indices (`LICENSE-MIT`).
 
 ```text
 MIT License
@@ -4819,7 +4821,7 @@ SOFTWARE.
 
 ### Text 65
 
-From strsim 0.11.1 (`LICENSE`).
+From strsim (`LICENSE`).
 
 ```text
 The MIT License (MIT)
@@ -4849,7 +4851,7 @@ SOFTWARE.
 
 ### Text 66
 
-From syntect 5.3.0 (`LICENSE.txt`).
+From syntect (`LICENSE.txt`).
 
 ```text
 MIT License
@@ -4877,7 +4879,7 @@ SOFTWARE.
 
 ### Text 67
 
-From time 0.3.55 (`LICENSE-MIT`), time-core 0.1.9 (`LICENSE-MIT`).
+From time (`LICENSE-MIT`), time-core (`LICENSE-MIT`).
 
 ```text
 Copyright (c) Jacob Pratt et al.
@@ -4903,7 +4905,7 @@ SOFTWARE.
 
 ### Text 68
 
-From unicode-ident 1.0.24 (`LICENSE-UNICODE`).
+From unicode-ident (`LICENSE-UNICODE`).
 
 ```text
 UNICODE LICENSE V3
@@ -4949,7 +4951,7 @@ authorization of the copyright holder.
 
 ### Text 69
 
-From utf8parse 0.2.2 (`LICENSE-MIT`).
+From utf8parse (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2016 Joe Wilm
@@ -4981,7 +4983,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 70
 
-From uuid 1.24.0 (`LICENSE-MIT`).
+From uuid (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -5014,7 +5016,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 71
 
-From windows-link 0.2.1 (`license-apache-2.0`), windows-sys 0.61.2 (`license-apache-2.0`).
+From windows-link (`license-apache-2.0`), windows-sys (`license-apache-2.0`).
 
 ```text
                                  Apache License
@@ -5222,7 +5224,7 @@ From windows-link 0.2.1 (`license-apache-2.0`), windows-sys 0.61.2 (`license-apa
 
 ### Text 72
 
-From windows-link 0.2.1 (`license-mit`), windows-sys 0.61.2 (`license-mit`).
+From windows-link (`license-mit`), windows-sys (`license-mit`).
 
 ```text
     MIT License
@@ -5250,7 +5252,7 @@ From windows-link 0.2.1 (`license-mit`), windows-sys 0.61.2 (`license-mit`).
 
 ### Text 73
 
-From yaml-rust 0.4.5 (`LICENSE-MIT`).
+From yaml-rust (`LICENSE-MIT`).
 
 ```text
 The MIT License (MIT)
@@ -5278,7 +5280,7 @@ SOFTWARE.
 
 ### Text 74
 
-From zlib-rs 0.6.10 (`LICENSE`).
+From zlib-rs (`LICENSE`).
 
 ```text
 (C) 2024 Trifecta Tech Foundation

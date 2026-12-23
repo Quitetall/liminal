@@ -123,8 +123,15 @@ def linked_packages(meta: dict) -> list[dict]:
     return sorted(found, key=lambda p: (p["name"].lower(), p["version"]))
 
 
-def crate_name(package: dict) -> str:
-    return f"{package['name']} {package['version']}"
+def crate_name(package: dict, repeated: set[str]) -> str:
+    """The crate's name, with its version only when the graph holds two.
+
+    Leaving versions out keeps this file the same across most version
+    bumps: it changes when a crate, a licence or a licence file does.
+    """
+    if package["name"] in repeated:
+        return f"{package['name']} {package['version']}"
+    return package["name"]
 
 
 def clean(text: str) -> str:
@@ -232,8 +239,10 @@ def render(packages: list[dict]) -> str:
     users: list[list[str]] = []
     rows = []
     fallbacks = []
+    names = [p["name"] for p in packages]
+    repeated = {n for n in names if names.count(n) > 1}
     for package in packages:
-        crate = crate_name(package)
+        crate = crate_name(package, repeated)
         licence = package.get("license") or "(none given)"
         files = notice_files(package)
         if not files:
@@ -293,8 +302,10 @@ def render(packages: list[dict]) -> str:
         ]
     out += [
         "`scripts/third_party_licenses.py` writes this file from `cargo metadata`",
-        "and the crates' own files, and CI fails when it no longer matches",
-        "`Cargo.lock`. Do not edit it by hand.",
+        "and the crates' own files. It names a crate's version only when two",
+        "versions are in the graph, so it changes when a crate is added or",
+        "removed or a crate's licence or licence files change, and CI fails",
+        "until it is written again. Do not edit it by hand.",
         "",
         f"## Crates ({len(packages)})",
         "",

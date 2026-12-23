@@ -17,6 +17,9 @@ just ci                # everything CI runs
 - Every public item has a doc comment. No `unsafe`.
 - A new external crate needs a reason, written as one dated line in
   [`docs/decisions.md`](docs/decisions.md), and must pass `cargo deny`.
+  When a change to `Cargo.lock` adds or removes a crate, or changes a
+  crate's licence, run `just third-party` and commit the
+  `THIRD_PARTY_LICENSES.md` it writes; CI fails until you do.
 - Output is deterministic: the same input gives the same bytes. Tests check it.
 - A change in behaviour comes with a test that fails without it.
 - Never read, list, search or tune against `conformance/corpora/heldout/`. It
