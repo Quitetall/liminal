@@ -136,8 +136,10 @@ the problem codes may still change.
 ### Known limits
 
 - Pre-alpha. The formats of the JSON outputs are not stable.
-- A 5 MB Markdown file takes about a second to check and about 60 times
-  its size in memory; in an editor, each edit to it takes about 0.6 s.
+- A 5 MB Markdown file takes about 2.5 s to check or build and about 110
+  times its size in memory; in an editor, each edit to it takes about
+  1.5 s to show its problems, while hover, completion and other files
+  still answer at once.
 - A page with code in dozens of languages takes most of a second to
   highlight.
 - The language server reads at most 50,000 files, nearest the root
