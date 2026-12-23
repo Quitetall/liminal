@@ -201,6 +201,22 @@ fn if_and_blocks_give_values() {
     ok("(func f ((c bool)) i64 (if c (return 1) (return 2)))");
 }
 
+/// A block that ends in a statement where a value is wanted is said once,
+/// at the statement, not again at the `do` that holds it.
+#[test]
+fn a_block_without_a_value_is_said_once() {
+    for (text, at) in [
+        ("(func f () i64 (do (let x 1)))", "(let x 1)"),
+        (
+            "(func f ((c bool)) i64 (if c (do (while c)) 1))",
+            "(while c)",
+        ),
+        ("(func f () i64 (do))", "(do)"),
+    ] {
+        assert_eq!(problems(text), [("no-value", at.to_owned())], "{text}");
+    }
+}
+
 #[test]
 fn loops_and_returns() {
     ok("(func f () i64 (let i 0) (while true (set i (add i 1)) (if (gt i 10) (break))) i)");
