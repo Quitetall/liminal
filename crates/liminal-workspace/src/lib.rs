@@ -10,13 +10,17 @@
 //!    rewrite it), every id the page will have ([`Anchor`]s: heading slugs
 //!    exactly as the site renderer makes them, ids an author wrote,
 //!    footnotes' ids and `id`/`name` attributes of raw HTML), its outline,
-//!    its footnotes, its title and first paragraph, and a
-//!    [`PositionIndex`] from a byte offset to what is there.
+//!    its footnotes, its title and first paragraph, the [`Element`]s a
+//!    [`Query`] finds (headings, tasks and nodes an author gave an id, class
+//!    or attribute) and its `lim-query` blocks, and a [`PositionIndex`]
+//!    from a byte offset to what is there.
 //! 2. **Every file.** A [`Workspace`] holds the analyses of every page of a
 //!    directory and the names of its other files (assets), and answers
 //!    across files: where each link points ([`Target`]), every problem,
 //!    backlinks and references, rename edits for headings, ids and files,
-//!    and completion and hover data. [`Workspace::update`],
+//!    and completion and hover data, and the problems of nodes whose
+//!    attributes do not say what `[classes]` declares (see
+//!    [`config::ClassDecl`]). [`Workspace::update`],
 //!    [`Workspace::remove`] and [`Workspace::add_asset`] analyse only the
 //!    file named; the tables across files are recomputed from the
 //!    analyses, and [`Changed`] says what changed, so the site builder can
@@ -45,9 +49,11 @@
 mod analysis;
 mod anchors;
 pub mod config;
+mod element;
 pub mod glob;
 mod index;
 mod load;
+pub mod query;
 mod rename;
 mod syntax;
 mod target;
@@ -95,12 +101,14 @@ pub use analysis::{
     FrontMatter, Heading, Link, LinkDefinition, LinkKind, LinkSyntax, SUMMARY_CHARS, SharedNode,
     analyze,
 };
+pub use element::{Element, ElementKind, QueryBlock, TEXT_CHARS};
 pub use index::{Item, PositionIndex};
 pub use liminal_dialect::line_index::{Encoding, LineCol, LineIndex};
 pub use load::{
     ENTRIES_PER_FILE, LoadOptions, Loaded, MAX_PAGE_BYTES, Markdown, Reading, dialects, load,
     load_with,
 };
+pub use query::{Match, Query, QueryError};
 pub use rename::{Edits, Rename, RenameError, TextEdit};
 pub use target::{Target, Via, percent_decode};
 pub use workspace::{

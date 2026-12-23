@@ -7,10 +7,13 @@ use std::sync::Arc;
 use camino::Utf8PathBuf;
 use liminal_cir::DerivedGraph;
 use liminal_dialect::html::{SiteOptions, page_path, shown_id};
+use liminal_dialect::line_index::Encoding;
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, Severity};
 use liminal_id::ContentHash;
 
 use crate::analysis::{AnalyzeOptions, Anchor, FileAnalysis, analyze, resolve_file};
+use crate::config::{AttributeType, ClassDecl};
+use crate::element::Element;
 use crate::index::Item;
 use crate::target::{
     Local, Target, Via, has_scheme, is_org_search, lexical, local_target, needs_no_match, path_end,
@@ -35,6 +38,10 @@ pub struct WorkspaceOptions {
     /// Render each page's body as `lim build` does, with these site
     /// options (see [`crate::AnalyzeOptions::body`]).
     pub bodies: Option<SiteOptions>,
+    /// The classes `[classes]` declares, by name: a node with one whose
+    /// attributes do not say what it declares has a problem (see
+    /// [`Workspace::problems`]).
+    pub classes: BTreeMap<String, ClassDecl>,
 }
 
 /// What an update changed, so the site builder can render again only the
@@ -59,6 +66,9 @@ pub struct Changed {
     pub links_changed: BTreeSet<String>,
     /// Files whose problems may have changed.
     pub problems_changed: BTreeSet<String>,
+    /// Files whose [`FileAnalysis::elements`] or links changed, added or
+    /// removed: what a query finds may have changed.
+    pub items_changed: BTreeSet<String>,
     /// Whether the set of files changed: a page or an asset was added or
     /// removed, so the index and sidebars change.
     pub names_changed: bool,
@@ -83,6 +93,7 @@ impl Changed {
             &self.backlinks_changed,
             &self.links_changed,
             &self.problems_changed,
+            &self.items_changed,
         ] {
             all.extend(set.iter().cloned());
         }
@@ -99,6 +110,7 @@ impl Changed {
             backlinks_changed,
             links_changed,
             problems_changed,
+            items_changed,
             names_changed,
         } = other;
         self.files.extend(files);
@@ -108,6 +120,7 @@ impl Changed {
         self.backlinks_changed.extend(backlinks_changed);
         self.links_changed.extend(links_changed);
         self.problems_changed.extend(problems_changed);
+        self.items_changed.extend(items_changed);
         self.names_changed |= names_changed;
     }
 }
@@ -262,6 +275,179 @@ impl std::fmt::Debug for Workspace {
 /// percent-decoding is.
 pub(crate) fn fragment_names(fragment: &str, id: &str) -> bool {
     fragment == id || percent_decode(fragment).is_some_and(|decoded| decoded == id)
+}
+
+/// Whether what a query finds in a file is the same in `old` and `new`,
+/// wherever it moved in the text: its elements' kinds, ids, classes,
+/// attributes and texts, its links' destinations, and which of those links
+/// each element holds.
+fn same_items(old: &FileAnalysis, new: &FileAnalysis) -> bool {
+    if old.elements.len() != new.elements.len() || old.links.len() != new.links.len() {
+        return false;
+    }
+    let by_start = |file: &FileAnalysis| {
+        let mut order: Vec<usize> = (0..file.links.len()).collect();
+        order.sort_by_key(|&at| (file.links[at].range.start, file.links[at].range.end));
+        order
+    };
+    let (old_order, new_order) = (by_start(old), by_start(new));
+    if old_order
+        .iter()
+        .zip(&new_order)
+        .any(|(&a, &b)| old.links[a].destination != new.links[b].destination)
+    {
+        return false;
+    }
+    // The links an element holds, as the bounds of a run of those in
+    // order of where each starts.
+    let held = |file: &FileAnalysis, order: &[usize], element: &Element| {
+        let extent = element.extent();
+        let starts = |at: &usize| file.links[*at].range.start;
+        let first = order.partition_point(|at| starts(at) < extent.start);
+        let last = order.partition_point(|at| starts(at) < extent.end);
+        (first, last)
+    };
+    old.elements.iter().zip(&new.elements).all(|(a, b)| {
+        a.kind == b.kind
+            && a.id == b.id
+            && a.classes == b.classes
+            && a.attributes == b.attributes
+            && a.text == b.text
+            && held(old, &old_order, a) == held(new, &new_order, b)
+    })
+}
+
+/// The problems of the elements of `file`, shown as `display`, whose
+/// attributes do not say what the classes `declared` declare: a value of
+/// the wrong type or not allowed, or an attribute required and missing.
+fn class_problems(
+    file: &FileAnalysis,
+    display: &Utf8PathBuf,
+    declared: &BTreeMap<String, ClassDecl>,
+) -> Vec<Problem> {
+    let mut found = Vec::new();
+    for element in &file.elements {
+        for class in &element.classes {
+            let Some(declaration) = declared.get(class) else {
+                continue;
+            };
+            for (key, wanted) in &declaration.attributes {
+                let Some(value) = element.attribute(key) else {
+                    continue;
+                };
+                if wanted.allows(value) {
+                    continue;
+                }
+                let (code, says, help) = wrong_value(class, key, value, wanted);
+                let mut problem = Problem::new(code, says)
+                    .in_file(display)
+                    .at(attribute_place(file, element, key), &file.lines);
+                if let Some(help) = help {
+                    problem = problem.with_help(help);
+                }
+                found.push(problem);
+            }
+            for key in &declaration.required {
+                if element.attribute(key).is_some() {
+                    continue;
+                }
+                found.push(
+                    Problem::new(
+                        Code::MissingClassAttribute,
+                        format!(
+                            "this {} has the class .{class}, which needs the attribute `{key}`",
+                            element.kind.name()
+                        ),
+                    )
+                    .in_file(display)
+                    .at(first_line(file, element), &file.lines)
+                    .with_help(format!(
+                        "add {key}=… to its attributes, or take `{key}` out of `required` \
+                         under [classes.{class}] in Liminal.toml"
+                    )),
+                );
+            }
+        }
+    }
+    found
+}
+
+/// The code, message and help of a problem with `key=value`, an attribute
+/// of a node of `class`, which declares it `wanted`.
+fn wrong_value(
+    class: &str,
+    key: &str,
+    value: &str,
+    wanted: &AttributeType,
+) -> (Code, String, Option<String>) {
+    let (what, help) = match wanted {
+        AttributeType::OneOf(allowed) => {
+            let quoted: Vec<String> = allowed.iter().map(|value| format!("{value:?}")).collect();
+            let list = match quoted.split_last() {
+                Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+                _ => quoted.join(""),
+            };
+            return (
+                Code::ClassAttributeValue,
+                format!("`{key}` of .{class} must be {list}, not {value:?}"),
+                None,
+            );
+        }
+        AttributeType::Date => (
+            "a date",
+            Some(format!(
+                "write the date as YYYY-MM-DD, such as {key}=2026-12-31"
+            )),
+        ),
+        AttributeType::Number => ("a number", Some(format!("write a number, such as {key}=3"))),
+        AttributeType::Bool => (
+            "true or false",
+            Some(format!("write {key}=true or {key}=false")),
+        ),
+        // Any text is a string; this is not reached.
+        AttributeType::String => ("text", None),
+    };
+    (
+        Code::ClassAttributeType,
+        format!("`{key}` of .{class} must be {what}, not {value:?}"),
+        help,
+    )
+}
+
+/// Where `key=` is written among the attributes of `element` of `file`
+/// (in its own bytes, not a heading's section), or else its first line.
+fn attribute_place(file: &FileAnalysis, element: &Element, key: &str) -> Range<usize> {
+    let text = &file.text;
+    let Some(own) = text.get(element.range.clone()) else {
+        return first_line(file, element);
+    };
+    let pattern = format!("{key}=");
+    for (at, _) in own.match_indices(&pattern) {
+        let before = own[..at].chars().next_back();
+        if before.is_some_and(|c| c == '{' || c.is_whitespace()) {
+            let start = element.range.start + at;
+            let rest = &text[start + pattern.len()..element.range.end];
+            let value = match rest.strip_prefix('"') {
+                Some(quoted) => quoted.find('"').map_or(rest.len(), |end| end + 2),
+                None => rest
+                    .find(|c: char| c.is_whitespace() || c == '}')
+                    .unwrap_or(rest.len()),
+            };
+            return start..start + pattern.len() + value;
+        }
+    }
+    first_line(file, element)
+}
+
+/// The first line of `element` of `file`.
+fn first_line(file: &FileAnalysis, element: &Element) -> Range<usize> {
+    let start = element.range.start;
+    let line = file.lines.line_col(start, Encoding::Utf8).line;
+    let end = file
+        .lines
+        .line(line)
+        .map_or(element.range.end, |range| range.end.min(element.range.end));
+    start..end.max(start)
 }
 
 /// The files a file's targets point at, other than itself.
@@ -470,6 +656,7 @@ impl Workspace {
                 }
                 self.unlink(&name, &old.targets, &old.keys);
                 changed.titles_changed.insert(name.clone());
+                changed.items_changed.insert(name.clone());
             }
             names.touched.insert(name.clone());
             changed.files.insert(name.clone());
@@ -486,6 +673,7 @@ impl Workspace {
                 }
                 self.unlink(&name, &old.targets, &old.keys);
                 changed.titles_changed.insert(name.clone());
+                changed.items_changed.insert(name.clone());
             }
             self.assets.insert(name.clone());
             names.touched.insert(name.clone());
@@ -656,6 +844,9 @@ impl Workspace {
             };
             if old.is_none_or(|old| ids(old) != ids(new)) {
                 changed.anchors_changed.insert(name.clone());
+            }
+            if old.is_none_or(|old| !same_items(old, new)) {
+                changed.items_changed.insert(name.clone());
             }
         }
         if names.any() {
@@ -1411,6 +1602,9 @@ impl Workspace {
             );
         }
         found.append(&mut fragments);
+        if !self.options.classes.is_empty() {
+            found.extend(class_problems(file, &display, &self.options.classes));
+        }
         // As `lim build` lists them: by where each starts, and at one
         // place, the file's own, then links', ids', and fragments'.
         found.sort_by_key(|problem| problem.span.as_ref().map(|span| span.range.start));

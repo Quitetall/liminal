@@ -483,10 +483,10 @@ fn heading(node: NodeRef<'_>, page: &mut Page<'_>) {
     cr(page);
 }
 
-/// The file a code block's info string names after its first word, with
+/// The title a code block's info string gives after its first word, with
 /// `title=`: `rust title=main.rs`, or `rust title="my file.rs"` with
-/// spaces in double quotes.
-fn info_title(info: &str) -> Option<&str> {
+/// spaces in double quotes. A built page shows it as the block's caption.
+pub fn info_title(info: &str) -> Option<&str> {
     let first = info.split_ascii_whitespace().next()?;
     let rest = &info[info.find(first)? + first.len()..];
     let (at, _) = rest.match_indices("title=").find(|&(at, _)| {

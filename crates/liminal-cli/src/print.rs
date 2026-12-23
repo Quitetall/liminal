@@ -19,6 +19,8 @@ use liminal_dialect::Problem;
 static JSON: AtomicBool = AtomicBool::new(false);
 /// Whether problems are written in colour.
 static COLOUR: AtomicBool = AtomicBool::new(false);
+/// Whether a command's own output, on standard output, is in colour.
+static OUT_COLOUR: AtomicBool = AtomicBool::new(false);
 /// Whether notes and success lines are left out (`--quiet`).
 static QUIET: AtomicBool = AtomicBool::new(false);
 /// Whether more is said (`--verbose`).
@@ -55,6 +57,12 @@ pub(crate) fn set_up(style: Style) {
             std::io::stderr().is_terminal(),
         );
     COLOUR.store(colour, Ordering::Relaxed);
+    let out_colour = colour_wanted(
+        style.colour,
+        |name| std::env::var_os(name).filter(|value| !value.is_empty()),
+        std::io::stdout().is_terminal(),
+    );
+    OUT_COLOUR.store(out_colour, Ordering::Relaxed);
     QUIET.store(style.quiet, Ordering::Relaxed);
     VERBOSE.store(style.verbose, Ordering::Relaxed);
 }
@@ -90,6 +98,18 @@ fn format() -> MessageFormat {
     } else {
         MessageFormat::Human
     }
+}
+
+/// Whether lines for standard error are written for people, not as JSON.
+pub(crate) fn human() -> bool {
+    format() == MessageFormat::Human
+}
+
+/// Whether a command's own output, such as the table of `lim query`, is
+/// written in colour: as `--color` says, and for `auto` as the environment
+/// and standard output say (see [`colour_wanted`]).
+pub(crate) fn stdout_colour() -> bool {
+    OUT_COLOUR.load(Ordering::Relaxed)
 }
 
 /// Whether `--verbose` was given.

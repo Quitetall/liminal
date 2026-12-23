@@ -2,7 +2,7 @@
 title: Walden
 ---
 
-# *Walden*, by Henry David Thoreau
+# *Walden*, by Henry David Thoreau {.book status=reading}
 
 Published in 1854. Second reading, started in December. The first time I
 skimmed the accounts and kept the quotations; this time I am reading the

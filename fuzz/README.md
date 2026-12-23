@@ -61,6 +61,7 @@ documentation or tests.
 | `analyze` | `liminal_workspace::analyze` | every range a slice of the text; line and column round trips; body links in order; anchors are the ids of the rendered page |
 | `workspace_ops` | a run of workspace operations (see `src/ops.rs`) | rename edits sorted and in the text; a move keeps the links to the file; the workspace answers as one made at once from the same files |
 | `math` | TeX in a `gfmx@1` page, rendered with `SiteOptions::math` | no panic; no script, event handler or `javascript:` URL in the math |
+| `query` | a query parsed, run over a few `gfmx@1` pages, and in a `lim-query` block of a page | no panic; the same parse twice; an error's place a slice of the query, with a message and hint; no more than `limit:` found; a block's problem a slice of the page, and its mark in the body at a code block |
 
 `pipeline` and `analyze` read `\x01` and a byte that picks a dialect (in
 the order `liminal_workspace::dialects` registers them) before the text;
@@ -70,7 +71,7 @@ without it they read `gfmx@1` and GFM.
 
 `fuzz/seeds/` holds inputs from the repository's own examples, guide,
 spec examples and dialect tests, one a file, by family: `markdown`,
-`chess`, `data`, `org`, `text`, `tessel`, `tex`, `workspace`, and
+`chess`, `data`, `org`, `text`, `tessel`, `tex`, `workspace`, `query`, and
 `pipeline` (the other dialects behind their selector). The held-out
 conformance corpus is never used. Keep the directory under 2 MB.
 

@@ -306,6 +306,39 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
     Ok(built)
 }
 
+/// Read the directory `options` describe as [`check_site`] does, but
+/// render no page and report nothing: what `lim query` searches. With it,
+/// the pages the site leaves out as drafts (see [`BuildOptions::drafts`]).
+///
+/// # Errors
+///
+/// Fails if the root or a page cannot be read, or the receipts file
+/// cannot be read.
+pub fn read_site(options: &BuildOptions) -> Result<(Loaded, BTreeSet<String>)> {
+    let load = LoadOptions {
+        bodies: None,
+        ..options.load_options()?
+    };
+    let loaded = liminal_workspace::load(&options.root, &options.config, &load)?;
+    let drafts = if options.drafts() {
+        BTreeSet::new()
+    } else {
+        loaded
+            .workspace
+            .files()
+            .filter(|file| {
+                file.front
+                    .draft
+                    .as_deref()
+                    .and_then(render::yaml_bool)
+                    .unwrap_or(false)
+            })
+            .map(|file| file.name.clone())
+            .collect()
+    };
+    Ok((loaded, drafts))
+}
+
 /// Sort `problems` by file, then by where each starts, so that a file's
 /// problems read from top to bottom. A problem about a whole file comes
 /// before those placed in it, and one about no file first of all; problems
@@ -458,8 +491,9 @@ impl SiteBuilder {
     /// whose links point elsewhere now; those whose backlinks or shared
     /// nodes involve a page that changed; those whose sidebar or
     /// breadcrumbs show a page, title or order that changed, or whose
-    /// previous or next page changed; and those that a page whose title,
-    /// place or draft status changed links to or shares nodes with. `None`
+    /// previous or next page changed; those that a page whose title,
+    /// place or draft status changed links to or shares nodes with; and
+    /// those with a query block, when what a query may find changed. `None`
     /// for every page, when what all pages share changed, such as the
     /// stylesheets.
     fn affected(&self, what: &Changed) -> Option<Affected> {
@@ -513,6 +547,25 @@ impl SiteBuilder {
             .chain(moved.map(|(name, _)| name))
             .chain(self.layout.drafts.symmetric_difference(&layout.drafts))
             .collect();
+        // A query block may find any page's elements, which link where the
+        // pages' links point, on pages with their titles and places: when
+        // any of those changed, every page with a query block is rendered
+        // again.
+        if !what.items_changed.is_empty() || !what.links_changed.is_empty() || !shown.is_empty() {
+            names.extend(
+                layout
+                    .pages
+                    .keys()
+                    .filter(|name| {
+                        workspace.file(name).is_some_and(|file| {
+                            file.body
+                                .as_ref()
+                                .is_some_and(|body| !body.queries.is_empty())
+                        })
+                    })
+                    .cloned(),
+            );
+        }
         for name in shown {
             if let Some(file) = workspace.file(name) {
                 for at in 0..file.links.len() {
@@ -556,7 +609,7 @@ impl SiteBuilder {
                 Content::Page(name) => {
                     let info = &pages[name];
                     let file = workspace.file(name).expect("a page of the workspace");
-                    let body = render::body(workspace, name, &info.page);
+                    let body = render::body(workspace, name, &info.page, pages);
                     let toc = render::toc(file, info);
                     html.reserve(body.len() + 8192);
                     let head = PageHead {

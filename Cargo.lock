@@ -797,7 +797,6 @@ dependencies = [
  "liminal-prose",
  "liminal-scratch",
  "liminal-tessel",
- "serde_json",
  "toml",
 ]
 

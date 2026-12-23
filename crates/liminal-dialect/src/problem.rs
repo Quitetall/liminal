@@ -64,7 +64,9 @@ macro_rules! codes {
         /// - `L03xx`: links;
         /// - `L04xx`: building a site;
         /// - `L05xx`: converting;
-        /// - `L06xx`: effects and their receipts.
+        /// - `L06xx`: effects and their receipts;
+        /// - `L07xx`: settings;
+        /// - `L08xx`: classes and queries.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         #[non_exhaustive]
         pub enum Code {
@@ -258,6 +260,21 @@ codes! {
     /// A `Liminal.toml` found by looking for one that another user could
     /// have written, and so is not read.
     UnsafeConfig = "L0707", Error, None;
+
+    /// An attribute whose value is not of the type its class declares in
+    /// `[classes]`: a date, a number or true or false.
+    ClassAttributeType = "L0801", Warning, None;
+    /// An attribute whose value is not one of those its class allows in
+    /// `[classes]`.
+    ClassAttributeValue = "L0802", Warning, Some(
+        "write one of the values the class allows, or add this one to its list in Liminal.toml"
+    );
+    /// A node with a class whose declaration in `[classes]` requires an
+    /// attribute it does not have.
+    MissingClassAttribute = "L0803", Warning, None;
+    /// A query that does not parse: in a `lim-query` block, or given to
+    /// `lim query`.
+    MalformedQuery = "L0804", Error, None;
 }
 
 impl fmt::Display for Code {

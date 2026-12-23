@@ -142,5 +142,4 @@ and footer, and a page for missing addresses.
 
 These are planned and not built yet:
 
-- `lim query`, to list tasks and other typed blocks across files;
 - `lim run`, to run code blocks and keep their output.

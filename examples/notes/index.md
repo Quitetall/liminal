@@ -20,16 +20,21 @@ with the [inbox](inbox.md) if something new came up, or with this week's
 
 ## Open tasks
 
-Kept by hand for now, from the project pages:
+Every section marked `{.task}` that is not done yet, soonest first. The
+list is made again on each build, from the project pages:
 
-- [ ] Ship the beta of the tool library, due 15 January
-- [ ] Write the borrowing rules, due 8 January
-- [ ] Order seeds before the catalogue sells out
+```lim-query
+class:task attr.status!=done sort:attr.due
+```
 
 ## Recent decisions
 
-- Loans last one week. See the
-  [decisions log](projects/tool-library/decisions.md).
+The latest decisions still in force; the reasons are in the
+[decisions log](projects/tool-library/decisions.md).
+
+```lim-query
+class:decision attr.status=accepted sort:-attr.date limit:5
+```
 
 ## Reading
 

@@ -9,7 +9,7 @@ use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_cli::report::{Message, MessageFormat, human};
+use liminal_cli::report::{Message, MessageFormat, human, slashed};
 use liminal_cli::{
     CompileTarget, HOLD, NoCanonicalForm, StreamFailed, StreamOptions, compile_in, compile_stream,
     convert_in, convert_stream, dialects, take_largest_held,
@@ -57,13 +57,17 @@ fn whole_compile(path: &Utf8Path, target: CompileTarget, dialect: Option<&str>) 
             lines: lines_of(&compiled.diagnostics),
             status: 0,
         },
-        Err(error) => Run {
-            out: Vec::new(),
-            lines: format!("{error:#}").lines().map(str::to_owned).collect(),
-            status: if error.downcast_ref::<NoCanonicalForm>().is_some() {
-                3
-            } else {
-                1
+        // `lim` shows a refusal's problems as it shows any other.
+        Err(error) => match error.downcast_ref::<NoCanonicalForm>() {
+            Some(refused) => Run {
+                out: Vec::new(),
+                lines: lines_of(&refused.problems),
+                status: 3,
+            },
+            None => Run {
+                out: Vec::new(),
+                lines: format!("{error:#}").lines().map(str::to_owned).collect(),
+                status: 1,
             },
         },
     }
@@ -411,6 +415,7 @@ fn past_the_hold_output_is_written_as_it_is_made() {
     assert_eq!(streamed.status, 3);
     assert!(!streamed.out.is_empty() && canonical.starts_with(&streamed.out));
     assert!(streamed.out.len() < canonical.len() / 2 + game.len());
+    let path = slashed(path.as_str());
     assert_eq!(
         streamed.lines,
         [
@@ -558,7 +563,8 @@ fn a_dash_reads_standard_input() {
                 &with("-").iter().map(String::as_str).collect::<Vec<_>>(),
                 &bytes,
             );
-            let named = String::from_utf8_lossy(&from_file.stderr).replace(copy.as_str(), "-");
+            let named = String::from_utf8_lossy(&from_file.stderr)
+                .replace(slashed(copy.as_str()).as_ref(), "-");
             assert_eq!(
                 from_stdin.status.code(),
                 from_file.status.code(),

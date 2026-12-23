@@ -51,6 +51,10 @@ pub(crate) struct Walked {
     pub(crate) title: Option<String>,
     pub(crate) summary: Option<String>,
     pub(crate) front: crate::analysis::FrontMatter,
+    /// The elements a query finds, by where each starts.
+    pub(crate) elements: Vec<crate::element::Element>,
+    /// The `lim-query` blocks, in source order.
+    pub(crate) query_blocks: Vec<crate::element::QueryBlock>,
 }
 
 /// The byte range of the source a node was read from, or `0..0`.
@@ -167,6 +171,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
     // Classes are written in braces, `{.name}` or `{class=name}`.
     let classes = text.contains('{');
     let mut seen_classes: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut elements = crate::element::Elements::default();
     // (node, rendered as content, inside a footnote)
     let mut stack: Vec<(NodeRef<'_>, bool, bool)> = document
         .children()
@@ -228,9 +233,9 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                     }
                 }
             }
-            if kinds.of(node).author
-                && let Some(id) = node.str_attr(author::ID).filter(|id| !id.is_empty())
-            {
+            let author_kind = kinds.of(node).author;
+            elements.visit(node, text, classes, author_kind);
+            if author_kind && let Some(id) = node.str_attr(author::ID).filter(|id| !id.is_empty()) {
                 found.anchors.push(Anchor {
                     id: id.to_owned(),
                     kind: AnchorKind::Explicit,
@@ -288,6 +293,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
         }
     }
 
+    let mut heading_elements = Vec::with_capacity(headings.len());
     for node in headings {
         let range = node_range(node);
         let written = node.str_attr(author::ID);
@@ -309,15 +315,39 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                 heading: Some(index),
             });
         }
+        let words = plain_text(node);
+        heading_elements.push(crate::element::heading(
+            node,
+            id.clone(),
+            &words,
+            range.clone(),
+        ));
         found.headings.push(Heading {
             level: u8::try_from(node.int_attr("level").unwrap_or(1).clamp(1, 6)).unwrap_or(1),
-            text: plain_text(node),
+            text: words,
             text_range: content_range(node),
             range,
             id,
             explicit_id: written.is_some(),
         });
     }
+    let levels: Vec<(Range<usize>, u8)> = found
+        .headings
+        .iter()
+        .map(|heading| (heading.range.clone(), heading.level))
+        .collect();
+    for (element, section) in heading_elements
+        .iter_mut()
+        .zip(crate::element::sections(&levels, text.len()))
+    {
+        element.section = Some(section);
+    }
+    found.elements = elements.found;
+    found.elements.append(&mut heading_elements);
+    found
+        .elements
+        .sort_by_key(|element| (element.range.start, element.range.end));
+    found.query_blocks = elements.query_blocks;
     found
         .anchors
         .sort_by_key(|anchor| (anchor.range.start, anchor.range.end));

@@ -193,3 +193,24 @@ Fixed, by measured cost and nearness to budget:
 0.1 ms an edit, and decoding lazily would change `liminal-cir`'s view
 API, which the language server also uses.
 
+
+## Elements for queries
+
+Each file keeps its elements for `lim query` (`FileAnalysis::elements`):
+here every heading, 9 a page in the 1,000-page workspace and 16,300 in the
+5 MB page, which have no tasks or attributes. Measured on 2026-12-22 on
+the commit before elements and after, in one session, load average 14 to
+27 (best of each run):
+
+| Measure | Before | After |
+|---|---|---|
+| 1,000 pages: cold load | 60 to 72 ms | 69 to 73 ms |
+| 1,000 pages: all problems alone | 10.5 to 11.0 ms | 11.2 to 11.7 ms |
+| 1,000 pages: peak memory | 50.8 MB, 18.9x | 52.3 MB, 19.4x |
+| 5 MB page | 1.47 to 1.52 s | 0.88 to 1.03 s |
+
+The 5 MB times are within the machine's noise; elements add no measurable
+time. The extra memory is the elements' text, about 1.5 MB for 9,000
+headings. A node is checked for an author's id, class or attribute only
+in a file whose text has a `{`, as the class index already was, and the
+problems of `[classes]` are not looked for when none is declared.

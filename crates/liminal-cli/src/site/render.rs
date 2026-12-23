@@ -152,7 +152,7 @@ fn front_matter_value(text: &str, key: &str) -> Option<Range<usize>> {
 }
 
 /// A YAML boolean, as YAML 1.1 and 1.2 spell it.
-fn yaml_bool(value: &str) -> Option<bool> {
+pub(super) fn yaml_bool(value: &str) -> Option<bool> {
     match value.to_ascii_lowercase().as_str() {
         "true" | "yes" | "on" => Some(true),
         "false" | "no" | "off" => Some(false),
@@ -282,8 +282,15 @@ fn site_href(workspace: &Workspace, page: &str, link: &Link, target: &Target) ->
 
 /// The body of the page `name` writes to `page`, with each link that
 /// points at a page of the site written as the site has it (see
-/// [`site_href`]).
-pub(super) fn body(workspace: &Workspace, name: &str, page: &str) -> String {
+/// [`site_href`]), and each `lim-query` block whose query parses written
+/// as a table of what it finds among `pages`, the pages the site writes
+/// (see [`query_table`]).
+pub(super) fn body(
+    workspace: &Workspace,
+    name: &str,
+    page: &str,
+    pages: &BTreeMap<String, PageInfo>,
+) -> String {
     let Some(file) = workspace.file(name) else {
         return String::new();
     };
@@ -292,7 +299,20 @@ pub(super) fn body(workspace: &Workspace, name: &str, page: &str) -> String {
     };
     let mut html = String::with_capacity(body.html.len() + 64);
     let mut at = 0;
+    let mut queries = body.queries.iter().peekable();
     for (range, link) in &body.hrefs {
+        // The query blocks before this link: a code block holds no link.
+        while let Some((block, index)) = queries.next_if(|(block, _)| block.start < range.start) {
+            html.push_str(&body.html[at..block.start]);
+            query_table(
+                &mut html,
+                workspace,
+                page,
+                &file.query_blocks[*index],
+                pages,
+            );
+            at = block.end;
+        }
         let Some(target) = workspace.target(name, *link) else {
             continue;
         };
@@ -304,8 +324,125 @@ pub(super) fn body(workspace: &Workspace, name: &str, page: &str) -> String {
         escape_href(&href, &mut html);
         at = end;
     }
+    for (block, index) in queries {
+        html.push_str(&body.html[at..block.start]);
+        query_table(
+            &mut html,
+            workspace,
+            page,
+            &file.query_blocks[*index],
+            pages,
+        );
+        at = block.end;
+    }
     html.push_str(&body.html[at..]);
     html
+}
+
+/// The most attribute columns a query block's table has.
+const QUERY_COLUMNS: usize = 6;
+
+/// Write what the query of `block` finds among `pages` as a table, on the
+/// page `page`: a row for each element, with a link to it (to its id, or
+/// else its page), a link to its page, and a column for each attribute the
+/// elements have, the first [`QUERY_COLUMNS`] in order of first use. With
+/// nothing found, a paragraph says so. A block whose query does not parse
+/// writes nothing (its body keeps the code block).
+fn query_table(
+    out: &mut String,
+    workspace: &Workspace,
+    page: &str,
+    block: &liminal_workspace::QueryBlock,
+    pages: &BTreeMap<String, PageInfo>,
+) {
+    let Ok(query) = &block.query else {
+        return;
+    };
+    let found = query.run_where(workspace, |file| pages.contains_key(&file.name));
+    let mut classes = vec![std::borrow::Cow::Borrowed("liminal-query")];
+    classes.extend(
+        block
+            .classes
+            .iter()
+            .map(|class| std::borrow::Cow::Borrowed(class.as_str())),
+    );
+    let mut attributes = liminal_dialect::html::HtmlAttributes {
+        id: block.id.as_deref().map(std::borrow::Cow::Borrowed),
+        classes,
+        pairs: block
+            .attributes
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect(),
+    };
+    if found.is_empty() {
+        out.push_str("<p");
+        attributes.write(out);
+        out.push_str(">No matches</p>\n");
+        return;
+    }
+    attributes
+        .classes
+        .insert(0, std::borrow::Cow::Borrowed("liminal-table"));
+    let mut columns: Vec<&str> = Vec::new();
+    for found in &found {
+        for (key, _) in &found.element.attributes {
+            if columns.len() < QUERY_COLUMNS && !columns.contains(&key.as_str()) {
+                columns.push(key);
+            }
+        }
+    }
+    out.push_str("<div");
+    attributes.write(out);
+    out.push_str(">\n<table>\n");
+    if let Some(title) = &block.title {
+        out.push_str("<caption>");
+        escape_html(title, out);
+        out.push_str("</caption>\n");
+    }
+    out.push_str("<thead>\n<tr>\n<th>Item</th>\n<th>Page</th>\n");
+    for column in &columns {
+        out.push_str("<th>");
+        escape_html(column, out);
+        out.push_str("</th>\n");
+    }
+    out.push_str("</tr>\n</thead>\n<tbody>\n");
+    for found in &found {
+        let element = found.element;
+        let name = &found.file.name;
+        let target = pages
+            .get(name)
+            .map_or_else(|| page_path(name), |info| info.page.clone());
+        let mut href = encode_path(&relative_url(page, &target));
+        if href.is_empty() {
+            href.push_str(&encode_path(base_name(&target)));
+        }
+        if let Some(id) = &element.id {
+            href.push('#');
+            href.push_str(&encode_uri(id));
+        }
+        out.push_str("<tr>\n<td><a href=\"");
+        escape_href(&href, out);
+        out.push_str("\">");
+        let text = if element.text.is_empty() {
+            element.id.as_deref().unwrap_or(element.kind.name())
+        } else {
+            &element.text
+        };
+        escape_html(text, out);
+        out.push_str("</a></td>\n<td>");
+        page_link(out, page, name, pages);
+        out.push_str("</td>\n");
+        for column in &columns {
+            out.push_str("<td>");
+            if let Some(value) = element.attribute(column) {
+                escape_html(value, out);
+            }
+            out.push_str("</td>\n");
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</tbody>\n</table>\n</div>\n");
 }
 
 /// Write `<a href="…">title</a>` for the page of source `name`, relative to

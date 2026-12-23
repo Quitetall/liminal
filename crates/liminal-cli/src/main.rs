@@ -3,6 +3,7 @@
 mod fmt;
 mod output;
 mod print;
+mod query;
 mod streaming;
 
 use std::process::ExitCode;
@@ -12,6 +13,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use clap::{CommandFactory as _, Parser, Subcommand};
 use liminal_dialect::{Problem, Severity};
 
+use liminal_cli::report::slashed;
 use output::Output;
 use print::{counted, fail, note, say, seconds};
 
@@ -35,9 +37,9 @@ https://quitetall.github.io/liminal/
 
 Exit status:
   0    Done. Problems do not change it, but in `lim check` and under --strict
-  1    Failed: a file could not be read or written, a name is unknown, or
-       `lim fmt --check` found a file to format
-  2    The command line is wrong
+  1    Failed: a file could not be read or written, a name is unknown,
+       `lim fmt --check` found a file to format, or `lim query` found nothing
+  2    The command line is wrong, or the query of `lim query` does not parse
   3    Refused, because something would be lost: `lim convert` without
        --accept-loss, `lim compile --to canonical`, or `lim fmt`
   4    Done, with problems: `lim check` found an error, or a command run
@@ -64,7 +66,8 @@ struct Lim {
 #[derive(clap::Args)]
 #[command(next_help_heading = "Output")]
 struct Global {
-    /// When to colour problems (auto honours NO_COLOR and CLICOLOR_FORCE)
+    /// When to colour problems and tables (auto honours NO_COLOR and
+    /// CLICOLOR_FORCE)
     #[arg(long, value_enum, default_value_t, value_name = "WHEN", global = true)]
     color: print::Colour,
     /// Print only problems and errors: no notes or summary lines
@@ -109,6 +112,22 @@ Examples:
   lim check
   lim check docs --strict
   lim check --message-format json";
+
+const QUERY_ABOUT: &str = "\
+Find headings, tasks and nodes with classes or attributes across a directory.
+
+Reads the directory as `lim check` does and writes what QUERY finds: a
+table on a terminal, else the path of each file with a match. Exits 0 with
+matches, 1 with none, and 2 if QUERY does not parse. The guide's query page
+describes the language: class:NAME, kind:KIND, attr.KEY=VALUE, text, sort:
+and limit: among others.";
+
+const QUERY_EXAMPLES: &str = "\
+Examples:
+  lim query 'class:task attr.status!=done'
+  lim query 'kind:task attr.done=false' notes
+  lim query 'attr.due<2027-01-01 sort:attr.due' --format json
+  lim query 'links-to:index.md' --format paths";
 
 const BUILD_ABOUT: &str = "\
 Build a directory into a site of linked HTML pages.
@@ -231,6 +250,21 @@ enum Cmd {
         /// Exit 4 for a warning too, not only for an error
         #[arg(long)]
         strict: bool,
+    },
+    #[command(
+        about = "Find headings, tasks and nodes with classes or attributes",
+        long_about = QUERY_ABOUT,
+        after_help = QUERY_EXAMPLES,
+    )]
+    Query {
+        /// What to find, such as 'class:task attr.status=open'
+        query: String,
+        #[command(flatten)]
+        site: SiteArgs,
+        /// How to write what is found [default: table on a terminal, else
+        /// paths]
+        #[arg(long, value_enum, value_name = "FORMAT")]
+        format: Option<query::QueryFormat>,
     },
     #[command(
         about = "Build a directory into a site of linked HTML pages",
@@ -418,7 +452,7 @@ struct SettingsArgs {
     no_config: bool,
 }
 
-/// What `lim build`, `lim check` and `lim serve` read, and how.
+/// What `lim build`, `lim check`, `lim serve` and `lim query` read, and how.
 #[derive(clap::Args)]
 struct SiteArgs {
     /// The directory to read [default: the nearest one at or above this one
@@ -748,7 +782,7 @@ fn watch_and_build(
                         .filter(|file| fresh || changed.contains(&file.name)),
                 );
                 let to = if site.is_none() {
-                    format!(" → {}/", options.out)
+                    format!(" → {}/", slashed(options.out.as_str()))
                 } else {
                     String::new()
                 };
@@ -836,7 +870,11 @@ fn site_options(
     if let (Some(file), None, None) = (&config.file, dir, &args.settings.config)
         && root != "."
     {
-        note(format_args!("reading {root}, the directory of {file}"));
+        note(format_args!(
+            "reading {}, the directory of {}",
+            slashed(root.as_str()),
+            slashed(file.as_str())
+        ));
     }
     // Built again from its parts, so that `site/` checks and writes the
     // same entry as `site`.
@@ -869,7 +907,7 @@ fn init(dir: &Utf8Path) -> ExitCode {
     match liminal_cli::init(dir) {
         Ok(written) => {
             for file in written {
-                note(format_args!("wrote {file}"));
+                note(format_args!("wrote {}", slashed(file.as_str())));
             }
             if dir == "." {
                 note("next: run `lim serve`, then open the address it prints");
@@ -949,7 +987,8 @@ fn serve(
         return ExitCode::from(1);
     }
     say(format_args!(
-        "serving {out} at http://{address}/ (Ctrl-C to stop)"
+        "serving {} at http://{address}/ (Ctrl-C to stop)",
+        slashed(out.as_str())
     ));
     if open && let Err(error) = liminal_cli::serve::open_browser(&format!("http://{address}/")) {
         say(format_args!("cannot open a web browser: {error}"));
@@ -1100,7 +1139,7 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                     note(format_args!(
                         "built {} → {}/",
                         made(&built, started),
-                        options.out
+                        slashed(options.out.as_str())
                     ));
                     strictly(ExitCode::SUCCESS, strict, &built.diagnostics)
                 }
@@ -1142,6 +1181,17 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
                     ExitCode::from(1)
                 }
             }
+        }
+        Cmd::Query {
+            query,
+            site,
+            format,
+        } => {
+            let options = match site_options(site, None) {
+                Ok(options) => options,
+                Err(code) => return code,
+            };
+            query::query(&query, &options, format, started)
         }
         Cmd::Serve {
             site,
@@ -1249,7 +1299,7 @@ fn man(out: &Utf8Path) -> ExitCode {
         Ok(()) => {
             note(format_args!(
                 "wrote {} and a page for each command",
-                out.join("lim.1")
+                slashed(out.join("lim.1").as_str())
             ));
             ExitCode::SUCCESS
         }
@@ -1299,10 +1349,11 @@ fn compile(
             && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
         {
             note(format_args!(
-                "compiled {file} to {} in {} → {}",
+                "compiled {} to {} in {} → {}",
+                slashed(file.as_str()),
                 to.name(),
                 seconds(started.elapsed()),
-                output.given
+                slashed(output.given.as_str())
             ));
         }
         code
@@ -1397,9 +1448,10 @@ fn convert(
             && (code == ExitCode::SUCCESS || code == ExitCode::from(PROBLEMS))
         {
             note(format_args!(
-                "converted {file} to {to} in {} → {}",
+                "converted {} to {to} in {} → {}",
+                slashed(file.as_str()),
                 seconds(started.elapsed()),
-                target.given
+                slashed(target.given.as_str())
             ));
         }
         code

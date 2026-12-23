@@ -32,7 +32,7 @@ mod tagfilter;
 
 pub use front_matter::{front_matter_string, front_matter_title};
 pub use highlight::theme_css;
-pub use html::{PROSE_HTML, ProseHtml, alert_title, math_html, span_element};
+pub use html::{PROSE_HTML, ProseHtml, alert_title, info_title, math_html, span_element};
 pub use liminal_dialect::html::{encode_uri, escape_href, escape_html};
 pub use tagfilter::{mark_tagfilter, tagfilter_block, tagfilter_inline};
 

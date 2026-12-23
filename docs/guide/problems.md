@@ -115,6 +115,7 @@ problem:
 | `L05xx` | Converting |
 | `L06xx` | Effects and receipts |
 | `L07xx` | `Liminal.toml` and `lim init` |
+| `L08xx` | Declared classes and `lim-query` blocks |
 
 A code keeps its meaning. One that is no longer reported stays listed here,
 marked retired, and is never given to another problem.
@@ -769,3 +770,68 @@ Liminal.toml: error[L0707]: not read, because every user may write to it (mode 6
 To fix it, make the file and its directory yours and writable by you alone
 (`chmod o-w Liminal.toml .`), or name it with `--config PATH` to read it
 without these checks, or pass `--no-config`.
+
+## L08xx: classes and queries
+
+These are about the classes `[classes]` in `Liminal.toml` declares (see
+[the settings](config.md#classes)), and about queries in `lim-query`
+blocks (see [queries](query.md)). `lim check`, `lim build` and the language
+server report them; `lim compile` reads no `Liminal.toml` and shows a
+query block as code, so it reports none.
+
+### L0801: an attribute value of the wrong type (warning)
+
+A node has a declared class, and one of its attributes is declared
+`"date"`, `"number"` or `"bool"`, but its value is not one.
+
+```text
+notes.md:3:29: warning[L0801]: `due` of .task must be a date, not "tomorrow"
+  help: write the date as YYYY-MM-DD, such as due=2026-12-31
+```
+
+A date is a real day written `YYYY-MM-DD`; a number is digits with an
+optional sign, fraction and exponent, such as `3`, `-0.5` or `1e3`; a bool
+is `true` or `false`. To fix it, write the value in that form, or change
+the type the class declares.
+
+### L0802: an attribute value the class does not allow (warning)
+
+A node has a declared class, and one of its attributes is declared as a
+list of values, but its value is not in the list.
+
+```text
+notes.md:3:15: warning[L0802]: `status` of .task must be "open" or "done", not "closed"
+  help: write one of the values the class allows, or add this one to its list in Liminal.toml
+```
+
+To fix it, write one of the values the message lists, or add the value to
+the class's list.
+
+### L0803: a required attribute that is missing (warning)
+
+A node has a declared class whose `required` list names an attribute the
+node does not have. On a heading, the attribute is looked for on the
+heading itself.
+
+```text
+notes.md:7:1: warning[L0803]: this heading has the class .task, which needs the attribute `status`
+  help: add status=… to its attributes, or take `status` out of `required` under [classes.task] in Liminal.toml
+```
+
+To fix it, add the attribute, or take it out of the class's `required`
+list.
+
+### L0804: a query that does not parse (error)
+
+The query of a `lim-query` block is not a query. The problem points at the
+part of the query that is wrong, and the block is shown in the page as a
+plain code block instead of a table of results.
+
+```text
+notes.md:12:12: error[L0804]: the query of this lim-query block does not parse: `nope` is not a kind; the block is shown as code
+  help: the kinds are heading, task, list-item, paragraph, div, span, code, link, table
+```
+
+To fix it, write the query as [queries](query.md) describes. `lim query`
+reports the same errors for a query given on the command line, and exits
+with status 2.

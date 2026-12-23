@@ -15,6 +15,7 @@ order = [
   "install.md",
   "writing.md",
   "linking.md",
+  "query.md",
   "sites.md",
   "editors.md",
   "dialects.md",

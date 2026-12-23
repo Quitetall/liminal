@@ -2,7 +2,7 @@
 title: Chess Fundamentals
 ---
 
-# *Chess Fundamentals*, by José Raúl Capablanca
+# *Chess Fundamentals*, by José Raúl Capablanca {.book status=reading}
 
 Published in 1921, and still the book people at the club hand to
 beginners. I am reading it slowly, a chapter a week, with a board out.

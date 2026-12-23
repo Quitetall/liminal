@@ -124,6 +124,35 @@ Superscript, subscript, smart punctuation, emoji and pandoc's own heading
 ids are not part of the superset. A stray `{#x}` that attaches to nothing
 stays text.
 
+## Tasks and classes
+
+A GFM task list item is a task, open or done:
+
+```markdown
+- [ ] Write the tests
+- [x] Read the spec {#spec}
+```
+
+In the superset, a class and attributes make a heading, a span, a div or
+any block a thing you can find, and attributes on a heading apply to its
+whole section:
+
+```markdown
+## Fix login {.task status=open due=2026-12-30}
+
+What is wrong, and [the issue](issues.md#login).
+```
+
+This section is a task: its heading carries the class and attributes, and
+its text and links run to the next heading of its level.
+
+[Queries](query.md) find them across files: `lim query 'class:task
+attr.status=open'` in a terminal, `:LimQuery` in Neovim, or a `lim-query`
+block in a page, which a built site shows as a table of what it finds.
+[`[classes]`](config.md#classes) in `Liminal.toml` declares the
+attributes a class takes, and `lim check` warns about a value of the wrong
+type or a required attribute that is missing.
+
 ## Code blocks
 
 ````markdown

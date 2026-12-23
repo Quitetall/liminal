@@ -117,8 +117,43 @@ The stylesheets of every page.
 
 ## `[classes]`
 
-A table of any shape, read and kept for a later version, which will give
-classes of pages fields and checks. Nothing in it is a problem yet.
+Declares classes, the `.name` an attribute block gives a node in the
+Markdown superset (see [Writing](writing.md#tasks-and-classes)), and the
+attributes each takes. A section for each class:
+
+```toml
+[classes.task]
+attributes = { status = ["open", "done"], due = "date", estimate = "number" }
+required = ["status"]
+
+[classes.aside]
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `attributes` | table | The type of each attribute: `"string"` (any text), `"date"` (`YYYY-MM-DD`, a real day), `"number"` (such as `3`, `-0.5` or `1e3`), `"bool"` (`true` or `false`), or a list of the values allowed. |
+| `required` | list of strings | The attributes a node with the class must have. |
+
+A class with no keys, like `aside` above, is still declared: completion
+offers it.
+
+`lim check`, `lim build` and the language server warn about a node with a
+declared class whose attribute has a value of the wrong type
+([L0801](problems.md#l0801-an-attribute-value-of-the-wrong-type-warning)),
+a value not in its list
+([L0802](problems.md#l0802-an-attribute-value-the-class-does-not-allow-warning)),
+or which lacks a required attribute
+([L0803](problems.md#l0803-a-required-attribute-that-is-missing-warning)).
+Attributes the class does not declare are not checked.
+In an editor, completion in an attribute block offers the declared
+classes, their attributes, and for an attribute the values its list
+allows, or `true` and `false`.
+
+A key other than `attributes` and `required`, or a type that is not one of
+these, is a problem in `Liminal.toml`
+([L0702](problems.md#l0702-a-section-or-key-liminaltoml-does-not-have-error),
+[L0703](problems.md#l0703-a-value-of-the-wrong-type-error),
+[L0704](problems.md#l0704-a-value-that-is-not-allowed-error)).
 
 ## An example
 

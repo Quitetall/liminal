@@ -101,23 +101,43 @@ function M.check()
   end)
 end
 
---- Runs a query over the workspace and puts the matching nodes in the
---- quickfix list.
----@param query string
+--- One quickfix item from a match of `liminal.query`: its place, and its
+--- kind, text, classes and attributes.
+---@param match table
+local function found(match)
+  local range = match.range or { start = { line = 0, character = 0 } }
+  local text = '[' .. (match.kind or '?') .. '] ' .. (match.text or '')
+  for _, class in ipairs(match.classes or {}) do
+    text = text .. ' .' .. class
+  end
+  local keys = vim.tbl_keys(match.attributes or {})
+  table.sort(keys)
+  for _, key in ipairs(keys) do
+    text = text .. ' ' .. key .. '=' .. tostring(match.attributes[key])
+  end
+  return {
+    filename = vim.uri_to_fname(match.uri),
+    lnum = range.start.line + 1,
+    col = range.start.character + 1,
+    text = text,
+  }
+end
+
+--- Runs a query over the workspace and puts what it finds in the quickfix
+--- list: headings, tasks and nodes with classes or attributes.
+---@param query string such as 'class:task attr.status!=done'
 function M.query(query)
-  execute('liminal.query', { query }, function(result)
+  execute('liminal.query', { { query = query } }, function(result)
     local items = {}
     for _, match in ipairs(result or {}) do
-      local range = match.range or { start = { line = 0, character = 0 } }
-      table.insert(items, {
-        filename = vim.uri_to_fname(match.uri),
-        lnum = range.start.line + 1,
-        col = range.start.character + 1,
-        text = match.text or '',
-      })
+      table.insert(items, found(match))
     end
     vim.fn.setqflist({}, ' ', { title = 'lim query ' .. query, items = items })
-    vim.cmd('copen')
+    if #items == 0 then
+      vim.notify('liminal: no matches for ' .. query)
+    else
+      vim.cmd('copen')
+    end
   end)
 end
 

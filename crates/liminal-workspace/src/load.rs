@@ -377,6 +377,7 @@ impl Loaded {
                 keep_graphs: options.keep_graphs,
                 receipts: options.receipts.clone(),
                 bodies: options.bodies,
+                classes: config.classes.clone(),
             },
         );
         if options.markdown != Markdown::Gfm {

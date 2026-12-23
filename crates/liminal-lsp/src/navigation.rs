@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::str::FromStr;
 
-use liminal_workspace::{Encoding, FileAnalysis, Item, Target, Workspace};
+use liminal_workspace::{Encoding, FileAnalysis, Item, Query, Target, Workspace};
 use lsp_server::ErrorCode;
 use lsp_types::{
     DocumentLink, DocumentSymbol, FoldingRange, Hover, HoverContents, Location, MarkupContent,
@@ -477,7 +477,8 @@ impl Server {
                     Err(why) => Err(failure(ErrorCode::RequestFailed, why)),
                 }
             }
-            "liminal.query" | "liminal.run" => Err(failure(
+            "liminal.query" => self.query(params.arguments.first()),
+            "liminal.run" => Err(failure(
                 ErrorCode::RequestFailed,
                 format!(
                     "{} is not available yet: it comes with `lim {}` in a later release",
@@ -493,6 +494,81 @@ impl Server {
                 ),
             )),
         }
+    }
+}
+
+impl Server {
+    /// The answer to `liminal.query`: each element of every folder that
+    /// the query in `argument` (`{"query": "..."}`, or the query alone)
+    /// finds, with its file's URI and its range.
+    fn query(&self, argument: Option<&Value>) -> Answer {
+        let text = argument.and_then(|argument| match argument {
+            Value::String(text) => Some(text.as_str()),
+            Value::Object(fields) => fields.get("query").and_then(Value::as_str),
+            _ => None,
+        });
+        let Some(text) = text else {
+            return Err(failure(
+                ErrorCode::InvalidParams,
+                "liminal.query takes one argument, {\"query\": \"...\"}",
+            ));
+        };
+        let query = Query::parse(text).map_err(|error| {
+            failure(
+                ErrorCode::InvalidParams,
+                format!(
+                    "the query does not parse at column {}: {}; {}",
+                    error.column(text),
+                    error.message,
+                    error.hint
+                ),
+            )
+        })?;
+        let mut seen = BTreeSet::new();
+        let mut found = Vec::new();
+        // The deepest folder first, so a file of nested folders is given
+        // once, as the folder it is located in would.
+        let mut folders: Vec<(usize, &crate::state::Folder)> = self
+            .folders
+            .iter()
+            .enumerate()
+            .filter_map(|(index, folder)| Some((index, folder.as_ref()?)))
+            .collect();
+        folders.sort_by_key(|(_, folder)| std::cmp::Reverse(folder.root.components().count()));
+        for (index, folder) in folders {
+            for found_here in query.run(&folder.loaded.workspace) {
+                let file = found_here.file;
+                let element = found_here.element;
+                let Some(uri) = self.uri(index, &file.name) else {
+                    continue;
+                };
+                if !seen.insert((
+                    uri.as_str().to_owned(),
+                    element.range.start,
+                    element.range.end,
+                )) {
+                    continue;
+                }
+                let attributes: serde_json::Map<String, Value> = element
+                    .attributes
+                    .iter()
+                    .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+                    .collect();
+                found.push(json!({
+                    "uri": uri.as_str(),
+                    "range": convert::range(&file.lines, &element.range, self.caps.encoding),
+                    "kind": element.kind.name(),
+                    "id": element.id,
+                    "text": element.text,
+                    "classes": element.classes,
+                    "attributes": attributes,
+                }));
+            }
+        }
+        if let Some(limit) = query.limit() {
+            found.truncate(limit);
+        }
+        Ok(Value::Array(found))
     }
 }
 

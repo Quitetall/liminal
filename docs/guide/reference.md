@@ -8,6 +8,7 @@ lim <COMMAND> [OPTIONS]
 |---|---|
 | [`lim init`](#lim-init) | Start a site in a directory |
 | [`lim check`](#lim-check) | Report a directory's problems, and write nothing |
+| [`lim query`](#lim-query) | Find headings, tasks and nodes with classes or attributes |
 | [`lim build`](#lim-build) | Build a directory into a site |
 | [`lim serve`](#lim-serve) | Build, serve and rebuild a site on this machine |
 | [`lim fmt`](#lim-fmt) | Format Markdown files in place |
@@ -21,8 +22,8 @@ lim <COMMAND> [OPTIONS]
 
 `lim --help` lists the commands and the exit statuses, and `lim help
 COMMAND` or `lim COMMAND --help` explains one, with examples. `-h` gives a
-shorter summary. `lim --version` prints the version. `lim query` and
-`lim run` are planned.
+shorter summary. `lim --version` prints the version. `lim run` is
+planned.
 
 A command that writes a file or a directory takes `-o PATH` (`--out
 PATH`).
@@ -33,13 +34,15 @@ Every command takes these, before or after its name.
 
 | Option | What it does |
 |---|---|
-| `--color WHEN` | Colour problems: `auto` (the default), `always` or `never`. `auto` colours them when standard error is a terminal; `NO_COLOR` turns that off, and `CLICOLOR_FORCE` on. `--color` wins over both |
+| `--color WHEN` | Colour problems, and the table of `lim query`: `auto` (the default), `always` or `never`. `auto` colours them when standard error (for the table, standard output) is a terminal; `NO_COLOR` turns that off, and `CLICOLOR_FORCE` on. `--color` wins over both |
 | `-q`, `--quiet` | Print only problems and errors: no notes, and no line that says what was done |
 | `-v`, `--verbose` | Print more: how long each file took to read, resolve and render, slowest first, in `lim check`, `lim build` and `lim serve`; and a crash's full message |
 | `--message-format FORMAT` | `human` (the default) or `json` (see [below](#problems-and-message-formats)) |
 
 In colour, a problem's severity and code are red for an error, yellow for
-a warning and cyan for a note, and `help:` is dim. JSON is never coloured.
+a warning and cyan for a note, and `help:` is dim. In the table of
+`lim query`, the headings are bold and the places dim. JSON is never
+coloured.
 
 A command that did its work ends with one line on standard error that
 says what it did and how long it took:
@@ -52,8 +55,8 @@ formatted 12 files: 3 changed, in 0.05 s
 
 ## Site commands
 
-`lim init`, `lim check`, `lim build`, `lim serve` and `lim fmt` work on a
-directory.
+`lim init`, `lim check`, `lim query`, `lim build`, `lim serve` and
+`lim fmt` work on a directory.
 
 ### `lim init`
 
@@ -65,7 +68,7 @@ Writes a commented `Liminal.toml`, `index.md`, `notes/first-note.md` and a
 `.gitignore` into `DIR`, or the current directory, made if need be. If any
 of them is there already, it writes nothing, names them and exits 1.
 
-### Options of `check`, `build` and `serve`
+### Options of `check`, `query`, `build` and `serve`
 
 | Option | What it does |
 |---|---|
@@ -96,6 +99,46 @@ lim check [DIR] [OPTIONS] [--strict]
 Reads, resolves and renders the directory as `lim build` does, reports
 its problems, and writes nothing. Exits 4 if any problem is an error, and
 with `--strict` if any is a warning too.
+
+### `lim query`
+
+```text
+lim query QUERY [DIR] [OPTIONS] [--format FORMAT]
+```
+
+Reads the directory as `lim check` does, and writes what `QUERY` finds:
+headings, GFM tasks, and nodes an author gave an id, class or attribute.
+[Queries](query.md) describes the language. Pages the site leaves out as
+drafts are left out unless `--drafts` is given; problems in the files are
+not reported (`lim check` does that), but those of `Liminal.toml` are.
+
+| Option | What it does |
+|---|---|
+| `--format table` | A row for each element, under a line of headings: `path:line`, kind, text, classes and attributes, fitted to the terminal's width (`COLUMNS`, else the terminal's own), or 100 columns. Long cells are cut with `…` |
+| `--format json` | A JSON array with an object for each element: `file`, `line` and `column` (from 1), `range` (from 0, as in problems), `kind`, `id`, `text`, `classes` and `attributes` |
+| `--format paths` | The path of each file with a match, once, in the order of the matches |
+
+Without `--format`, a table on a terminal and paths otherwise, so
+`lim query 'class:task' | xargs $EDITOR` opens the files. Paths are given
+from the current directory, as problems are. The line after the output
+counts what was found, unless `-q` is given:
+
+```text
+3 matches in 2 files, in 0.01 s
+```
+
+`lim query` exits 0 when it found something, 1 when it found nothing (or
+failed to read the directory), and 2 when the query does not parse. That
+is reported as [L0804](problems.md#l0804-a-query-that-does-not-parse-error)
+at the column of the query that is wrong:
+
+```text
+$ lim query 'class:task kind:nope'
+<query>:1:17: error[L0804]: `nope` is not a kind
+  help: the kinds are heading, task, list-item, paragraph, div, span, code, link, table
+  class:task kind:nope
+                  ^^^^
+```
 
 ### `lim build`
 
@@ -271,7 +314,12 @@ checked 3 files in 0.01 s
 ```
 
 The count of files is of the pages and copied files read; `Liminal.toml`
-is counted only when a problem is in it.
+is counted only when a problem is in it. Paths are shown with `/` between
+their parts on every system, Windows too, in problems, JSON, query results,
+the counts of what `lim convert` loses, and the lines that say what was
+read, served or written. A message that passes on an error from the
+system, such as a file that cannot be read, may show a path as the system
+writes it.
 
 With `--message-format json`, each line of standard error is one JSON
 object instead, for editors and CI:
@@ -289,8 +337,8 @@ object instead, for editors and CI:
 | Status | Meaning |
 |---|---|
 | 0 | Done. Problems on standard error do not change this, except in `lim check` and under `--strict` |
-| 1 | Failed: a file could not be read or written, no dialect has that name, `lim init` would overwrite a file, `--readable` was asked of a dialect that has no readable form, or `lim fmt --check` found a file to format. The message says why |
-| 2 | The command line is wrong: an unknown option, a missing argument, a value that is not allowed (such as a dialect after `lim compile --to`), or `-` without `--dialect` |
+| 1 | Failed: a file could not be read or written, no dialect has that name, `lim init` would overwrite a file, `--readable` was asked of a dialect that has no readable form, or `lim fmt --check` found a file to format. The message says why. And `lim query` found nothing |
+| 2 | The command line is wrong: an unknown option, a missing argument, a value that is not allowed (such as a dialect after `lim compile --to`), `-` without `--dialect`, or a query of `lim query` that does not parse |
 | 3 | Refused because something would be lost: `lim convert` without `--accept-loss`, `lim compile --to canonical`, or `lim fmt` for a file it left as it is. Nothing is written, except by a streamed PGN or FEN command whose output had passed 16 MiB, which then says the output is incomplete, and by `lim fmt`, which formats the other files |
 | 4 | Done, with problems: an error found by `lim check`, or an error or warning under `--strict`, including those of `--exclude` and `--style`. The output is still written |
 | 101 | `lim` itself failed. This is a bug: it prints a short message that points to the [issue tracker](https://github.com/Quitetall/liminal/issues). `-v`, or `RUST_BACKTRACE=1`, shows the full message |
