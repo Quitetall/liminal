@@ -8,8 +8,7 @@ All notable changes are listed here. The format follows
 ### Added
 
 - Release archives for Linux ARM64 (`aarch64-unknown-linux-gnu`) and
-  Intel macOS (`x86_64-apple-darwin`). `liminal-bin` on Arch builds for
-  `aarch64` too.
+  Intel macOS (`x86_64-apple-darwin`).
 
 ### Fixed
 

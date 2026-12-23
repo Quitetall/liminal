@@ -17,8 +17,11 @@ release. A person reads the draft and publishes it.
      workspace, and CI builds it with `--locked`;
    - `pkgver` in `packaging/aur/liminal/PKGBUILD` and
      `packaging/aur/liminal-bin/PKGBUILD` (set `pkgrel=1`, and set
-     `sha256sums` (`sha256sums_x86_64` and `sha256sums_aarch64` too) back to zeros, so a PKGBUILD not yet filled in after the
-     release is plain to see);
+     `sha256sums` back to zeros, so a PKGBUILD not yet filled in after the
+     release is plain to see). For 0.3.0, the first release with a Linux
+     ARM64 archive, also give `liminal-bin` `arch=('x86_64' 'aarch64')`,
+     a `source_aarch64` and a `sha256sums_aarch64`, and run
+     `makepkg --printsrcinfo > .SRCINFO`;
    - the `lim --version` output shown in `docs/guide/install.md`.
 2. In `CHANGELOG.md`, give the section its version and date:
    `## [X.Y.Z] - YYYY-MM-DD`. The release notes are this section, word

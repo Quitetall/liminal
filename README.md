@@ -45,8 +45,8 @@ rendering is listed in
 
 Each [GitHub release](https://github.com/Quitetall/liminal/releases) has
 `lim` built for Linux (x86-64 and ARM64), macOS (Apple silicon and
-Intel) and Windows (x86-64). On Arch Linux, `packaging/aur/liminal-bin` builds a package of
-the release binary with makepkg.
+Intel) and Windows (x86-64). On Arch Linux, `packaging/aur/liminal-bin`
+builds a package of the release binary with makepkg.
 
 To build it from source, you need Rust 1.100 or later, which
 [rustup](https://rustup.rs) installs.

@@ -4,7 +4,7 @@ pkgname=liminal-bin
 pkgver=0.2.0
 pkgrel=1
 pkgdesc='A compiler for your own writing: check, query and build plain-text notes into a site (release binary)'
-arch=('x86_64' 'aarch64')
+arch=('x86_64')
 url='https://github.com/Quitetall/liminal'
 # lim is Apache-2.0, with MIT, BSD-3-Clause and Unicode-3.0 material built
 # in; THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.md list it.
@@ -13,11 +13,9 @@ depends=('gcc-libs' 'glibc')
 provides=('lim' 'liminal')
 conflicts=('liminal')
 source_x86_64=("$url/releases/download/v$pkgver/lim-$pkgver-x86_64-unknown-linux-gnu.tar.gz")
-source_aarch64=("$url/releases/download/v$pkgver/lim-$pkgver-aarch64-unknown-linux-gnu.tar.gz")
 # All zeros until `updpkgsums` fills in the release's sum (the release's
 # SHA256SUMS lists the same one), so makepkg refuses an unchecked download.
 sha256sums_x86_64=('ddb53f6af8b076d664c4a498bf85a3e5b3de951e0bbea983ec61597f661050ef')
-sha256sums_aarch64=('0000000000000000000000000000000000000000000000000000000000000000')
 
 package() {
   cd "lim-$pkgver-$CARCH-unknown-linux-gnu"
