@@ -12,6 +12,11 @@ publish.workspace = true
 [dependencies]
 liminal-ir.workspace = true
 thiserror.workspace = true
+cranelift-codegen.workspace = true
+cranelift-frontend.workspace = true
+cranelift-module.workspace = true
+cranelift-object.workspace = true
+target-lexicon.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,74 @@
+; status: 0
+; stdout: -100
+; stdout: -30000
+; stdout: -2000000000
+; stdout: -9000000000000000000
+; stdout: 250
+; stdout: 65000
+; stdout: 4000000000
+; stdout: 18000000000000000000
+; stdout: 1.5
+; stdout: -2.25
+; stdout: 1
+; stdout: 1
+; stdout: 0
+; stdout: 77
+; stdout: 1234
+; stdout: 4660
+; stdout: 56 25536 294967296 9000000000000000000
+; stdout: 4 464 5032704 553255926290448384
+; stdout: 4.5 -1.125 0 1 4321
+; A global of every type, each read, written (wrapping) and read again by
+; C (globals.c), which also defines one this module imports.
+(import print_i64 ((x i64)) void)
+(import print_u64 ((x u64)) void)
+(import print_f64 ((x f64)) void)
+(import c_show_globals () void)
+(global g_i8 i8 export -100)
+(global g_i16 i16 export -30000)
+(global g_i32 i32 export -2000000000)
+(global g_i64 i64 export -9000000000000000000)
+(global g_u8 u8 export 250)
+(global g_u16 u16 export 65000)
+(global g_u32 u32 export 4000000000)
+(global g_u64 u64 export 18000000000000000000)
+(global g_f32 f32 export 1.5)
+(global g_f64 f64 export -2.25)
+(global g_bool bool export true)
+(global g_ptr ptr export null)
+(global zeros (array i64 4))
+(global ro i32 const 77)
+(global c_value i32 import)
+(global internal.dotted u16 4660)
+(func main entry () i32
+  (call print_i64 (cast i64 (load i8 (addr g_i8))))
+  (call print_i64 (cast i64 (load i16 (addr g_i16))))
+  (call print_i64 (cast i64 (load i32 (addr g_i32))))
+  (call print_i64 (load i64 (addr g_i64)))
+  (call print_u64 (cast u64 (load u8 (addr g_u8))))
+  (call print_u64 (cast u64 (load u16 (addr g_u16))))
+  (call print_u64 (cast u64 (load u32 (addr g_u32))))
+  (call print_u64 (load u64 (addr g_u64)))
+  (call print_f64 (cast f64 (load f32 (addr g_f32))))
+  (call print_f64 (load f64 (addr g_f64)))
+  (call print_i64 (cast i64 (load bool (addr g_bool))))
+  (call print_i64 (cast i64 (eq (load ptr (addr g_ptr)) null)))
+  (call print_i64 (load i64 (index (addr zeros) i64 3)))
+  (call print_i64 (cast i64 (load i32 (addr ro))))
+  (call print_i64 (cast i64 (load i32 (addr c_value))))
+  (call print_i64 (cast i64 (load u16 (addr internal.dotted))))
+  (store i8 (addr g_i8) (add (load i8 (addr g_i8)) -100))
+  (store i16 (addr g_i16) (sub (load i16 (addr g_i16)) 10000))
+  (store i32 (addr g_i32) (mul (load i32 (addr g_i32)) 2))
+  (store i64 (addr g_i64) (neg (load i64 (addr g_i64))))
+  (store u8 (addr g_u8) (add (load u8 (addr g_u8)) 10))
+  (store u16 (addr g_u16) (add (load u16 (addr g_u16)) 1000))
+  (store u32 (addr g_u32) (add (load u32 (addr g_u32)) 300000000))
+  (store u64 (addr g_u64) (add (load u64 (addr g_u64)) 1000000000000000000))
+  (store f32 (addr g_f32) (mul (load f32 (addr g_f32)) 3.0))
+  (store f64 (addr g_f64) (div (load f64 (addr g_f64)) 2.0))
+  (store bool (addr g_bool) (not (load bool (addr g_bool))))
+  (store ptr (addr g_ptr) (addr zeros))
+  (store i32 (addr c_value) 4321)
+  (call c_show_globals)
+  0)

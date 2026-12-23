@@ -1,0 +1,5 @@
+; status: trap
+; So does the smallest i8 divided by -1.
+(func id ((x i64)) i64 x)
+(func main entry () i64
+  (cast i64 (div (cast i8 (call id -128)) (cast i8 (call id -1)))))

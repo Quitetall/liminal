@@ -37,6 +37,17 @@ syntect = { version = "5.3", default-features = false, features = [
 ] } # site code highlighting, pure Rust
 pulldown-latex = "0.8" # site math: TeX to MathML
 regex-automata = "0.4" # grammar files: token patterns (already in the build through syntect)
+# compiled programs: Liminal's IR to object files, for x86-64, ARM64 and RISC-V 64
+cranelift-codegen = { version = "0.139", default-features = false, features = [
+  "std",
+  "x86",
+  "arm64",
+  "riscv64",
+] }
+cranelift-frontend = { version = "0.139", default-features = false, features = ["std"] }
+cranelift-module = { version = "0.139", default-features = false, features = ["std"] }
+cranelift-object = { version = "0.139", default-features = false }
+target-lexicon = "0.13" # target triples, as Cranelift takes them
 
 # ---- internal ----
 liminal-id = { path = "crates/liminal-id" }

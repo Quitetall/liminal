@@ -15,8 +15,9 @@
 //! ```
 //!
 //! `support.c` (printing) is linked into every program, and `NAME.c` into
-//! `NAME.lir`'s, if there is one. Needs a Unix `cc`; the LLVM backend also
-//! needs `clang`. A test without its tools says so and passes.
+//! `NAME.lir`'s, if there is one, with the C math library. Needs a Unix
+//! `cc`; the LLVM backend also needs `clang`. A test without its tools says
+//! so and passes.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -186,7 +187,19 @@ fn build_and_run(name: &str, build: Build) -> (Option<i32>, String) {
     if helper.exists() {
         link.arg(&helper);
     }
-    run(&mut link);
+    // A float `rem` is C's `fmod`, which on Linux is in libm.
+    link.arg("-lm");
+    if cfg!(target_os = "linux") {
+        // An object that needs its code or read-only data patched at load
+        // time is refused, as lld refuses it.
+        link.args(["-Wl,-z,text", "-Wl,--fatal-warnings"]);
+    }
+    let output = run(&mut link);
+    assert!(
+        output.stderr.is_empty(),
+        "linking {name} warns:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let output = Command::new(&program).output().unwrap();
     (
         output.status.code(),
@@ -340,4 +353,17 @@ programs!(
     entry_i8,
     names,
     shadow,
+    values,
+    loops_2,
+    globals_2,
+    casts_2,
+    shifts,
+    divide,
+    noreturn_2,
+    names_2,
+    trap_rem_overflow_2,
+    trap_div_narrow,
+    trap_rem_zero_2,
+    big_stack,
+    params_2,
 );

@@ -1,0 +1,5 @@
+; status: trap
+; The remainder of the smallest i64 by -1 traps, as its quotient does.
+(func min () i64 -9223372036854775808)
+(func minus_one () i64 -1)
+(func main entry () i64 (rem (call min) (call minus_one)))
