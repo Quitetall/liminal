@@ -3,6 +3,53 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-23: `THIRD_PARTY_LICENSES.md` holds the licence files of every
+  crate `lim` links, written by `scripts/third_party_licenses.py` from
+  `cargo metadata`, committed, checked in CI and shipped in every archive
+  and AUR package.
+- 2026-12-23: The Zed extension's id is `liminal-lsp`, as Zed asks of an
+  extension that only provides a language server.
+- 2026-12-23: The guide is published to GitHub Pages by `pages.yml`, with
+  GitHub Actions as the Pages source.
+- 2026-12-23: Liminal compiles code through its own semantic IR
+  (`liminal-ir`): typed, expression-oriented, 64-bit targets only, with an
+  s-expression text form (`.lir`). Its checker's output is the one contract
+  every backend reads.
+- 2026-12-23: Languages can be defined in grammar files (`liminal-grammar`),
+  read at run time by a recursion-free parsing machine, so a new language
+  needs no rebuild of `lim`. Token patterns use `regex-automata` (already in
+  the build through syntect), with size limits on each pattern.
+- 2026-12-23: A grammar's templates write names as atoms and the names its
+  users wrote as `|name|`; only atoms reach the private names of the
+  language's runtime, so a program may name its own things freely.
+- 2026-12-23: Grammar nesting counts rules that make nodes, operator tables
+  and operators applied, up to 512 levels; hidden rules (`_name`) are parts
+  of the rule they are in.
+- 2026-12-23: Interface files are a language written as a grammar file
+  (`interface@1`, `.iface`), carried by `lim`: each line gives a function
+  another language defines and its IR types, as the IR's `provide`. Liminal
+  reads no C, Rust or Lean to learn their functions.
+- 2026-12-23: The functions a program's parts share are checked before
+  anything is compiled, by one check generic over parts
+  (`liminal_workspace::interop`): `lim make` gives it the parts it reads,
+  one for each language; the workspace gives it each file of a
+  `[programs]` entry, so `lim check` and the editor report the same
+  problems (L0143 to L0145), at the name.
+- 2026-12-23: A grammar needs no marks for definitions, references or
+  scopes: the IR's checker resolves every name its templates make, at its
+  place in the file, and the workspace keeps those for the language
+  server.
+- 2026-12-23: `lim bindings` writes C, Rust and Lean declarations of what
+  code Liminal compiles exports. Lean declarations stop at what
+  `@[extern]` can say: a function that gives no value or takes none is
+  named in a comment instead of declared wrongly.
+- 2026-12-23: `lim make --target` links with the C compiler the user has
+  for the target (`$CC`, a GNU or MinGW cross compiler named for it, or
+  `zig cc`) rather than carrying a linker or C library; Lean parts are
+  refused when cross-building.
+- 2026-12-23: The second toy language, Plumb (real numbers, in words), is
+  an example (`examples/languages`), not a dialect `lim` carries: a
+  language of a project's own is the case it shows.
 - 2026-12-23: Cranelift 0.139 compiles Liminal's IR to object files inside
   `lim` (cranelift-codegen, -frontend, -module, -object; Apache-2.0 WITH
   LLVM-exception), for x86-64, ARM64 and RISC-V 64: ELF, Mach-O, and COFF
@@ -67,50 +114,3 @@ at the `archive/governance` tag (`docs/adr/`).
 - 2026-11-13: BLUT (AGPL-3.0, a separate project) runs effects. Liminal and
   BLUT share only files: requests, plans and receipts.
 - Apache-2.0, single license.
-- 2026-12-23: `THIRD_PARTY_LICENSES.md` holds the licence files of every
-  crate `lim` links, written by `scripts/third_party_licenses.py` from
-  `cargo metadata`, committed, checked in CI and shipped in every archive
-  and AUR package.
-- 2026-12-23: The Zed extension's id is `liminal-lsp`, as Zed asks of an
-  extension that only provides a language server.
-- 2026-12-23: The guide is published to GitHub Pages by `pages.yml`, with
-  GitHub Actions as the Pages source.
-- 2026-12-23: Liminal compiles code through its own semantic IR
-  (`liminal-ir`): typed, expression-oriented, 64-bit targets only, with an
-  s-expression text form (`.lir`). Its checker's output is the one contract
-  every backend reads.
-- 2026-12-23: Languages can be defined in grammar files (`liminal-grammar`),
-  read at run time by a recursion-free parsing machine, so a new language
-  needs no rebuild of `lim`. Token patterns use `regex-automata` (already in
-  the build through syntect), with size limits on each pattern.
-- 2026-12-23: A grammar's templates write names as atoms and the names its
-  users wrote as `|name|`; only atoms reach the private names of the
-  language's runtime, so a program may name its own things freely.
-- 2026-12-23: Grammar nesting counts rules that make nodes, operator tables
-  and operators applied, up to 512 levels; hidden rules (`_name`) are parts
-  of the rule they are in.
-- 2026-12-23: Interface files are a language written as a grammar file
-  (`interface@1`, `.iface`), carried by `lim`: each line gives a function
-  another language defines and its IR types, as the IR's `provide`. Liminal
-  reads no C, Rust or Lean to learn their functions.
-- 2026-12-23: The functions a program's parts share are checked before
-  anything is compiled, by one check generic over parts
-  (`liminal_workspace::interop`): `lim make` gives it the parts it reads,
-  one for each language; the workspace gives it each file of a
-  `[programs]` entry, so `lim check` and the editor report the same
-  problems (L0143 to L0145), at the name.
-- 2026-12-23: A grammar needs no marks for definitions, references or
-  scopes: the IR's checker resolves every name its templates make, at its
-  place in the file, and the workspace keeps those for the language
-  server.
-- 2026-12-23: `lim bindings` writes C, Rust and Lean declarations of what
-  code Liminal compiles exports. Lean declarations stop at what
-  `@[extern]` can say: a function that gives no value or takes none is
-  named in a comment instead of declared wrongly.
-- 2026-12-23: `lim make --target` links with the C compiler the user has
-  for the target (`$CC`, a GNU or MinGW cross compiler named for it, or
-  `zig cc`) rather than carrying a linker or C library; Lean parts are
-  refused when cross-building.
-- 2026-12-23: The second toy language, Plumb (real numbers, in words), is
-  an example (`examples/languages`), not a dialect `lim` carries: a
-  language of a project's own is the case it shows.
