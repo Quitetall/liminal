@@ -483,21 +483,36 @@ fn the_help_of_a_lossy_refusal_runs() {
             ("a.txt", org),
             ("my notes.org", org),
             ("don't.org", org),
+            ("-x.org", org),
         ],
     );
-    for (args, quoted) in [
-        (&["compile", "a.org", "--to", "canonical"][..], "a.org"),
+    // The arguments, the path as the help writes it, and as a shell reads
+    // it back.
+    for (args, quoted, word) in [
+        (
+            &["compile", "a.org", "--to", "canonical"][..],
+            "a.org",
+            "a.org",
+        ),
         (
             &["compile", "a.txt", "--dialect", "org", "--to", "canonical"],
+            "a.txt",
             "a.txt",
         ),
         (
             &["compile", "my notes.org", "--to", "canonical"],
             "'my notes.org'",
+            "my notes.org",
         ),
         (
             &["compile", "don't.org", "--to", "canonical"],
             r"'don'\''t.org'",
+            "don't.org",
+        ),
+        (
+            &["compile", "--to", "canonical", "--", "-x.org"],
+            "./-x.org",
+            "./-x.org",
         ),
     ] {
         let output = lim_in(&dir, args);
@@ -518,7 +533,7 @@ fn the_help_of_a_lossy_refusal_runs() {
             "{command}"
         );
         let words = shell_words(command);
-        assert_eq!(words[2], args[1], "{command}");
+        assert_eq!(words[2], word, "{command}");
         let words: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
         let converted = lim_in(&dir, &words);
         assert_eq!(

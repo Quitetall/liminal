@@ -354,8 +354,8 @@ fn shell_word(word: &str) -> String {
 /// The most bytes of each stream a hover shows.
 const HOVER_BYTES: usize = 8 << 10;
 
-/// `text` in a fenced block that no line of it can close.
-fn fenced(text: &str) -> String {
+/// The length of the longest run of backticks in `text`.
+fn longest_backticks(text: &str) -> usize {
     let mut longest = 0;
     let mut run = 0;
     for c in text.chars() {
@@ -366,7 +366,24 @@ fn fenced(text: &str) -> String {
             run = 0;
         }
     }
-    let fence = "`".repeat((longest + 1).max(3));
+    longest
+}
+
+/// `text`, which has no line break, as a Markdown code span that no
+/// backtick in it can close.
+fn code_span(text: &str) -> String {
+    let fence = "`".repeat(longest_backticks(text) + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+/// `text` in a fenced block that no line of it can close.
+fn fenced(text: &str) -> String {
+    let fence = "`".repeat((longest_backticks(text) + 1).max(3));
     let mut shown = text;
     let mut cut = "";
     if shown.len() > HOVER_BYTES {
@@ -388,14 +405,25 @@ pub(crate) fn hover_text(block: &RunBlock, name: &str) -> Option<String> {
     let receipt = match &block.state {
         RunState::Unsupported => return None,
         RunState::NotRun => {
+            // A name with a control character is left out: a code span
+            // cannot hold a line break, and a paste could split there.
+            if name.chars().chain(block.name.chars()).any(char::is_control) {
+                return Some("Not run yet. `lim run` runs it.".to_owned());
+            }
             let page = shell_word(name);
             // `--block` refuses a name another block has too.
             return Some(if block.shared {
-                format!("Not run yet. Run the page with `lim run {page}`.")
+                format!(
+                    "Not run yet. Run the page with {}.",
+                    code_span(&format!("lim run {page}"))
+                )
             } else {
                 format!(
-                    "Not run yet. Run it with `lim run {page} --block {}`.",
-                    shell_word(&block.name)
+                    "Not run yet. Run it with {}.",
+                    code_span(&format!(
+                        "lim run {page} --block {}",
+                        shell_word(&block.name)
+                    ))
                 )
             });
         }
@@ -435,4 +463,17 @@ pub(crate) fn hover_text(block: &RunBlock, name: &str) -> Option<String> {
         text.push_str("Nothing printed.\n");
     }
     Some(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_span;
+
+    #[test]
+    fn a_code_span_cannot_be_closed_by_what_it_holds() {
+        assert_eq!(code_span("lim run a.md"), "`lim run a.md`");
+        assert_eq!(code_span("lim run 'a`b.md'"), "``lim run 'a`b.md'``");
+        assert_eq!(code_span("lim run 'x``y'"), "```lim run 'x``y'```");
+        assert_eq!(code_span("`a"), "`` `a ``");
+    }
 }
