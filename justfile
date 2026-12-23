@@ -42,7 +42,8 @@ deny:
     cargo deny check bans licenses sources advisories
 
 # THIRD_PARTY_LICENSES.md holds the licence texts of the crates lim is built
-# from. Run this after any change to Cargo.lock.
+# from. Run this after any change to Cargo.lock, a Dependabot pull request's
+# included, and commit the result: CI's deny job fails until it is current.
 # Write THIRD_PARTY_LICENSES.md from Cargo.lock.
 third-party:
     cargo fetch --locked
