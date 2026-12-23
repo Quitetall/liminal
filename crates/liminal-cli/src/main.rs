@@ -157,6 +157,10 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "human", value_name = "FORMAT")]
         message_format: Format,
     },
+    /// Run the language server on standard input and output, for editors:
+    /// problems as you type, go to definition, backlinks, completion and
+    /// rename across a directory of documents.
+    Lsp,
     /// Build the program a document asks for from its code blocks: C, Rust,
     /// Lean 4 and Tessel, linked into one executable. A Markdown document
     /// names its program in its front matter (`program: NAME`); a Tessel
@@ -750,6 +754,7 @@ fn run(args: Lim) -> ExitCode {
             print::set_format(message_format.into());
             init(dir.as_deref().unwrap_or(Utf8Path::new(".")))
         }
+        Cmd::Lsp => liminal_lsp::run_stdio(liminal_cli::dialects),
         Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
         Cmd::Effects { cmd } => match effects(cmd) {
             Ok(json) => {

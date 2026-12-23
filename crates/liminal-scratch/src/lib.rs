@@ -46,9 +46,13 @@
 //! design — a handful per run, against the 250 this removes. Cleaning them would
 //! require the parent to own the path, which is a larger change than F-12 needs.
 
+mod private;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use camino::{Utf8Path, Utf8PathBuf};
+
+pub use private::private_dir;
 
 /// Set to any non-empty value to keep scratch directories from passing runs.
 pub const KEEP_ENV: &str = "LIMINAL_KEEP_SCRATCH";

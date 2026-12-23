@@ -34,9 +34,9 @@ The `help:` line is there when the code has help, indented by two spaces.
 
 ### The JSON format
 
-`--message-format json`, on `lim compile`, `lim convert`, `lim build` and
-`lim serve`, writes every line of standard error as one JSON object instead.
-The format is meant for editors and CI. Other commands, such as
+`--message-format json`, on `lim compile`, `lim convert`, `lim init`,
+`lim check`, `lim build` and `lim serve`, writes every line of standard
+error as one JSON object instead. The format is meant for editors and CI. Other commands, such as
 `lim effects` and `lim make`, write plain text.
 
 A problem looks like this (wrapped here; it is one line):
@@ -97,7 +97,7 @@ The severity decides the exit status, the same way in either format:
 - A note never changes the exit status.
 
 A refusal exits 3, a failure 1 and a usage error 2, whatever the format. See
-*Exit status* in the README.
+[Exit status](reference.md#exit-status).
 
 ## Codes
 
@@ -625,10 +625,11 @@ To fix it, fix the TOML where the problem points.
 
 ### L0702: a section or key `Liminal.toml` does not have (error)
 
-A misspelled key, or one in the wrong section.
+A key that does not exist, such as a misspelled one, or one in the wrong
+section.
 
 ```text
-Liminal.toml:2:1: error[L0702]: `titel` is not a key of [site]
+Liminal.toml:2:1: error[L0702]: `name` is not a key of [site]
   help: the keys of [site] are title, base_url, lang, description, favicon
 Liminal.toml:1:1: error[L0702]: `title` is not a section of Liminal.toml
   help: put it under [site]

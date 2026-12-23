@@ -85,6 +85,10 @@ jobs:
         with:
           tool: just
       - run: just doc
+      # The user guide is checked by lim itself, so a broken link or a
+      # problem in it fails CI.
+      - name: Check the guide
+        run: cargo run --locked -p liminal-cli -- check --strict docs/guide
 
   deny:
     runs-on: ubuntu-latest
@@ -95,3 +99,25 @@ jobs:
         with:
           tool: just,cargo-deny
       - run: just deny
+
+  # liminal.nvim's test drives `lim lsp` from a real Neovim: diagnostics,
+  # definition and rename end to end.
+  nvim:
+    name: neovim / lim lsp
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          add-rust-environment-hash-key: "false"
+          key: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Install Neovim (latest stable release)
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nvim.tar.gz" \
+            https://github.com/neovim/neovim/releases/download/stable/nvim-linux-x86_64.tar.gz
+          tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - run: nvim --version | head -n 1
+      - run: cargo build --locked -p liminal-cli --bin lim
+      - run: LIM="$PWD/target/debug/lim" integrations/nvim/tests/run.sh

@@ -1,0 +1,9 @@
+# The settings of the Liminal guide. CI checks it with
+# `lim check --strict docs/guide` and publishes it with
+# `lim build docs/guide --out _site` (.github/workflows/pages.yml).
+
+[site]
+title = "Liminal"
+base_url = "https://quitetall.github.io/liminal/"
+lang = "en"
+description = "The user guide of Liminal, a compiler for your own writing."
