@@ -29,7 +29,8 @@ Liminal, a compiler for your own documents.
 lim reads a directory of plain files (Markdown, Org, Tessel, chess games
 and positions in PGN and FEN, JSON, CSV and plain text) into one graph,
 checks the links between them, and builds a site, programs or other
-formats from it.";
+formats from it. A grammar file adds a language of your own, read when
+lim starts.";
 
 const AFTER_HELP: &str = "\
 Start a site with `lim init notes`, then `cd notes` and `lim serve`.
@@ -234,7 +235,7 @@ Examples:
   lim bindings bridge.iface --for lean";
 
 const MAKE_ABOUT: &str = "\
-Build the program a document asks for from its code blocks.
+Build the program a document asks for, or a project's programs.
 
 C, Rust, Lean 4 and Tessel blocks, and blocks in the languages a
 project's grammars define, are linked into one executable. A Markdown
@@ -452,7 +453,7 @@ enum Cmd {
         readable: bool,
     },
     #[command(
-        about = "Build the program a document asks for from its code blocks",
+        about = "Build the program a document asks for, or a project's programs",
         long_about = MAKE_ABOUT,
         after_help = MAKE_EXAMPLES,
     )]
