@@ -14,6 +14,6 @@ pkgbase = liminal-bin
 	provides = liminal
 	conflicts = liminal
 	source_x86_64 = https://github.com/Quitetall/liminal/releases/download/v0.2.0/lim-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-	sha256sums_x86_64 = 0000000000000000000000000000000000000000000000000000000000000000
+	sha256sums_x86_64 = ddb53f6af8b076d664c4a498bf85a3e5b3de951e0bbea983ec61597f661050ef
 
 pkgname = liminal-bin

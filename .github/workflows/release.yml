@@ -144,15 +144,14 @@ jobs:
           cat ./*.sha256 > SHA256SUMS
           rm ./*.sha256
           cat SHA256SUMS
-      # The notes are this version's section of CHANGELOG.md.
+      # The notes are this version's section of CHANGELOG.md, each
+      # paragraph and list item joined into one line: GitHub shows each
+      # newline of a release's notes as a line break. The script fails if
+      # there is no section for the version.
       - name: Release notes
         run: |
           version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
-          awk -v v="[${version}]" '/^## \[/ { p = index($0, v) > 0; next } p' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error::CHANGELOG.md has no section for ${version}"
-            exit 1
-          fi
+          python3 -I scripts/release_notes.py "${version}" > notes.md
           cat notes.md
       - name: Create draft release
         env:

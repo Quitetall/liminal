@@ -15,7 +15,7 @@ conflicts=('liminal')
 source_x86_64=("$url/releases/download/v$pkgver/lim-$pkgver-x86_64-unknown-linux-gnu.tar.gz")
 # All zeros until `updpkgsums` fills in the release's sum (the release's
 # SHA256SUMS lists the same one), so makepkg refuses an unchecked download.
-sha256sums_x86_64=('0000000000000000000000000000000000000000000000000000000000000000')
+sha256sums_x86_64=('ddb53f6af8b076d664c4a498bf85a3e5b3de951e0bbea983ec61597f661050ef')
 
 package() {
   cd "lim-$pkgver-$CARCH-unknown-linux-gnu"

@@ -68,7 +68,11 @@ notes read well. Then publish it.
   [zed-industries/extensions](https://github.com/zed-industries/extensions).
   This extension's id is `liminal-lsp`, set in
   `integrations/zed/extension.toml`. Each pull request there adds or
-  updates one extension. Before the first, install `integrations/zed` at
+  updates one extension. Its
+  [AI policy](https://github.com/zed-industries/extensions/blob/main/AI_POLICY.md)
+  allows no pull requests from autonomous agents, and asks that the
+  description and any replies to maintainers be your own words: an agent
+  may prepare the branch below, but you open the pull request. Before the first, install `integrations/zed` at
   the tag as a dev extension and check that it starts `lim lsp`. Then, in a
   clone of your fork of that repository:
 
