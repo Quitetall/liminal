@@ -209,7 +209,11 @@ fn a_query_may_start_with_a_negated_term() {
             )),
             "{args:?}: {said}"
         );
-        assert!(said.contains("Usage: lim query "), "{args:?}: {said}");
+        // `lim.exe` on Windows.
+        assert!(
+            said.contains("Usage: lim query ") || said.contains("Usage: lim.exe query "),
+            "{args:?}: {said}"
+        );
     }
 }
 
