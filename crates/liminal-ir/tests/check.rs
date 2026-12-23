@@ -379,3 +379,23 @@ fn hostile_types_and_globals_are_refused_not_a_crash() {
         1
     );
 }
+
+#[test]
+fn a_name_is_a_name_however_it_is_spelled() {
+    // `|null|` is a variable, `|i64|` a function: never the IR's words.
+    let checked = ok(
+        "(func |i64| ((|null| i64)) i64 (let |true| (add |null| 1)) |true|)
+         (func g () i64 (call |i64| 2))",
+    );
+    let f = checked
+        .module
+        .function("i64")
+        .expect("a function called i64");
+    assert_eq!(f.sig.params, [Type::I64]);
+    // Written back, a name keeps its bars, and reads back as itself.
+    let (items, problems) = liminal_ir::sexpr::read("(f |a\\|b| |x|)", 0);
+    assert!(problems.is_empty());
+    assert_eq!(items[0].to_string(), "(f |a\\|b| |x|)");
+    assert_eq!(items[0].as_list().unwrap()[1].as_name(), Some("a|b"));
+    has_problem("(func f () i64 |nope|)", "unknown-variable", "|nope|");
+}

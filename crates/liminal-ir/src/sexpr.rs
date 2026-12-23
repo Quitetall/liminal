@@ -1,7 +1,10 @@
 //! S-expressions: the shape of the IR's text form.
 //!
-//! An s-expression is an atom (`add`, `x`, `42`, `-1.5`), a string
-//! (`"hello\n"`), or a list of s-expressions in parentheses. A `;` starts
+//! An s-expression is an atom (`add`, `x`, `42`, `-1.5`), a name
+//! (`|null|`), a string (`"hello\n"`), or a list of s-expressions in
+//! parentheses. A name is what a language's source calls something, kept
+//! apart from the IR's own words: `|null|` is a variable called `null`,
+//! never the null pointer, and `|i64|` never a type. A `;` starts
 //! a comment that runs to the end of the line. Each s-expression keeps the
 //! byte range it was read from, so a problem the checker finds points at
 //! the text it came from. The reader keeps no recursion of its own: a list
@@ -31,6 +34,9 @@ pub enum SexprKind {
     /// A word, a number or a symbol: any run of characters other than
     /// white space, parentheses, `"` and `;`.
     Atom(String),
+    /// A name, written `|text|`: always a name, never a word of the IR.
+    /// `\|` and `\\` stand for `|` and `\` in it.
+    Name(String),
     /// A string, its escapes read: the bytes it stands for.
     Str(Vec<u8>),
     /// A list.
@@ -43,6 +49,15 @@ impl Sexpr {
     pub fn atom(text: impl Into<String>, span: Range<usize>) -> Self {
         Self {
             kind: SexprKind::Atom(text.into()),
+            span,
+        }
+    }
+
+    /// A name (see [`SexprKind::Name`]).
+    #[must_use]
+    pub fn name(text: impl Into<String>, span: Range<usize>) -> Self {
+        Self {
+            kind: SexprKind::Name(text.into()),
             span,
         }
     }
@@ -70,6 +85,16 @@ impl Sexpr {
     pub fn as_atom(&self) -> Option<&str> {
         match &self.kind {
             SexprKind::Atom(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The text of an atom or a name: what a place that takes a name
+    /// reads.
+    #[must_use]
+    pub fn as_name(&self) -> Option<&str> {
+        match &self.kind {
+            SexprKind::Atom(text) | SexprKind::Name(text) => Some(text),
             _ => None,
         }
     }
@@ -114,6 +139,16 @@ fn write_sexpr(sexpr: &Sexpr, out: &mut String) {
             Step::Space => out.push(' '),
             Step::Item(item) => match &item.kind {
                 SexprKind::Atom(text) => out.push_str(text),
+                SexprKind::Name(text) => {
+                    out.push('|');
+                    for ch in text.chars() {
+                        if ch == '|' || ch == '\\' {
+                            out.push('\\');
+                        }
+                        out.push(ch);
+                    }
+                    out.push('|');
+                }
                 SexprKind::Str(bytes) => write_string(bytes, out),
                 SexprKind::List(items) => {
                     out.push('(');
@@ -243,6 +278,7 @@ impl Reader<'_> {
                     Sexpr::list(items, self.span(begin, self.at))
                 }
                 b'"' => self.string(),
+                b'|' => self.name(),
                 _ => self.atom(),
             };
             match open.last_mut() {
@@ -278,6 +314,35 @@ impl Reader<'_> {
             self.at += 1;
         }
         Sexpr::atom(&self.text[start..self.at], self.span(start, self.at))
+    }
+
+    fn name(&mut self) -> Sexpr {
+        let start = self.at;
+        self.at += 1;
+        let mut text = String::new();
+        loop {
+            let Some(ch) = self.text[self.at..].chars().next() else {
+                self.problem(
+                    start,
+                    self.at,
+                    "unbalanced",
+                    "this name is never closed with `|`".to_owned(),
+                );
+                break;
+            };
+            self.at += ch.len_utf8();
+            match ch {
+                '|' => break,
+                '\\' => {
+                    if let Some(next) = self.text[self.at..].chars().next() {
+                        self.at += next.len_utf8();
+                        text.push(next);
+                    }
+                }
+                _ => text.push(ch),
+            }
+        }
+        Sexpr::name(text, self.span(start, self.at))
     }
 
     fn string(&mut self) -> Sexpr {

@@ -430,7 +430,7 @@ fn is_flexible(s: &Sexpr) -> bool {
             Some("size") => true,
             _ => false,
         },
-        SexprKind::Str(_) => false,
+        SexprKind::Str(_) | SexprKind::Name(_) => false,
     }
 }
 
@@ -544,6 +544,13 @@ impl Checker<'_> {
             {
                 Some(atom)
             }
+            // A name is a name whatever it is spelled.
+            Some(
+                name @ Sexpr {
+                    kind: SexprKind::Name(text),
+                    ..
+                },
+            ) if !text.is_empty() => Some(name),
             Some(other) => {
                 self.syntax(other.span.clone(), format!("expected {what}"));
                 None
@@ -631,8 +638,8 @@ impl Checker<'_> {
     }
 
     fn mem_type(&mut self, s: &Sexpr) -> Option<MemTy> {
-        if let Some(text) = s.as_atom() {
-            if let Some(t) = Type::from_name(text) {
+        if let Some(text) = s.as_name() {
+            if let Some(t) = s.as_atom().and_then(Type::from_name) {
                 return Some(MemTy::Value(t));
             }
             if let Some(&id) = self.struct_names.get(text) {
@@ -749,7 +756,7 @@ impl Checker<'_> {
                 else {
                     continue;
                 };
-                let text = name.as_atom().unwrap_or_default().to_owned();
+                let text = name.as_name().unwrap_or_default().to_owned();
                 if self.struct_names.contains_key(&text) {
                     self.problem(
                         name.span.clone(),
@@ -784,7 +791,7 @@ impl Checker<'_> {
             let mut fields: Vec<(String, MemTy)> = Vec::new();
             for field in def.as_list().unwrap_or_default().iter().skip(2) {
                 let parts = field.as_list().unwrap_or_default();
-                let (Some(name), Some(ty)) = (parts.first().and_then(Sexpr::as_atom), parts.get(1))
+                let (Some(name), Some(ty)) = (parts.first().and_then(Sexpr::as_name), parts.get(1))
                 else {
                     self.syntax(field.span.clone(), "expected a field: `(NAME TYPE)`");
                     continue;
@@ -854,7 +861,7 @@ impl Checker<'_> {
             }
             types.push(ty);
             names.push((
-                name.as_atom().unwrap_or_default().to_owned(),
+                name.as_name().unwrap_or_default().to_owned(),
                 name.span.clone(),
             ));
         }
@@ -897,7 +904,7 @@ impl Checker<'_> {
                         else {
                             continue;
                         };
-                        let name = name_atom.as_atom().unwrap_or_default().to_owned();
+                        let name = name_atom.as_name().unwrap_or_default().to_owned();
                         let mut at = 2;
                         let mut linkage = match head {
                             "func" => Linkage::Internal,
@@ -1054,7 +1061,7 @@ impl Checker<'_> {
         let Some(name_atom) = self.name_atom(items.get(1), "the global's name", &item.span) else {
             return;
         };
-        let name = name_atom.as_atom().unwrap_or_default().to_owned();
+        let name = name_atom.as_name().unwrap_or_default().to_owned();
         let Some(ty) = items.get(2).and_then(|t| self.mem_type(t)) else {
             if items.len() < 3 {
                 self.syntax(item.span.clone(), "expected `(global NAME TYPE …)`");
@@ -1279,7 +1286,7 @@ impl Checker<'_> {
         match s.head() {
             Some("let") => self.let_stmt(s, items),
             Some("set") => {
-                let target = items.get(1).and_then(Sexpr::as_atom).and_then(|name| {
+                let target = items.get(1).and_then(Sexpr::as_name).and_then(|name| {
                     let found = self.lookup_local(name);
                     if found.is_none() {
                         self.unknown_variable(name, &items[1].span);
@@ -1374,7 +1381,7 @@ impl Checker<'_> {
         let Some(name_atom) = self.name_atom(items.get(1), "a variable name", &s.span) else {
             return Stmt::Expr(poison(s.span.clone()));
         };
-        let name = name_atom.as_atom().unwrap_or_default().to_owned();
+        let name = name_atom.as_name().unwrap_or_default().to_owned();
         let declared = items
             .get(2)
             .and_then(Sexpr::as_atom)
@@ -1488,6 +1495,7 @@ impl Checker<'_> {
     fn expr(&mut self, s: &Sexpr, want: Want) -> Expr {
         match &s.kind {
             SexprKind::Atom(text) => self.atom(text, &s.span, want),
+            SexprKind::Name(text) => self.variable(text, s.span.clone(), want),
             SexprKind::Str(bytes) => self.string(bytes, &s.span, want),
             SexprKind::List(items) => self.form(s, items, want),
         }
@@ -1766,7 +1774,7 @@ impl Checker<'_> {
         let span = s.span.clone();
         let Some(name) = args
             .first()
-            .and_then(Sexpr::as_atom)
+            .and_then(Sexpr::as_name)
             .filter(|_| args.len() == 1)
         else {
             self.syntax(span.clone(), "expected `(addr NAME)`");
@@ -1995,7 +2003,7 @@ impl Checker<'_> {
             }
             return poison(span);
         };
-        let field = args[2].as_atom().unwrap_or_default();
+        let field = args[2].as_name().unwrap_or_default();
         let Some(index) = self.structs[id].fields.iter().position(|(n, _)| n == field) else {
             let name = self.structs[id].name.clone();
             self.problem(
@@ -2025,7 +2033,7 @@ impl Checker<'_> {
             return poison(span);
         };
         let values = &args[1..];
-        let Some(name) = callee.as_atom() else {
+        let Some(name) = callee.as_name() else {
             self.syntax(callee.span.clone(), "expected the name of a function");
             return poison(span);
         };
@@ -2148,6 +2156,11 @@ impl Checker<'_> {
             self.syntax(span.clone(), format!("`{text}` is a type, not a value"));
             return poison(span);
         }
+        self.variable(text, span, want)
+    }
+
+    /// The local called `text`.
+    fn variable(&mut self, text: &str, span: Range<usize>, want: Want) -> Expr {
         let Some(id) = self.lookup_local(text) else {
             self.unknown_variable(text, &span);
             return poison(span);
@@ -2305,7 +2318,7 @@ fn fold(e: &Expr, t: Type) -> ExprKind {
 fn is_constant(s: &Sexpr) -> bool {
     match &s.kind {
         SexprKind::Atom(_) => true,
-        SexprKind::Str(_) => false,
+        SexprKind::Str(_) | SexprKind::Name(_) => false,
         SexprKind::List(items) => match items.first().and_then(Sexpr::as_atom) {
             Some("size") => items.len() == 2,
             Some(head) if head == "neg" || Type::from_name(head).is_some() => {
