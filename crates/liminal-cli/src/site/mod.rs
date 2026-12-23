@@ -975,8 +975,10 @@ impl SiteBuilder {
             }
             let copy = affected.is_none_or(|affected| affected.assets.contains(*name));
             let content = copy.then(|| Content::Copy(self.loaded.path(name)));
-            outputs.add((*name).to_owned(), content, name);
-            written_assets.push(Utf8PathBuf::from(*name));
+            // A file left out for a page at its path is not copied.
+            if outputs.add((*name).to_owned(), content, name) {
+                written_assets.push(Utf8PathBuf::from(*name));
+            }
         }
         if options.default_style {
             let bytes = DEFAULT_STYLE.as_bytes().to_vec();

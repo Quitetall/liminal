@@ -1616,6 +1616,8 @@ fn a_copied_file_and_a_page_collide() {
                    writes the one from a.md";
     let built = build(&root, &out);
     assert_eq!(said(&built), [said_by]);
+    // The file left out is not counted as copied.
+    assert_eq!(built.assets, [] as [Utf8PathBuf; 0]);
     assert!(read(&out, "a.html").contains("A</h1>"));
     assert!(!read(&out, "a.html").contains("<p>a</p>"));
     assert!(read(&out, "b.html").contains("B</h1>"));
