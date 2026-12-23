@@ -5,16 +5,20 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 Liminal becomes a compiler for languages as well as for writing: a
 language is a grammar file, code compiles through Liminal's own IR, and
-one program is built from files in several languages.
+one program is built from files in several languages. Pre-alpha: the JSON
+outputs, the problem codes and the grammar file format may still change.
 
 ### Languages
 
 - Grammar files define languages: tokens, rules read by a parsing machine
   with error recovery, and a template for each construct that says what it
   means in Liminal's IR. `lim` reads them when it starts; nothing is built.
-  [Make a language](docs/guide/make-a-language.md) makes one step by step.
+  [Make a language](https://quitetall.github.io/liminal/make-a-language.html)
+  makes one step by step.
 - `[languages] grammars` in `Liminal.toml` names a project's grammars.
   Their files are read, checked, compiled and shown in the editor as
   Tessel's are, and the language server reads a grammar again when it is
@@ -36,7 +40,8 @@ one program is built from files in several languages.
 - `lim make` builds a project's `[programs]`, each from its source files,
   as well as a document's code blocks.
 - `lim make --target TRIPLE` builds for another machine: x86-64, ARM64 and
-  RISC-V 64 on Linux, and x86-64 and ARM64 on macOS and Windows.
+  RISC-V 64 on Linux, and x86-64 and ARM64 on macOS and Windows (ARM64
+  Windows with `--backend llvm`), with the C compiler you have for it.
 - Release archives for Linux ARM64 (`aarch64-unknown-linux-gnu`) and
   Intel macOS (`x86_64-apple-darwin`).
 

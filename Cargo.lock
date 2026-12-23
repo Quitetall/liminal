@@ -737,7 +737,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "liminal-chess"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cozy-chess",
  "liminal-commonmark",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-cir"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "liminal-graph",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "camino",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-codegen"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-commonmark"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-dialect",
  "liminal-hir",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-cst"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-id",
  "liminal-source",
@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-data"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-dialect",
  "liminal-id",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-dialect"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "camino",
  "liminal-cir",
@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-effect"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-hir",
  "liminal-id",
@@ -870,7 +870,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-grammar"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-codegen",
  "liminal-dialect",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-graph"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-id",
  "proptest",
@@ -889,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-hir"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-cst",
  "liminal-id",
@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-id"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "camino",
@@ -913,11 +913,11 @@ dependencies = [
 
 [[package]]
 name = "liminal-ir"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "liminal-lsp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "camino",
  "liminal-chess",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-org"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-chess",
  "liminal-commonmark",
@@ -952,7 +952,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-plaintext"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-commonmark",
  "liminal-data",
@@ -964,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-prose"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-dialect",
  "liminal-hir",
@@ -974,7 +974,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-revision"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-id",
  "serde",
@@ -983,7 +983,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-scratch"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "camino",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-source"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "camino",
  "liminal-id",
@@ -1003,7 +1003,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-tessel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "liminal-dialect",
  "liminal-grammar",
@@ -1011,7 +1011,7 @@ dependencies = [
 
 [[package]]
 name = "liminal-workspace"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "camino",

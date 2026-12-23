@@ -1,16 +1,21 @@
 # Maintainer: Brian Lam
 # Builds lim from the release's source archive. See packaging/README.md.
 pkgname=liminal
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='A compiler for your own writing: check, query and build plain-text notes into a site'
 arch=('x86_64' 'aarch64')
 url='https://github.com/Quitetall/liminal'
-# lim is Apache-2.0, with MIT, BSD-3-Clause and Unicode-3.0 material built
-# in; THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.md list it.
-license=('Apache-2.0' 'MIT' 'BSD-3-Clause' 'Unicode-3.0')
+# lim is Apache-2.0, with MIT, BSD-3-Clause, Unicode-3.0, Zlib and
+# Apache-2.0 WITH LLVM-exception (Cranelift) material built in;
+# THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.md list it.
+license=('Apache-2.0' 'MIT' 'BSD-3-Clause' 'Unicode-3.0' 'Zlib'
+         'Apache-2.0 WITH LLVM-exception')
 depends=('gcc-libs' 'glibc')
 makedepends=('cargo')
+optdepends=('gcc: lim make, to compile C and link programs'
+            'clang: lim make --backend llvm'
+            'rust: lim make, for Rust code')
 provides=('lim')
 conflicts=('liminal-bin')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")

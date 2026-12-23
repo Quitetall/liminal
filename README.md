@@ -16,8 +16,8 @@ Cranelift or LLVM, into one program with C, Rust and Lean, for this
 machine or another. The calls between the languages are checked before
 anything is compiled.
 
-**Status: pre-alpha.** Version 0.2.0 is the first release. The JSON
-outputs and the problem codes may still change.
+**Status: pre-alpha.** Version 0.3.0 is the latest release. The JSON
+outputs, the problem codes and the grammar file format may still change.
 
 ## What it does today
 
