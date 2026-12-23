@@ -12,12 +12,11 @@ use anyhow::{Context, Result, bail};
 use camino::Utf8Path;
 use liminal_cir::view::GraphView;
 use liminal_dialect::emit::{self, Conversion, Emitter, Loss, LossWhat};
+use liminal_dialect::line_index::LineIndex;
 use liminal_dialect::pipeline::{self, PipelineError};
-use liminal_dialect::{Part, Registry, in_source_order, whole_roots};
+use liminal_dialect::{Code, Part, Problem, Registry, in_source_order, whole_roots};
 
-use crate::compile::{
-    Positions, choose_dialect, describe, dialect_named, dialects, fallback_diagnostic,
-};
+use crate::compile::{choose_dialect, dialect_named, dialects, fallback_diagnostic};
 
 /// The result of converting one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,31 +28,65 @@ pub struct Converted {
     /// The text in the target dialect. It is filled in even when the
     /// conversion is refused, so a caller can inspect it.
     pub output: Vec<u8>,
-    /// What the text does not carry, one line each, in source order, as
-    /// `path:line:col: <kind>[.<attr>] is not carried by <dialect>`, or
-    /// `path:line:col: <kind>: <note>` for what the emitter reports itself.
-    /// Without a source position the line starts `path: `.
-    pub losses: Vec<String>,
+    /// What the text does not carry ([`Code::Lost`]), in source order:
+    /// `<kind>[.<attr>] is not carried by <dialect>`, or `<kind>: <note>`
+    /// for what the emitter reports itself.
+    pub losses: Vec<Problem>,
     /// What a readable emitter wrote to read naturally, so that it does not
-    /// read back exactly, one line each, in source order, as
-    /// `path:line:col: <kind>: <note>`. Changes do not refuse a conversion.
-    pub changes: Vec<String>,
+    /// read back exactly ([`Code::Changed`]), in source order, as
+    /// `<kind>: <note>`. Changes do not refuse a conversion.
+    pub changes: Vec<Problem>,
     /// The losses counted by what is lost, one line each, sorted, as
     /// `path: <count> lost: <kind>[.<attr>]`, then the changes counted the
     /// same way, as `path: <count> changed: <kind>: <note>`.
     pub summary: Vec<String>,
-    /// Problems the source dialect found, as `path:line:column: message`.
-    pub diagnostics: Vec<String>,
+    /// Problems found in the file: by its dialect, by the dialects of its
+    /// embedded regions and in resolving it, and that it was read by the
+    /// fallback dialect.
+    pub diagnostics: Vec<Problem>,
     /// Those of the diagnostics that say the file was not read exactly as
     /// written, so the graph, and any text written from it, is not exactly
     /// what the file says: the problems its dialect and resolving it
     /// reported. Not the note that the fallback dialect read it, nor what
     /// the dialects of its embedded regions found, whose text is carried as
     /// written.
-    pub misread: Vec<String>,
+    pub misread: Vec<Problem>,
     /// Whether the conversion was refused because something would be lost,
     /// or was lost in reading the file, and loss was not accepted.
     pub refused: bool,
+}
+
+impl Converted {
+    /// Why the conversion of the file at `path` was refused
+    /// ([`Code::NotConverted`]), or `None` if it was not.
+    #[must_use]
+    pub fn refusal(&self, path: &Utf8Path) -> Option<Problem> {
+        self.refused.then(|| {
+            not_converted(
+                path,
+                !self.misread.is_empty(),
+                (!self.losses.is_empty()).then_some(self.to),
+            )
+        })
+    }
+}
+
+/// Why the conversion of the file at `path` was refused: it was not read
+/// exactly as written (`misread`), or the dialect `lossy` cannot carry
+/// everything in it, or both.
+pub(crate) fn not_converted(path: &Utf8Path, misread: bool, lossy: Option<&str>) -> Problem {
+    let mut why = Vec::new();
+    if misread {
+        why.push("it was not read exactly as written".to_owned());
+    }
+    if let Some(to) = lossy {
+        why.push(format!("{to} cannot carry everything in it"));
+    }
+    Problem::new(
+        Code::NotConverted,
+        format!("not converted: {}", why.join(", and ")),
+    )
+    .in_file(path)
 }
 
 /// Convert the file at `path` to the dialect `to`. The source dialect is
@@ -166,12 +199,7 @@ pub fn convert_with(
                 anyhow::Error::from(error).context(format!("{step} {path}"))
             })?;
             embedded.extend(found);
-            resolving.extend(
-                resolved
-                    .diagnostics
-                    .iter()
-                    .map(|diagnostic| format!("{path}: {}", diagnostic.message)),
-            );
+            resolving.extend(resolved.diagnostics.iter().cloned());
             let view = GraphView::new(&resolved.graph).with_context(|| format!("view {path}"))?;
             let Some(document) = view.documents().next() else {
                 bail!("{path}: the graph has no document node");
@@ -184,19 +212,23 @@ pub fn convert_with(
     let changes = conversion.take_changes();
     let (text, losses) = conversion.finish();
 
-    let mut positions = Positions::new(source);
+    let lines = LineIndex::new(source);
     let mut misread = Vec::with_capacity(own.len());
     let mut shown = Vec::with_capacity(own.len() + embedded.len());
     let mut ours = own.clone().into_iter().peekable();
     for diagnostic in in_source_order(own, embedded) {
-        let line = describe(path, &mut positions, &diagnostic);
+        let problem = Problem::of_diagnostic(path, &lines, &diagnostic);
         if ours.next_if(|ours| *ours == diagnostic).is_some() {
-            misread.push(line.clone());
+            misread.push(problem.clone());
         }
-        shown.push(line);
+        shown.push(problem);
     }
+    let resolving: Vec<Problem> = resolving
+        .iter()
+        .map(|diagnostic| Problem::of_resolving(path, &lines, diagnostic))
+        .collect();
     misread.extend(resolving.iter().cloned());
-    let diagnostics: Vec<String> = fallback_diagnostic(registry, path, from, chosen)
+    let diagnostics: Vec<Problem> = fallback_diagnostic(registry, path, from, chosen)
         .into_iter()
         .chain(shown)
         .chain(resolving)
@@ -207,11 +239,11 @@ pub fn convert_with(
     summary.extend(summarize(path, "changed", &changes));
     let losses = losses
         .iter()
-        .map(|loss| describe_loss(path, &mut positions, to, loss))
+        .map(|loss| describe_loss(path, &lines, to, loss, Code::Lost))
         .collect::<Vec<_>>();
     let changes = changes
         .iter()
-        .map(|change| describe_loss(path, &mut positions, to, change))
+        .map(|change| describe_loss(path, &lines, to, change, Code::Changed))
         .collect::<Vec<_>>();
     let lossy = !losses.is_empty() || !misread.is_empty();
     let converted = Converted {
@@ -239,18 +271,26 @@ pub(crate) fn label(loss: &Loss) -> String {
     }
 }
 
-fn describe_loss(path: &Utf8Path, positions: &mut Positions<'_>, to: &str, loss: &Loss) -> String {
-    let at = match loss.range {
-        Some(range) => {
-            let start = usize::try_from(range.start).unwrap_or(usize::MAX);
-            let (line, column) = positions.of(start);
-            format!("{path}:{line}:{column}")
-        }
-        None => path.to_string(),
-    };
+/// What a loss or a change says: `<label> is not carried by <to>`, or the
+/// label alone for what the emitter says itself.
+pub(crate) fn loss_message(to: &str, loss: &Loss) -> String {
     match loss.what {
-        LossWhat::Note(_) => format!("{at}: {}", label(loss)),
-        _ => format!("{at}: {} is not carried by {to}", label(loss)),
+        LossWhat::Note(_) => label(loss),
+        _ => format!("{} is not carried by {to}", label(loss)),
+    }
+}
+
+/// A loss, or with [`Code::Changed`] a change, at its place in the file
+/// at `path`, whose lines `lines` indexes.
+fn describe_loss(path: &Utf8Path, lines: &LineIndex, to: &str, loss: &Loss, code: Code) -> Problem {
+    let problem = Problem::new(code, loss_message(to, loss)).in_file(path);
+    match loss.range {
+        Some(range) => problem.at(
+            usize::try_from(range.start).unwrap_or(usize::MAX)
+                ..usize::try_from(range.end).unwrap_or(usize::MAX),
+            lines,
+        ),
+        None => problem,
     }
 }
 

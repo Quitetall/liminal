@@ -77,6 +77,9 @@ pub struct ResolveDiagnostic {
     pub code: ResolveDiagnosticCode,
     /// HIR item responsible, when known.
     pub subject: Option<HirId>,
+    /// The source range of that item, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<SourceRange>,
     /// Human-readable detail.
     pub message: String,
 }
@@ -886,7 +889,8 @@ pub fn resolve_with(
                     Some(ResolveDiagnostic {
                         code: ResolveDiagnosticCode::DuplicateExplicitId,
                         subject: Some(item.id),
-                        message: format!("duplicate explicit id {id:?}"),
+                        range: Some(item.range),
+                        message: format!("the id {id:?} is given to more than one node"),
                     })
                 }
                 _ => None,
@@ -1062,11 +1066,11 @@ pub fn resolve_with(
         } = &item.kind
         {
             let Some(from) = resolve_reference(from, &node_for, &symbols) else {
-                diagnostics.push(unresolved(item.id, from));
+                diagnostics.push(unresolved(item, from));
                 continue;
             };
             let Some(target) = resolve_reference(target, &node_for, &symbols) else {
-                diagnostics.push(unresolved(item.id, target));
+                diagnostics.push(unresolved(item, target));
                 continue;
             };
             let path = paths.key(item.id);
@@ -1099,7 +1103,7 @@ pub fn resolve_with(
         }
         if let HirItemKind::Reference { target } = &item.kind {
             let Some(target) = resolve_reference(target, &node_for, &symbols) else {
-                diagnostics.push(unresolved(item.id, target));
+                diagnostics.push(unresolved(item, target));
                 continue;
             };
             let owner = nearest_owner(item.id, &parents, &node_for).unwrap_or(document_id);
@@ -1167,11 +1171,18 @@ fn add_provenance(
     );
 }
 
-fn unresolved(item: HirId, reference: &HirReference) -> ResolveDiagnostic {
+fn unresolved(item: &HirItem, reference: &HirReference) -> ResolveDiagnostic {
+    let message = match reference {
+        HirReference::Unresolved(name) => format!("nothing has the id {name:?} this refers to"),
+        HirReference::Resolved(id) => {
+            format!("the item this refers to (#{}) is not in the document", id.0)
+        }
+    };
     ResolveDiagnostic {
         code: ResolveDiagnosticCode::UnresolvedReference,
-        subject: Some(item),
-        message: format!("unresolved reference {reference:?}"),
+        subject: Some(item.id),
+        range: Some(item.range),
+        message,
     }
 }
 

@@ -56,7 +56,10 @@ fn readable_org_is_written_and_its_changes_are_listed() {
     assert_eq!(stdout(&readable), zw("~a~^/^~b~\n\n^* b\n\nplain\n"));
     assert_eq!(
         stderr(&readable),
-        format!("a.md:1:1: {SPACED}\na.md:3:1: {SPACED}\na.md: 2 changed: {SPACED}\n")
+        format!(
+            "a.md:1:1: note[L0502]: {SPACED}\na.md:3:1: note[L0502]: {SPACED}\n\
+             a.md: 2 changed: {SPACED}\n"
+        )
     );
 
     let again = lim_in(&dir, &["convert", "a.md", "--to", "org", "--readable"]);
@@ -72,10 +75,13 @@ fn a_loss_still_refuses_a_readable_conversion() {
     assert_eq!(refused.stdout, [] as [u8; 0]);
     let err = stderr(&refused);
     assert!(
-        err.contains("t.md:1:1: table is not carried by org@0.1"),
+        err.contains("t.md:1:1: warning[L0501]: table is not carried by org@0.1"),
         "{err}"
     );
-    assert!(err.contains(&format!("t.md:5:1: {SPACED}")), "{err}");
+    assert!(
+        err.contains(&format!("t.md:5:1: note[L0502]: {SPACED}")),
+        "{err}"
+    );
     assert!(err.contains("pass --accept-loss"), "{err}");
 
     let accepted = lim_in(
@@ -157,7 +163,8 @@ fn compile_writes_readable_canonical_org() {
     assert_eq!(
         stderr(&readable),
         format!(
-            "a.org:1:1: {heading}\na.org:3:1: {SPACED}\na.org: 1 changed: {heading}\na.org: 1 changed: {SPACED}\n"
+            "a.org:1:1: note[L0502]: {heading}\na.org:3:1: note[L0502]: {SPACED}\n\
+             a.org: 1 changed: {heading}\na.org: 1 changed: {SPACED}\n"
         )
     );
 }

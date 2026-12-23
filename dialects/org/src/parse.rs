@@ -14,8 +14,8 @@
 
 use std::ops::Range;
 
-use liminal_dialect::Diagnostic;
 use liminal_dialect::limits::{MAX_NESTING, NESTING_MESSAGE};
+use liminal_dialect::{Code, Diagnostic};
 
 use crate::inline::{self, Subject, clean};
 use crate::{Kind, Node};
@@ -267,10 +267,7 @@ pub(crate) fn parse(source: &str) -> Output {
     parser.section(section..parser.lines.len(), &mut roots);
     let mut diagnostics = parser.diagnostics;
     if let Some(at) = parser.deep {
-        diagnostics.push(Diagnostic {
-            range: at..at + 1,
-            message: NESTING_MESSAGE.to_owned(),
-        });
+        diagnostics.push(Diagnostic::new(Code::TooDeep, at..at + 1, NESTING_MESSAGE));
     }
     diagnostics.sort_by_key(|diagnostic| diagnostic.range.start);
     Output { roots, diagnostics }
@@ -312,7 +309,8 @@ impl Parser<'_> {
     }
 
     fn diagnose(&mut self, range: Range<usize>, message: String) {
-        self.diagnostics.push(Diagnostic { range, message });
+        self.diagnostics
+            .push(Diagnostic::new(Code::Org, range, message));
     }
 
     fn too_deep(&mut self, at: usize) {

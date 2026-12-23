@@ -3,6 +3,7 @@
 
 use camino::Utf8PathBuf;
 use liminal_cli::{CompileTarget, compile_file};
+use liminal_dialect::Problem;
 
 fn example(name: &str) -> Utf8PathBuf {
     Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -10,9 +11,18 @@ fn example(name: &str) -> Utf8PathBuf {
         .join(name)
 }
 
+/// Problems as `lim` prints them.
+fn said(problems: &[Problem]) -> Vec<String> {
+    problems.iter().map(ToString::to_string).collect()
+}
+
 fn text(name: &str, target: CompileTarget) -> String {
     let compiled = compile_file(&example(name), target, None).expect("example compiles");
-    assert_eq!(compiled.diagnostics, Vec::<String>::new(), "{name}");
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{name}: {:?}",
+        compiled.diagnostics
+    );
     String::from_utf8(compiled.output).expect("output is UTF-8")
 }
 
@@ -185,7 +195,11 @@ fn positions_are_evaluated_once_and_recorded_in_the_graph() {
         Some(&file),
     )
     .unwrap();
-    assert_eq!(compiled.diagnostics, Vec::<String>::new());
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
     let hir: serde_json::Value = serde_json::from_slice(&compiled.output).unwrap();
     let evaluations = hir["items"]
         .as_array()
@@ -252,10 +266,12 @@ fn evaluations_show_under_their_boards() {
         .0;
     assert!(html.find(shown[0]).unwrap() > second_board);
     assert_eq!(
-        compiled.diagnostics,
+        said(&compiled.diagnostics),
         [
-            format!("{positions}: requests with no receipt yet: 1"),
-            format!("{positions}: receipts for work this file no longer asks for: 1"),
+            format!("{positions}: warning[L0601]: requests with no receipt yet: 1"),
+            format!(
+                "{positions}: warning[L0603]: receipts for work this file no longer asks for: 1"
+            ),
         ]
     );
 
@@ -393,7 +409,7 @@ fn canonical_output_is_refused_when_reading_lost_something() {
             stderr(&output)
         );
         assert!(
-            stderr(&output).contains(&format!("{file}: no canonical form")),
+            stderr(&output).contains(&format!("{file}: error[L0504]: no canonical form")),
             "{file}: {}",
             stderr(&output)
         );
@@ -656,18 +672,25 @@ fn diagnostics_of_an_embedded_region_are_reported_in_the_host() {
             assert!(!output.stdout.is_empty(), "{file} {target}");
             assert_eq!(
                 stderr(&output),
-                format!("{at}: {illegal}"),
+                format!("{at}: error[L0110]: {illegal}"),
                 "{file} {target}"
             );
         }
         for to in ["org", "commonmark"] {
             let output = lim_in(&dir, &["convert", file, "--to", to]);
             assert_eq!(output.status.code(), Some(0), "{file} {to}");
-            assert_eq!(stderr(&output), format!("{at}: {illegal}"), "{file} {to}");
+            assert_eq!(
+                stderr(&output),
+                format!("{at}: error[L0110]: {illegal}"),
+                "{file} {to}"
+            );
         }
     }
     let output = lim_in(&dir, &["compile", "g.pgn"]);
-    assert_eq!(stderr(&output), format!("g.pgn:1:13: {illegal}"));
+    assert_eq!(
+        stderr(&output),
+        format!("g.pgn:1:13: error[L0110]: {illegal}")
+    );
     let output = lim_in(&dir, &["compile", "g.pgn", "--to", "canonical"]);
     assert_eq!(
         output.status.code(),
@@ -708,15 +731,15 @@ fn a_second_receipt_for_a_request_is_reported() {
         let expected: Vec<String> = conflicts
             .then(|| {
                 format!(
-                    "{start}: receipts not used, because an earlier one answers the same \
-                     request differently: 1"
+                    "{start}: warning[L0604]: receipts not used, because an earlier one answers \
+                     the same request differently: 1"
                 )
             })
             .into_iter()
             .collect();
         for target in [CompileTarget::Html, CompileTarget::Graph] {
             let compiled = compile_file_with(&start, target, None, Some(&file)).unwrap();
-            assert_eq!(compiled.diagnostics, expected, "{target:?}");
+            assert_eq!(said(&compiled.diagnostics), expected, "{target:?}");
         }
         let built = build_site(&BuildOptions {
             styles: Vec::new(),
@@ -727,9 +750,10 @@ fn a_second_receipt_for_a_request_is_reported() {
             receipts: Some(file.clone()),
             markdown: Markdown::CommonMark,
             exclude: Vec::new(),
+            config: liminal_cli::Config::default(),
         })
         .unwrap();
-        assert_eq!(built.diagnostics, expected);
+        assert_eq!(said(&built.diagnostics), expected);
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

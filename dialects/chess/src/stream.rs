@@ -21,16 +21,19 @@ fn before(text: &str, at: usize) -> usize {
 /// `diagnostics`, at offsets into `piece`'s text, with their offsets in the
 /// input and their places.
 fn locate(piece: &Piece, diagnostics: Vec<Diagnostic>) -> Vec<(u64, Located)> {
-    let mut places = piece.places();
+    let places = piece.places();
     diagnostics
         .into_iter()
         .map(|diagnostic| {
-            let at = diagnostic.range.start;
+            let range = diagnostic.range;
             let located = Located {
-                place: places.of(at),
+                code: diagnostic.code,
+                range: piece.offset + range.start as u64..piece.offset + range.end as u64,
+                place: places.of(range.start),
+                end: places.of(range.end),
                 message: diagnostic.message,
             };
-            (piece.offset + at as u64, located)
+            (piece.offset + range.start as u64, located)
         })
         .collect()
 }
@@ -101,6 +104,7 @@ impl<R: Read> Games<R> {
                 self.held.sort_by_key(|(at, _)| *at);
                 self.held.truncate(MAX_DIAGNOSTICS + 1);
                 if let Some((_, first_left_out)) = self.held.last_mut() {
+                    first_left_out.code = liminal_dialect::Code::MoreProblems;
                     MORE.clone_into(&mut first_left_out.message);
                 }
                 self.capped = true;
@@ -307,6 +311,8 @@ impl<R: Read> Stream for Records<R> {
 mod tests {
     use std::fmt::Write as _;
 
+    use liminal_dialect::line_index::{Encoding, LineIndex};
+
     use super::*;
     use crate::{Node, parse_fen, parse_pgn};
 
@@ -338,14 +344,13 @@ mod tests {
     /// `line:column: message` for each diagnostic of a whole file, placed
     /// as `lim` places them: a byte order mark is not a column.
     fn placed(source: &str, diagnostics: &[Diagnostic]) -> Vec<String> {
-        let start = liminal_dialect::text_start(source);
+        let lines = LineIndex::new(source);
         diagnostics
             .iter()
             .map(|diagnostic| {
-                let at = diagnostic.range.start.clamp(start, source.len());
-                let before = &source[start..at];
-                let line = before.matches('\n').count() + 1;
-                let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+                let (line, column) = lines
+                    .line_col(diagnostic.range.start, Encoding::Utf32)
+                    .one_based();
                 format!("{line}:{column}: {}", diagnostic.message)
             })
             .collect()

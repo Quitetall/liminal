@@ -365,7 +365,7 @@ fn csv_and_json_convert_into_each_other() {
         refused
             .losses
             .iter()
-            .any(|loss| loss.contains("data.number")),
+            .any(|loss| loss.message.contains("data.number")),
         "{:?}",
         refused.losses
     );

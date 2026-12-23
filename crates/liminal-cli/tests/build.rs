@@ -52,8 +52,14 @@ fn build_with(root: &Utf8Path, out: &Utf8Path, markdown: Markdown) -> Built {
         receipts: None,
         markdown,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap()
+}
+
+/// The problems found, as `lim` prints them.
+fn said(built: &Built) -> Vec<String> {
+    built.diagnostics.iter().map(ToString::to_string).collect()
 }
 
 fn read(out: &Utf8Path, file: &str) -> String {
@@ -110,7 +116,7 @@ fn the_mate_position_is_one_node_in_three_documents() {
 fn each_local_link_is_a_links_to_relation() {
     let out = scratch("links");
     let built = build(&site_root(), &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     let view = GraphView::new(&built.graph).unwrap();
     let mut links: Vec<(String, String)> = view
         .relations()
@@ -240,6 +246,7 @@ fn graph_json_is_a_valid_v2_graph() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     let text = read(&out, "graph.json");
@@ -290,11 +297,14 @@ fn a_broken_local_link_is_a_diagnostic() {
     let out = scratch("broken-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            format!("{}:3:16: broken local link to gone.md#x", root.join("a.md")),
             format!(
-                "{}:3:35: local link leaves the directory being built: ../../up.md",
+                "{}:3:16: error[L0301]: broken local link to gone.md#x",
+                root.join("a.md")
+            ),
+            format!(
+                "{}:3:35: error[L0303]: local link leaves the directory being built: ../../up.md",
                 root.join("a.md")
             ),
         ]
@@ -324,9 +334,9 @@ fn a_link_back_in_through_the_root_name_finds_its_page() {
     let out = scratch("reenter-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:3:32: local link leaves the directory being built: ../../README.md",
+            "{}:3:32: error[L0303]: local link leaves the directory being built: ../../README.md",
             root.join("gen/a.md")
         )]
     );
@@ -335,8 +345,8 @@ fn a_link_back_in_through_the_root_name_finds_its_page() {
     assert!(read(&out, "sub/b.html").contains("Linked from"));
 }
 
-/// An SVG image, a stylesheet or a script is copied as it is, not made a
-/// text page, so `<img src="d.svg">` shows the image.
+/// An SVG image, a stylesheet or a script, which no dialect claims, is
+/// copied as it is, so `<img src="d.svg">` shows the image.
 #[test]
 fn svg_css_and_js_files_are_assets() {
     let root = scratch("web-assets");
@@ -347,7 +357,7 @@ fn svg_css_and_js_files_are_assets() {
     std::fs::write(root.join("x.js"), "1;\n").unwrap();
     let out = scratch("web-assets-out");
     let built = build(&root, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     assert_eq!(built.pages.len(), 1);
     assert_eq!(built.assets.len(), 3);
     assert_eq!(read(&out, "d.svg"), svg);
@@ -367,9 +377,9 @@ fn a_byte_order_mark_is_not_part_of_a_page() {
     let out = scratch("bom-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:3:1: broken local link to gone.md",
+            "{}:3:1: error[L0301]: broken local link to gone.md",
             root.join("index.md")
         )]
     );
@@ -377,6 +387,30 @@ fn a_byte_order_mark_is_not_part_of_a_page() {
     assert!(index.contains("<title>Hello</title>"), "{index}");
     assert!(index.contains("<h1 id=\"hello\">Hello</h1>"), "{index}");
     assert!(!index.contains('\u{feff}'), "{index}");
+}
+
+/// A page whose lines end in a lone `\r`, as old Mac files do, is placed
+/// by those lines, as CommonMark reads them, and so is one with `\r\n`.
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let root = scratch("cr-src");
+    std::fs::write(root.join("cr.md"), "# Old\r\r\u{e9} [x](gone.md)\r").unwrap();
+    std::fs::write(root.join("crlf.md"), "# New\r\n\r\n\u{e9} [x](gone.md)\r\n").unwrap();
+    let out = scratch("cr-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        said(&built),
+        [
+            format!(
+                "{}:3:3: error[L0301]: broken local link to gone.md",
+                root.join("cr.md")
+            ),
+            format!(
+                "{}:3:3: error[L0301]: broken local link to gone.md",
+                root.join("crlf.md")
+            ),
+        ]
+    );
 }
 
 /// Run `lim build DIR --out OUT` in `cwd`.
@@ -442,6 +476,7 @@ fn an_unmarked_directory_with_files_is_not_written_into() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     assert!(error.to_string().contains("refusing to write"), "{error}");
@@ -469,11 +504,12 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
     let out = root.join("site");
     let built = build(&root, &out);
     let pages: Vec<&str> = built.pages.iter().map(|p| p.as_str()).collect();
-    assert_eq!(pages, ["a.html", "notes.html"]);
+    assert_eq!(pages, ["a.html"]);
     let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
-    assert_eq!(assets, ["img/logo.bin"]);
-    // A file no dialect claims is a page of plain text, and not a problem.
+    assert_eq!(assets, ["img/logo.bin", "notes.xyz"]);
+    // A file no dialect claims is copied as it is, and is not a problem.
     assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+    assert_eq!(read(&out, "notes.xyz"), "plain\n");
     assert_eq!(
         std::fs::read(out.join("img/logo.bin")).unwrap(),
         [0xff, 0x00, 0xfe]
@@ -491,6 +527,7 @@ fn assets_hidden_files_and_the_output_inside_the_root() {
             receipts: None,
             markdown: Markdown::CommonMark,
             exclude: Vec::new(),
+            config: liminal_cli::Config::default(),
         })
         .is_err()
     );
@@ -506,6 +543,7 @@ fn build_err(root: &Utf8Path, out: &Utf8Path) -> String {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     format!("{error:#}")
@@ -546,7 +584,7 @@ fn generated_hrefs_are_percent_encoded() {
     std::fs::write(root.join("a.md"), format!("{links}\n")).unwrap();
     let out = scratch("encode-out");
     let built = build(&root, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     assert!(out.join("c#1.html").is_file());
     assert!(out.join("with space/s p.html").is_file());
     let index = read(&out, "index.html");
@@ -618,10 +656,10 @@ fn a_symlinked_root_does_not_read_its_own_site() {
     std::fs::write(src.join("a.md"), "a\n").unwrap();
     std::os::unix::fs::symlink(&src, dir.join("link")).unwrap();
     let out = src.join("site");
-    assert_eq!(build(&src, &out).diagnostics, Vec::<String>::new());
+    assert_eq!(said(&build(&src, &out)), Vec::<String>::new());
     for _ in 0..2 {
         let built = build(&dir.join("link"), &out);
-        assert_eq!(built.diagnostics, Vec::<String>::new());
+        assert_eq!(said(&built), Vec::<String>::new());
         assert_eq!(built.pages.len(), 1);
     }
     assert!(!out.join("site").exists());
@@ -629,7 +667,7 @@ fn a_symlinked_root_does_not_read_its_own_site() {
     let other = src.join("old");
     build(&src, &other);
     let built = build(&src, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     assert_eq!(built.pages.len(), 1);
 }
 
@@ -651,10 +689,10 @@ fn an_unmatched_fragment_is_a_diagnostic() {
     let built = build(&root, &out);
     let a = root.join("a.md");
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            format!("{a}:5:64: link fragment #nowhere matches nothing in a.html"),
-            format!("{a}:5:78: link fragment #Part matches nothing in b.html"),
+            format!("{a}:5:64: error[L0302]: link fragment #nowhere matches nothing in a.html"),
+            format!("{a}:5:78: error[L0302]: link fragment #Part matches nothing in b.html"),
         ]
     );
     assert!(read(&out, "a.html").contains("<h2 id=\"top-section\">Top section</h2>"));
@@ -677,7 +715,7 @@ fn headings_get_github_ids_in_every_dialect() {
     .unwrap();
     let out = scratch("ids-out");
     let built = build(&root, &out);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     let a = read(&out, "a.html");
     for heading in [
         "<h1 id=\"hello-world\">Hello, World!</h1>",
@@ -723,7 +761,7 @@ fn front_matter_titles_gfm_pages() {
     std::fs::write(root.join("plain.markdown"), "# Plain\n").unwrap();
     let out = scratch("gfm-titles-out");
     let built = build_with(&root, &out, Markdown::Gfm);
-    assert_eq!(built.diagnostics, Vec::<String>::new());
+    assert_eq!(said(&built), Vec::<String>::new());
     for (page, title) in [
         ("fm.html", "T"),
         ("quoted.html", "Quoted: yes"),
@@ -827,9 +865,9 @@ fn gfm_footnotes_and_tables_in_a_site() {
     let out = scratch("gfm-footnotes-out");
     let built = build_with(&root, &out, Markdown::Gfm);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:3:51: link fragment #fn-x matches nothing in a.html",
+            "{}:3:51: error[L0302]: link fragment #fn-x matches nothing in a.html",
             root.join("a.md")
         )]
     );
@@ -890,6 +928,7 @@ fn a_graph_json_input_collides_only_with_graph() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap_err();
     let error = format!("{error:#}");
@@ -923,9 +962,9 @@ fn a_non_utf8_page_is_noted() {
     let out = scratch("latin1-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}: not UTF-8; copied as an asset, not rendered",
+            "{}: warning[L0002]: not UTF-8; copied as an asset, not rendered",
             root.join("latin1.md")
         )]
     );
@@ -944,7 +983,7 @@ fn messages_for_a_linked_out_and_a_missing_root() {
     std::os::unix::fs::symlink(dir.join("real"), dir.join("out")).unwrap();
     let error = build_err(&dir.join("s"), &dir.join("out"));
     assert!(
-        error.contains("is a symbolic link; give the real directory"),
+        error.contains("out: error[L0406]: the output directory is a symbolic link\n  help: give --out the real directory"),
         "{error}"
     );
     let error = build_err(&dir.join("missing"), &dir.join("o"));
@@ -966,9 +1005,9 @@ fn diagnostics_of_an_embedded_region_are_listed() {
     let out = scratch("embedded-out");
     let built = build(&root, &out);
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:4:13: `Ke3` is not legal in this position; \
+            "{}:4:13: error[L0110]: `Ke3` is not legal in this position; \
              the moves after it in this line are not checked",
             root.join("g.md")
         )]
@@ -1063,12 +1102,14 @@ fn explicit_ids_in_a_gfmx_site() {
     let built = build_with(&root, &out, Markdown::Gfmx);
     let (a, c) = (root.join("a.md"), root.join("c.md"));
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            format!("{a}:9:1: id #twice is given to more than one element of a.html"),
-            format!("{a}:9:17: id #twice is given to more than one element of a.html"),
-            format!("{a}:9:33: id #fn-1 is given to more than one element of a.html"),
-            format!("{c}:1:36: link fragment #nope matches nothing in a.html"),
+            format!("{a}:9:1: error[L0401]: id #twice is given to more than one element of a.html"),
+            format!(
+                "{a}:9:17: error[L0401]: id #twice is given to more than one element of a.html"
+            ),
+            format!("{a}:9:33: error[L0401]: id #fn-1 is given to more than one element of a.html"),
+            format!("{c}:1:36: error[L0302]: link fragment #nope matches nothing in a.html"),
         ]
     );
     let page = read(&out, "a.html");
@@ -1096,13 +1137,13 @@ fn a_duplicate_id_is_printed_on_one_line() {
     let built = build_with(&root, &out, Markdown::Gfmx);
     let a = root.join("a.md");
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
             format!(
-                "{a}:1:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
+                "{a}:1:1: error[L0401]: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
             ),
             format!(
-                "{a}:4:1: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
+                "{a}:4:1: error[L0401]: id #a\\n./other.md:1:1: fake is given to more than one element of a.html"
             ),
         ]
     );
@@ -1202,12 +1243,13 @@ fn exclude_leaves_out_what_it_matches() {
             "*.png".to_owned(),
             "nothing/*".to_owned(),
         ],
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{root}: --exclude nothing/* matched no file or directory"
+            "{root}: warning[L0404]: --exclude nothing/* matched no file or directory"
         )]
     );
     let mut pages: Vec<String> = built.pages.iter().map(ToString::to_string).collect();
@@ -1299,12 +1341,13 @@ fn style_options_link_stylesheets() {
         receipts: None,
         markdown: Markdown::Gfm,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{root}: --style missing.css names no file the site copies; give a path from {root} to a .css file in it, or a URL"
+            "{root}: error[L0403]: --style missing.css names no file the site copies"
         )]
     );
     assert_eq!(built.problems_in_no_file, 1);
@@ -1323,4 +1366,213 @@ fn style_options_link_stylesheets() {
     assert!(
         read(&cli_out, "docs/a.html").contains("<link rel=\"stylesheet\" href=\"../theme.css\">")
     );
+}
+
+fn build_config(root: &Utf8Path, out: &Utf8Path, config: liminal_cli::Config) -> Built {
+    build_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
+        root: root.to_owned(),
+        out: out.to_owned(),
+        graph: false,
+        receipts: None,
+        markdown: Markdown::Gfm,
+        exclude: Vec::new(),
+        config,
+    })
+    .unwrap()
+}
+
+/// What no dialect claims is copied as it is: HTML, YAML, TOML, assembly,
+/// images, and files without an extension such as `CNAME` and `LICENSE`.
+/// The files a web host reads are copied though `.txt` is claimed, and
+/// `.nojekyll` and `.well-known` are read though their names start with a
+/// dot. `LICENSE` beside `LICENSE.md` is no collision.
+#[test]
+fn what_no_dialect_claims_is_copied_as_it_is() {
+    let root = scratch("copied");
+    let files: &[(&str, &[u8])] = &[
+        (
+            "index.md",
+            b"# Home\n\n[license](LICENSE) [raw](raw.html)\n",
+        ),
+        ("raw.html", b"<p>as written</p>\n"),
+        ("data.yaml", b"a: 1\n"),
+        ("Other.toml", b"x = 1\n"),
+        ("boot.S", b"mov r0, r1\n"),
+        ("logo.png", b"\x89PNG\r\n"),
+        ("CNAME", b"example.com\n"),
+        ("LICENSE", b"Apache-2.0\n"),
+        ("LICENSE.md", b"# License\n"),
+        ("robots.txt", b"User-agent: *\n"),
+        ("notes.txt", b"a text page\n"),
+        (".nojekyll", b""),
+        (".well-known/security.txt", b"Contact: x\n"),
+        (".hidden", b"left out\n"),
+        ("_redirects", b"/a /b\n"),
+    ];
+    for (name, bytes) in files {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let out = scratch("copied-out");
+    let built = build(&root, &out);
+    assert_eq!(said(&built), Vec::<String>::new());
+    let pages: Vec<&str> = built.pages.iter().map(|p| p.as_str()).collect();
+    assert_eq!(pages, ["LICENSE.html", "index.html", "notes.html"]);
+    let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
+    assert_eq!(
+        assets,
+        [
+            ".nojekyll",
+            ".well-known/security.txt",
+            "CNAME",
+            "LICENSE",
+            "Other.toml",
+            "_redirects",
+            "boot.S",
+            "data.yaml",
+            "logo.png",
+            "raw.html",
+            "robots.txt",
+        ]
+    );
+    for (name, bytes) in files {
+        if ["index.md", "LICENSE.md", "notes.txt", ".hidden"].contains(name) {
+            continue;
+        }
+        assert_eq!(std::fs::read(out.join(name)).unwrap(), *bytes, "{name}");
+    }
+    assert!(!out.join(".hidden").exists());
+    assert!(read(&out, "LICENSE.html").contains("<h1"));
+    let index = read(&out, "index.html");
+    assert!(index.contains("<a href=\"LICENSE\">license</a>"), "{index}");
+    assert!(index.contains("<a href=\"raw.html\">raw</a>"), "{index}");
+}
+
+/// `[build] pages` makes pages of files no dialect claims, as plain text;
+/// `[build] copy` copies files a dialect claims as they are.
+#[test]
+fn pages_and_copy_patterns_choose() {
+    let root = scratch("chosen");
+    std::fs::create_dir_all(root.join("raw")).unwrap();
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    std::fs::write(root.join("build.log"), "line <1>\n").unwrap();
+    std::fs::write(root.join("raw/a.md"), "# Not a page\n").unwrap();
+    std::fs::write(root.join("raw/b.json"), "{}\n").unwrap();
+    let mut config = liminal_cli::Config::default();
+    config.build.pages = vec!["*.log".to_owned()];
+    config.build.copy = vec!["raw/*".to_owned()];
+    let out = scratch("chosen-out");
+    let built = build_config(&root, &out, config);
+    assert_eq!(said(&built), Vec::<String>::new());
+    let pages: Vec<&str> = built.pages.iter().map(|p| p.as_str()).collect();
+    assert_eq!(pages, ["build.html", "index.html"]);
+    let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
+    assert_eq!(assets, ["raw/a.md", "raw/b.json"]);
+    assert!(read(&out, "build.html").contains("line &lt;1&gt;"));
+    assert_eq!(read(&out, "raw/a.md"), "# Not a page\n");
+}
+
+/// A copied file and a page that would be written to one path stop the
+/// build, and `lim check` reports them.
+#[test]
+fn a_copied_file_and_a_page_collide() {
+    let root = scratch("copy-collide");
+    std::fs::write(root.join("a.md"), "# A\n").unwrap();
+    std::fs::write(root.join("a.html"), "<p>a</p>\n").unwrap();
+    let out = scratch("copy-collide-out");
+    let error = build_err(&root, &out);
+    assert!(
+        error.contains("error[L0402]: a.html and a.md would both be written to a.html"),
+        "{error}"
+    );
+    let checked = liminal_cli::check_site(&BuildOptions {
+        styles: Vec::new(),
+        default_style: true,
+        root: root.clone(),
+        out: Utf8PathBuf::new(),
+        graph: false,
+        receipts: None,
+        markdown: Markdown::Gfm,
+        exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
+    })
+    .unwrap();
+    assert_eq!(
+        said(&checked),
+        ["error[L0402]: a.html and a.md would both be written to a.html"]
+    );
+}
+
+/// A file a dialect claims that is larger than 8 MiB is copied as it is,
+/// with a warning, not read; a large file no dialect claims is copied
+/// without one, and neither is held in memory.
+#[test]
+fn a_large_file_is_copied_not_rendered() {
+    let root = scratch("large");
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    for name in ["big.md", "big.S"] {
+        let file = std::fs::File::create(root.join(name)).unwrap();
+        file.set_len((8 << 20) + 1).unwrap();
+    }
+    let out = scratch("large-out");
+    let built = build(&root, &out);
+    assert_eq!(
+        said(&built),
+        [format!(
+            "{}: warning[L0004]: 9 MiB is more than the 8 MiB a page may be; copied as an \
+             asset, not rendered",
+            root.join("big.md")
+        )]
+    );
+    let assets: Vec<&str> = built.assets.iter().map(|p| p.as_str()).collect();
+    assert_eq!(assets, ["big.S", "big.md"]);
+    assert_eq!(
+        std::fs::metadata(out.join("big.md")).unwrap().len(),
+        (8 << 20) + 1
+    );
+    assert!(!out.join("big.html").exists());
+}
+
+/// A copied file is never executable, whatever its source's mode.
+#[cfg(unix)]
+#[test]
+fn copied_files_are_not_executable() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = scratch("not-executable");
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    std::fs::write(root.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
+    std::fs::set_permissions(root.join("run.sh"), std::fs::Permissions::from_mode(0o4755)).unwrap();
+    let out = scratch("not-executable-out");
+    build(&root, &out);
+    assert_eq!(read(&out, "run.sh"), "#!/bin/sh\necho hi\n");
+    let mode = std::fs::metadata(out.join("run.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o7111, 0, "{mode:o}");
+}
+
+/// A copied file is never readable by more users than its source.
+#[cfg(unix)]
+#[test]
+fn copied_files_keep_their_privacy() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = scratch("private-copy");
+    std::fs::write(root.join("index.md"), "# Home\n").unwrap();
+    std::fs::write(root.join("notes.dat"), "mine\n").unwrap();
+    std::fs::set_permissions(
+        root.join("notes.dat"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let out = scratch("private-copy-out");
+    build(&root, &out);
+    let mode = std::fs::metadata(out.join("notes.dat"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
 }

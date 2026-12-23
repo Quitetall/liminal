@@ -18,7 +18,9 @@
 pub mod emit;
 pub mod html;
 pub mod limits;
+pub mod line_index;
 pub mod pipeline;
+pub mod problem;
 pub mod schema;
 pub mod stream;
 pub mod unicode;
@@ -29,6 +31,7 @@ use std::ops::Range;
 pub use liminal_cir::view;
 pub use liminal_effect::{Found, Receipt, Request, Results};
 pub use liminal_hir::{HirDocument, HirError, HirValue, SourceBasis};
+pub use problem::{Code, Problem, Severity};
 
 use crate::emit::Emitter;
 use crate::limits::MAX_EMBED_DEPTH;
@@ -37,10 +40,24 @@ use crate::schema::Schema;
 /// A problem found while parsing. Parsing never fails; it reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
+    /// Which kind of problem it is.
+    pub code: Code,
     /// Source byte range the problem is at.
     pub range: Range<usize>,
     /// What is wrong, in one sentence.
     pub message: String,
+}
+
+impl Diagnostic {
+    /// A problem of kind `code` at `range`.
+    #[must_use]
+    pub fn new(code: Code, range: Range<usize>, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            range,
+            message: message.into(),
+        }
+    }
 }
 
 /// Lowers a region written in another dialect. It is given the region's
@@ -563,7 +580,7 @@ impl Registry {
                 .borrow_mut()
                 .extend(guest.diagnostics.into_iter().map(|diagnostic| Diagnostic {
                     range: to_host(diagnostic.range),
-                    message: diagnostic.message,
+                    ..diagnostic
                 }));
             guest.hir
         });

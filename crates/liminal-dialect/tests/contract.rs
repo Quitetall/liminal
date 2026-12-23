@@ -80,10 +80,11 @@ impl Parsed for ToyDocument {
             .filter(|block| block.text.starts_with('!') && block.embed.is_none())
             .map(|block| {
                 let start = block.lines[0].1;
-                Diagnostic {
-                    range: start..start + block.text.len(),
-                    message: format!("{} is wrong", block.text),
-                }
+                Diagnostic::new(
+                    liminal_dialect::Code::Parse,
+                    start..start + block.text.len(),
+                    format!("{} is wrong", block.text),
+                )
             })
             .collect()
     }

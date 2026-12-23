@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use liminal_dialect::Diagnostic;
+use liminal_dialect::{Code, Diagnostic};
 
 use crate::syntax::{Block, Expr, Item, ItemKind, Name, Stmt};
 
@@ -83,6 +83,7 @@ pub(crate) fn check(items: &[Item]) -> (Functions, Vec<Diagnostic>) {
         };
         if BUILTINS.iter().any(|(b, _)| *b == name.text) {
             diagnostics.push(Diagnostic {
+                code: Code::TesselCheck,
                 range: name.span.clone(),
                 message: format!("`{}` is built in and cannot be defined again", name.text),
             });
@@ -90,6 +91,7 @@ pub(crate) fn check(items: &[Item]) -> (Functions, Vec<Diagnostic>) {
         }
         if by_name.contains_key(&name.text) {
             diagnostics.push(Diagnostic {
+                code: Code::TesselCheck,
                 range: name.span.clone(),
                 message: format!("`{}` is defined twice", name.text),
             });
@@ -97,6 +99,7 @@ pub(crate) fn check(items: &[Item]) -> (Functions, Vec<Diagnostic>) {
         }
         if as_is && name.text != "main" && C_RESERVED.contains(&name.text.as_str()) {
             diagnostics.push(Diagnostic {
+                code: Code::TesselCheck,
                 range: name.span.clone(),
                 message: format!(
                     "`{}` is a word C reserves, so it cannot name a function C sees",
@@ -106,6 +109,7 @@ pub(crate) fn check(items: &[Item]) -> (Functions, Vec<Diagnostic>) {
         }
         if name.text == "main" && !params.is_empty() {
             diagnostics.push(Diagnostic {
+                code: Code::TesselCheck,
                 range: name.span.clone(),
                 message: "`main` takes no parameters".to_owned(),
             });
@@ -114,6 +118,7 @@ pub(crate) fn check(items: &[Item]) -> (Functions, Vec<Diagnostic>) {
         for param in params {
             if !seen.insert(param.text.as_str()) {
                 diagnostics.push(Diagnostic {
+                    code: Code::TesselCheck,
                     range: param.span.clone(),
                     message: format!("`{}` is a parameter twice", param.text),
                 });
@@ -160,6 +165,7 @@ impl Walk<'_> {
                 String::new()
             };
             self.diagnostics.push(Diagnostic {
+                code: Code::TesselCheck,
                 range: name.span.clone(),
                 message: format!("`{}` is not a variable here{hint}", name.text),
             });
@@ -178,6 +184,7 @@ impl Walk<'_> {
                     .or_else(|| self.functions.by_name.get(&name.text).map(|(n, _)| *n));
                 match arity {
                     None => self.diagnostics.push(Diagnostic {
+                        code: Code::TesselCheck,
                         range: name.span.clone(),
                         message: format!(
                             "no function `{}`; a function written in another language needs \
@@ -186,6 +193,7 @@ impl Walk<'_> {
                         ),
                     }),
                     Some(n) if n != args.len() => self.diagnostics.push(Diagnostic {
+                        code: Code::TesselCheck,
                         range: name.span.clone(),
                         message: format!(
                             "`{}` takes {n} value{}, and is given {}",
@@ -224,6 +232,7 @@ impl Walk<'_> {
                     let scope = self.scopes.last_mut().expect("a scope");
                     if !scope.insert(name.text.clone()) {
                         self.diagnostics.push(Diagnostic {
+                            code: Code::TesselCheck,
                             range: name.span.clone(),
                             message: format!(
                                 "`{}` is already a variable of this block; assign it with `{} = …`",

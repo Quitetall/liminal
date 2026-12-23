@@ -110,7 +110,7 @@ fn ragged(count: usize, header: usize, extra: &[String]) -> String {
 
 /// Parse a CSV document into one array of row objects, and diagnostics.
 pub(crate) fn parse(source: &str) -> (Vec<Node>, Vec<Diagnostic>) {
-    let mut diagnostics = Diagnostics::default();
+    let mut diagnostics = Diagnostics::new(liminal_dialect::Code::Csv);
     let records = records(source, &mut diagnostics);
     let mut records = records.into_iter();
     let header: Vec<String> = records

@@ -240,11 +240,15 @@ fn build_counts_its_problems_and_strict_exits_4() {
             "{args:?}: {report}"
         );
         assert!(output.stdout.is_empty(), "{args:?}");
-        let lines: Vec<&str> = report.lines().collect();
+        // Each problem is one line, and its help an indented line after it.
+        let lines: Vec<&str> = report
+            .lines()
+            .filter(|line| !line.starts_with("  help: "))
+            .collect();
         assert_eq!(lines.len(), 4, "{args:?}: {report}");
         for says in [
-            "a.md:3:1: broken local link to gone.md",
-            "a.md:3:20: broken local link to also-gone.md",
+            "a.md:3:1: error[L0301]: broken local link to gone.md",
+            "a.md:3:20: error[L0301]: broken local link to also-gone.md",
             ILLEGAL_SAYS,
         ] {
             assert!(

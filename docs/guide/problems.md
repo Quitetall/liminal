@@ -1,0 +1,724 @@
+# Problems
+
+`lim` reports what it finds wrong in a file as a *problem*: a place, a
+severity, a code, a message and, mostly, help that says what to do. This
+page explains the two formats problems are written in and lists every code.
+
+## How problems are written
+
+Problems go to **standard error**. Standard output carries the command's
+own output (HTML, converted text, a graph), so `lim compile a.md > a.html`
+writes the page and still shows the problems. Every other line for people
+goes to standard error too: counts of what was lost, `built …` and
+`watching …` from `lim build --watch`, and why a command stopped.
+
+### The human format
+
+This is the default, `--message-format human`:
+
+```text
+docs/a.md:3:1: error[L0301]: broken local link to gone.md
+  help: fix the path, which is relative to this file (or, with a leading /, to the directory being built), or add the file
+```
+
+The first line is `path:line:column: severity[code]: message`:
+
+- Lines and columns count from 1.
+- A line ends at `\n`, `\r\n` or a lone `\r`, as in CommonMark.
+- A column counts characters, not bytes.
+- A leading byte order mark is not a column.
+- A problem about a whole file has no line or column (`path: …`).
+- A problem about no one file has no path (`error[L0402]: …`).
+
+The `help:` line is there when the code has help, indented by two spaces.
+
+### The JSON format
+
+`--message-format json`, on `lim compile`, `lim convert`, `lim build` and
+`lim serve`, writes every line of standard error as one JSON object instead.
+The format is meant for editors and CI. Other commands, such as
+`lim effects` and `lim make`, write plain text.
+
+A problem looks like this (wrapped here; it is one line):
+
+```json
+{"type":"problem","file":"docs/a.md","line":3,"column":1,
+ "range":{"start":{"byte":5,"line":2,"column":0},
+          "end":{"byte":17,"line":2,"column":12}},
+ "severity":"error","code":"L0301",
+ "message":"broken local link to gone.md","help":"fix the path, …"}
+```
+
+- `line` and `column` are where the problem starts, counted from 1, as the
+  human format prints them.
+- `range` counts from 0. It gives each end's byte offset in the file and
+  that end's line and column, with columns counted in characters. Byte
+  offsets count a leading byte order mark; lines and columns do not.
+- `file`, `line`, `column`, `range` and `help` are `null` when the problem
+  has none.
+
+Any other line is a note, such as a count of what was lost:
+
+```json
+{"type":"note","message":"3 problems in 2 of 193 files"}
+```
+
+A line that says why a command stopped is an error:
+
+```json
+{"type":"error","message":"read nothing.md: No such file or directory (os error 2)"}
+```
+
+Keys come in no set order. The command line itself is checked before any
+format is chosen, so a usage error (exit status 2) is always plain text.
+
+### Severity and exit status
+
+The severity, `error`, `warning` or `note`, says how much a problem matters
+to a reader:
+
+- An **error** is something the file gets wrong: a broken link, a missing
+  fragment, a duplicate id, a file that does not parse, an illegal move, a
+  wrong `Liminal.toml`.
+- A **warning** is something read in a way that may not be what was meant,
+  or something to check: an `--exclude` given that matches nothing, a file
+  that is not UTF-8, receipts nothing asks for.
+- A **note** is information, such as that more problems were not reported,
+  or that a link was left as written.
+
+The severity decides the exit status, the same way in either format:
+
+- `lim check` exits 4 if it reported any error. With `--strict`, a warning
+  counts too.
+- `lim build`, `lim compile` and `lim convert` exit 0 with problems, having
+  written what they could. With `--strict` they exit 4 if they reported any
+  error or warning, except a loss accepted with `--accept-loss` and a change
+  `--readable` lists.
+- A note never changes the exit status.
+
+A refusal exits 3, a failure 1 and a usage error 2, whatever the format. See
+*Exit status* in the README.
+
+## Codes
+
+A code is an `L` and four digits. Codes are grouped by what found the
+problem:
+
+| Group | What finds it |
+|---|---|
+| `L00xx` | Reading files |
+| `L01xx` | A dialect parsing a file |
+| `L02xx` | Resolving the graph |
+| `L03xx` | Checking a site's links |
+| `L04xx` | Building a site |
+| `L05xx` | Converting |
+| `L06xx` | Effects and receipts |
+| `L07xx` | `Liminal.toml` and `lim init` |
+
+A code keeps its meaning. One that is no longer reported stays listed here,
+marked retired, and is never given to another problem.
+
+## L00xx: reading files
+
+### L0001: no dialect claims the file (warning)
+
+The file's extension is one no dialect claims, so it was read as plain text.
+
+```text
+$ lim compile notes.unclaimed
+notes.unclaimed: warning[L0001]: no dialect claims this file; read as text@1
+  help: name a dialect with --dialect, or give the file an extension a dialect claims (see `lim dialects`)
+```
+
+To fix it, pass `--dialect NAME`, or rename the file to an extension a
+dialect claims. `lim build` copies such files into the site as they are,
+without this problem, since a folder of documents holds many of them.
+
+### L0002: a file that is not UTF-8 (warning)
+
+`lim build` found a file that a dialect claims, or that `[build] pages`
+names, but that is not UTF-8. It was copied into the site as it is, not
+rendered as a page.
+
+```text
+$ lim build docs --out site
+docs/latin.md: warning[L0002]: not UTF-8; copied as an asset, not rendered
+  help: save it as UTF-8 to have it rendered as a page
+```
+
+To fix it, save the file as UTF-8.
+
+### L0003: a file name that is not UTF-8 (warning)
+
+`lim build` skipped a file whose name is not UTF-8.
+
+```text
+docs: warning[L0003]: skipped a file whose name is not UTF-8: caf�.md
+  help: rename it to a UTF-8 name to have it read
+```
+
+To fix it, rename the file.
+
+### L0004: a file too large to be a page (warning)
+
+`lim build` found a file that would be a page but is larger than 8 MiB. It
+was copied into the site as it is, not read, so that a tree of large
+generated files does not have to fit in memory.
+
+```text
+docs/dump.json: warning[L0004]: 12 MiB is more than the 8 MiB a page may be; copied as an asset, not rendered
+  help: split it into smaller files, or list it under [build] copy in Liminal.toml to copy it without this warning
+```
+
+To fix it, split the file, or name it in `[build] copy` to copy it without
+the warning.
+
+## L01xx: parsing
+
+These come from the dialect that read the file. A file is never rejected
+for them: the rest of the file is still read. But a file with any of them
+was not read exactly as written. So `lim convert` refuses it without
+`--accept-loss` ([L0503](#l0503-not-converted-error)), and
+`lim compile --to canonical` refuses it outright
+([L0504](#l0504-no-canonical-form-error)).
+
+### L0100: nesting too deep (warning)
+
+Nesting deeper than the dialect reads (128 levels in Markdown and JSON) is
+read as text from that point.
+
+```text
+deep.json:1:129: warning[L0100]: nesting deeper than 128 levels is read as text
+  help: nest fewer levels; what is deeper is shown as text
+```
+
+To fix it, nest fewer levels.
+
+### L0101: more problems follow (note)
+
+PGN, FEN, JSON and CSV report at most 100 problems in a file. This note
+marks where they stopped.
+
+```text
+ragged.csv:102:1: note[L0101]: more problems follow; they are not reported
+  help: fix the problems above, then run again to see the rest
+```
+
+To fix it, fix the problems listed, then run the command again to see the
+rest.
+
+### L0102: a problem a dialect found (error)
+
+This is for dialects with no code of their own for a problem. No dialect in
+this repository uses it; it is for dialects added from outside.
+
+```text
+a.x:1:1: error[L0102]: <what the dialect says>
+```
+
+To fix it, do what the message says, or see the dialect's documentation.
+
+### L0110: a problem in PGN (error)
+
+A tag, move or result in a PGN game is not right. The most common case is a
+move that is not legal in its position. The moves after it in the same line
+are kept as text, not checked.
+
+```text
+g.pgn:1:13: error[L0110]: `Ke3` is not legal in this position; the moves after it in this line are not checked
+```
+
+To fix it, correct the move. The message says what was expected.
+
+### L0111: a problem in FEN or EPD (error)
+
+A FEN or EPD record is not one, or describes an impossible position.
+
+```text
+p.fen:1:1: error[L0111]: this is not a FEN record
+```
+
+To fix it, correct the record: six fields, separated by spaces, starting
+with the piece placement.
+
+### L0120: a problem in JSON (error)
+
+The JSON is not well formed, or there is text after its value. JSON Lines,
+for example, has everything after the first value ignored.
+
+```text
+lines.json:2:1: error[L0120]: text after the top-level value is ignored
+```
+
+To fix it, correct the JSON. To read JSON Lines, split the file into one
+file a value.
+
+### L0121: a problem in CSV (error)
+
+A row of a CSV file does not fit, such as a row with more cells than the
+header.
+
+```text
+ragged.csv:2:1: error[L0121]: this row has 3 cells and the header has 2; the extra cell is keyed "column 3"
+```
+
+To fix it, give every row as many cells as the header has.
+
+### L0130: Org read in another way (warning)
+
+Org text was read in a way other than it may have been meant, such as a
+heading deeper than Org's six levels.
+
+```text
+deep.org:1:1: warning[L0130]: a heading deeper than level 6 is read as level 6
+```
+
+To fix it, rewrite the text as the message suggests.
+
+### L0140: Tessel that does not parse (error)
+
+```text
+s.tessel:1:10: error[L0140]: expected a parameter name, found `{`
+```
+
+To fix it, correct the syntax at the place given.
+
+### L0141: Tessel that names something wrongly (error)
+
+The Tessel program parses, but it uses a name that is not defined there,
+defines one twice, or gives `main` parameters.
+
+```text
+c.tessel:1:13: error[L0141]: `y` is not a variable here
+```
+
+To fix it, define the name, or use one that is defined.
+
+## L02xx: resolving
+
+These are found while the parsed file becomes a graph. They are placed at
+the item they are about.
+
+### L0201: an unresolved reference (error)
+
+A reference names an id that nothing in the document has. No dialect in
+this repository writes references by name yet.
+
+```text
+a.x:4:1: error[L0201]: nothing has the id "intro" this refers to
+  help: give the node it means that id, or fix the name in the reference
+```
+
+To fix it, give the node it means that id, or fix the name in the
+reference.
+
+### L0202: an id given to more than one node (error)
+
+Two nodes of the graph claim one id. Neither keeps it. This shows with
+`--to tree`, `hir` or `graph`, or under `--to canonical`. In HTML, the
+same ids are reported as [L0401](#l0401-a-duplicate-id-in-a-page-error).
+
+```text
+$ lim compile ids.md --dialect gfmx --to graph
+ids.md:1:1: error[L0202]: the id "b" is given to more than one node
+  help: give each node an id of its own
+ids.md:3:1: error[L0202]: the id "b" is given to more than one node
+  help: give each node an id of its own
+```
+
+To fix it, give each node an id of its own.
+
+## L03xx: links
+
+`lim build` checks every local link in a site.
+
+### L0301: a broken local link (error)
+
+A link names a file that is not in the directory being built.
+
+```text
+docs/a.md:3:1: error[L0301]: broken local link to gone.md
+  help: fix the path, which is relative to this file (or, with a leading /, to the directory being built), or add the file
+```
+
+To fix it, correct the path or add the file. A path is relative to the
+linking file; one starting with `/` is relative to the directory being
+built.
+
+### L0302: a fragment that matches nothing (error)
+
+A link's `#fragment` matches no id in the page it names.
+
+```text
+docs/a.md:3:14: error[L0302]: link fragment #nope matches nothing in b.html
+  help: link to an id the page has, such as a heading's as GitHub makes it; see the page's HTML for its ids
+```
+
+To fix it, link to an id the page has. A heading's id is made as GitHub
+makes it: lower case, with spaces as `-`.
+
+### L0303: a link out of the directory being built (error)
+
+A link climbs out of the directory being built, so the site would not hold
+what it names.
+
+```text
+docs/a.md:3:29: error[L0303]: local link leaves the directory being built: ../../up.md
+  help: build a directory that holds both files, or link with a full URL
+```
+
+To fix it, build a directory that holds both files, or link with a full URL.
+
+### L0304: an Org heading or search link (note)
+
+Org links to a heading (`[[*Heading]]`) or a search (`file:a.org::text`) are
+not resolved yet. They are left as written.
+
+```text
+docs/o.org:2:1: note[L0304]: Org heading and search links are not resolved; left as written: *Home
+  help: link to the file itself; Org heading and search links are not resolved yet
+```
+
+To fix it, link to the file itself, or to a heading's id with `#id`.
+
+## L04xx: building a site
+
+### L0401: a duplicate id in a page (error)
+
+Two elements of one page have the same `id`, so a link to it finds only the
+first. Ids made for headings are kept apart (`b`, `b-1`); this is about ids
+an author gives.
+
+```text
+docs/a.md:5:1: error[L0401]: id #d is given to more than one element of a.html
+  help: give each element an id of its own
+docs/a.md:7:1: error[L0401]: id #d is given to more than one element of a.html
+  help: give each element an id of its own
+```
+
+To fix it, give each element an id of its own. `lim compile` reports the
+same for one file.
+
+### L0402: two files would write one page (error)
+
+Two sources would write the same file of the site. The build stops before
+writing anything, and lists every such pair. For example, `r.json` beside
+`r.md` is written to `r.json.html`, which `r.json.md` writes too.
+
+```text
+error[L0402]: r.json and r.json.md would both be written to r.json.html
+  help: rename one of the files, move it to another directory, or leave it out with --exclude, so that each writes a page of its own
+```
+
+To fix it, rename or move one of the files, or leave it out with
+`--exclude`. When `--graph` is one cause, the help says that `--graph`
+writes `graph.json`.
+
+### L0403: a style that names no file (error)
+
+`--style` names no file the site copies, and is not a URL.
+
+```text
+docs: error[L0403]: --style missing.css names no file the site copies
+  help: give a path from the directory being built to a .css file in it, or a URL
+```
+
+To fix it, give a path from the directory being built to a `.css` file in
+it, or a URL.
+
+### L0404: an exclude that matches nothing (warning)
+
+An `--exclude` pattern matched no file or directory, which is usually a
+mistyped pattern.
+
+```text
+docs: warning[L0404]: --exclude nothing/* matched no file or directory
+  help: check the pattern: one without / matches a name at any depth, one with / the path from the directory being built
+```
+
+To fix it, check the pattern, or remove it.
+
+### L0405: a shared node that differs between pages (warning)
+
+A node that pages share, such as a chess position, has different contents
+in two pages. The one from the page named is kept. No dialect in this
+repository gives a shared node different contents today.
+
+```text
+docs: warning[L0405]: shared node <node id> differs between pages; the one from a.md is kept
+  help: make the node the same in every page that has it
+```
+
+To fix it, make the node the same in every page.
+
+### L0406: an output directory lim build may not use (error)
+
+`lim build` clears its output directory before writing. It refuses one that
+it did not write: a directory that is not empty and has no `.liminal-site`
+marker, a symbolic link, or a path that is not a directory. The build stops.
+
+```text
+site: error[L0406]: refusing to write into the output directory: it is not empty and has no .liminal-site file from an earlier lim build
+  help: give --out a new or empty directory; lim build clears only a directory it wrote
+```
+
+To fix it, do what the help says for the case: give a new or empty
+directory, the real directory behind a link, or a path that is a directory.
+
+### L0407: an output directory that holds the sources (error)
+
+`--out` names a directory that holds the directory being built. Clearing it
+would delete the sources, so the build stops.
+
+```text
+.: error[L0407]: the output directory holds docs, the directory being built
+  help: give --out a directory outside the one being built, or one inside it
+```
+
+To fix it, give `--out` a directory outside the one being built, or one
+inside it, which the build skips.
+
+## L05xx: converting
+
+### L0501: something the target cannot carry (warning)
+
+`lim convert` lists, in source order, each thing in the graph that the
+target dialect cannot write, then counts each kind:
+
+```text
+$ lim convert clean.pgn --to commonmark
+clean.pgn:1:1: warning[L0501]: chess.game is not carried by commonmark@0.31.2
+clean.pgn:1:4: warning[L0501]: chess.line is not carried by commonmark@0.31.2
+clean.pgn:1:4: warning[L0501]: chess.move is not carried by commonmark@0.31.2
+clean.pgn:1:7: warning[L0501]: chess.move is not carried by commonmark@0.31.2
+clean.pgn:1:10: warning[L0501]: chess.result is not carried by commonmark@0.31.2
+clean.pgn: 1 lost: chess.game
+clean.pgn: 1 lost: chess.line
+clean.pgn: 2 lost: chess.move
+clean.pgn: 1 lost: chess.result
+clean.pgn: error[L0503]: not converted: commonmark@0.31.2 cannot carry everything in it
+  help: pass --accept-loss to convert anyway
+```
+
+If anything is lost, the conversion is refused
+([L0503](#l0503-not-converted-error)) unless `--accept-loss` is given. To
+fix it, convert to a dialect that carries it, or accept the loss.
+
+### L0502: something written to read naturally (note)
+
+With `--readable`, the emitter wrote something to read naturally, so the
+text no longer reads back exactly. Changes do not refuse a conversion.
+
+```text
+code.md:1:1: note[L0502]: paragraph: written with zero-width spaces (U+200B) that keep Org from reading syntax here; they read back as part of the text
+code.md: 1 changed: paragraph: written with zero-width spaces (U+200B) that keep Org from reading syntax here; they read back as part of the text
+```
+
+Leave out `--readable` for text that reads back exactly.
+
+### L0503: not converted (error)
+
+The conversion was refused, with exit status 3, and nothing was written.
+Either the target cannot carry something ([L0501](#l0501-something-the-target-cannot-carry-warning)),
+or the file was not read exactly as written (an `L01xx` problem above it).
+
+```text
+clean.pgn: error[L0503]: not converted: commonmark@0.31.2 cannot carry everything in it
+  help: pass --accept-loss to convert anyway
+```
+
+A file that was not read exactly as written says so:
+`not converted: it was not read exactly as written`.
+
+To fix it, pass `--accept-loss` to write what can be written, or fix the
+problems listed.
+
+### L0504: no canonical form (error)
+
+`lim compile --to canonical` was refused, with exit status 3, and nothing
+was written. Either the file was not read exactly as written, or its own
+dialect's emitter cannot carry everything read. The problems that are its
+reason follow it.
+
+```text
+deep.json: error[L0504]: no canonical form: it was not read exactly as written, so its canonical form would not be faithful
+  help: fix the problems listed below, then compile it again
+deep.json:1:129: warning[L0100]: nesting deeper than 128 levels is read as text
+  help: nest fewer levels; what is deeper is shown as text
+```
+
+To fix it, fix the problems listed. When the emitter is the reason, the help
+gives the `lim convert` command that writes the file without what it cannot
+carry.
+
+## L06xx: effects
+
+These are reported when a receipts file is given with `--receipts`. Each is
+counted for the file, or for the site.
+
+### L0601: requests with no receipt (warning)
+
+The file asks for work that the receipts file has no receipt for, so its
+results are not shown.
+
+```text
+start.fen: warning[L0601]: requests with no receipt yet: 1
+  help: run the work (`lim effects run`) and pass its receipts file with --receipts
+```
+
+To fix it, run the work and pass the new receipts file.
+
+### L0602: receipts that report a failure (warning)
+
+The receipts for some of the file's requests say the work failed.
+
+```text
+start.fen: warning[L0602]: receipts that report a failure: 1
+  help: the receipts file says why each failed; fix that and run the work again
+```
+
+To fix it, see why in the receipts file, fix that, and run the work again.
+
+### L0603: receipts nothing asks for (warning)
+
+The receipts file has receipts for work that the file, or no page of the
+site, asks for: the file changed since the work was run.
+
+```text
+start.fen: warning[L0603]: receipts for work this file no longer asks for: 1
+  help: make the receipts file again from the requests as they are now (`lim effects requests`)
+```
+
+To fix it, write the requests again with `lim effects requests` and run
+them.
+
+### L0604: receipts that disagree (warning)
+
+Two receipts answer the same request differently. The first is used. A
+repeat of the same receipt is not a problem.
+
+```text
+start.fen: warning[L0604]: receipts not used, because an earlier one answers the same request differently: 1
+  help: keep one receipt for each request in the receipts file
+```
+
+To fix it, keep one receipt for each request.
+
+## L07xx: settings
+
+These are found in a site's `Liminal.toml` (see
+[the settings](config.md)), or by `lim init`. A key with a problem is left
+out, and the rest of the file is used.
+
+### L0701: a `Liminal.toml` that is not TOML (error)
+
+The file is not TOML, so nothing in it is used, and the command stops with
+exit status 1.
+
+```text
+$ lim check
+Liminal.toml:1:6: error[L0701]: unclosed table, expected `]`
+  help: fix the TOML at this place; docs/guide/config.md shows every key
+```
+
+To fix it, fix the TOML where the problem points.
+
+### L0702: a section or key `Liminal.toml` does not have (error)
+
+A misspelled key, or one in the wrong section.
+
+```text
+Liminal.toml:2:1: error[L0702]: `titel` is not a key of [site]
+  help: the keys of [site] are title, base_url, lang, description, favicon
+Liminal.toml:1:1: error[L0702]: `title` is not a section of Liminal.toml
+  help: put it under [site]
+```
+
+To fix it, spell the key as the help lists it, or move it under the section
+the help names.
+
+### L0703: a value of the wrong type (error)
+
+```text
+Liminal.toml:5:1: error[L0703]: `[build] exclude` must be a list of strings, not a string
+  help: write it like exclude = ["drafts"]
+```
+
+To fix it, write the value as the help shows.
+
+### L0704: a value that is not allowed (error)
+
+The value has the right type, but not one of the values the key takes.
+
+```text
+Liminal.toml:6:1: error[L0704]: `[build] markdown` must be "gfm", "commonmark" or "gfmx", not "rst"
+  help: gfm is GitHub Flavored Markdown, commonmark is strict CommonMark, and gfmx is the Markdown superset
+```
+
+To fix it, pick one of the values the message lists.
+
+### L0705: a file `lim init` would overwrite (error)
+
+`lim init` writes nothing if any file it would write is there already. It
+reports each one and exits 1.
+
+```text
+$ lim init
+index.md: error[L0705]: lim init would overwrite this file, so it wrote nothing
+  help: run lim init in a new or empty directory, or move the file away first
+```
+
+To fix it, run `lim init` in a new or empty directory, or move the files it
+names away first.
+
+### L0706: a `[build] out` that leads out of the root (error)
+
+A `Liminal.toml` comes with the directory it is in, so a cloned repository
+may carry one. Its `[build] out` must name a directory inside the root: not
+an absolute path, a drive, `..`, the root itself, or a path through a
+directory whose name starts with `.`, such as `.git` in any case, which a
+build would clear. Such a key is left out, and `lim build` then needs
+`--out`.
+
+```text
+Liminal.toml:5:1: error[L0706]: `[build] out` climbs out of the root with `..`: ../public
+  help: name a directory inside the root, such as out = "site"; to write the site elsewhere, pass --out
+```
+
+Before anything is cleared or written, the output directory is checked
+again with symbolic links resolved. If a link leads it out of the root, or
+into a directory inside it whose name starts with `.`, `lim build` stops
+with exit status 1, and `lim serve` serves from a temporary directory
+instead.
+
+```text
+Liminal.toml: error[L0706]: `[build] out` is public/html, which leads to /home/me/other/html, not inside the root /home/me/notes
+```
+
+To fix it, name a directory inside the root, or pass `--out` to write the
+site elsewhere: only a directory given on the command line may be outside.
+
+### L0707: a `Liminal.toml` another user could have written (error)
+
+On Unix, a `Liminal.toml` found in the directory given or by looking up
+from the current one is not read, and the command stops with exit status
+1, if:
+
+- it, or the file it links to, belongs to another user, or is not a
+  regular file;
+- everyone, or a group other than your own, may write to it;
+- its directory belongs to someone other than you or root, or everyone or
+  a group other than your own may write to the directory;
+- `lim` cannot tell which user it runs as (it asks `/proc/self` on Linux).
+
+The file is opened once, checked through that handle and read from it, so
+it cannot be swapped between the check and the read.
+
+```text
+Liminal.toml: error[L0707]: not read, because every user may write to it (mode 666)
+  help: check what it says, then pass --config Liminal.toml to read it anyway, or --no-config to read none; chmod o-w Liminal.toml makes it safe to find
+```
+
+To fix it, make the file and its directory yours and writable by you alone
+(`chmod o-w Liminal.toml .`), or name it with `--config PATH` to read it
+without these checks, or pass `--no-config`.

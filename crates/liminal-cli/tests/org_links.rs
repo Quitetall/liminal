@@ -4,8 +4,13 @@
 
 use camino::Utf8PathBuf;
 use liminal_cir::view::GraphView;
-use liminal_cli::{BuildOptions, Markdown, build_site};
+use liminal_cli::{BuildOptions, Built, Markdown, build_site};
 use liminal_hir::reserved;
+
+/// The problems found, as `lim` prints them.
+fn said(built: &Built) -> Vec<String> {
+    built.diagnostics.iter().map(ToString::to_string).collect()
+}
 
 /// A fresh, empty scratch directory for one test.
 fn scratch(name: &str) -> Utf8PathBuf {
@@ -39,15 +44,16 @@ fn org_file_links_are_local_links() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [
-            "3:3: broken local link to nope.org",
-            "5:3: Org heading and search links are not resolved; left as written: \
+            "3:3: error[L0301]: broken local link to nope.org",
+            "5:3: note[L0304]: Org heading and search links are not resolved; left as written: \
              file:sub/page.org::*Page",
-            "6:3: Org heading and search links are not resolved; left as written: *Home",
+            "6:3: note[L0304]: Org heading and search links are not resolved; left as written: *Home",
         ]
         .map(|line| format!("{}:{line}", root.join("a.org")))
     );
@@ -99,12 +105,13 @@ fn searches_are_org_links_only() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:1:1: broken local link to *Home",
+            "{}:1:1: error[L0301]: broken local link to *Home",
             root.join("a.md")
         )]
     );
@@ -132,12 +139,13 @@ fn fragments_name_org_heading_ids() {
         receipts: None,
         markdown: Markdown::CommonMark,
         exclude: Vec::new(),
+        config: liminal_cli::Config::default(),
     })
     .unwrap();
     assert_eq!(
-        built.diagnostics,
+        said(&built),
         [format!(
-            "{}:4:3: link fragment #nope matches nothing in a.html",
+            "{}:4:3: error[L0302]: link fragment #nope matches nothing in a.html",
             root.join("a.org")
         )]
     );
