@@ -5,6 +5,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Release archives for Linux ARM64 (`aarch64-unknown-linux-gnu`) and
+  Intel macOS (`x86_64-apple-darwin`). `liminal-bin` on Arch builds for
+  `aarch64` too.
+
 ### Fixed
 
 - The install guide, README and 0.2.0 notes said the Arch packages were on

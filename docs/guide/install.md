@@ -11,7 +11,9 @@ an archive for each of these platforms:
 | Platform | Archive |
 |---|---|
 | Linux, x86-64 | `lim-VERSION-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux, ARM64 | `lim-VERSION-aarch64-unknown-linux-gnu.tar.gz` |
 | macOS, Apple silicon | `lim-VERSION-aarch64-apple-darwin.tar.gz` |
+| macOS, Intel | `lim-VERSION-x86_64-apple-darwin.tar.gz` |
 | Windows, x86-64 | `lim-VERSION-x86_64-pc-windows-msvc.zip` |
 
 The Linux binary needs glibc 2.34 or later: Debian 12, Ubuntu 22.04 and
