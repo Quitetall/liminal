@@ -1,0 +1,201 @@
+# Tessel, a small language made for Liminal, as a grammar file.
+#
+# Every value is a 64-bit signed integer; arithmetic wraps, and dividing by
+# zero stops the program. Comparisons give 0 or 1, and any value other than
+# 0 is true. `if` always has an `else`, so it always has a value. `print`
+# writes a value on a line of its own and gives it back; `assert` stops the
+# program if its value is 0.
+
+language tessel 1
+summary "Tessel, a small language made for Liminal: integer functions that compile to native code"
+extensions tessel
+
+# ---- What the text is made of ----
+
+token space /[ \t]+/ skip
+token comment /--[^\r\n]*/ comment
+token newline /\r\n|\n|\r/ "the end of the line"
+token number /[0-9][0-9_]*/ number "a number"
+token bad-number /[0-9][0-9_]*[A-Za-z][0-9A-Za-z_]*/ error "`{text}` is not a number Tessel has: whole numbers from -9223372036854775808 to 9223372036854775807, in decimal"
+token name /[A-Za-z_][A-Za-z0-9_]*/ name "a name"
+unknown "`{text}` has no meaning in Tessel"
+
+# ---- Items: each starts at the start of a line ----
+
+items _item skip newline
+recover "fn" "export" "extern"
+
+_item
+  = "export" "extern" fail("`export extern` says two opposite things: choose one")
+  | extern
+  | function
+  | "export"? fail("expected a function (`fn`, `export fn` or `extern fn`), found {found}")
+
+# `extern fn name(params)`: a function written in another language.
+extern = "extern" ~ expect("fn", "expected `fn` after `extern`, found {found}")
+    name:expect(name, "expected the name of a function, found {found}")
+    _params _end
+  => (import $name ((@each $params ($it i64))) i64)
+
+# `[export] fn name(params) = value`, or `... { block }`. `main` is where
+# the program starts, and its value is the exit status.
+function = exported:"export"? "fn" ~
+    name:expect(name, "expected the name of a function, found {found}")
+    _params
+    expect(_body, "expected `=` or `{` to start the body of `{name}`, found {found}")
+    _end
+  => (func $name (@if (@eq $name "main") entry (@if $exported export))
+       ((@each $params ($it i64))) i64 $body)
+
+_params = expect("(", "expected `(`, found {found}") skip(newline, _param-list)
+_param-list
+  = ")"
+  | params:expect(name, "expected a parameter name, found {found}")
+    ("," params:expect(name, "expected a parameter name, found {found}"))*
+    expect(")", "expected `,` or `)`, found {found}")
+_body = "=" ~ body:expr | body:block
+_end = expect(newline | eof, "expected the end of the line, found {found}")
+
+# ---- Blocks and statements ----
+
+# A block's last line is its value; a block that ends in a statement is 0.
+block = "{" ~ keep(newline,
+      _sep* (!"}" !eof ~ stmts:_stmt _stmt-end _sep*)*
+      expect("}", "this block has no `}`"))
+  => (do $stmts... (@unless (@last-is $stmts expr-stmt) 0))
+_sep = newline | ";"
+_stmt-end = expect(&(newline | ";" | "}"), "expected the end of the statement, found {found}")
+
+_stmt = let-stmt | while-stmt | for-stmt | assign-stmt | expr-stmt
+
+let-stmt = "let" ~ name:expect(name, "expected a variable name, found {found}")
+    expect("=", "expected `=`, found {found}") value:expr
+  => (let $name $value)
+assign-stmt = name:name "=" ~ value:expr
+  => (set $name $value)
+while-stmt = "while" ~ cond:expr body:expect(block, "expected `{`, found {found}")
+  => (while (ne $cond 0) $body)
+# `for i in a..b`: `b` is worked out once, before the first step.
+for-stmt = "for" ~ var:expect(name, "expected a variable name, found {found}")
+    expect("in", "expected `in`, found {found}") from:expr
+    expect("..", "expected `..`, found {found}") to:expr
+    body:expect(block, "expected `{`, found {found}")
+  => (do (let $var $from) (let $@fresh $to)
+       (while (lt $var $@fresh) $body (set $var (add $var 1))))
+expr-stmt = value:expr => $value
+
+# ---- Values ----
+
+# Loosest first. A line may end with an operator and go on on the next.
+expr = operators _unary
+  postfix "|>" newline* ~
+      fn:expect(name, "expected a function name after `|>`, found {found}")
+      ("(" ~ skip(newline, sep(args:expr, ",") expect(")", "expected `,` or `)`, found {found}")))?
+    => (call $fn $left $args...)
+  left "||" newline* => (cast i64 (|| (ne $left 0) (ne $right 0)))
+  left "&&" newline* => (cast i64 (&& (ne $left 0) (ne $right 0)))
+  left "==" newline* => (cast i64 (eq $left $right))
+     | "!=" newline* => (cast i64 (ne $left $right))
+  left "<" newline* => (cast i64 (lt $left $right))
+     | "<=" newline* => (cast i64 (le $left $right))
+     | ">" newline* => (cast i64 (gt $left $right))
+     | ">=" newline* => (cast i64 (ge $left $right))
+  left "+" newline* => (add $left $right)
+     | "-" newline* => (sub $left $right)
+  left "*" newline* => (mul $left $right)
+     | op:"/" newline* => (@at $op (call tessel.div $left $right))
+     | op:"%" newline* => (@at $op (call tessel.rem $left $right))
+
+_unary = negate | not | _primary
+negate = "-" ~ value:_unary => (neg $value)
+not = "!" ~ value:_unary => (cast i64 (eq $value 0))
+
+_primary
+  = number
+  | call
+  | name
+  | "(" ~ skip(newline, expr expect(")", "expected `)`, found {found}"))
+  | block
+  | if
+  | fail("expected a value, found {found}")
+
+call = name:name "(" ~ skip(newline, sep(args:expr, ",") expect(")", "expected `,` or `)`, found {found}"))
+  => (call $name $args...)
+
+# `if c then a else b`, or `if c { … } else { … }`; `else` may start the
+# next line.
+if = "if" ~ cond:expr
+    ("then" newline* then:expr | then:block
+      | fail("expected `then` or `{` after the condition, found {found}"))
+    expect(newline* "else", "an `if` needs an `else`: every `if` in Tessel has a value")
+    newline* otherwise:expr
+  => (if (ne $cond 0) $then $otherwise)
+
+# ---- What the checker says, in Tessel's words ----
+
+message unknown-function "no function `{name}`; a function written in another language needs `extern fn {name}(…)`"
+message unknown-variable-function "`{name}` is not a variable here; to call it, write `{name}(…)`"
+message duplicate-local "`{name}` is already a variable of this block; assign it with `{name} = …`"
+message number-range "`{text}` is not a number Tessel has: whole numbers from -9223372036854775808 to 9223372036854775807, in decimal"
+message bad-number "`{text}` is not a number Tessel has: whole numbers from -9223372036854775808 to 9223372036854775807, in decimal"
+
+# ---- The code every Tessel program has ----
+
+builtins print assert
+runtime
+  (import puts ((s ptr)) i32)
+  (import fflush ((stream ptr)) i32)
+  (import strlen ((s ptr)) u64)
+  (import write ((fd i32) (data ptr) (len u64)) i64)
+  (import exit ((code i32)) void noreturn)
+
+  ; x in decimal, at the end of buf (24 bytes): where its text starts.
+  (func tessel.format ((x i64) (buf ptr)) ptr
+    (let m (cast u64 x))
+    (if (lt x 0) (set m (sub (u64 0) m)))
+    (let i 23)
+    (store u8 (index buf u8 i) 0)
+    (while true
+      (set i (sub i 1))
+      (store u8 (index buf u8 i) (add (u8 48) (cast u8 (rem m 10))))
+      (set m (div m 10))
+      (if (eq m 0) (break)))
+    (if (lt x 0)
+      (do (set i (sub i 1)) (store u8 (index buf u8 i) (u8 45))))
+    (index buf u8 i))
+
+  (func tessel.put ((s ptr)) void
+    (call write 2 s (call strlen s)))
+
+  ; Stop the program: `tessel: WHAT on line LINE`, and exit status 70.
+  (func tessel.fail ((what ptr) (line i64)) void noreturn
+    (let buf (stack (array u8 24)))
+    (call fflush null)
+    (call tessel.put "tessel: ")
+    (call tessel.put what)
+    (call tessel.put " on line ")
+    (call tessel.put (call tessel.format line buf))
+    (call tessel.put "\n")
+    (call exit 70))
+
+  (func print ((x i64)) i64
+    (let buf (stack (array u8 24)))
+    (call puts (call tessel.format x buf))
+    (call fflush null)
+    x)
+
+  (func assert ((x i64) (line i64 caller-line)) i64
+    (if (eq x 0) (call tessel.fail "assertion failed" line))
+    x)
+
+  ; Division wraps as the rest of the arithmetic does: the smallest value
+  ; divided by -1 is itself.
+  (func tessel.div ((a i64) (b i64) (line i64 caller-line)) i64
+    (if (eq b 0) (call tessel.fail "division by zero" line))
+    (if (eq b -1) (return (sub 0 a)))
+    (div a b))
+
+  (func tessel.rem ((a i64) (b i64) (line i64 caller-line)) i64
+    (if (eq b 0) (call tessel.fail "division by zero" line))
+    (if (eq b -1) (return 0))
+    (rem a b))

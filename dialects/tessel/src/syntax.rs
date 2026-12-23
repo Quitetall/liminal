@@ -112,7 +112,7 @@ pub(crate) fn lex(source: &str, at: usize) -> (Vec<Token>, Vec<Diagnostic>) {
                     // read back as written; in code, NUL has no meaning.
                     if bytes[i] == 0 {
                         diagnostics.push(Diagnostic {
-                            code: Code::TesselSyntax,
+                            code: Code::CodeSyntax,
                             range: i..i + 1,
                             message: "a NUL in a comment is read as U+FFFD".to_owned(),
                         });
@@ -132,7 +132,7 @@ pub(crate) fn lex(source: &str, at: usize) -> (Vec<Token>, Vec<Diagnostic>) {
                     }
                     _ => {
                         diagnostics.push(Diagnostic {
-                            code: Code::TesselSyntax,
+                            code: Code::CodeSyntax,
                             range: start..i,
                             message: format!(
                                 "`{text}` is not a number Tessel has: whole numbers from \
@@ -158,7 +158,7 @@ pub(crate) fn lex(source: &str, at: usize) -> (Vec<Token>, Vec<Diagnostic>) {
                     let ch = source[i..].chars().next().unwrap_or('\u{FFFD}');
                     i += ch.len_utf8();
                     diagnostics.push(Diagnostic {
-                        code: Code::TesselSyntax,
+                        code: Code::CodeSyntax,
                         range: start..i,
                         message: format!("`{ch}` has no meaning in Tessel"),
                     });
@@ -354,7 +354,7 @@ impl<'t> Parser<'t> {
     fn fail<T>(&mut self, message: impl Into<String>) -> Result<T, Stop> {
         let range = self.here();
         self.diagnostics.push(Diagnostic {
-            code: Code::TesselSyntax,
+            code: Code::CodeSyntax,
             range,
             message: message.into(),
         });

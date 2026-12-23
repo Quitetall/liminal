@@ -431,13 +431,26 @@ fn builtin_code_keeps_what_it_does_not_expose() {
             },
         )
     };
-    // The file may have its own `write` and `helper`; the runtime still
-    // calls its own.
-    let checked = run("(func write () i64 1) (func helper () i64 (call print (call write)))");
+    // The file may have its own `write` and `helper`, named as its users
+    // name things; the runtime still calls its own.
+    let checked = run("(func |write| () i64 1) (func |helper| () i64 (call print (call |write|)))");
     assert_eq!(checked.problems, Vec::new());
-    // It cannot see the runtime's.
-    let checked = run("(func f () i64 (call helper))");
+    // A name written so cannot see the runtime's.
+    let checked = run("(func f () i64 (call |helper|))");
     assert_eq!(checked.problems[0].key, "unknown-function");
+    // An atom, as a grammar's templates write, can.
+    let checked = run("(func |helper| () i64 1) (func f () i64 (call helper))");
+    assert_eq!(checked.problems, Vec::new());
+    let f = checked.module.function("f").expect("f");
+    let value = f.body.as_ref().and_then(|b| b.block.value.as_deref());
+    let Some(liminal_ir::checked::ExprKind::Call { func, .. }) = value.map(|v| &v.kind) else {
+        panic!("f calls: {value:?}");
+    };
+    // The runtime was read from byte 0, the file from byte 1000.
+    assert!(
+        checked.module.functions[*func].span.start < 1000,
+        "the runtime's helper"
+    );
     // What is exposed is still built in.
     assert_eq!(
         run("(func print () i64 1)").problems[0].key,

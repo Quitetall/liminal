@@ -69,3 +69,17 @@ at the `archive/governance` tag (`docs/adr/`).
   extension that only provides a language server.
 - 2026-12-23: The guide is published to GitHub Pages by `pages.yml`, with
   GitHub Actions as the Pages source.
+- 2026-12-23: Liminal compiles code through its own semantic IR
+  (`liminal-ir`): typed, expression-oriented, 64-bit targets only, with an
+  s-expression text form (`.lir`). Its checker's output is the one contract
+  every backend reads.
+- 2026-12-23: Languages can be defined in grammar files (`liminal-grammar`),
+  read at run time by a recursion-free parsing machine, so a new language
+  needs no rebuild of `lim`. Token patterns use `regex-automata` (already in
+  the build through syntect), with size limits on each pattern.
+- 2026-12-23: A grammar's templates write names as atoms and the names its
+  users wrote as `|name|`; only atoms reach the private names of the
+  language's runtime, so a program may name its own things freely.
+- 2026-12-23: Grammar nesting counts rules that make nodes, operator tables
+  and operators applied, up to 512 levels; hidden rules (`_name`) are parts
+  of the rule they are in.

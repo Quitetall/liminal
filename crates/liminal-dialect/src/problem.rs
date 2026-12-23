@@ -149,10 +149,14 @@ codes! {
     );
     /// Org text read in a way other than it may have been meant.
     Org = "L0130", Warning, None;
-    /// Tessel that does not parse.
-    TesselSyntax = "L0140", Error, None;
-    /// Tessel that parses but names something wrongly.
-    TesselCheck = "L0141", Error, None;
+    /// Code that does not parse: Tessel, or any language a grammar file
+    /// defines.
+    CodeSyntax = "L0140", Error, None;
+    /// Code that parses but does not check: a name that is not defined, a
+    /// value of the wrong type, a call given the wrong number of values.
+    CodeCheck = "L0141", Error, None;
+    /// A grammar file that does not read.
+    Grammar = "L0142", Error, None;
     /// A Markdown footnote definition the page leaves out: no reference
     /// uses it, or another with its label comes first.
     FootnoteLeftOut = "L0150", Warning, Some(

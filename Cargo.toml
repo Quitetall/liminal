@@ -36,6 +36,7 @@ syntect = { version = "5.3", default-features = false, features = [
   "default-fancy",
 ] } # site code highlighting, pure Rust
 pulldown-latex = "0.8" # site math: TeX to MathML
+regex-automata = "0.4" # grammar files: token patterns (already in the build through syntect)
 
 # ---- internal ----
 liminal-id = { path = "crates/liminal-id" }
@@ -48,6 +49,7 @@ liminal-hir = { path = "crates/liminal-hir" }
 liminal-cir = { path = "crates/liminal-cir" }
 liminal-ir = { path = "crates/liminal-ir" }
 liminal-codegen = { path = "crates/liminal-codegen" }
+liminal-grammar = { path = "crates/liminal-grammar" }
 liminal-commonmark = { path = "dialects/commonmark" }
 liminal-chess = { path = "dialects/chess" }
 liminal-plaintext = { path = "dialects/plaintext" }

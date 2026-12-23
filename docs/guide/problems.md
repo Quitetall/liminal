@@ -286,7 +286,10 @@ deep.org:1:1: warning[L0130]: a heading deeper than level 6 is read as level 6
 
 To fix it, rewrite the text as the message suggests.
 
-### L0140: Tessel that does not parse (error)
+### L0140: code that does not parse (error)
+
+A program in Tessel, or in a language a grammar file defines, does not
+read.
 
 ```text
 s.tessel:1:10: error[L0140]: expected a parameter name, found `{`
@@ -294,16 +297,30 @@ s.tessel:1:10: error[L0140]: expected a parameter name, found `{`
 
 To fix it, correct the syntax at the place given.
 
-### L0141: Tessel that names something wrongly (error)
+### L0141: code that does not check (error)
 
-The Tessel program parses, but it uses a name that is not defined there,
-defines one twice, or gives `main` parameters.
+The program parses, but it uses a name that is not defined there, defines
+one twice, calls a function with the wrong number of values, or gives a
+value of the wrong type.
 
 ```text
 c.tessel:1:13: error[L0141]: `y` is not a variable here
 ```
 
 To fix it, define the name, or use one that is defined.
+
+### L0142: a grammar file that does not read (error)
+
+A `.grammar` file, which defines a language, has a mistake: a rule or
+token it names does not exist, a pattern does not read, a template names
+a field its rule does not have.
+
+```text
+toy.grammar:12:5: error[L0142]: no rule or token `expresion`
+```
+
+To fix it, correct the grammar at the place given; files of the language
+are read again when it is saved.
 
 ### L0150: a footnote the page leaves out (warning)
 

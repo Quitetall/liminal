@@ -661,6 +661,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "liminal-grammar"
+version = "0.2.0"
+dependencies = [
+ "liminal-dialect",
+ "liminal-ir",
+ "regex-automata",
+]
+
+[[package]]
 name = "liminal-graph"
 version = "0.2.0"
 dependencies = [

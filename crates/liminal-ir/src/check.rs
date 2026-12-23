@@ -80,7 +80,10 @@ pub struct Unit<'a> {
     pub builtin: bool,
     /// For built-in items, the names the file being checked sees; `None`
     /// for all of them. The rest are the runtime's own: the file may use
-    /// those names for things of its own.
+    /// those names for things of its own. Other code reaches a private
+    /// name only when it writes it as an atom, the way a grammar's
+    /// templates do; a name written `|so|`, as the names a grammar's users
+    /// wrote are, never does.
     pub exposes: Option<&'a [&'a str]>,
 }
 
@@ -572,10 +575,12 @@ impl Checker<'_> {
         }
     }
 
-    /// What `name` refers to from the code being read: built-in code sees
-    /// its own private names first.
-    fn lookup(&self, name: &str) -> Option<Name> {
-        let private = if self.builtin {
+    /// What `name` refers to from the code being read. Built-in code sees
+    /// its private names first, and so does any code that writes the name
+    /// as an atom: a grammar's templates write atoms, and the names its
+    /// users wrote as `|name|`, which never reach a private name.
+    fn lookup(&self, name: &str, atom: bool) -> Option<Name> {
+        let private = if self.builtin || atom {
             self.private.get(name)
         } else {
             None
@@ -1502,7 +1507,10 @@ impl Checker<'_> {
     }
 
     fn unknown_variable(&mut self, name: &str, span: &Range<usize>) {
-        if matches!(self.lookup(name), Some(Name::Func(_) | Name::Provide)) {
+        if matches!(
+            self.lookup(name, false),
+            Some(Name::Func(_) | Name::Provide)
+        ) {
             self.problem(
                 span.clone(),
                 "unknown-variable-function",
@@ -1837,7 +1845,7 @@ impl Checker<'_> {
             self.syntax(span.clone(), "expected `(addr NAME)`");
             return poison(span);
         };
-        let kind = match self.lookup(name) {
+        let kind = match self.lookup(name, args[0].as_atom().is_some()) {
             Some(Name::Global(id)) => {
                 if let Some(symbol) = self.global_symbol(id) {
                     self.reference(&args[0].span, symbol);
@@ -2094,7 +2102,7 @@ impl Checker<'_> {
             self.syntax(callee.span.clone(), "expected the name of a function");
             return poison(span);
         };
-        let id = match self.lookup(name) {
+        let id = match self.lookup(name, callee.as_atom().is_some()) {
             Some(Name::Func(id)) => id,
             Some(Name::Provide) => {
                 self.problem(
