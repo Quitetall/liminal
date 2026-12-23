@@ -130,3 +130,95 @@ fn a_summary_with_control_characters_is_shown_escaped() {
     let said = said(&listed);
     assert!(!said.contains('\u{1b}'), "{said:?}");
 }
+
+/// Whether the C compiler, which links programs, is here.
+fn has_cc() -> bool {
+    Command::new("cc")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// Whether clang, which the LLVM backend uses, is here.
+fn has_clang() -> bool {
+    Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// The backends to build with here.
+fn backends() -> Vec<&'static str> {
+    let mut backends = vec!["cranelift"];
+    if has_clang() {
+        backends.push("llvm");
+    } else {
+        eprintln!("note: no clang, so only Cranelift is tried");
+    }
+    backends
+}
+
+#[test]
+fn a_file_in_a_project_language_with_an_entry_is_a_program() {
+    if !has_cc() {
+        eprintln!("note: no cc; skipped");
+        return;
+    }
+    let project = Project::new("make", TOY, "fn 7\n");
+    for backend in backends() {
+        let made = project.lim(&["make", "a.toy", "--out", "bin", "--backend", backend]);
+        assert!(made.status.success(), "{backend}: {}", said(&made));
+        assert!(said(&made).contains("toy"), "{}", said(&made));
+        let ran = Command::new(project.0.join("bin/a")).output().unwrap();
+        assert_eq!(ran.status.code(), Some(7), "{backend}");
+    }
+}
+
+const SCALE: &str = r#"language scale 1
+summary "Functions that scale a number"
+extensions scale
+token space /[ \t\r\n]+/ skip
+token name /[a-z_]+/ name "a name"
+token number /[0-9]+/ number "a number"
+items item
+item = "scale" ~ f:name "by" factor:number
+  => (func $f export ((x i64)) i64 (mul x $factor))
+"#;
+
+#[test]
+fn a_document_links_c_with_a_project_language() {
+    if !has_cc() {
+        eprintln!("note: no cc; skipped");
+        return;
+    }
+    let project = Project::new("mixed", TOY, "fn 1\n");
+    project.write("scale.grammar", SCALE);
+    project.write(
+        "Liminal.toml",
+        "[languages]\ngrammars = [\"toy.grammar\", \"scale.grammar\"]\n",
+    );
+    project.write(
+        "doc.md",
+        "---\nprogram: mixed\n---\n\n```scale\nscale triple by 3\n```\n\n\
+         ```c\n#include <stdio.h>\nlong long triple(long long);\n\
+         int main(void) { printf(\"%lld\\n\", triple(14)); return 0; }\n```\n",
+    );
+    for backend in backends() {
+        let made = project.lim(&["make", "doc.md", "--out", "bin", "--backend", backend]);
+        assert!(made.status.success(), "{backend}: {}", said(&made));
+        let ran = Command::new(project.0.join("bin/mixed")).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "42\n", "{backend}");
+    }
+    // A mistake in the block is said at its line in the document.
+    project.write(
+        "doc.md",
+        "---\nprogram: mixed\n---\n\n```scale\nscale triple by\n```\n\n```c\nint main(void) { return 0; }\n```\n",
+    );
+    let made = project.lim(&["make", "doc.md", "--out", "bin"]);
+    assert!(!made.status.success());
+    assert!(
+        said(&made).contains("doc.md:6: expected a number"),
+        "{}",
+        said(&made)
+    );
+}

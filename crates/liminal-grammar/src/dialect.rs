@@ -205,6 +205,12 @@ impl GrammarDialect {
     pub fn grammar(&self) -> &'static Grammar {
         &self.names.grammar
     }
+
+    /// `dialect`, if a grammar defines it.
+    #[must_use]
+    pub fn of(dialect: &'static dyn Dialect) -> Option<&'static Self> {
+        dialect.as_any()?.downcast_ref::<Self>()
+    }
 }
 
 const fn content_kind(name: &'static str, attributes: &'static [AttrDecl]) -> KindDecl {
@@ -220,6 +226,10 @@ const fn content_kind(name: &'static str, attributes: &'static [AttrDecl]) -> Ki
 impl Dialect for GrammarDialect {
     fn id(&self) -> &'static str {
         self.id
+    }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
     }
 
     fn summary(&self) -> &'static str {

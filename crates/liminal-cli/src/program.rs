@@ -45,10 +45,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_codegen::{Backend, Target};
-use liminal_dialect::Dialect;
 use liminal_dialect::pipeline;
 use liminal_dialect::view::{GraphView, NodeRef};
+use liminal_dialect::{Dialect, Registry};
 use liminal_effect::{Declared, Receipt, Request, Status};
+use liminal_grammar::{Grammar, GrammarDialect};
 use liminal_id::ContentHash;
 use serde_json::{Value, json};
 
@@ -68,17 +69,46 @@ enum Language {
     Rust,
     Lean,
     Tessel,
+    /// The language a grammar defines: the request's `languages` entry of
+    /// this index.
+    Defined(u16),
+}
+
+/// The language word of a code block's info string, lower-case, unless
+/// the info string says `ignore` or `nobuild` after it.
+fn info_word(info: &str) -> Option<String> {
+    let mut words = info.split_ascii_whitespace();
+    let first = words.next()?.to_ascii_lowercase();
+    let first = first.strip_prefix("language-").unwrap_or(&first).to_owned();
+    if words.any(|w| matches!(w, "ignore" | "nobuild" | ".ignore" | ".nobuild")) {
+        return None;
+    }
+    Some(first)
+}
+
+/// The language a grammar in `registry` defines that `word` names, by
+/// its name or one of its extensions.
+fn defined_language(registry: &Registry, word: &str) -> Option<&'static GrammarDialect> {
+    registry
+        .all()
+        .iter()
+        .copied()
+        .filter_map(GrammarDialect::of)
+        .find(|dialect| {
+            let grammar = dialect.grammar();
+            grammar.language().eq_ignore_ascii_case(word)
+                || grammar.extensions().iter().any(|e| e == word)
+        })
 }
 
 impl Language {
+    #[cfg(test)]
     fn of_info(info: &str) -> Option<Self> {
-        let mut words = info.split_ascii_whitespace();
-        let first = words.next()?.to_ascii_lowercase();
-        let first = first.strip_prefix("language-").unwrap_or(&first);
-        if words.any(|w| matches!(w, "ignore" | "nobuild" | ".ignore" | ".nobuild")) {
-            return None;
-        }
-        Some(match first {
+        Self::of_word(&info_word(info)?)
+    }
+
+    fn of_word(word: &str) -> Option<Self> {
+        Some(match word {
             "c" => Self::C,
             "rust" | "rs" => Self::Rust,
             "lean" | "lean4" => Self::Lean,
@@ -93,6 +123,7 @@ impl Language {
             Self::Rust => "rust",
             Self::Lean => "lean",
             Self::Tessel => "tessel",
+            Self::Defined(_) => "defined",
         }
     }
 
@@ -131,13 +162,16 @@ fn line_of(source: &str, at: usize) -> usize {
 /// Fails if the document names a program the way no file can be called, or
 /// if it cannot be lowered to a graph.
 pub(crate) fn request_for(
-    registry: &liminal_dialect::Registry,
+    registry: &Registry,
     dialect: &'static dyn Dialect,
     name: &str,
     source: &str,
 ) -> Result<Option<Request>> {
     if dialect.id() == liminal_tessel::Tessel.id() {
         return Ok(tessel_request(name, source));
+    }
+    if let Some(defined) = GrammarDialect::of(dialect) {
+        return Ok(defined_request(defined, name, source));
     }
     // Only YAML front matter can name a program; a file without it is not
     // lowered again here.
@@ -157,32 +191,87 @@ pub(crate) fn request_for(
         program_name_ok(&program),
         "{name}: `program: {program}` cannot name a program; use letters, digits, `-` and `_`"
     );
-    let mut parts = Vec::new();
-    collect(document, source, &mut parts);
-    Ok(Some(request(&program, name, source, &parts)))
+    let mut found = Found {
+        registry,
+        parts: Vec::new(),
+        defined: Vec::new(),
+    };
+    found.collect(document, source);
+    Ok(Some(request(
+        &program,
+        name,
+        source,
+        &found.parts,
+        &found.defined,
+    )))
 }
 
-/// The code blocks under `node`, in document order.
-fn collect(node: NodeRef<'_>, source: &str, parts: &mut Vec<Value>) {
-    for child in node.children() {
-        if child.is_shared() {
-            continue;
+/// The code blocks of a document a program is built from.
+struct Found<'a> {
+    registry: &'a Registry,
+    parts: Vec<Value>,
+    /// The languages grammars define that blocks are in, each once.
+    defined: Vec<&'static GrammarDialect>,
+}
+
+impl Found<'_> {
+    /// The code blocks under `node`, in document order.
+    fn collect(&mut self, node: NodeRef<'_>, source: &str) {
+        for child in node.children() {
+            if child.is_shared() {
+                continue;
+            }
+            if child.is(liminal_prose::kinds::CODE_BLOCK)
+                && let Some(language) = child
+                    .str_attr("info")
+                    .and_then(info_word)
+                    .and_then(|word| self.language(&word))
+            {
+                let line = child.provenance().map_or(0, |p| {
+                    line_of(source, usize::try_from(p.range.start).unwrap_or(0)) + 1
+                });
+                self.parts.push(json!({
+                    "language": language,
+                    "source": child.own_literal().unwrap_or(""),
+                    "line": line,
+                }));
+                continue;
+            }
+            self.collect(child, source);
         }
-        if child.is(liminal_prose::kinds::CODE_BLOCK)
-            && let Some(language) = child.str_attr("info").and_then(Language::of_info)
-        {
-            let line = child.provenance().map_or(0, |p| {
-                line_of(source, usize::try_from(p.range.start).unwrap_or(0)) + 1
-            });
-            parts.push(json!({
-                "language": language.name(),
-                "source": child.own_literal().unwrap_or(""),
-                "line": line,
-            }));
-            continue;
-        }
-        collect(child, source, parts);
     }
+
+    /// The name of the language `word` names: one Liminal builds, or one
+    /// a grammar defines.
+    fn language(&mut self, word: &str) -> Option<String> {
+        if let Some(language) = Language::of_word(word) {
+            return Some(language.name().to_owned());
+        }
+        let defined = defined_language(self.registry, word)?;
+        if !self.defined.iter().any(|d| std::ptr::eq(*d, defined)) {
+            self.defined.push(defined);
+        }
+        Some(defined.grammar().language().to_owned())
+    }
+}
+
+/// The program a file in a language a grammar defines asks for: one named
+/// for the file, if it has an entry, such as `main`.
+fn defined_request(dialect: &'static GrammarDialect, name: &str, source: &str) -> Option<Request> {
+    let stem = Utf8Path::new(name).file_stem()?;
+    if !program_name_ok(stem) {
+        return None;
+    }
+    let reading = dialect.grammar().read(source);
+    reading.checked.module.entry()?;
+    let language = dialect.grammar().language();
+    Some(request(
+        stem,
+        name,
+        source,
+        &[json!({ "language": language, "source": source, "line": 1 })],
+        &[dialect],
+    ))
 }
 
 fn tessel_request(name: &str, source: &str) -> Option<Request> {
@@ -199,19 +288,35 @@ fn tessel_request(name: &str, source: &str) -> Option<Request> {
             name,
             source,
             &[json!({ "language": "tessel", "source": source, "line": 1 })],
+            &[],
         )
     })
 }
 
-fn request(program: &str, name: &str, source: &str, parts: &[Value]) -> Request {
+fn request(
+    program: &str,
+    name: &str,
+    source: &str,
+    parts: &[Value],
+    defined: &[&'static GrammarDialect],
+) -> Request {
+    let mut input = json!({
+        "name": program,
+        "document": { "name": name, "text": source },
+        "parts": parts,
+    });
+    // The grammars themselves, so that the request says all the build
+    // depends on.
+    if !defined.is_empty() {
+        input["languages"] = defined
+            .iter()
+            .map(|d| json!({ "name": d.grammar().language(), "grammar": d.grammar().text() }))
+            .collect();
+    }
     Request::new(
         PROGRAM_BUILD,
         format!("program:{program}"),
-        json!({
-            "name": program,
-            "document": { "name": name, "text": source },
-            "parts": parts,
-        }),
+        input,
         Declared {
             determinism: "Nondeterministic".to_owned(),
             effect: "Idempotent".to_owned(),
@@ -249,7 +354,7 @@ fn backend_of(input: &Value) -> Result<Backend, Failed> {
         None => Ok(Backend::default()),
         Some(name) => Backend::from_name(name).ok_or_else(|| {
             Failed::new(
-                "tessel",
+                "request",
                 format!("no backend `{name}`: Liminal has `cranelift` and `llvm`"),
             )
         }),
@@ -261,6 +366,21 @@ struct Part {
     language: Language,
     source: String,
     line: usize,
+    /// The file it is in, if not the document: in a project's program,
+    /// each part is a file.
+    file: Option<String>,
+}
+
+/// A program as the runner reads it from a request.
+struct Program {
+    name: String,
+    /// The document's name, which places in parts without a file name.
+    doc_name: String,
+    /// The document, which the program holds as `liminal_document`.
+    text: String,
+    parts: Vec<Part>,
+    /// The languages grammars define: each one's name and grammar.
+    languages: Vec<(String, String)>,
 }
 
 /// A step that did not work.
@@ -297,7 +417,7 @@ pub(crate) fn build(request: &Request, out: &Utf8Path) -> Receipt {
     }
 }
 
-fn read_parts(input: &Value) -> Result<(String, String, String, Vec<Part>), Failed> {
+fn read_parts(input: &Value) -> Result<Program, Failed> {
     let bad = || Failed::new("request", "the request is not a program.build request");
     let name = input.get("name").and_then(Value::as_str).ok_or_else(bad)?;
     if !program_name_ok(name) {
@@ -312,6 +432,18 @@ fn read_parts(input: &Value) -> Result<(String, String, String, Vec<Part>), Fail
         .and_then(Value::as_str)
         .unwrap_or("document");
     let text = document.get("text").and_then(Value::as_str).unwrap_or("");
+    let mut languages: Vec<(String, String)> = Vec::new();
+    for language in input
+        .get("languages")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+    {
+        let field = |key: &str| language.get(key).and_then(Value::as_str);
+        let (Some(name), Some(grammar)) = (field("name"), field("grammar")) else {
+            return Err(bad());
+        };
+        languages.push((name.to_owned(), grammar.to_owned()));
+    }
     let mut parts = Vec::new();
     for part in input
         .get("parts")
@@ -321,7 +453,12 @@ fn read_parts(input: &Value) -> Result<(String, String, String, Vec<Part>), Fail
         let language = part
             .get("language")
             .and_then(Value::as_str)
-            .and_then(Language::from_name)
+            .and_then(|word| {
+                Language::from_name(word).or_else(|| {
+                    let index = languages.iter().position(|(name, _)| name == word)?;
+                    u16::try_from(index).ok().map(Language::Defined)
+                })
+            })
             .ok_or_else(bad)?;
         parts.push(Part {
             language,
@@ -335,6 +472,7 @@ fn read_parts(input: &Value) -> Result<(String, String, String, Vec<Part>), Fail
                 .and_then(Value::as_u64)
                 .and_then(|n| usize::try_from(n).ok())
                 .unwrap_or(0),
+            file: part.get("file").and_then(Value::as_str).map(str::to_owned),
         });
     }
     if parts.is_empty() {
@@ -343,7 +481,13 @@ fn read_parts(input: &Value) -> Result<(String, String, String, Vec<Part>), Fail
             format!("{doc_name} has no C, Rust, Lean or Tessel code blocks to build `{name}` from"),
         ));
     }
-    Ok((name.to_owned(), doc_name.to_owned(), text.to_owned(), parts))
+    Ok(Program {
+        name: name.to_owned(),
+        doc_name: doc_name.to_owned(),
+        text: text.to_owned(),
+        parts,
+        languages,
+    })
 }
 
 /// The scratch directory of one build, removed when dropped.
@@ -469,24 +613,38 @@ fn c_string(text: &str) -> String {
 /// came from.
 struct Assembled {
     text: String,
-    /// For each part: the file line its first line is on, and the
-    /// document line it came from, both 1-based.
-    map: Vec<(usize, usize)>,
+    /// For each part: the line of the joined file its first line is on,
+    /// the line it starts on where it came from, both 1-based, and the
+    /// file it came from.
+    map: Vec<(usize, usize, String)>,
 }
 
 impl Assembled {
-    /// Join `parts`, each after a `comment` line naming where it came from.
-    /// Lines for which `hoist` holds go to the top of the file, in order, and
-    /// leave an empty line where they were, as `import` must in Lean.
-    fn new(parts: &[&Part], doc_name: &str, comment: &str, hoist: &dyn Fn(&str) -> bool) -> Self {
+    /// Join `parts`, each after a line naming where it came from: a
+    /// `comment` line, or an empty one. Lines for which `hoist` holds go to
+    /// the top of the file, in order, and leave an empty line where they
+    /// were, as `import` must in Lean. A part with no file of its own came
+    /// from `doc_name`.
+    fn new(
+        parts: &[&Part],
+        doc_name: &str,
+        comment: Option<&str>,
+        hoist: &dyn Fn(&str) -> bool,
+    ) -> Self {
         let mut head = String::new();
         let mut body = String::new();
         let mut body_lines = 0;
         let mut starts = Vec::new();
         for part in parts {
-            let _ = writeln!(body, "{comment} {doc_name}, line {}", part.line);
+            let file = part.file.as_deref().unwrap_or(doc_name);
+            match comment {
+                Some(comment) => {
+                    let _ = writeln!(body, "{comment} {file}, line {}", part.line);
+                }
+                None => body.push('\n'),
+            }
             body_lines += 1;
-            starts.push((body_lines + 1, part.line));
+            starts.push((body_lines + 1, part.line, file.to_owned()));
             for line in part.source.lines() {
                 if hoist(line) {
                     head.push_str(line);
@@ -504,20 +662,21 @@ impl Assembled {
             text: head + &body,
             map: starts
                 .into_iter()
-                .map(|(at, doc)| (at + shift, doc))
+                .map(|(at, line, file)| (at + shift, line, file))
                 .collect(),
         }
     }
 
-    /// The document line of `line` of the file, if it came from a part.
-    fn document_line(&self, line: usize) -> Option<usize> {
-        let &(start, doc) = self.map.iter().rev().find(|(start, _)| *start <= line)?;
-        Some(doc + (line - start))
+    /// The file and line that `line` of the joined file came from, if it
+    /// came from a part.
+    fn place(&self, line: usize) -> Option<(&str, usize)> {
+        let (start, first, file) = self.map.iter().rev().find(|(start, ..)| *start <= line)?;
+        Some((file, first + (line - start)))
     }
 
-    /// `log` with each `file:LINE` that came from a part written as
-    /// `doc_name:LINE` of the document.
-    fn relocate(&self, log: &str, file: &str, doc_name: &str) -> String {
+    /// `log` with each `file:LINE` that came from a part written as the
+    /// place it came from.
+    fn relocate(&self, log: &str, file: &str) -> String {
         let mut out = String::with_capacity(log.len());
         let mut rest = log;
         let pattern = format!("{file}:");
@@ -525,12 +684,12 @@ impl Assembled {
             out.push_str(&rest[..at]);
             let after = &rest[at + pattern.len()..];
             let digits = after.bytes().take_while(u8::is_ascii_digit).count();
-            if let Some(line) = after[..digits]
+            if let Some((from, line)) = after[..digits]
                 .parse::<usize>()
                 .ok()
-                .and_then(|n| self.document_line(n))
+                .and_then(|n| self.place(n))
             {
-                let _ = write!(out, "{doc_name}:{line}");
+                let _ = write!(out, "{from}:{line}");
                 rest = &after[digits..];
             } else {
                 out.push_str(&pattern);
@@ -542,22 +701,76 @@ impl Assembled {
     }
 }
 
-/// `result` with its log's places in `file` moved to the document.
-fn relocated<T>(
-    result: Result<T, Failed>,
-    assembled: &Assembled,
-    file: &str,
-    doc_name: &str,
-) -> Result<T, Failed> {
+/// `result` with its log's places in `file` moved to where they came from.
+fn relocated<T>(result: Result<T, Failed>, assembled: &Assembled, file: &str) -> Result<T, Failed> {
     result.map_err(|mut failed| {
-        failed.log = assembled.relocate(&failed.log, file, doc_name);
+        failed.log = assembled.relocate(&failed.log, file);
         failed
     })
 }
 
+/// Compiles `parts`, in the language `grammar` defines, to an object file
+/// for `target` in `dir`, and names it. `step` names the step and the
+/// file; `label` names the language in what is said.
+#[allow(clippy::too_many_arguments)]
+fn compile_defined(
+    step: &str,
+    label: &str,
+    grammar: &Grammar,
+    parts: &[&Part],
+    doc_name: &str,
+    (backend, target): (Backend, &Target),
+    dir: &Utf8Path,
+) -> Result<String, Failed> {
+    let program = Assembled::new(parts, doc_name, None, &|_| false);
+    let source = &program.text;
+    let lines = liminal_grammar::Lines::new(source);
+    let place = |at: usize| -> (String, u64) {
+        let line = lines.line_of(at);
+        match usize::try_from(line).ok().and_then(|l| program.place(l)) {
+            Some((file, from)) => (file.to_owned(), from as u64),
+            None => (doc_name.to_owned(), line),
+        }
+    };
+    let line_of = |at: usize| place(at).1;
+    let object = crate::native::object(
+        grammar,
+        source,
+        &line_of,
+        target,
+        backend,
+        dir.as_std_path(),
+    )
+    .map_err(|refused| Failed {
+        step: step.to_owned(),
+        reason: match refused {
+            crate::native::Refused::Problems(_) => format!("the {label} code has problems"),
+            crate::native::Refused::Backend(_) => {
+                format!("the {backend} backend could not compile the {label} code")
+            }
+        },
+        log: refused.describe(&|at| {
+            let (file, line) = place(at);
+            format!("{file}:{line}")
+        }),
+    })?;
+    let file = format!("{step}_part.{}", target.object_extension());
+    std::fs::write(dir.join(&file), object)
+        .map_err(|e| Failed::new(step, format!("write {file}: {e}")))?;
+    Ok(file)
+}
+
 #[allow(clippy::too_many_lines)] // One build, step by step, reads best in one place.
 fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
-    let (name, doc_name, text, parts) = read_parts(&request.input)?;
+    let Program {
+        name,
+        doc_name,
+        text,
+        parts,
+        languages: defined,
+    } = read_parts(&request.input)?;
+    let backend = backend_of(&request.input)?;
+    let target = Target::host();
     let scratch = Scratch::new()?;
     let dir = scratch.0.path().to_owned();
     let of = |language: Language| -> Vec<&Part> {
@@ -574,7 +787,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     let mut tools = serde_json::Map::new();
     let mut objects: Vec<String> = Vec::new();
     let mut libraries: Vec<String> = Vec::new();
-    let mut languages: Vec<&str> = Vec::new();
+    let mut languages: Vec<String> = Vec::new();
     let c_flags = ["-c", "-O2", "-std=gnu11"];
     let compile_c = |step: &str, file: &str, object: &str| -> Result<(), Failed> {
         let mut args: Vec<&str> = c_flags.to_vec();
@@ -584,7 +797,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
 
     let mut lean_link = None;
     if !lean_parts.is_empty() {
-        languages.push("lean");
+        languages.push("lean".to_owned());
         let lean = crate::process::lean_program();
         tools.insert("lean".to_owned(), json!(version(&lean)));
         let prefix = run("lean", &lean, &["--print-prefix"], &dir).map_err(|mut f| {
@@ -597,7 +810,7 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
             .to_string_lossy()
             .into_owned();
         // `import` lines must come first in a Lean module.
-        let module = Assembled::new(&lean_parts, &doc_name, "--", &|line| {
+        let module = Assembled::new(&lean_parts, &doc_name, Some("--"), &|line| {
             line.starts_with("import ")
         });
         scratch.write("LiminalProgram.lean", &module.text)?;
@@ -610,7 +823,6 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
             ),
             &module,
             "LiminalProgram.lean",
-            &doc_name,
         )?;
         run(
             "lean",
@@ -642,10 +854,11 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     // The document is always in the program, as C.
     tools.insert("c".to_owned(), json!(version(&cc)));
     if !c_parts.is_empty() {
-        languages.push("c");
+        languages.push("c".to_owned());
         let mut c = String::new();
         for part in &c_parts {
-            let _ = writeln!(c, "#line {} {}", part.line, c_string(&doc_name));
+            let file = part.file.as_deref().unwrap_or(&doc_name);
+            let _ = writeln!(c, "#line {} {}", part.line, c_string(file));
             c.push_str(&part.source);
             if !part.source.ends_with('\n') {
                 c.push('\n');
@@ -656,48 +869,57 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
         objects.push("c_part.o".to_owned());
     }
     if !tessel_parts.is_empty() {
-        languages.push("tessel");
-        let backend = backend_of(&request.input)?;
+        languages.push("tessel".to_owned());
         tools.insert("tessel".to_owned(), json!(backend.name()));
-        let program = Assembled::new(&tessel_parts, &doc_name, "--", &|_| false);
-        let source = &program.text;
-        let lines = liminal_grammar::Lines::new(source);
-        let to_document = |at: usize| -> u64 {
-            let line = lines.line_of(at);
-            usize::try_from(line)
-                .ok()
-                .and_then(|l| program.document_line(l))
-                .map_or(line, |l| l as u64)
-        };
-        let object = crate::native::object(
+        objects.push(compile_defined(
+            "tessel",
+            "Tessel",
             liminal_tessel::dialect().grammar(),
-            source,
-            &to_document,
-            &Target::host(),
-            backend,
-            dir.as_std_path(),
-        )
-        .map_err(|refused| Failed {
-            step: "tessel".to_owned(),
-            reason: match refused {
-                crate::native::Refused::Problems(_) => "the Tessel code has problems".to_owned(),
-                crate::native::Refused::Backend(_) => {
-                    format!("the {backend} backend could not compile the Tessel code")
-                }
-            },
-            log: refused.describe(source, &doc_name, &to_document),
-        })?;
-        let file = format!("tessel_part.{}", Target::host().object_extension());
-        std::fs::write(dir.join(&file), object)
-            .map_err(|e| Failed::new("tessel", format!("write {file}: {e}")))?;
-        objects.push(file);
+            &tessel_parts,
+            &doc_name,
+            (backend, &target),
+            &dir,
+        )?);
     }
+    let defined_before = languages.len();
+    for (index, (language, grammar)) in defined.iter().enumerate() {
+        let of_language: Vec<&Part> = parts
+            .iter()
+            .filter(|p| matches!(p.language, Language::Defined(i) if usize::from(i) == index))
+            .collect();
+        if of_language.is_empty() {
+            continue;
+        }
+        let dialect = liminal_grammar::intern(grammar).map_err(|problems| Failed {
+            step: language.clone(),
+            reason: format!("the grammar of {language} does not load"),
+            log: problems.iter().take(20).fold(String::new(), |mut log, p| {
+                let _ = writeln!(log, "{}", p.message);
+                log
+            }),
+        })?;
+        languages.push(language.clone());
+        tools.insert(language.clone(), json!(backend.name()));
+        objects.push(compile_defined(
+            &format!("{language}_{index}"),
+            language,
+            dialect.grammar(),
+            &of_language,
+            &doc_name,
+            (backend, &target),
+            &dir,
+        )?);
+    }
+    // What Liminal compiles may call the C library's maths, such as
+    // `fmod` for the remainder of floats.
+    let maths = (!tessel_parts.is_empty() || languages.len() > defined_before)
+        && target.os == liminal_codegen::Os::Linux;
     let mut native: Vec<String> = Vec::new();
     if !rust_parts.is_empty() {
-        languages.push("rust");
+        languages.push("rust".to_owned());
         tools.insert("rust".to_owned(), json!(version(&rustc)));
         // Inner attributes must come first in a crate.
-        let krate = Assembled::new(&rust_parts, &doc_name, "//", &|line| {
+        let krate = Assembled::new(&rust_parts, &doc_name, Some("//"), &|line| {
             line.trim_start().starts_with("#![")
         });
         scratch.write("rust_part.rs", &krate.text)?;
@@ -726,7 +948,6 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
             ),
             &krate,
             "rust_part.rs",
-            &doc_name,
         )?;
         native = log
             .lines()
@@ -756,6 +977,9 @@ fn build_inner(request: &Request, out: &Utf8Path) -> Result<Value, Failed> {
     args.extend(objects.iter().cloned());
     args.extend(libraries.iter().cloned());
     args.extend(native.iter().filter(|l| *l != "-lc").cloned());
+    if maths {
+        args.push("-lm".to_owned());
+    }
     let linker = lean_link.as_deref().unwrap_or(&cc);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if let Err(failed) = run("link", linker, &args, &dir) {
@@ -806,25 +1030,30 @@ mod tests {
                 language: Language::Lean,
                 source: "def a := 1\nimport Foo\n".to_owned(),
                 line: 10,
+                file: None,
             },
             Part {
                 language: Language::Lean,
                 source: "def b := 2\n".to_owned(),
                 line: 20,
+                file: Some("b.lean".to_owned()),
             },
         ];
         let refs: Vec<&Part> = parts.iter().collect();
-        let joined = Assembled::new(&refs, "doc.md", "--", &|l| l.starts_with("import "));
+        let joined = Assembled::new(&refs, "doc.md", Some("--"), &|l| l.starts_with("import "));
         assert_eq!(
             joined.text,
-            "import Foo\n-- doc.md, line 10\ndef a := 1\n\n-- doc.md, line 20\ndef b := 2\n"
+            "import Foo\n-- doc.md, line 10\ndef a := 1\n\n-- b.lean, line 20\ndef b := 2\n"
         );
-        assert_eq!(joined.document_line(3), Some(10));
-        assert_eq!(joined.document_line(6), Some(20));
-        assert_eq!(joined.document_line(1), None);
+        assert_eq!(joined.place(3), Some(("doc.md", 10)));
+        assert_eq!(joined.place(6), Some(("b.lean", 20)));
+        assert_eq!(joined.place(1), None);
         assert_eq!(
-            joined.relocate("X.lean:6:3: error\nX.lean:1:1: other", "X.lean", "doc.md"),
-            "doc.md:20:3: error\nX.lean:1:1: other"
+            joined.relocate(
+                "X.lean:6:3: error\nX.lean:3:1: other\nX.lean:1:1: none",
+                "X.lean"
+            ),
+            "b.lean:20:3: error\ndoc.md:10:1: other\nX.lean:1:1: none"
         );
     }
 

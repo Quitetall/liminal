@@ -139,6 +139,12 @@ pub trait Dialect: Sync {
         &[]
     }
 
+    /// This dialect as [`Any`](std::any::Any), for a program that treats
+    /// some kinds of dialect specially, such as those a grammar defines.
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
+
     /// Parse source text. Every input is accepted; problems become
     /// [`Diagnostic`]s on the result. A leading byte order mark is not
     /// text (see [`text_start`]); ranges are offsets into all of `source`.

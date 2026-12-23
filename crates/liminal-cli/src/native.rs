@@ -19,15 +19,14 @@ pub enum Refused {
 }
 
 impl Refused {
-    /// What to say: the problems a line each, with the line `line_of`
-    /// gives a byte offset of `source` and `file` before it.
-    pub fn describe(&self, source: &str, file: &str, line_of: &dyn Fn(usize) -> u64) -> String {
+    /// What to say: each problem on a line, after the place `place` gives
+    /// its byte offset in the code.
+    pub fn describe(&self, place: &dyn Fn(usize) -> String) -> String {
         match self {
             Self::Problems(diagnostics) => {
                 let mut said = String::new();
                 for d in diagnostics.iter().take(20) {
-                    let at = d.range.start.min(source.len());
-                    let _ = writeln!(said, "{file}:{}: {}", line_of(at), d.message);
+                    let _ = writeln!(said, "{}: {}", place(d.range.start), d.message);
                 }
                 said
             }

@@ -115,7 +115,10 @@ impl Grammar {
                 }
                 Err(failure) => {
                     let at = tokens.get(failure.at);
-                    let range = at.map_or(source.len()..source.len(), |t| t.start..t.end);
+                    // The end of the text is said where the last token
+                    // ends, not on the empty lines after it.
+                    let end = tokens.last().map_or(source.len(), |t| t.end);
+                    let range = at.map_or(end..end, |t| t.start..t.end);
                     // Text nothing reads was said already, by the lexer.
                     if at.is_none_or(|t| t.kind != crate::compile::UNKNOWN) {
                         diagnostics.push(Diagnostic::new(Code::CodeSyntax, range, failure.message));

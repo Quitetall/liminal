@@ -219,15 +219,20 @@ Examples:
 const MAKE_ABOUT: &str = "\
 Build the program a document asks for from its code blocks.
 
-C, Rust, Lean 4 and Tessel blocks are linked into one executable. A
-Markdown document names its program in its front matter (`program:
-NAME`); a Tessel file that defines `main` is a program named after the
-file.";
+C, Rust, Lean 4 and Tessel blocks, and blocks in the languages a
+project's grammars define, are linked into one executable. A Markdown
+document names its program in its front matter (`program: NAME`); a
+file in Tessel or a defined language that has an entry, such as `main`,
+is a program named after the file.
+
+Liminal compiles Tessel and the defined languages itself, with Cranelift
+or, with --backend llvm, with LLVM through `clang`.";
 
 const MAKE_EXAMPLES: &str = "\
 Examples:
   lim make fib.md
-  lim make fib.md -o bin";
+  lim make fib.md -o bin
+  lim make answer.tessel --backend llvm";
 
 const DIALECTS_ABOUT: &str = "\
 List the dialects lim reads, with the file extensions each claims.
@@ -432,6 +437,10 @@ enum Cmd {
         /// Read the file as this dialect
         #[arg(long)]
         dialect: Option<String>,
+        /// The backend that compiles code in Tessel and the languages
+        /// grammars define
+        #[arg(long, value_enum, default_value_t = BackendArg::Cranelift)]
+        backend: BackendArg,
     },
     #[command(
         about = "Run the code blocks a page marks `run`, and keep their output",
@@ -1324,7 +1333,12 @@ fn run(cmd: Cmd, started: Instant) -> ExitCode {
             started,
         ),
         Cmd::Lsp => liminal_lsp::run_stdio(liminal_cli::dialects),
-        Cmd::Make { file, out, dialect } => make(&file, &out, dialect.as_deref()),
+        Cmd::Make {
+            file,
+            out,
+            dialect,
+            backend,
+        } => make(&file, &out, dialect.as_deref(), backend.into()),
         Cmd::Run {
             file,
             blocks,
@@ -1614,7 +1628,30 @@ fn convert(
 
 /// `lim make`: build the programs `file` asks for into `out`, and say
 /// where each one is.
-fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
+/// A backend `lim make` may compile with.
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum BackendArg {
+    /// Cranelift, in `lim`: no other tool needed.
+    Cranelift,
+    /// LLVM, through `clang` (or `$CLANG`): slower to compile, faster code.
+    Llvm,
+}
+
+impl From<BackendArg> for liminal_codegen::Backend {
+    fn from(arg: BackendArg) -> Self {
+        match arg {
+            BackendArg::Cranelift => Self::Cranelift,
+            BackendArg::Llvm => Self::Llvm,
+        }
+    }
+}
+
+fn make(
+    file: &Utf8Path,
+    out: &Utf8Path,
+    dialect: Option<&str>,
+    backend: liminal_codegen::Backend,
+) -> ExitCode {
     use std::io::Write as _;
     let requests = match liminal_cli::requests_for(file, dialect) {
         Ok(requests) => requests,
@@ -1627,6 +1664,7 @@ fn make(file: &Utf8Path, out: &Utf8Path, dialect: Option<&str>) -> ExitCode {
         .requests
         .into_iter()
         .filter(|r| r.kind == liminal_cli::PROGRAM_BUILD)
+        .map(|r| liminal_cli::with_backend(&r, backend))
         .collect();
     if programs.is_empty() {
         fail(format_args!(

@@ -456,7 +456,7 @@ fn tessel_object(code: &str, scratch: &Utf8Path) -> Result<Vec<u8>, String> {
             }
             said
         }
-        Refused::Backend(_) => refused.describe(code, "", &line_of),
+        Refused::Backend(_) => refused.describe(&|at| format!("line {}", line_of(at))),
     })
 }
 
