@@ -2,7 +2,7 @@
 //! and compiled to a program for the parser (`vm`), templates to their
 //! instructions (`lower`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use liminal_ir::{Sexpr, Unit};
@@ -19,6 +19,16 @@ pub(crate) const RUNTIME_BASE: usize = 1 << 48;
 /// The most instructions a grammar compiles to. A repetition repeats its
 /// pattern in the program, so repetitions inside repetitions double it.
 const MAX_PROGRAM: usize = 1 << 20;
+
+/// The largest grammar file read.
+pub(crate) const MAX_GRAMMAR_BYTES: usize = 1 << 20;
+
+/// The most rules a grammar has.
+const MAX_RULES: usize = 4096;
+
+/// The most steps compiling a grammar may take: its checks walk patterns,
+/// and some walk them once for each rule.
+const MAX_WORK: u64 = 20_000_000;
 
 /// The stack a grammar is loaded on: room for the deepest patterns along
 /// the longest chain of hidden rules, in an unoptimised build.
@@ -193,6 +203,12 @@ impl Grammar {
     }
 
     fn load_here(text: &str) -> Result<Self, Vec<GrammarProblem>> {
+        if text.len() > MAX_GRAMMAR_BYTES {
+            return Err(vec![GrammarProblem::new(
+                0..0,
+                format!("a grammar file is at most {MAX_GRAMMAR_BYTES} bytes"),
+            )]);
+        }
         let (spec, mut problems) = syntax::read(text);
         let grammar = Compiler::new(text, &mut problems).compile(spec);
         if problems.is_empty() {
@@ -307,6 +323,10 @@ struct Compiler<'p> {
     /// What each hidden rule yields, counted once: rules that use each
     /// other twice over would be counted an exponential number of times.
     counted: RefCell<HashMap<(u16, bool), Count>>,
+    /// The rules' names, by id, for templates.
+    rule_names: Vec<String>,
+    /// Steps taken by the checks, against [`MAX_WORK`].
+    work: Cell<u64>,
 }
 
 impl<'p> Compiler<'p> {
@@ -328,6 +348,8 @@ impl<'p> Compiler<'p> {
             hidden_bodies: HashMap::new(),
             too_big: false,
             counted: RefCell::new(HashMap::new()),
+            rule_names: Vec::new(),
+            work: Cell::new(0),
         }
     }
 
@@ -433,6 +455,14 @@ impl<'p> Compiler<'p> {
                     .insert(id, alts.iter().map(|a| a.pat.clone()).collect());
             }
         }
+        if self.rules.len() > MAX_RULES {
+            self.problem(
+                language_span.clone(),
+                format!("a grammar has at most {MAX_RULES} rules"),
+            );
+            return None;
+        }
+        self.rule_names = self.rules.iter().map(|r| r.name.clone()).collect();
         let Some((items_name, items_span)) = spec.items.clone() else {
             self.problem(
                 language_span,
@@ -471,6 +501,12 @@ impl<'p> Compiler<'p> {
             .filter_map(|r| self.rule_index.get(&r.name).map(|&id| (id, r)))
             .collect();
         self.check_loops(&specs);
+        if self.over() {
+            self.problem(
+                language_span.clone(),
+                "the grammar is too large to check: split it, or name fewer rules",
+            );
+        }
         if !self.problems.is_empty() {
             return None;
         }
@@ -516,6 +552,13 @@ impl<'p> Compiler<'p> {
             .filter(|(_, t)| t.class == Class::Comment)
             .fold(0u64, |bits, (i, _)| bits | (1 << i));
         if !self.problems.is_empty() {
+            return None;
+        }
+        if self.over() {
+            self.problem(
+                language_span.clone(),
+                "the grammar is too large to check: split it, or name fewer rules",
+            );
             return None;
         }
         let template_depth = self.templates.iter().map(Tpl::depth).max().unwrap_or(0);
@@ -774,6 +817,9 @@ impl<'p> Compiler<'p> {
             let mut seen = HashSet::new();
             let mut stack = first[usize::from(id)].clone();
             while let Some(r) = stack.pop() {
+                if !self.tick() {
+                    break;
+                }
                 if r == id {
                     self.problem(
                         rule.span.clone(),
@@ -788,7 +834,21 @@ impl<'p> Compiler<'p> {
         }
     }
 
+    /// One step of work; `false` once there have been too many.
+    fn tick(&self) -> bool {
+        let work = self.work.get() + 1;
+        self.work.set(work);
+        work <= MAX_WORK
+    }
+
+    fn over(&self) -> bool {
+        self.work.get() > MAX_WORK
+    }
+
     fn nullable(&self, pat: &Pat, rules: &[bool]) -> bool {
+        if !self.tick() {
+            return false;
+        }
         match pat {
             Pat::Lit(..) | Pat::Fail(..) => false,
             Pat::Ref(name, _) => self
@@ -808,6 +868,9 @@ impl<'p> Compiler<'p> {
     }
 
     fn first_calls(&self, pat: &Pat, nullable: &[bool], out: &mut Vec<u16>) {
+        if !self.tick() {
+            return;
+        }
         match pat {
             Pat::Ref(name, _) => {
                 if let Some(&r) = self.rule_index.get(name) {
@@ -1027,10 +1090,7 @@ impl<'p> Compiler<'p> {
             allowed.insert("left".to_owned());
             allowed.insert("right".to_owned());
         }
-        let mut fields = self.fields.clone();
-        let rule_names: Vec<String> = self.rules.iter().map(|r| r.name.clone()).collect();
-        let compiled = compile_template(sexpr, &allowed, &mut fields, &rule_names);
-        self.fields = fields;
+        let compiled = compile_template(sexpr, &allowed, &mut self.fields, &self.rule_names);
         let tpl = match compiled {
             Ok(tpl) => tpl,
             Err(problems) => {
@@ -1187,6 +1247,9 @@ impl<'p> Compiler<'p> {
 
     /// How many values `pat` yields (see [`Count`]).
     fn count(&self, pat: &Pat, in_field: bool, visiting: &mut Vec<u16>) -> Count {
+        if !self.tick() {
+            return None;
+        }
         let add = |a: (u32, u32), b: (u32, u32)| (a.0.saturating_add(b.0), a.1.saturating_add(b.1));
         match pat {
             Pat::Lit(..) => Some(if in_field { (1, 1) } else { (0, 0) }),
@@ -1254,6 +1317,9 @@ impl<'p> Compiler<'p> {
         seen: &mut HashSet<u16>,
         depth: usize,
     ) {
+        if !self.tick() {
+            return;
+        }
         match pat {
             Pat::Field(name, _, inner) => {
                 out.insert(name.clone());
@@ -1340,6 +1406,9 @@ impl<'p> Compiler<'p> {
         (seen, depth): (&mut HashSet<(u16, Option<String>, bool)>, usize),
         found: &mut BTreeMap<String, (bool, bool, bool, bool)>,
     ) {
+        if !self.tick() {
+            return;
+        }
         let mut note = |name: &str, lit: bool, tok: bool, node: bool| {
             let e = found.entry(name.to_owned()).or_default();
             e.0 |= lit;

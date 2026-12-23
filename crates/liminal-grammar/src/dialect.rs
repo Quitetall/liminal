@@ -78,6 +78,12 @@ impl std::fmt::Debug for GrammarDialect {
 
 static INTERNED: Mutex<Option<HashMap<String, &'static GrammarDialect>>> = Mutex::new(None);
 
+/// The most grammar texts kept, and their bytes together: each lives as
+/// long as the program, so a session that reads a grammar after each of
+/// many edits is bounded.
+const MAX_INTERNED: usize = 256;
+const MAX_INTERNED_BYTES: usize = 64 << 20;
+
 /// The dialect of the grammar `text`: made the first time this text is
 /// given, then the same one.
 ///
@@ -92,12 +98,24 @@ pub fn intern(text: &str) -> Result<&'static GrammarDialect, Vec<GrammarProblem>
         }
     }
     let grammar = Grammar::load(text)?;
-    let dialect = GrammarDialect::make(grammar);
     let mut map = INTERNED.lock().unwrap_or_else(PoisonError::into_inner);
-    Ok(*map
-        .get_or_insert_with(HashMap::new)
-        .entry(text.to_owned())
-        .or_insert(dialect))
+    let kept = map.get_or_insert_with(HashMap::new);
+    if let Some(found) = kept.get(text) {
+        return Ok(found);
+    }
+    let bytes: usize = kept.keys().map(String::len).sum();
+    if kept.len() >= MAX_INTERNED || bytes + text.len() > MAX_INTERNED_BYTES {
+        return Err(vec![GrammarProblem::new(
+            0..0,
+            format!(
+                "Liminal has read {} grammars since it started, as many as it keeps; restart it to read this one",
+                kept.len()
+            ),
+        )]);
+    }
+    let dialect = GrammarDialect::make(grammar);
+    kept.insert(text.to_owned(), dialect);
+    Ok(dialect)
 }
 
 impl GrammarDialect {
@@ -612,7 +630,9 @@ struct FileDocument {
 impl FileDocument {
     fn new(source: &str) -> Self {
         let start = liminal_dialect::text_start(source);
-        let diagnostics = match intern(source) {
+        // Checked, not kept: a grammar file being written is a new text at
+        // every change, and only a grammar a project uses is kept.
+        let diagnostics = match Grammar::load(source) {
             Ok(_) => Vec::new(),
             Err(problems) => problems
                 .into_iter()

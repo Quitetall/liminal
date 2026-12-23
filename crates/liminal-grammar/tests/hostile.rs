@@ -176,3 +176,41 @@ fn deep_patterns_along_long_chains_load_on_a_small_stack() {
     let problems = small_stack(|| load_problems(&grammar));
     assert!(problems.iter().all(|m| !m.is_empty()), "{problems:?}");
 }
+
+/// A grammar of many rules, each used by many others, is checked within a
+/// bound, or refused as too large to check.
+#[test]
+fn many_rules_each_used_by_many_are_checked_within_a_bound() {
+    let mut grammar = String::from(
+        "language toy 1\ntoken number /[0-9]+/ number\nitems item\nitem = \"x\" v:_r0 => (func main entry () i64 0)\n",
+    );
+    let rules = 3_000;
+    for i in 0..rules {
+        // Each rule may read nothing, then calls every later rule among
+        // the next few: first calls, nullability and counts all multiply.
+        let calls: Vec<String> = (1..=8)
+            .map(|k| format!("_r{}?", (i + k).min(rules)))
+            .collect();
+        let _ = writeln!(grammar, "_r{i} = {}", calls.join(" "));
+    }
+    let _ = writeln!(grammar, "_r{rules} = n:number");
+    let started = std::time::Instant::now();
+    let _ = small_stack(|| load_problems(&grammar));
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+}
+
+/// More rules than a grammar may have are refused.
+#[test]
+fn too_many_rules_are_refused() {
+    let mut grammar = String::from(
+        "language toy 1\ntoken number /[0-9]+/ number\nitems item\nitem = n:number => (func main entry () i64 0)\n",
+    );
+    for i in 0..5_000 {
+        let _ = writeln!(grammar, "_r{i} = number");
+    }
+    let problems = load_problems(&grammar);
+    assert!(
+        problems.iter().any(|p| p.contains("at most 4096 rules")),
+        "{problems:?}"
+    );
+}
