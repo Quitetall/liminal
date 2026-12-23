@@ -1,6 +1,6 @@
 include = ["**/*.toml"]
 # conformance fixtures are test data, not config — never reformatted.
-exclude = ["target/**", "conformance/fixtures/**", "conformance/corpora/**"]
+exclude = ["target/**", "conformance/corpora/**"]
 
 [formatting]
 align_entries = false

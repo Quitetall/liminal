@@ -1,5 +1,5 @@
 //! `gfmx@1` fenced divs, as pandoc 3.11 reads them (section 3.2 of
-//! `docs/build/superset-plan.md`).
+//! `docs/design/superset-plan.md`).
 //!
 //! An opener is at least three colons, then one attribute run or one bare
 //! word, then nothing but spaces and tabs: `::: {#id .class}` or

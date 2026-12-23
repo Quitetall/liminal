@@ -1,6 +1,6 @@
 [package]
 name = "liminal-source"
-description = "File-Holder mechanics: hash-verified staged writes with atomic replacement and crash-scannable staging (spec v4 §7.8 step 2, §8.5)."
+description = "Source ranges, the source basis, and hash-checked file writes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

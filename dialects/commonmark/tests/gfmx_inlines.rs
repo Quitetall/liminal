@@ -4,7 +4,7 @@
 //! TeX math. Each case holds pandoc's normal form of its Markdown, made by
 //! the tool, and lim's normal form of its graph (`support/gfmx_norm.rs`)
 //! must equal it. The cases lim reads otherwise on purpose are listed with
-//! their deviation (section 3.3 of `docs/build/superset-plan.md`).
+//! their deviation (section 3.3 of `docs/design/superset-plan.md`).
 //!
 //! The upstream examples and the `inlines` cases are in
 //! `gfmx_reference.rs`; these add the corners between them: what a run

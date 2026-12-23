@@ -1,7 +1,7 @@
 //! Hostile `gfmx@1` block syntax through the whole pipeline on a 1 MiB
 //! stack, the size of a Windows main thread: parse, outline, lower,
 //! resolve, view, HTML and emit (track `blocks` of
-//! `docs/build/superset-plan.md`).
+//! `docs/design/superset-plan.md`).
 //!
 //! Each input must finish without a panic or a stack overflow, give the
 //! same output on a second run, and report diagnostics whose ranges lie

@@ -391,9 +391,9 @@ wrote.
 
 | Dialect | Files | What it does |
 |---|---|---|
-| `gfm@0.29` | `.md`, `.markdown` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task list items, strikethrough, extended autolinks and the tag filter of GFM 0.29, footnotes as cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter, which renders as nothing. `docs/build/gfm-plan.md` is the plan |
+| `gfm@0.29` | `.md`, `.markdown` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task list items, strikethrough, extended autolinks and the tag filter of GFM 0.29, footnotes as cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter, which renders as nothing. `docs/design/gfm-plan.md` is the plan |
 | `commonmark@0.31.2` | none: `--dialect commonmark`, or `lim build --markdown commonmark` | CommonMark as specified. Passes all 652 examples in the specification |
-| `gfmx@1` | none: `--dialect gfmx`, or `lim build --markdown gfmx` | The Markdown superset: GFM plus pandoc's attributes (`{#id .class key=value}`), fenced divs, bracketed spans, definition lists and TeX math, and GitHub's alerts, read as pandoc 3.11 reads them. A file without the new syntax reads and renders exactly as GFM, on all 1,354 GFM and CommonMark examples. See [The Markdown superset](#the-markdown-superset); `docs/build/superset-plan.md` is the plan |
+| `gfmx@1` | none: `--dialect gfmx`, or `lim build --markdown gfmx` | The Markdown superset: GFM plus pandoc's attributes (`{#id .class key=value}`), fenced divs, bracketed spans, definition lists and TeX math, and GitHub's alerts, read as pandoc 3.11 reads them. A file without the new syntax reads and renders exactly as GFM, on all 1,354 GFM and CommonMark examples. See [The Markdown superset](#the-markdown-superset); `docs/design/superset-plan.md` is the plan |
 | `chess.pgn@1` | `.pgn` | Games with tags, comments, annotations and variations. Every move is checked against the rules. An illegal or ambiguous move is reported, never guessed. Chess960 is supported; other variants are read but not checked |
 | `chess.fen@1` | `.fen`, `.epd` | One position per line |
 | `text@1` | `.txt`, `.text`, and any file no other dialect claims | Paragraphs separated by blank lines. Nothing else is interpreted |
@@ -644,20 +644,13 @@ A dialect can also say that a document calls for outside work (`requests`).
 - **Golden output:** `crates/liminal-cli/tests/golden` holds the HTML of every
   example, written before HTML moved to the graph; `lim compile` still writes
   those bytes.
-- **Tests:** `cargo test -p liminal-hir -p liminal-cir -p liminal-dialect
-  -p liminal-effect -p liminal-prose -p liminal-commonmark -p liminal-chess
-  -p liminal-plaintext -p liminal-org -p liminal-data -p liminal-cli`. Do not
-  run `cargo test --workspace`: it includes the conformance suite of the
-  larger design.
+- **Tests:** `cargo test --workspace`, or `just ci` for everything CI runs:
+  formatting, clippy, the tests, the docs and `cargo deny`.
 
 ## What is not done
 
-- Windows is tested only in CI, and without the suites that need Unix. Source
-  names are normalized with `/`, and the hostile-input tests use a 1 MiB stack,
-  the size of a Windows main thread.
-- The repository's CI gate (`just ci`) has not been run on the compiler work;
-  it covers the larger design's suites. The files pinned by its HAQ checks are
-  untouched.
+- Windows is tested only in CI. Source names are normalized with `/`, and the
+  hostile-input tests use a 1 MiB stack, the size of a Windows main thread.
 - GFM differs from cmark-gfm where it follows CommonMark 0.31.2 instead of
   0.29: nine emphasis examples, and `~` flanking, which uses 0.31.2's
   punctuation, so `~£~a` is not struck through. A vertical tab or form feed
@@ -679,36 +672,26 @@ A dialect can also say that a document calls for outside work (`requests`).
 - A shared node in a site keeps the provenance of the first file that reaches
   it; the other files appear as its other `contains` parents.
 
-## The rest of the repository
-
-Liminal began as a larger design: a local-first graph store for notes, documents
-and media, with rules for who owns each piece of data and how edits are merged.
-That design and the early experiments for it are still here, and they are the
-long-term plan. The compiler described above is the part being built now.
+## The repository
 
 | Path | What it is |
 |---|---|
-| `crates/liminal-dialect` | What a dialect implements |
-| `crates/liminal-effect` | The request and receipt files |
 | `crates/liminal-cli` | The `lim` command |
-| `integrations/blut-cookbook` | The BLUT cookbook that runs effect requests (AGPL-3.0, its own workspace) |
+| `crates/liminal-dialect` | What a dialect implements, the pipeline and the HTML backend |
 | `crates/liminal-hir`, `liminal-cir` | The intermediate form and the graph builder |
-| `crates/liminal-prose` | The `prose@1` schema and its HTML backend, shared by CommonMark, text and Org |
+| `crates/liminal-prose` | The `prose@1` schema and its HTML, shared by CommonMark, text and Org |
+| `crates/liminal-effect` | The request and receipt files |
+| `crates/` (the others) | Ids, graph primitives, sources and revisions the above are built on |
 | `dialects/` | `commonmark`, `chess`, `plaintext`, `org`, `data` (JSON and CSV), `tessel` |
 | `examples/` | Small files to try |
-| `crates/` (the others) | The graph store, ownership rules ("Jurisdiction") and related experiments |
-| `spec/` | The original design documents. `spec/v4/` is kept unedited |
-| `docs/` | Decision records, the roadmap and the project's governance records |
-| `conformance/`, `verification/`, `benches/`, `fuzz/` | Test suites and tooling for the larger design |
-| `domains/`, `backends/`, `integrations/`, `apps/` | Empty; reserved by the original layout |
+| `integrations/blut-cookbook` | The BLUT cookbook that runs effect requests (AGPL-3.0, its own workspace) |
+| `docs/design/` | Design notes for the dialects |
+| `docs/decisions.md` | Decisions, one dated line each |
+| `spec/` | The original design documents, kept as a reference |
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) describes the crates of the larger design.
-The [roadmap](docs/roadmap/PRODUCTION_ROADMAP.md) lists its planned stages. The
-project's process documents (the specification under `docs/sas/`, the decision
-records under `docs/adr/`) are on hold while the compiler is built.
-
-The repository's full check, `just ci`, covers the larger design's test suites
-and has not been run on the compiler work.
+Liminal began as a larger design with its own process: stages, qualification
+passes and decision records. That process was retired on 2026-12-22; its
+tooling and records are kept at the `archive/governance` tag.
 
 ## License
 

@@ -11,7 +11,7 @@
 //! They are licensed CC BY-SA 4.0; see `THIRD_PARTY_NOTICES.md`.
 //!
 //! One test per extension, as listed in section 7 of
-//! `docs/build/gfm-plan.md`.
+//! `docs/design/gfm-plan.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 

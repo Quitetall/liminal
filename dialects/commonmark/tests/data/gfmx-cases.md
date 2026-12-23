@@ -1,7 +1,7 @@
 # Cases for the Markdown superset (`gfmx@1`)
 
 These examples are this project's own, written for `gfmx@1`
-(docs/build/superset-plan.md). `tools/gfmx-reference.py vendor` reads each
+(docs/design/superset-plan.md). `tools/gfmx-reference.py vendor` reads each
 with pandoc 3.11 and writes `gfmx-cases.json`, which
 `tests/gfmx_reference.rs` runs through lim. Each `##` heading is a section,
 and `tests/gfmx_reference.rs` runs one test per section. `→` is a tab.

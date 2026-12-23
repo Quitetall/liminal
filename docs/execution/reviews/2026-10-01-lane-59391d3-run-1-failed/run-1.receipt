@@ -1,9 +1,0 @@
-run_id=run-1
-commit=59391d335ce8e78d276c7ed788f0b7538c89320a
-tree=8cafa433f3d529126edefbd22e2d8ba3a02d46ef
-command=./scripts/haqp_qualify.sh 
-started_epoch=1790836073
-finished_epoch=1790836667
-elapsed_s=594
-clean=1
-result=fail

@@ -1,4 +1,4 @@
-//! The superset's HTML (`docs/build/superset-plan.md` section 7): divs,
+//! The superset's HTML (`docs/design/superset-plan.md` section 7): divs,
 //! alerts, definition lists, spans and math, the attributes an author
 //! writes and the policy that names them, explicit heading ids, duplicate
 //! ids, and long divs, alerts and definition lists written from pieces.

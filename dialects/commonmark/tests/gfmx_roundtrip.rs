@@ -1,5 +1,5 @@
 //! `gfmx@1` written from the graph reads back to the same HTML (track
-//! `emit` of `docs/build/superset-plan.md`, section 8).
+//! `emit` of `docs/design/superset-plan.md`, section 8).
 //!
 //! For every example of the vendored data, each read as `gfmx@1` (the GFM
 //! spec and extension tests, the CommonMark 0.31.2 examples, the

@@ -8,7 +8,7 @@ pandoc 3.11 is the reference, read as
       -yaml_metadata_block+autolink_bare_uris
 
 (READER below). Both sides are turned into the normal form of section 6
-of docs/build/superset-plan.md: pandoc's JSON AST by this script, lim's
+of docs/design/superset-plan.md: pandoc's JSON AST by this script, lim's
 graph by tests/support/gfmx_norm.rs, which the `gfmx_norm` example of
 liminal-commonmark prints. Usage:
 
@@ -127,7 +127,7 @@ def pandoc_asts(texts):
     return [json.loads(doc) if doc else None for doc in json.loads(result.stdout)]
 
 
-# --- The normal form of pandoc's AST (docs/build/superset-plan.md 6) ---
+# --- The normal form of pandoc's AST (docs/design/superset-plan.md 6) ---
 
 
 def encode_uri(s):

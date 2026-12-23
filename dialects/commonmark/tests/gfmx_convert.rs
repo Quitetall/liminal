@@ -1,5 +1,5 @@
 //! The Markdown superset and GFM and CommonMark through each other (track
-//! `emit` of `docs/build/superset-plan.md`, section 8).
+//! `emit` of `docs/design/superset-plan.md`, section 8).
 //!
 //! - GFM to `gfmx@1`: every example of the vendored GFM spec, extension
 //!   tests and CommonMark 0.31.2 examples, read as GFM, converts to the

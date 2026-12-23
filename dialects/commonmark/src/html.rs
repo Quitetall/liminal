@@ -13,7 +13,7 @@
 //!
 //! The superset's kinds, and the attributes an author writes, render as
 //! the graph's renderer renders them, byte for byte: divs, alerts,
-//! definition lists, spans and math as `docs/build/superset-plan.md`
+//! definition lists, spans and math as `docs/design/superset-plan.md`
 //! section 7 says. A span that lowers to `underline` renders as `<u>`, as
 //! the graph's does. An author's id is written as it is; this renderer
 //! makes no heading ids.

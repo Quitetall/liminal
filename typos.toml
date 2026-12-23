@@ -1,15 +1,11 @@
-# Conformance corpora contain DELIBERATELY damaged text (spec R4 §2.2 adversarial
-# traces) and must never be "fixed". spec/v4/ is canonical and verbatim.
+# Test corpora contain deliberately damaged text and must never be "fixed".
+# spec/v4/ is kept verbatim as a historical reference.
 
 [default]
-# Git SHAs in backticks are hex, not prose. `c4ba072` tripped `ba -> by/be` and
-# took `just ci` red for four commits (M17.5, found while fixing F-17). Every
-# findings document cites commits this way, so ignoring the construct is the
-# durable fix rather than rewording one SHA and waiting for the next collision.
+# Git SHAs in backticks are hex, not prose.
 extend-ignore-re = [
   "`[0-9a-fA-F]{7,40}`",
-  # Codegen-unit names such as `cst_parse.6be4151ba0cf3c2-cgu.0` are cited
-  # verbatim in the findings (F-42); a bare hex run is an identifier, not prose.
+  # A bare hex run is an identifier, not prose.
   "[0-9a-f]{12,}",
   # Chess moves in standard algebraic notation (`Nd2`, `Ba4`, `Ng1-f3`) appear
   # in the chess dialect's tests; a piece letter plus a square is not a word.
@@ -25,38 +21,15 @@ extend-ignore-re = [
 [default.extend-words]
 # EPD operation code "analysis count: nodes", from the PGN standard.
 acn = "acn"
-# Operational Transformation — collaboration algorithm family (v4 §7.6, §123).
-OT = "OT"
-# Stenographic macro from the spec's Rust pack: `fpr` = public Result-returning fn (v4 §30).
-fpr = "fpr"
-# M07 identity-matrix code abbreviates "strategy" as `strat`/`strat_idx`.
-strat = "strat"
 
 [files]
 extend-exclude = [
   "target/**",
-  "conformance/fixtures/**",
-  "conformance/haqp/evidence/logs/**",
-  "conformance/haqp/evidence/probes/**",
-  # strace output, not prose: it captures truncated argv like
-  # `profile.release.debug="line-tabl...` and every path on this machine.
-  "conformance/haqp/evidence/access/**",
-  # Reviewer records, their raw answers and Codex session transcripts: verbatim
-  # provider output, including base64 blobs and a model's own prose. Correcting
-  # a reviewer's spelling would alter evidence the gate hashes (M17.5 F-51).
-  "conformance/haqp/evidence/reviews/**",
-  "docs/execution/reviews/**",
+  # Test corpora contain deliberately damaged text; never "fix" them.
   "conformance/corpora/**",
-  "conformance/golden/**",
   "**/snapshots/*.snap",
   "*.lock",
-  "spec/v4/**",
-  # Byte-identical accepted transcriptions restored from the migration archive.
-  # Their exact bytes are checked in the baseline consolidation record; authored
-  # policy and Warrant atoms remain spellchecked. Never rewrite quoted evidence.
-  "docs/sas/LIMINAL_Software_Architecture_Specification.md",
-  "docs/migration/source-map.json",
-  "docs/migration/source-crosswalk.json",
+  "spec/**",
   # Generated from the WHATWG entities.json: entity names, not prose.
   "dialects/commonmark/src/entities.rs",
   # The CommonMark 0.31.2 spec examples, copied verbatim from the spec.

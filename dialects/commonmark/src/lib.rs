@@ -24,14 +24,14 @@
 //! cmark-gfm 0.29.0.gfm.14 renders them, and YAML front matter. Every GFM
 //! branch of the parser is behind the GFM flavor, so CommonMark reads as
 //! it always has. The bar for GFM is the vendored GFM spec and extension
-//! examples (`tests/gfm_spec.rs`); `docs/build/gfm-plan.md` is the plan.
+//! examples (`tests/gfm_spec.rs`); `docs/design/gfm-plan.md` is the plan.
 //!
 //! It also reads `gfmx@1` ([`Gfmx`], [`parse_gfmx`]), the Markdown
 //! superset: GFM with pandoc's attributes (`{#id .class key=value}`),
 //! fenced divs, bracketed spans, definition lists, TeX math and GitHub
 //! alerts. Every GFM rule applies to it, and every new rule sits behind its
 //! own flavor, so a document that uses none of the new syntax reads as GFM
-//! reads it (`tests/gfmx_spec.rs`). `docs/build/superset-plan.md` is the
+//! reads it (`tests/gfmx_spec.rs`). `docs/design/superset-plan.md` is the
 //! plan.
 
 mod alert;

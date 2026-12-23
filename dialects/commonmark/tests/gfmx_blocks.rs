@@ -1,6 +1,6 @@
 //! `gfmx@1` block syntax in the tree: attribute lines, heading, code and
 //! fenced div attributes, definition lists and alerts (track `blocks` of
-//! `docs/build/superset-plan.md`). What pandoc reads is checked in
+//! `docs/design/superset-plan.md`). What pandoc reads is checked in
 //! `tests/gfmx_reference.rs`; these check what its normal form does not
 //! show: spans, spec ranges and outlines, and that GFM reads none of it.
 

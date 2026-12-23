@@ -1,10 +1,10 @@
-//! Shared Phase 1 source pipeline used by `lim` and conformance tests.
+//! The library behind `lim`: compiling, converting, building sites,
+//! serving, programs and effects.
 
 mod build;
 mod compile;
 mod convert;
 mod effects;
-mod format;
 mod glob;
 mod program;
 pub mod serve;
@@ -23,9 +23,4 @@ pub use program::PROGRAM_BUILD;
 pub use stream::{
     HOLD, StreamDone, StreamFailed, StreamOptions, compile_stream, convert_stream,
     take_largest_held,
-};
-
-pub use format::{
-    FormatOutcome, check_workspace, expand_workspace, format_workspace,
-    format_workspace_with_failure_after, has_markdown_files,
 };

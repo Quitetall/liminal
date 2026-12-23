@@ -12,7 +12,7 @@
 //! text and the tags of other raw HTML are not shown, so they do not
 //! count. No heading takes a footnote's id.
 //!
-//! The superset's kinds render as `docs/build/superset-plan.md` section 7
+//! The superset's kinds render as `docs/design/superset-plan.md` section 7
 //! says. What an author wrote about a node (`{#id .class key=value}`) is
 //! written on its element by [`HtmlAttributes`]: the id, the classes, and
 //! each pair as `data-KEY` unless its key is on the short safe list, so no

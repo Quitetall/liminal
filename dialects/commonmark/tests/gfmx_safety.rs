@@ -1,5 +1,5 @@
 //! What the superset's text says cannot become something worse on the way
-//! through an emitter (track `emit` of `docs/build/superset-plan.md`,
+//! through an emitter (track `emit` of `docs/design/superset-plan.md`,
 //! section 8).
 //!
 //! - **No live disallowed tag.** Read as `gfmx@1`, a text's HTML has no

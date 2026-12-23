@@ -1,5 +1,10 @@
 # Liminal specification
 
+> **Reference only.** These are the original design documents. Since
+> 2026-12-22 they no longer govern the code: the product direction is in
+> [`docs/decisions.md`](../docs/decisions.md), and the process that enforced
+> this specification is archived at the `archive/governance` tag.
+
 This directory is the specification root for Liminal. It has three layers with
 very different editing rules.
 

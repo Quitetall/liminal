@@ -1,6 +1,5 @@
-# Hand-written: not generated from verification/assurance templates, and not
-# part of the assurance catalog. Builds `lim` for three targets on a `v*` tag
-# and creates a DRAFT GitHub release for the owner to review and publish.
+# Builds `lim` for three targets on a `v*` tag and creates a DRAFT GitHub
+# release for the owner to review and publish.
 name: Release
 
 on:

@@ -1,5 +1,5 @@
 //! `gfmx@1` definition lists, as pandoc 3.11 reads them (section 3.2 of
-//! `docs/build/superset-plan.md`).
+//! `docs/design/superset-plan.md`).
 //!
 //! A line that starts, after at most three columns of indent, with `:` or
 //! `~` and then a space, a tab or the line's end is a definition when a
