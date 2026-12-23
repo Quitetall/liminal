@@ -56,7 +56,7 @@ fn a_saved_grammar_changes_the_diagnostics_of_its_files() {
 
 #[test]
 fn a_grammar_with_problems_has_them_as_diagnostics_and_is_not_read() {
-    let mut client = project(&TOY.replace("n:number", "n:numbr"));
+    let mut client = project(&TOY.replace("n:number", "n:digits"));
     client.wait_loaded();
     assert_eq!(client.codes("toy.grammar"), ["L0142"]);
     // Not read as toy, a.toy is plain text with no problems.

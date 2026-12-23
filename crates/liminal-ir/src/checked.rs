@@ -1,6 +1,6 @@
 //! The checked IR: what a backend compiles.
 //!
-//! [`crate::check`] makes it from the text form. Every name is resolved to
+//! [`crate::check()`] makes it from the text form. Every name is resolved to
 //! an index, every expression carries its type, every literal fits its type,
 //! and every call passes what its function takes (with the caller's line
 //! filled in where a function asks for it). A backend may rely on all of

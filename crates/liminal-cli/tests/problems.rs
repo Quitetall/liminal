@@ -174,10 +174,7 @@ fn every_code_is_produced() {
             ("deep.org", b"******* deep\n"),
             ("syntax.tessel", b"fn main( { 1 }\n"),
             ("check.tessel", b"fn main() { y }\n"),
-            (
-                "bad.grammar",
-                b"language toy 1\nitems item\nitem = expresion\n",
-            ),
+            ("bad.grammar", b"language toy 1\nitems item\nitem = value\n"),
             ("left.md", b"Text.\n\n[^n]: A note.\n"),
             ("ids.md", b"# X {#b}\n\n# Y {#b}\n"),
             ("code.md", b"`a`/`b`\n"),

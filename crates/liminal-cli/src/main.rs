@@ -1365,6 +1365,9 @@ fn dialects() -> ExitCode {
         let (registry, languages) = liminal_cli::dialects_near(Utf8Path::new("."));
         languages.iter().for_each(print::problem);
         for dialect in registry.all() {
+            // A project's grammar names these: shown, not obeyed, by the
+            // terminal.
+            let shown = |text: &str| liminal_cli::report::shown(text, false).into_owned();
             let extensions = dialect.extensions();
             let files = if extensions.is_empty() {
                 "-".to_owned()
@@ -1374,9 +1377,9 @@ fn dialects() -> ExitCode {
             writeln!(
                 out,
                 "{:<20} {:<15} {}",
-                dialect.id(),
-                files,
-                dialect.summary()
+                shown(dialect.id()),
+                shown(&files),
+                shown(dialect.summary())
             )?;
         }
         Ok(())

@@ -96,7 +96,7 @@ pub fn add_languages(registry: &mut Registry, root: &Utf8Path, config: &Config) 
                 Problem::new(Code::ConfigValue, message).with_help(help),
             )
         };
-        let text = match read_grammar(&under(root, file)) {
+        let text = match read_grammar(root, file) {
             Ok(text) => text,
             Err(why) => {
                 problems.push(problem(
@@ -136,24 +136,36 @@ pub fn add_languages(registry: &mut Registry, root: &Utf8Path, config: &Config) 
     problems
 }
 
-/// The text of the grammar file at `path`: not a symbolic link, at most
-/// [`MAX_GRAMMAR_BYTES`], and UTF-8.
-fn read_grammar(path: &Utf8Path) -> Result<String, String> {
-    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() {
-        return Err("it is a symbolic link".to_owned());
+/// The text of the grammar file `file`, under `root`: where it leads,
+/// with every symbolic link followed, must be inside the root, by no name
+/// that starts with `.`; and it must be a regular file of at most
+/// [`MAX_GRAMMAR_BYTES`], in UTF-8.
+fn read_grammar(root: &Utf8Path, file: &str) -> Result<String, String> {
+    let root = fs::canonicalize(root).map_err(|_| "the project cannot be read".to_owned())?;
+    let path = fs::canonicalize(root.join(file)).map_err(|_| "there is no such file".to_owned())?;
+    let inside = path
+        .strip_prefix(&root)
+        .map_err(|_| "it leads out of the project".to_owned())?;
+    let hidden = inside.components().any(|part| {
+        matches!(part, std::path::Component::Normal(name)
+            if name.as_encoded_bytes().first() == Some(&b'.'))
+    });
+    if hidden {
+        return Err("it leads to a file or directory whose name starts with `.`".to_owned());
     }
-    if !meta.is_file() {
-        return Err("it is not a file".to_owned());
+    let opened = fs::File::open(&path).map_err(|e| e.to_string())?;
+    if !opened.metadata().is_ok_and(|meta| meta.is_file()) {
+        return Err("it is not a regular file".to_owned());
     }
-    if meta.len() > MAX_GRAMMAR_BYTES {
+    let mut bytes = Vec::new();
+    opened
+        .take(MAX_GRAMMAR_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_GRAMMAR_BYTES {
         return Err(format!("it is larger than {MAX_GRAMMAR_BYTES} bytes"));
     }
-    let mut text = String::new();
-    fs::File::open(path)
-        .and_then(|f| f.take(MAX_GRAMMAR_BYTES).read_to_string(&mut text))
-        .map_err(|e| e.to_string())?;
-    Ok(text)
+    String::from_utf8(bytes).map_err(|_| "it is not UTF-8".to_owned())
 }
 
 /// The most a file may hold to be read as a page: 8 MiB. A larger one is
