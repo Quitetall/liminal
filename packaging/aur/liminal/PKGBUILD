@@ -6,7 +6,9 @@ pkgrel=1
 pkgdesc='A compiler for your own writing: check, query and build plain-text notes into a site'
 arch=('x86_64' 'aarch64')
 url='https://github.com/Quitetall/liminal'
-license=('Apache-2.0')
+# lim is Apache-2.0, with MIT, BSD-3-Clause and Unicode-3.0 material built
+# in; THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.md list it.
+license=('Apache-2.0' 'MIT' 'BSD-3-Clause' 'Unicode-3.0')
 depends=('gcc-libs' 'glibc')
 makedepends=('cargo')
 provides=('lim')
@@ -55,6 +57,7 @@ package() {
   install -Dm644 _lim "$pkgdir/usr/share/zsh/site-functions/_lim"
   install -Dm644 lim.fish "$pkgdir/usr/share/fish/vendor_completions.d/lim.fish"
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
-  install -Dm644 LICENSE THIRD_PARTY_NOTICES.md -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.md \
+    -t "$pkgdir/usr/share/licenses/$pkgname/"
   cp -r LICENSES "$pkgdir/usr/share/licenses/$pkgname/"
 }

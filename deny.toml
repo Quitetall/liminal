@@ -8,7 +8,8 @@ ignore = []     # every entry requires an inline reason = "..." comment
 
 [licenses]
 version = 2
-# Allowlist for DEPENDENCIES; the project itself is Apache-2.0 (ADR-0001).
+# Allowlist for DEPENDENCIES; the project itself is Apache-2.0
+# (docs/decisions.md). THIRD_PARTY_LICENSES.md holds their licence texts.
 allow = [
   "MIT",
   "Apache-2.0",

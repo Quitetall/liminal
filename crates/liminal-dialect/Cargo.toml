@@ -4,7 +4,9 @@ description = "The dialect contract: what a format implements so Liminal can par
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Apache-2.0, and the Unicode License v3 for src/unicode/tables.rs
+# (THIRD_PARTY_NOTICES.md).
+license = "Apache-2.0 AND Unicode-3.0"
 repository.workspace = true
 authors.workspace = true
 publish.workspace = true
