@@ -419,9 +419,13 @@ fn past_the_hold_output_is_written_as_it_is_made() {
     assert_eq!(
         streamed.lines,
         [
-            format!("{path}: error[L0504]: no canonical form: chess.pgn@1 cannot carry everything in it"),
-            "  help: `lim convert --to chess.pgn@1 --accept-loss` writes it without what is listed below"
-                .to_owned(),
+            format!(
+                "{path}: error[L0504]: no canonical form: chess.pgn@1 cannot carry everything in it"
+            ),
+            format!(
+                "  help: `lim convert {path} --to chess.pgn@1 --accept-loss` writes it without \
+                 what is listed below"
+            ),
             format!("{path}:201:1: warning[L0501]: chess.escape is not carried by chess.pgn@1"),
         ]
     );

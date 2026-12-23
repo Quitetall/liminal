@@ -187,15 +187,29 @@ pub(crate) fn misread_refusal(path: &Utf8Path) -> Problem {
 }
 
 /// The refusal of a canonical form of the file at `path` because its
-/// dialect `id` cannot carry everything in it.
-pub(crate) fn lossy_refusal(path: &Utf8Path, id: &str) -> Problem {
+/// dialect `id` cannot carry everything in it. The help gives the
+/// `lim convert` command that writes it anyway, naming the dialect with
+/// `--dialect` when the file's name would not choose it, as for standard
+/// input.
+pub(crate) fn lossy_refusal(registry: &Registry, path: &Utf8Path, id: &str) -> Problem {
+    let chosen = (!crate::source::is_stdin(path))
+        .then(|| registry.for_file_name_or_fallback(path.as_str()))
+        .flatten()
+        .map(|(dialect, _)| dialect.id());
+    let read_as = if chosen == Some(id) {
+        String::new()
+    } else {
+        format!(" --dialect {id}")
+    };
     Problem::new(
         Code::NoCanonicalForm,
         format!("no canonical form: {id} cannot carry everything in it"),
     )
     .in_file(path)
     .with_help(format!(
-        "`lim convert --to {id} --accept-loss` writes it without what is listed below"
+        "`lim convert {}{read_as} --to {id} --accept-loss` writes it without what is listed \
+         below",
+        crate::report::slashed(path.as_str())
     ))
 }
 
@@ -321,7 +335,7 @@ fn canonical(
         return Err(NoCanonicalForm { problems }.into());
     }
     if converted.refused {
-        let mut problems = vec![lossy_refusal(path, chosen.id())];
+        let mut problems = vec![lossy_refusal(registry, path, chosen.id())];
         problems.extend(converted.losses);
         return Err(NoCanonicalForm { problems }.into());
     }
