@@ -1,0 +1,5 @@
+; status: 253
+; An entry's value, narrower than C's `int`, becomes the exit status by its
+; sign: -3 is the `int` -3, which the system reports as 253.
+(func id ((x i64)) i64 x)
+(func main entry () i8 (cast i8 (call id -3)))

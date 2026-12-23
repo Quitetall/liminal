@@ -1,0 +1,54 @@
+; status: 7
+; stdout: 42
+; stdout: 7
+; stdout: 15
+; stdout: 1001
+; stdout: 2
+; stdout: 40
+; stdout: 11
+; stdout: 22
+; stdout: 9
+; stdout: 120
+; stdout: 5
+; stdout: 7
+; Internal names that are not C's: with dots and dashes, not ASCII, ones
+; LLVM keeps for itself (`llvm.`), one that is the name of the `main` the
+; program gets, and ones that are C library functions LLVM knows or calls
+; itself (`memset`).
+(import print_i64 ((x i64)) void)
+(import strlen ((s ptr)) u64)
+(global .str.0 i64 11)
+(global llvm.used i64 22)
+(func tessel.div ((a i64) (b i64)) i64 (div a b))
+(func a-b ((a i64) (b i64)) i64 (sub a b))
+(func über ((x i64)) i64 (mul x 3))
+(func llvm.memcpy ((x i64)) i64 (add x 1000))
+(func .hidden ((x i64)) i64 (add x 1))
+(func main ((x i64)) i64 (mul x 10))
+(func memset ((p ptr) (c i32) (n u64)) ptr null)
+(func lim.fact ((n i64)) i64 n)
+(func fact ((n i64)) i64 (if (le n 1) 1 (mul n (call fact (sub n 1)))))
+(func id ((x i64)) i64 x)
+(func start entry () i32
+  (call print_i64 (call tessel.div 84 2))
+  (call print_i64 (call a-b 10 3))
+  (call print_i64 (call über 5))
+  (call print_i64 (call llvm.memcpy 1))
+  (call print_i64 (call .hidden 1))
+  (call print_i64 (call main 4))
+  (call print_i64 (load i64 (addr .str.0)))
+  (call print_i64 (load i64 (addr llvm.used)))
+  (call print_i64 (call lim.fact 9))
+  (call print_i64 (call fact 5))
+  (call print_i64 (cast i64 (call strlen "hello")))
+  ; LLVM makes this loop a call of C's `memset`, which must not reach the
+  ; module's own.
+  (let buf (stack (array u8 256)))
+  (let i 0)
+  (let n (call id 256))
+  (while (lt i n)
+    (store u8 (index buf u8 i) 7)
+    (set i (add i 1)))
+  (call print_i64 (cast i64 (load u8 (index buf u8 (sub n 1)))))
+  (call memset null 0 0)
+  (cast i32 (call a-b 10 3)))

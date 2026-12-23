@@ -1,0 +1,71 @@
+; status: 0
+; stdout: 96
+; stdout: 3
+; stdout: 3
+; stdout: 4
+; stdout: 5
+; stdout: 18
+; stdout: 12
+; `break` and `continue` in nested loops act on the innermost one; locals
+; declared in a loop start again each time round.
+(import print_i64 ((x i64)) void)
+(func first_multiple ((n i64) (k i64)) i64
+  (let i 1)
+  (while true
+    (if (eq (rem i k) 0) (if (gt i n) (return i)))
+    (set i (add i 1)))
+  -1)
+(func main entry () i32
+  (let total 0)
+  (let i 0)
+  (while (lt i 5)
+    (set i (add i 1))
+    (if (eq i 2) (continue))
+    (let j 0)
+    (while (lt j 10)
+      (set j (add j 1))
+      (if (eq (rem j 2) 1) (continue))
+      (if (gt j 6) (break))
+      (set total (add total (mul i j))))
+    (if (eq i 4) (break)))
+  (call print_i64 total)
+  ; A local declared without a value is zero each time round.
+  (let k 0)
+  (let seen 0)
+  (while (lt k 3)
+    (let acc i64)
+    (set acc (add acc k))
+    (set seen (add seen acc))
+    (set k (add k 1)))
+  (call print_i64 seen)
+  ; The right side of `&&` in a condition runs only while the left holds.
+  (let n 0)
+  (let calls 0)
+  (while (&& (lt n 3) (do (set calls (add calls 1)) true))
+    (set n (add n 1)))
+  (call print_i64 calls)
+  ; `continue` runs the condition again; nothing after it runs.
+  (let m 0)
+  (let evals 0)
+  (while (do (set evals (add evals 1)) (lt m 4))
+    (set m (add m 1))
+    (continue)
+    (set m 100))
+  (call print_i64 m)
+  (call print_i64 evals)
+  ; Three deep, leaving the middle one.
+  (let a 0)
+  (let count 0)
+  (while (lt a 3)
+    (let b 0)
+    (while true
+      (let c 0)
+      (while (lt c 3)
+        (set count (add count 1))
+        (set c (add c 1)))
+      (set b (add b 1))
+      (if (ge b 2) (break)))
+    (set a (add a 1)))
+  (call print_i64 count)
+  (call print_i64 (call first_multiple 10 3))
+  0)
