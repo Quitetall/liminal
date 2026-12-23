@@ -20,13 +20,15 @@ lim <COMMAND> [OPTIONS]
 | [`lim effects`](#lim-effects) | Write or run the work a document calls for |
 | [`lim lsp`](#lim-lsp) | Run the language server, for editors |
 | [`lim completions`](#lim-completions) | Print shell completions |
+| [`lim man`](#manual-pages) | Write the manual pages |
 
 `lim --help` lists the commands and the exit statuses, and `lim help
 COMMAND` or `lim COMMAND --help` explains one, with examples. `-h` gives a
 shorter summary. `lim --version` prints the version.
 
-A command that writes a file or a directory takes `-o PATH` (`--out
-PATH`).
+`lim build`, `lim serve`, `lim compile`, `lim convert`, `lim make` and
+`lim man` take `-o PATH` (`--out PATH`): the file or directory to write
+to.
 
 ## Output options
 
@@ -80,10 +82,9 @@ of them is there already, it writes nothing, names them and exits 1.
 | `--exclude GLOB` | Leave out what the pattern matches. May be given more than once |
 | `--style CSS` | Link this stylesheet from every page: a path from `DIR` to a `.css` file in it, or a URL. May be given more than once |
 | `--no-default-style` | Leave the built-in stylesheet out |
-| `--receipts FILE` | Record the results in this receipts file (see [Effects](programs.md#effects)) |
+| `--receipts FILE` | Show the results in this receipts file, which `lim effects run` or BLUT writes (see [Effects](programs.md#effects)) |
 | `--drafts` | Build pages whose front matter says `draft: true` too, as `drafts` under `[build]` does |
 | `--no-scripts` | Write pages without scripts: no search box, *Copy* buttons or live reload, as `enabled = false` under `[scripts]` does |
-| `--strict` | Treat a warning as an error: see each command |
 
 A flag wins over the same setting in [`Liminal.toml`](config.md).
 `--exclude` and `--style` add to the file's lists. A problem with them,
@@ -234,7 +235,7 @@ that says to run `lim convert` instead.
 |---|---|
 | `--dialect DIALECT` | Read the file as this dialect: an id or an extension from `lim dialects` |
 | `-o FILE`, `--out FILE` | Write to this file instead of standard output. Not the source file. `-o -` is standard output |
-| `--receipts FILE` | Record the results in this receipts file |
+| `--receipts FILE` | Show the results in this receipts file, which `lim effects run` or BLUT writes (see [Effects](programs.md#effects)) |
 | `--strict` | Exit 4 if an error or warning was reported, after writing the output |
 | `--readable` | With `--to canonical`: write text that reads naturally. Org only |
 
