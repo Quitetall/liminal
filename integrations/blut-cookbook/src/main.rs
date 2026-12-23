@@ -1,14 +1,34 @@
 //! `blut-liminal`: BLUT with the Liminal cookbook.
 //!
 //! `blut-liminal run-liminal PLAN.json [--job-dir DIR]` runs a plan written
-//! by `lim effects plan` and prints the receipts file. Anything else goes to
-//! the ordinary BLUT command line.
+//! by `lim effects plan` and prints the receipts file. The job directory
+//! defaults to `blut-liminal` in the user's cache directory. Anything else
+//! goes to the ordinary BLUT command line.
 
 use std::path::PathBuf;
 
-const DEFAULT_JOB_DIR: &str = "/mnt/4tb/artifacts/liminal/expire/blut-liminal";
-
 const USAGE: &str = "usage: blut-liminal run-liminal PLAN.json [--job-dir DIR]";
+
+/// The job directory when there is no `--job-dir`: `blut-liminal` in the
+/// user's cache directory. That is `$XDG_CACHE_HOME` or `~/.cache` on Linux,
+/// `~/Library/Caches` on macOS and `%LOCALAPPDATA%` on Windows.
+fn default_job_dir() -> anyhow::Result<PathBuf> {
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let cache = if cfg!(windows) {
+        var("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|home| home.join("Library/Caches"))
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|home| home.join(".cache")))
+    };
+    cache
+        .map(|dir| dir.join("blut-liminal"))
+        .ok_or_else(|| anyhow::anyhow!("no cache directory for the job: pass --job-dir DIR"))
+}
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -19,7 +39,7 @@ fn main() -> anyhow::Result<()> {
         return runtime.block_on(blut::cli::run(blut_cookbook_liminal::registry()));
     }
     let (plan_path, job_dir) = match &args[1..] {
-        [plan] => (PathBuf::from(plan), PathBuf::from(DEFAULT_JOB_DIR)),
+        [plan] => (PathBuf::from(plan), default_job_dir()?),
         [plan, flag, dir] if flag == "--job-dir" => (PathBuf::from(plan), PathBuf::from(dir)),
         _ => anyhow::bail!(USAGE),
     };
