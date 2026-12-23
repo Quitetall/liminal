@@ -424,11 +424,12 @@ fn lim_build(cwd: &Path, dir: &str, out: &str) {
     lim_build_with(cwd, dir, out, &[]);
 }
 
-/// Run `lim build DIR --out OUT` with more arguments in `cwd`.
+/// Run `lim build DIR --out OUT` with more arguments in `cwd`, quietly:
+/// it says nothing unless there is a problem.
 fn lim_build_with(cwd: &Path, dir: &str, out: &str, more: &[&str]) {
     let output = Command::new(env!("CARGO_BIN_EXE_lim"))
         .current_dir(cwd)
-        .args(["build", dir, "--out", out])
+        .args(["build", "--quiet", dir, "--out", out])
         .args(more)
         .output()
         .unwrap();

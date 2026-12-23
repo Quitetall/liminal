@@ -13,11 +13,18 @@
 //!   and help (see [`json()`]); any other line is `{"type":"note",
 //!   "message":…}`, or `{"type":"error","message":…}` when it says why a
 //!   command stopped.
+//!
+//! Messages carry text from documents, such as link destinations, ids and
+//! file names, so the human format shows each control character and
+//! bidirectional override in them as an escape, such as `\u{1b}` (see
+//! [`shown`]): what a document says cannot move the cursor, clear the
+//! screen or reorder a line. JSON escapes them already.
 
+use std::borrow::Cow;
 use std::fmt;
 
-use liminal_dialect::Problem;
 use liminal_dialect::line_index::LineCol;
+use liminal_dialect::{Problem, Severity};
 use serde_json::json;
 
 /// How `lim` writes problems and the other lines of standard error.
@@ -71,10 +78,72 @@ pub fn render(problem: &Problem, format: MessageFormat) -> String {
 /// `Display`), then, if it has help, `  help: …` on the next line.
 #[must_use]
 pub fn human(problem: &Problem) -> String {
-    match &problem.help {
-        Some(help) => format!("{problem}\n  help: {help}"),
-        None => problem.to_string(),
+    coloured(problem, false)
+}
+
+/// `problem` as [`human`] writes it, and with `colour` in the colours of
+/// a terminal: the severity and code red for an error, yellow for a
+/// warning and cyan for a note, and `help:` dim. The text is the same
+/// either way, but for the escape codes.
+#[must_use]
+pub fn coloured(problem: &Problem, colour: bool) -> String {
+    use std::fmt::Write as _;
+    let paint = |style: &str, text: &str| {
+        if colour {
+            format!("\x1b[{style}m{text}\x1b[0m")
+        } else {
+            text.to_owned()
+        }
+    };
+    let mut out = String::new();
+    if let Some(file) = &problem.file {
+        let _ = write!(out, "{}", shown(file.as_str(), false));
+        if let Some(span) = &problem.span {
+            let (line, column) = span.start.one_based();
+            let _ = write!(out, ":{line}:{column}");
+        }
+        out.push_str(": ");
     }
+    let style = match problem.severity {
+        Severity::Error => "1;31",
+        Severity::Warning => "1;33",
+        Severity::Note => "1;36",
+    };
+    let label = format!("{}[{}]", problem.severity, problem.code);
+    let _ = write!(
+        out,
+        "{}: {}",
+        paint(style, &label),
+        shown(&problem.message, false)
+    );
+    if let Some(help) = &problem.help {
+        let _ = write!(out, "\n  {} {}", paint("2", "help:"), shown(help, false));
+    }
+    out
+}
+
+/// `text` safe to write to a terminal: each control character (but a
+/// line feed, if `lines`) and each bidirectional embedding, override or
+/// isolate (U+202A to U+202E, U+2066 to U+2069) shown as its escape, such
+/// as `\u{1b}` for ESC.
+#[must_use]
+pub fn shown(text: &str, lines: bool) -> Cow<'_, str> {
+    let unsafe_char = |c: char| {
+        (c.is_control() && !(lines && c == '\n'))
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    if !text.contains(unsafe_char) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        if unsafe_char(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// `problem` as one line of JSON:
@@ -116,20 +185,21 @@ pub fn json(problem: &Problem) -> String {
 }
 
 /// A line that is not a problem, such as a count or what a command is
-/// doing, in `format`.
+/// doing, in `format`. In the human format its line feeds are kept, and
+/// any other control character is escaped (see [`shown`]).
 #[must_use]
 pub fn note(line: &str, format: MessageFormat) -> String {
     match format {
-        MessageFormat::Human => line.to_owned(),
+        MessageFormat::Human => shown(line, true).into_owned(),
         MessageFormat::Json => json!({"type": "note", "message": line}).to_string(),
     }
 }
 
-/// Why a command stopped, in `format`.
+/// Why a command stopped, in `format`, escaped as [`note`] is.
 #[must_use]
 pub fn failure(line: &str, format: MessageFormat) -> String {
     match format {
-        MessageFormat::Human => line.to_owned(),
+        MessageFormat::Human => shown(line, true).into_owned(),
         MessageFormat::Json => json!({"type": "error", "message": line}).to_string(),
     }
 }
@@ -152,6 +222,41 @@ mod tests {
     }
 
     #[test]
+    fn what_a_terminal_acts_on_is_shown_escaped() {
+        let lines = LineIndex::new("# A\n");
+        let crafted = Problem::new(
+            Code::BrokenLink,
+            "broken local link to \x1b[2J\x07a\rb\u{202e}c",
+        )
+        .in_file("docs/\x1b]0;title\x07a.md")
+        .at(0..1, &lines)
+        .with_help("add \x1b[31mit\nor not");
+        for colour in [false, true] {
+            let shown = coloured(&crafted, colour);
+            assert_eq!(
+                shown.matches('\x1b').count(),
+                if colour { 4 } else { 0 },
+                "{shown:?}"
+            );
+            assert!(!shown.contains(['\x07', '\r', '\u{202e}']), "{shown:?}");
+            assert_eq!(shown.lines().count(), 2, "{shown:?}");
+        }
+        assert_eq!(
+            human(&crafted),
+            "docs/\\u{1b}]0;title\\u{7}a.md:1:1: error[L0301]: broken local link to \
+             \\u{1b}[2J\\u{7}a\\u{d}b\\u{202e}c\n  help: add \\u{1b}[31mit\\u{a}or not"
+        );
+        assert_eq!(
+            note("a\x1b[2J\nb\u{2066}", MessageFormat::Human),
+            "a\\u{1b}[2J\nb\\u{2066}"
+        );
+        assert_eq!(failure("\u{9b}", MessageFormat::Human), "\\u{9b}");
+        assert_eq!(shown("plain, café → ok", false), "plain, café → ok");
+        // JSON escapes them itself.
+        assert!(json(&crafted).contains("\\u001b[2J"), "{}", json(&crafted));
+    }
+
+    #[test]
     fn the_human_format_puts_help_on_its_own_line() {
         assert_eq!(
             human(&broken()),
@@ -163,6 +268,23 @@ mod tests {
             human(&plain),
             "docs/a.md:3:1: error[L0301]: broken local link to gone.md"
         );
+        assert_eq!(human(&plain), plain.to_string());
+    }
+
+    #[test]
+    fn colour_marks_the_severity_and_code_and_the_help() {
+        assert_eq!(
+            coloured(&broken(), true),
+            "docs/a.md:3:1: \x1b[1;31merror[L0301]\x1b[0m: broken local link to gone.md\n  \
+             \x1b[2mhelp:\x1b[0m add gone.md"
+        );
+        let mut warning = Problem::new(Code::ExcludeUnused, "x");
+        warning.help = None;
+        assert_eq!(
+            coloured(&warning, true),
+            "\x1b[1;33mwarning[L0404]\x1b[0m: x"
+        );
+        assert_eq!(coloured(&broken(), false), human(&broken()));
     }
 
     #[test]

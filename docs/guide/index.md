@@ -28,7 +28,7 @@ wrote notes/Liminal.toml
 wrote notes/index.md
 wrote notes/notes/first-note.md
 wrote notes/.gitignore
-next: lim serve notes, then open the address it prints
+next: `cd notes`, run `lim serve`, then open the address it prints
 ```
 
 `lim init` writes a settings file, a welcome page, a second page it links
@@ -55,7 +55,8 @@ lim check
 ```text
 ideas.md:4:12: error[L0301]: broken local link to garden.md
   help: fix the path, which is relative to this file (or, with a leading /, to the directory being built), or add the file
-1 problem in 1 of 4 files
+1 problem in 1 of 3 files
+checked 3 files in 0.01 s
 ```
 
 Each problem names the file, line and column, then says what to do. The
@@ -70,7 +71,9 @@ printf '# Garden\n\nBeds, paths and a pond.\n' > garden.md
 lim check
 ```
 
-No output means no problems.
+```text
+checked 4 files: no problems, in 0.01 s
+```
 
 ### 4. Preview
 
@@ -80,7 +83,8 @@ lim serve
 
 ```text
 serving site at http://127.0.0.1:8000/ (Ctrl-C to stop)
-built site (4 pages, 0 files copied); watching . for changes
+[14:03:22] built 4 pages in 0.02 s
+watching . for changes
 ```
 
 Open the address. Edit a file and save it: `lim serve` builds again, and
@@ -94,8 +98,12 @@ Stop the server with Ctrl-C, then:
 lim build
 ```
 
-The site is in `site/`, one `.html` page for each source file. A build
-without problems prints nothing. To publish it, see
+```text
+built 4 pages in 0.02 s → site/
+```
+
+The site is in `site/`, one `.html` page for each source file. To publish
+it, see
 [Publishing to GitHub Pages](sites.md#publishing-to-github-pages).
 
 ## A map of this guide
@@ -118,7 +126,5 @@ without problems prints nothing. To publish it, see
 
 These are planned and not built yet:
 
-- `lim lsp`, the language server, in 0.2.0 (see [Editors](editors.md));
 - `lim query`, to list tasks and other typed blocks across files;
-- `lim run`, to run code blocks and keep their output;
-- shell completions and a man page.
+- `lim run`, to run code blocks and keep their output.
