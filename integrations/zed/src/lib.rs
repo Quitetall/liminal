@@ -28,32 +28,43 @@ impl Liminal {
     }
 
     /// `lim` from the latest release, downloaded once into the extension's
-    /// own directory.
+    /// own directory. When GitHub cannot be reached, the release downloaded
+    /// before.
     fn download(&mut self, id: &LanguageServerId) -> Result<String> {
         if let Some(path) = &self.downloaded
-            && fs::metadata(path).is_ok_and(|meta| meta.is_file())
+            && is_file(path)
         {
             return Ok(path.clone());
         }
-        zed::set_language_server_installation_status(
-            id,
-            &zed::LanguageServerInstallationStatus::CheckingForUpdate,
-        );
-        let release = zed::latest_github_release(
-            REPOSITORY,
-            zed::GithubReleaseOptions {
-                require_assets: true,
-                pre_release: false,
-            },
-        )?;
         let target = Self::target()?;
-        let version = release.version.trim_start_matches('v');
         let windows = matches!(zed::current_platform().0, zed::Os::Windows);
         let (archive, kind, exe) = if windows {
             ("zip", zed::DownloadedFileType::Zip, "lim.exe")
         } else {
             ("tar.gz", zed::DownloadedFileType::GzipTar, "lim")
         };
+        zed::set_language_server_installation_status(
+            id,
+            &zed::LanguageServerInstallationStatus::CheckingForUpdate,
+        );
+        let release = match zed::latest_github_release(
+            REPOSITORY,
+            zed::GithubReleaseOptions {
+                require_assets: true,
+                pre_release: false,
+            },
+        ) {
+            Ok(release) => release,
+            // Offline, or over GitHub's rate limit.
+            Err(error) => {
+                let path = Self::earlier_download(target, exe).ok_or_else(|| {
+                    format!("cannot find the latest lim release on GitHub: {error}")
+                })?;
+                self.downloaded = Some(path.clone());
+                return Ok(path);
+            }
+        };
+        let version = release.version.trim_start_matches('v');
         let name = format!("lim-{version}-{target}");
         let asset_name = format!("{name}.{archive}");
         let asset = release
@@ -63,7 +74,7 @@ impl Liminal {
             .ok_or_else(|| format!("the latest lim release has no {asset_name}"))?;
         let dir = format!("lim-{version}");
         let path = format!("{dir}/{name}/{exe}");
-        if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        if !is_file(&path) {
             zed::set_language_server_installation_status(
                 id,
                 &zed::LanguageServerInstallationStatus::Downloading,
@@ -85,6 +96,20 @@ impl Liminal {
         self.downloaded = Some(path.clone());
         Ok(path)
     }
+
+    /// `lim` from a release downloaded before, if one is here.
+    fn earlier_download(target: &str, exe: &str) -> Option<String> {
+        fs::read_dir(".").ok()?.flatten().find_map(|entry| {
+            let dir = entry.file_name().into_string().ok()?;
+            let version = dir.strip_prefix("lim-")?;
+            let path = format!("{dir}/lim-{version}-{target}/{exe}");
+            is_file(&path).then_some(path)
+        })
+    }
+}
+
+fn is_file(path: &str) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file())
 }
 
 impl zed::Extension for Liminal {
