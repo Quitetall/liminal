@@ -26,8 +26,14 @@ the link at the page it builds: `setup.html#first-step`.
   its name, such as `../../docs/a.md` from `docs/gen/b.md`, finds its
   page, as it does on GitHub.
 
-Links written in raw HTML, such as `<a href="setup.md">`, are passed
-through as written. They are not checked and do not become `.html`.
+Links written in raw HTML are checked and point at pages as these do: the
+`href`, `src` or `poster` of any tag (but `base`), so
+`<a href="setup.md">` becomes `<a href="setup.html">` and
+`<img src="missing.png">` is a broken link. A tag in an HTML comment, and
+the text of a `<script>` or `<style>`, is not read, and `srcset` is not
+checked. Renaming a file or a heading in your editor
+([Rename](editors.md)) changes the links to it written in Markdown, not
+those in raw HTML.
 
 ## Root-relative links
 
@@ -57,7 +63,8 @@ These ids can match:
 - a heading's id, made as described below;
 - a footnote's id, `fn-note` for `[^note]`;
 - an id you wrote with `{#id}`, in the Markdown superset;
-- an `id` written in raw HTML, such as `<h2 id="raw">`.
+- an `id` written in raw HTML, such as `<h2 id="raw">`, or the `name` of
+  an `a`, such as `<a name="old">`.
 
 A fragment in a link to a copied file, such as `report.pdf#page=2`, is not
 checked.
@@ -84,8 +91,11 @@ github-slugger counts them. A heading whose text leaves nothing, such as
 `## !!!`, gets no id, but still counts: the next such heading gets `-1`.
 
 GitHub puts `user-content-` before each id; `lim` does not. Instead, a
-heading never takes an id that a footnote or an author already has: on a
-page with footnote 1, `## fn 1` gets `fn-1-1`.
+heading never takes an id that a footnote or an author already has, with
+`{#id}` or in raw HTML: on a page with footnote 1, `## fn 1` gets `fn-1-1`,
+and `## Setup` on a page with `<a id="setup"></a>` gets `setup-1`. An id an
+author gives two elements is reported as
+[L0401](problems.md#l0401-a-duplicate-id-in-a-page-error).
 
 On a built page, each heading with an id has a `#` link beside it. Click
 it to get the address of that heading. `lim compile` writes no heading

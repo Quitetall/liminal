@@ -72,17 +72,9 @@ impl Outputs {
         self.files.insert(path, (content, from.to_owned()));
     }
 
-    /// Fail, with a problem for every collision, if two sources write one
-    /// file.
-    pub(super) fn check(&self) -> Result<()> {
-        let problems = self.collisions();
-        if problems.is_empty() {
-            return Ok(());
-        }
-        Err(Problems(problems).into())
-    }
-
-    /// A problem for every file two or more sources would write.
+    /// A problem for every file two or more sources would write. The
+    /// file is written from the source added first, which the problem
+    /// names; the others are left out.
     pub(super) fn collisions(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
         for (path, sources) in &self.collisions {
@@ -92,8 +84,10 @@ impl Outputs {
                 continue;
             };
             let both = if rest.len() == 1 { "both" } else { "all" };
+            let kept = self.files.get(path).map_or("", |(_, from)| from.as_str());
             let says = format!(
-                "{} and {last} would {both} be written to {path}",
+                "{} and {last} would {both} be written to {path}; the build writes the one \
+                 from {kept}",
                 rest.join(", ")
             );
             let mut problem = Problem::new(Code::ConflictingOutputs, says);

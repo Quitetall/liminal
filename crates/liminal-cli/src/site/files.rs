@@ -212,7 +212,10 @@ fn sections(html: &str) -> Vec<Section> {
             }
             continue;
         }
-        let anchor = name == "a" && tag.contains("class=\"liminal-anchor\"");
+        // A heading's anchor `#`, and a label only a screen reader reads,
+        // such as the "Tags:" before an Org heading's tags, are not text.
+        let anchor = (name == "a" && tag.contains("class=\"liminal-anchor\""))
+            || (name == "span" && tag.contains("class=\"liminal-sr\""));
         if !closing && (SKIPPED.contains(&name.as_str()) || anchor) && !tag.ends_with('/') {
             skip = Some((name, 1));
             continue;
@@ -352,6 +355,7 @@ pub(super) fn robots(base: &str) -> Vec<u8> {
 pub(super) fn feed(base: &str, title: &str, pages: &BTreeMap<String, PageInfo>) -> Vec<u8> {
     let mut dated: Vec<(&str, &PageInfo)> = pages
         .values()
+        .filter(|info| info.listed())
         .filter_map(|info| Some((info.date.as_deref()?, info)))
         .collect();
     dated.sort_by(|a, b| b.0.cmp(a.0).then_with(|| a.1.page.cmp(&b.1.page)));
@@ -445,7 +449,9 @@ mod tests {
         let html = "<p>Intro &amp; more.</p>\n<div class=\"liminal-heading\"><h2 id=\"a-b\">A \
                     <em>b</em></h2><a class=\"liminal-anchor\" href=\"#a-b\" aria-label=\"x\">#</a>\
                     </div>\n<p>Text<br>here <math><mi>x</mi><annotation encoding=\"x\">\\x</annotation>\
-                    </math>.</p><script>no()</script><h3>No id</h3><p>tail&#x27;s</p>";
+                    </math>.</p><script>no()</script><h3>No id</h3><p>tail&#x27;s</p>\
+                    <h2 id=\"c\">C <span class=\"org-tags\"><span class=\"liminal-sr\">Tags:</span> \
+                    <span class=\"org-tag\">t</span></span></h2>";
         assert_eq!(
             sections(html),
             [
@@ -458,6 +464,11 @@ mod tests {
                     id: "a-b".to_owned(),
                     heading: "A b".to_owned(),
                     text: "Text here x . No id tail's".to_owned(),
+                },
+                Section {
+                    id: "c".to_owned(),
+                    heading: "C t".to_owned(),
+                    text: String::new(),
                 },
             ]
         );

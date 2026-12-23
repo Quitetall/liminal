@@ -58,7 +58,9 @@ main a:hover { text-decoration-thickness: 2px; }
   background: var(--back);
 }
 .liminal-skip:focus { top: 0.5rem; }
-.liminal-status {
+/* Read by a screen reader, not shown: the search status, and labels such
+   as "Tags:" before an Org heading's tags. */
+.liminal-status, .liminal-sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -185,6 +187,8 @@ main a:hover { text-decoration-thickness: 2px; }
   color: var(--muted);
   font-size: 0.875rem;
 }
+/* A link in the footer's text is told from the text by more than colour. */
+.liminal-footer a { text-decoration: underline; text-underline-offset: 0.15em; }
 .liminal-search { position: relative; margin-left: auto; }
 .liminal-search input {
   width: 15rem;
@@ -274,6 +278,29 @@ p, ul, ol, dl, table, pre, blockquote, details { margin: 0 0 1em; }
 ul, ol { padding-left: 2em; }
 li + li { margin-top: 0.25em; }
 li > input[type="checkbox"] { margin: 0 0.4em 0 -1.3em; vertical-align: middle; }
+/* A task's box, drawn so that open and done read apart in either scheme: an
+   empty box with a border of 3:1 or more against the page, or one filled
+   with the link colour and a check. A browser's own disabled box is faint. */
+main input[type="checkbox"] {
+  appearance: none;
+  box-sizing: border-box;
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  border: 2px solid var(--muted);
+  border-radius: 4px;
+  background: var(--back);
+  opacity: 1;
+  print-color-adjust: exact;
+}
+main input[type="checkbox"]:checked {
+  border-color: var(--link);
+  background: var(--link) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+}
+@media (forced-colors: active) {
+  main input[type="checkbox"] { appearance: auto; }
+}
+li:has(> input[type="checkbox"]:checked) { color: var(--muted); }
 dt { font-weight: 600; }
 dd { margin: 0 0 0.5em 1.5em; }
 hr { height: 0.25em; border: 0; background: var(--line); margin: 1.5em 0; }
@@ -289,6 +316,10 @@ code, kbd, samp, pre {
   background: var(--panel);
   border: 1px solid var(--line);
 }
+/* Short code such as `--shelf`, and short cells such as dates, that a
+   narrow screen would break at a hyphen; a table that grows too wide for
+   them scrolls. Longer code still wraps. */
+.liminal-nowrap { white-space: nowrap; }
 pre {
   padding: 1em;
   overflow: auto;
@@ -372,6 +403,34 @@ mtr.menv-hdashline { border-top: 0.06em dashed; }
   .liminal-footer { border: 0; padding: 0; }
 }
 .chess-board { font-size: 1.5em; line-height: 1; }
+/* The pawn and the footnote back link are followed by U+FE0E, which asks
+   for text, not a colour emoji. A browser that finds no such glyph in the
+   page's font may still take one from an emoji font, as Chromium on Linux
+   does, so a font of symbols comes first: it also draws every piece of a
+   board alike. */
+.chess-board td, .footnote-backref {
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans", system-ui, sans-serif;
+  font-variant-emoji: text;
+}
+/* A move such as O-O-O is not broken at its hyphens. */
+.chess-move { white-space: nowrap; }
+/* An Org heading's TODO or DONE keyword and its tags, as pills. */
+.org-keyword, .org-tag {
+  display: inline-block;
+  padding: 0.1em 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.7em;
+  font-weight: normal;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.org-keyword { font-weight: 600; }
+.org-todo { border-color: var(--note); color: var(--note); }
+.org-done { border-color: var(--tip); color: var(--tip); }
+.org-tags { display: inline-flex; flex-wrap: wrap; gap: 0.3em; margin-left: 0.3em; vertical-align: middle; }
 /* Highlighted code. Written by liminal_prose::theme_css() from syntect's
    InspiredGitHub and base16-ocean.dark themes (MIT), with each colour made
    readable on --panel; a test checks that this block is what it writes. */

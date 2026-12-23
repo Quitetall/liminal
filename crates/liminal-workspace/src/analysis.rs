@@ -129,8 +129,11 @@ pub struct FileAnalysis {
     /// Ids given to more than one element of the page, each with the range
     /// of every element that has it, in source order.
     pub duplicate_ids: Vec<(Range<usize>, String)>,
-    /// The title: the front matter's `title`, or else the text of the
-    /// first heading.
+    /// The title: the front matter's `title`, or else an Org document's
+    /// `#+TITLE:`, or else the text of the first heading, or else what a
+    /// document of data gives itself: the `Event` its PGN games share, or
+    /// for one game `White – Black`, or the string a JSON object's `title`
+    /// member holds.
     pub title: Option<String>,
     /// The text of the first paragraph, as plain text on one line, cut
     /// after about [`SUMMARY_CHARS`] characters.
@@ -228,6 +231,9 @@ pub enum LinkSyntax {
     Bare,
     /// An Org link: `[[destination][description]]` or `[[destination]]`.
     Org,
+    /// A URL in raw HTML: the value of an `href`, `src` or `poster`
+    /// attribute, which is the link's range. A rename does not change it.
+    Html,
     /// Some other syntax.
     Other,
 }
@@ -858,9 +864,15 @@ fn find_links(
     let mut links = Vec::with_capacity(walked.links.len());
     let mut definitions: Vec<LinkDefinition> = Vec::new();
     let mut found: Option<Vec<(String, LinkDefinition)>> = None;
-    for (range, destination, image) in &walked.links {
+    for (range, destination, image, html) in &walked.links {
         let source = text.get(range.clone()).unwrap_or("");
-        let mut spelling = if source.starts_with("[[") {
+        let mut spelling = if *html {
+            // Its range is its value's, and that is not changed in place.
+            syntax::Spelling {
+                syntax: LinkSyntax::Html,
+                destination_range: None,
+            }
+        } else if source.starts_with("[[") {
             syntax::org(text, range.clone(), destination)
         } else {
             syntax::markdown(text, range.clone(), destination)

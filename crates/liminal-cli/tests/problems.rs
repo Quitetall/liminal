@@ -287,7 +287,7 @@ fn every_code_is_produced() {
     seen.extend(expect(
         &site,
         &["build", "src", "--out", "o2"],
-        1,
+        0,
         &["L0402"],
     ));
     std::fs::remove_file(site.join("src/r.json.md")).unwrap();

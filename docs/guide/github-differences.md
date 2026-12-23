@@ -77,10 +77,21 @@ CommonMark 0.31.2 parser, and GitHub with cmark, the reference one:
 
 ## How this was checked
 
-Of the 198 Markdown files in Liminal's own `docs/`, `examples/`,
-`README.md` and `dialects/`, 196 render as cmark-gfm renders them. The
-other two hold `pgn` and `fen` blocks, which `lim` draws as chess boards.
-Of 10,766 `.md` files in a local cargo registry, 10,762 render as
-cmark-gfm renders them. Three of the other four have a raw HTML line that
-continues a paragraph lazily, as above. The fourth meets a bug of `cmark`
-with an unclosed code span in a table cell.
+Each Markdown file in Liminal's own `docs/`, `examples/`, `README.md` and
+`dialects/` renders as cmark-gfm renders it, but where it holds a `pgn` or
+`fen` block, which `lim` draws as a chess board. To check it again, run
+this from the repository root, with cmark-gfm 0.29.0.gfm.14 and cmark
+0.31.2 installed:
+
+```sh
+dialects/commonmark/tools/gfm-diff.sh ./target/debug/lim docs examples README.md dialects
+```
+
+It lists each file that renders otherwise, and counts them. On 22
+December 2026, 42 of the 47 files rendered the same, and the other five
+hold chess blocks.
+
+On the same day, of 10,766 `.md` files in a local cargo registry, 10,762
+rendered as cmark-gfm renders them. Three of the other four have a raw
+HTML line that continues a paragraph lazily, as above. The fourth meets a
+bug of `cmark` with an unclosed code span in a table cell.

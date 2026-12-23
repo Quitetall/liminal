@@ -22,11 +22,12 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
-use liminal_dialect::Code;
 use liminal_dialect::html::{
-    HtmlAttributes, HtmlBackend, Page, Pieces, encode_uri, escape_href, escape_html,
+    HtmlAttributes, HtmlBackend, NOWRAP, Page, Pieces, SCREEN_READER, encode_uri, escape_href,
+    escape_html, keep_together,
 };
 use liminal_dialect::view::NodeRef;
+use liminal_dialect::{Code, raw_html};
 
 use crate::footnotes;
 use crate::kinds::{
@@ -231,24 +232,54 @@ pub fn math_html(tex: &str, display: bool, out: &mut String) {
 /// The HTML of a raw HTML node: its literal, through the tag filter if it
 /// is marked `tagfilter`.
 fn raw_html(node: NodeRef<'_>, page: &mut Page<'_>, block: bool) {
+    let html = written_html(node, block);
+    let start = page.out.len();
+    page.out.push_str(&html);
+    // Each URL is noted, counted from the start of the node, so that a site
+    // can check it and point it at a page as it does a Markdown link's.
+    if let Some(source) = node.provenance() {
+        let from = usize::try_from(source.range.start).unwrap_or(usize::MAX);
+        for attribute in raw_html::attributes(&html) {
+            if attribute.is_link() {
+                let value = attribute.value;
+                page.note_href(
+                    start + value.start..start + value.end,
+                    from.saturating_add(value.start)..from.saturating_add(value.end),
+                );
+            }
+        }
+    }
+}
+
+/// The raw HTML of `node` as a page writes it: with GFM's tag filter
+/// applied if it asks for it.
+fn written_html(node: NodeRef<'_>, block: bool) -> Cow<'_, str> {
     let html = node.own_literal().unwrap_or("");
     if node.bool_attr("tagfilter") != Some(true) {
-        page.out.push_str(html);
+        Cow::Borrowed(html)
     } else if block {
-        page.out.push_str(&tagfilter_block(html));
+        tagfilter_block(html)
     } else {
-        page.out.push_str(&tagfilter_inline(html));
+        tagfilter_inline(html)
     }
 }
 
 /// The opening tag of a table cell: `<th` or `<td`, with the column's
 /// alignment.
-fn cell_open(page: &mut Page<'_>, header: bool, align: &str) {
+fn cell_open(page: &mut Page<'_>, header: bool, align: &str, cell: Option<NodeRef<'_>>) {
     cr(page);
     page.out.push_str(if header { "<th" } else { "<td" });
     if matches!(align, "left" | "center" | "right") {
         page.out.push_str(" align=\"");
         page.out.push_str(align);
+        page.out.push('"');
+    }
+    if let Some(cell) = cell
+        && page.site().nowrap
+        && keep_together(&heading_text(cell, page))
+    {
+        page.out.push_str(" class=\"");
+        page.out.push_str(NOWRAP);
         page.out.push('"');
     }
     page.out.push('>');
@@ -320,9 +351,10 @@ impl Pieces for TableWriter {
             page.out.push_str("<tr>");
             let cells = page.content_children(row);
             for (column, align) in align.iter().enumerate() {
-                cell_open(page, header, align);
-                if let Some(cell) = cells.get(column) {
-                    page.children(*cell);
+                let cell = cells.get(column).copied();
+                cell_open(page, header, align, cell);
+                if let Some(cell) = cell {
+                    page.children(cell);
                 }
                 page.out.push_str(if header { "</th>" } else { "</td>" });
             }
@@ -411,7 +443,7 @@ fn footnote_definition(node: NodeRef<'_>, page: &mut Page<'_>) {
             page.out.push_str("<p>");
             page.children(*last);
             page.out.push(' ');
-            footnotes::backrefs(label, number, references, &mut page.out);
+            backrefs(page, label, number, references);
             page.out.push_str("</p>");
             cr(page);
         }
@@ -419,11 +451,56 @@ fn footnote_definition(node: NodeRef<'_>, page: &mut Page<'_>) {
             for block in blocks {
                 page.node(block);
             }
-            footnotes::backrefs(label, number, references, &mut page.out);
+            backrefs(page, label, number, references);
             page.out.push('\n');
         }
     }
     page.out.push_str("</li>\n");
+}
+
+/// Warn, as a site page does when it renders math, if `tex` would not be
+/// rendered as math: `lim compile` writes TeX as it is written, and still
+/// says what a site would show as code.
+fn check_tex(node: NodeRef<'_>, tex: &str, display: bool, page: &mut Page<'_>) {
+    let mut scratch = String::new();
+    if let Some(why) = crate::math::mathml(tex, display, &mut scratch) {
+        page.warn(
+            node,
+            Code::MathNotRendered,
+            format!("TeX not rendered as math: {why}"),
+        );
+    }
+}
+
+/// The links back from a footnote's definition to its references (see
+/// [`footnotes::backrefs`]), their `↩` asking for text on a site page.
+fn backrefs(page: &mut Page<'_>, label: &str, number: i64, references: i64) {
+    if page.site().text_symbols {
+        footnotes::text_backrefs(label, number, references, &mut page.out);
+    } else {
+        footnotes::backrefs(label, number, references, &mut page.out);
+    }
+}
+
+/// On a site page, a task's box is named by the task: ` aria-label="…"`,
+/// the text of the item's first paragraph on one line, if it has one.
+fn task_label(item: NodeRef<'_>, page: &mut Page<'_>) {
+    if !page.site().labels {
+        return;
+    }
+    let Some(first) = page.content_children(item).into_iter().next() else {
+        return;
+    };
+    if !first.is(PARAGRAPH) {
+        return;
+    }
+    let text = heading_text(first, page);
+    let label = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !label.is_empty() {
+        page.out.push_str(" aria-label=\"");
+        escape_html(&label, &mut page.out);
+        page.out.push('"');
+    }
 }
 
 /// The text of a heading as its HTML shows it, for its id.
@@ -470,7 +547,11 @@ fn heading(node: NodeRef<'_>, page: &mut Page<'_>) {
     if anchor.is_some() {
         page.out.push_str("<div class=\"liminal-heading\">");
     }
-    inline(node, page, &open, &format!("</h{level}>"));
+    page.out.push_str(&open);
+    org_keyword(node, page);
+    page.children(node);
+    org_tags(node, page);
+    let _ = write!(page.out, "</h{level}>");
     if let Some(id) = anchor {
         let text = heading_text(node, page);
         let label = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -481,6 +562,85 @@ fn heading(node: NodeRef<'_>, page: &mut Page<'_>) {
         page.out.push_str("\">#</a></div>");
     }
     cr(page);
+}
+
+/// Add the ids the tags of `html` give their elements to `ids`: an
+/// element's `id`, and an `a`'s `name` if that is another.
+fn html_ids(html: &str, ids: &mut Vec<String>) {
+    let mut element = None;
+    let mut given: Vec<Cow<'_, str>> = Vec::new();
+    for attribute in raw_html::attributes(html) {
+        if !attribute.is_id() {
+            continue;
+        }
+        if element != Some(attribute.tag_start) {
+            element = Some(attribute.tag_start);
+            given.clear();
+        }
+        let id = raw_html::value(&html[attribute.value]);
+        if !id.is_empty() && !given.contains(&id) {
+            ids.push(id.clone().into_owned());
+            given.push(id);
+        }
+    }
+}
+
+/// The `org.todo` attribute Org gives a heading: its `TODO` or `DONE`
+/// keyword. Org's headings are prose headings, so this backend shows it.
+const ORG_TODO: &str = "org.todo";
+
+/// The `org.tags` attribute Org gives a heading: its tags, in order.
+const ORG_TAGS: &str = "org.tags";
+
+/// An Org heading's keyword, before its text, as a pill:
+/// `<span class="org-keyword org-todo">TODO</span> `.
+fn org_keyword(node: NodeRef<'_>, page: &mut Page<'_>) {
+    let Some(keyword) = node
+        .str_attr(ORG_TODO)
+        .filter(|keyword| !keyword.is_empty())
+    else {
+        return;
+    };
+    page.out.push_str("<span class=\"org-keyword");
+    match keyword {
+        "TODO" => page.out.push_str(" org-todo"),
+        "DONE" => page.out.push_str(" org-done"),
+        _ => {}
+    }
+    page.out.push_str("\">");
+    escape_html(keyword, &mut page.out);
+    page.out.push_str("</span> ");
+}
+
+/// An Org heading's tags, after its text, each a pill. On a site page they
+/// are introduced by "Tags:" for a screen reader.
+fn org_tags(node: NodeRef<'_>, page: &mut Page<'_>) {
+    let tags: Vec<&str> = match node.attr(ORG_TAGS) {
+        Some(liminal_dialect::HirValue::List(values)) => values
+            .iter()
+            .filter_map(|value| match value {
+                liminal_dialect::HirValue::String(tag) if !tag.is_empty() => Some(tag.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => return,
+    };
+    if tags.is_empty() {
+        return;
+    }
+    page.out.push_str(" <span class=\"org-tags\">");
+    if page.site().labels {
+        let _ = write!(page.out, "<span class=\"{SCREEN_READER}\">Tags:</span> ");
+    }
+    for (at, tag) in tags.iter().enumerate() {
+        if at > 0 {
+            page.out.push(' ');
+        }
+        page.out.push_str("<span class=\"org-tag\">");
+        escape_html(tag, &mut page.out);
+        page.out.push_str("</span>");
+    }
+    page.out.push_str("</span>");
 }
 
 /// The title a code block's info string gives after its first word, with
@@ -552,6 +712,9 @@ fn code_block(node: NodeRef<'_>, page: &mut Page<'_>) {
         cr(page);
         return;
     }
+    if language == Some("math") {
+        check_tex(node, code, true, page);
+    }
     let caption = info_title(info).filter(|_| site.code_captions);
     if let Some(caption) = caption {
         page.out
@@ -606,15 +769,14 @@ impl HtmlBackend for ProseHtml {
             }
             ITEM => {
                 page.out.push_str("<li>");
-                match node.str_attr("task") {
-                    Some("checked") => {
-                        page.out
-                            .push_str("<input type=\"checkbox\" checked=\"\" disabled=\"\" /> ");
+                if let Some(task) = node.str_attr("task") {
+                    page.out.push_str("<input type=\"checkbox\"");
+                    if task == "checked" {
+                        page.out.push_str(" checked=\"\"");
                     }
-                    Some(_) => page
-                        .out
-                        .push_str("<input type=\"checkbox\" disabled=\"\" /> "),
-                    None => {}
+                    page.out.push_str(" disabled=\"\"");
+                    task_label(node, page);
+                    page.out.push_str(" /> ");
                 }
                 page.children(node);
                 page.out.push_str("</li>");
@@ -648,10 +810,15 @@ impl HtmlBackend for ProseHtml {
             SOFT_BREAK => page.out.push('\n'),
             HARD_BREAK => page.out.push_str("<br />\n"),
             CODE => {
+                let code = node.own_literal().unwrap_or("");
+                let mut attributes = HtmlAttributes::of(node);
+                if page.site().nowrap && keep_together(code) {
+                    attributes.classes.push(Cow::Borrowed(NOWRAP));
+                }
                 page.out.push_str("<code");
-                HtmlAttributes::of(node).write(&mut page.out);
+                attributes.write(&mut page.out);
                 page.out.push('>');
-                escape_html(node.own_literal().unwrap_or(""), &mut page.out);
+                escape_html(code, &mut page.out);
                 page.out.push_str("</code>");
             }
             EMPH => inline(node, page, "<em>", "</em>"),
@@ -696,7 +863,7 @@ impl HtmlBackend for ProseHtml {
                 cr(page);
             }
             TABLE_CELL => {
-                cell_open(page, false, "none");
+                cell_open(page, false, "none", Some(node));
                 page.children(node);
                 page.out.push_str("</td>");
             }
@@ -741,6 +908,7 @@ impl HtmlBackend for ProseHtml {
                     }
                 } else {
                     math_html(tex, display, &mut page.out);
+                    check_tex(node, tex, display, page);
                 }
             }
             _ => page.children(node),
@@ -748,7 +916,8 @@ impl HtmlBackend for ProseHtml {
     }
 
     /// The ids of the footnotes, each definition's and each of its
-    /// references', and every id an author wrote.
+    /// references', every id an author wrote, and those raw HTML gives,
+    /// each element's once.
     fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
         // A footnote's references give the ids its definition lists too:
         // those count once.
@@ -777,6 +946,8 @@ impl HtmlBackend for ProseHtml {
                     let _ = write!(id, "-{occurrence}");
                 }
                 footnote_ids.insert(id);
+            } else if node.is(HTML_BLOCK) || node.is(HTML_INLINE) {
+                html_ids(&written_html(node, node.is(HTML_BLOCK)), &mut ids);
             }
             stack.extend(page.content_children(node));
         }

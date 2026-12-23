@@ -394,21 +394,17 @@ again; this page shows the site once a build succeeds.</p>\n</body></html>\n"
 }
 
 /// The answer for a path with nothing to serve: the site's `404.html`, with
-/// `<base href="/">` first in its head so that its links, made from the
-/// root of the site, work at any path; or else a line of text.
+/// its links made from the root of the site served (see [`with_root_base`]),
+/// so that they work at any path; or else a line of text.
 fn not_found(site: &Site, version: u64) -> Response {
     let page = match resolve(&site.root, "/404.html") {
         Resolved::File(path) => std::fs::read(path).ok(),
         _ => None,
     };
-    let Some(mut body) = page else {
+    let Some(body) = page else {
         return Response::text("404 Not Found", "not found\n");
     };
-    let at = body
-        .windows(6)
-        .position(|w| w.eq_ignore_ascii_case(b"<head>"))
-        .map_or(0, |at| at + 6);
-    body.splice(at..at, b"\n<base href=\"/\">".iter().copied());
+    let mut body = with_root_base(body);
     if site.live_reload {
         body = with_reload(body, version);
     }
@@ -417,6 +413,47 @@ fn not_found(site: &Site, version: u64) -> Response {
         headers: vec![("Content-Type", "text/html; charset=utf-8".to_owned())],
         body,
     }
+}
+
+/// `page`, an HTML page, with one `<base href="/">`: the page's own `<base>`
+/// in its head, such as the one a site with a base URL writes into
+/// `404.html`, made to point at the root of the site served, or else one
+/// put first in its head. A page has one base URL, so it is never given a
+/// second `<base>`.
+fn with_root_base(mut page: Vec<u8>) -> Vec<u8> {
+    const BASE: &[u8] = b"<base href=\"/\">";
+    let head_end = find_tag(&page, b"</head").unwrap_or(page.len());
+    let own = find_tag(&page[..head_end], b"<base");
+    if let Some(start) = own {
+        let end = page[start..]
+            .iter()
+            .position(|&b| b == b'>')
+            .map_or(page.len(), |at| start + at + 1);
+        page.splice(start..end, BASE.iter().copied());
+        return page;
+    }
+    let at = find_tag(&page[..head_end], b"<head").map_or(0, |at| {
+        page[at..]
+            .iter()
+            .position(|&b| b == b'>')
+            .map_or(page.len(), |end| at + end + 1)
+    });
+    let mut inserted = b"\n".to_vec();
+    inserted.extend_from_slice(BASE);
+    page.splice(at..at, inserted);
+    page
+}
+
+/// Where the first tag named by `open` (`<base`, without its `>`) starts in
+/// `html`, its name matched in any case and ended by `>`, `/` or white space.
+fn find_tag(html: &[u8], open: &[u8]) -> Option<usize> {
+    html.windows(open.len() + 1).position(|w| {
+        w[..open.len()].eq_ignore_ascii_case(open)
+            && matches!(
+                w[open.len()],
+                b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0c'
+            )
+    })
 }
 
 /// Opens `url` in the user's web browser, with the program the system
@@ -569,5 +606,36 @@ mod tests {
         let path = a.path().to_owned();
         drop(a);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_missing_page_gets_one_base_pointing_at_the_root() {
+        let base =
+            |page: &str| String::from_utf8(with_root_base(page.as_bytes().to_vec())).unwrap();
+        // A page without a base gets one first in its head.
+        assert_eq!(
+            base("<html><head>\n<title>x</title></head><body><base href=x></body>"),
+            "<html><head>\n<base href=\"/\">\n<title>x</title></head><body><base href=x></body>"
+        );
+        assert_eq!(
+            base("<HTML><HEAD lang=en><meta></HEAD>"),
+            "<HTML><HEAD lang=en>\n<base href=\"/\"><meta></HEAD>"
+        );
+        // A page with its own base, such as a site with a base URL writes,
+        // has it pointed at the root: a page has one base URL.
+        let page = "<head>\n<meta charset=\"utf-8\">\n<BASE HREF=\"https://e.com/docs/\">\n\
+                    <title>x</title>\n</head>";
+        let served = base(page);
+        assert_eq!(
+            served,
+            "<head>\n<meta charset=\"utf-8\">\n<base href=\"/\">\n<title>x</title>\n</head>"
+        );
+        assert_eq!(served.to_ascii_lowercase().matches("<base").count(), 1);
+        // `<basefont>` is not a base, and no head is no trouble.
+        assert_eq!(
+            base("<head><basefont></head>"),
+            "<head>\n<base href=\"/\"><basefont></head>"
+        );
+        assert_eq!(base("<p>x"), "\n<base href=\"/\"><p>x");
     }
 }

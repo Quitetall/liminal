@@ -202,7 +202,9 @@ pub(crate) fn board(fen: &str, out: &mut String) {
                     'r' => "♜",
                     'b' => "♝",
                     'n' => "♞",
-                    'p' => "♟",
+                    // U+265F alone is also an emoji, which a browser
+                    // may draw in colour: U+FE0E asks for text.
+                    'p' => "♟\u{fe0e}",
                     _ => "?",
                 },
                 out,
