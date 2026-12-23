@@ -120,6 +120,53 @@ fn a_5_mb_file_still_answers() {
 }
 
 #[test]
+fn a_large_buffer_is_analysed_without_holding_up_requests() {
+    // Larger than the server analyses on the thread that answers requests.
+    let text = large_page(600 << 10);
+    let mut client = Client::new(&[("small.md", "# Small\n\n[big](big.md)\n")]);
+    client.wait_loaded();
+    let big = client.uri("big.md");
+    client.open_text("big.md", &text);
+    // Requests on another file, and on the large one, are answered from
+    // what is known before its analysis is done.
+    let hover = client.request("textDocument/hover", client.at("small.md", 2, 2));
+    assert!(!hover.is_null());
+    let symbols = client.request(
+        "textDocument/documentSymbol",
+        json!({ "textDocument": { "uri": big } }),
+    );
+    // Not analysed yet, so not known.
+    assert!(symbols.is_null(), "{symbols}");
+    assert!(
+        !client.published.contains(&big),
+        "published before the answers"
+    );
+    // An edit while it is analysed: that analysis is dropped, and the
+    // first problems published are of the text as edited.
+    client.change(
+        "big.md",
+        2,
+        json!([{ "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } }, "text": "[x](gone.md) " }]),
+    );
+    let problems = client.next_publish("big.md");
+    assert!(
+        problems.iter().any(|problem| problem["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("gone.md"))),
+        "{problems:?}"
+    );
+    let symbols = client.request(
+        "textDocument/documentSymbol",
+        json!({ "textDocument": { "uri": big } }),
+    );
+    assert!(
+        symbols.as_array().is_some_and(|s| !s.is_empty()),
+        "{symbols}"
+    );
+    client.shutdown();
+}
+
+#[test]
 fn a_file_that_is_not_utf8_is_a_problem_not_a_crash() {
     let mut client = Client::with(&[("a.md", "# A\n\n[bad](bad.md)\n")], |root| {
         write(root, "bad.md", &[b'#', b' ', 0xff, 0xfe, b'\n', 0xc3]);

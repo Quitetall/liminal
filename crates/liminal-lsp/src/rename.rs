@@ -73,7 +73,7 @@ impl Server {
     /// What can be renamed at `spot`.
     fn renamable(&self, spot: &Spot) -> Option<Found> {
         let folder = self.folder(spot.folder)?;
-        let workspace = &folder.workspace;
+        let workspace = &folder.loaded.workspace;
         let file = workspace.file(&spot.name)?;
         let holds = |range: &Range<usize>| range.start <= spot.offset && spot.offset <= range.end;
         let spelled = |range: &Range<usize>| file.text.get(range.clone()).map(str::to_owned);
@@ -185,7 +185,7 @@ impl Server {
         let Some(folder) = self.folder(spot.folder) else {
             return Ok(Value::Null);
         };
-        let workspace = &folder.workspace;
+        let workspace = &folder.loaded.workspace;
         let new_name = params.new_name.as_str();
         let mut moves = Vec::new();
         let renamed = match &what {
@@ -231,7 +231,7 @@ impl Server {
             if folder != new_folder {
                 continue;
             }
-            let Some(workspace) = self.folder(folder).map(|folder| &folder.workspace) else {
+            let Some(workspace) = self.folder(folder).map(|folder| &folder.loaded.workspace) else {
                 continue;
             };
             let moves = by_folder.entry(folder).or_default();
@@ -254,7 +254,7 @@ impl Server {
                 .iter()
                 .map(|(from, to)| (from.as_str(), to.as_str()))
                 .collect();
-            match folder.workspace.rename_files(&pairs) {
+            match folder.loaded.workspace.rename_files(&pairs) {
                 Ok(renamed) => {
                     self.tell_skipped(*index, &renamed.skipped);
                     all_edits.push((*index, renamed.edits));

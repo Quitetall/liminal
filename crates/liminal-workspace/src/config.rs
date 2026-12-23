@@ -4,7 +4,8 @@
 //!
 //! The file is untrusted input, since a cloned repository carries its own.
 //! [`find`] reads only the one in the directory given, or, given none, the
-//! nearest at or above the current directory and below the home directory,
+//! nearest at or above the current directory and below the home directory
+//! (or above a directory given to search from, for the language server),
 //! and on Unix refuses one that others may write. `[build] out` must stay
 //! inside the root ([`check_out`]). A flag on the command line wins over
 //! the file: a flag with one value replaces the file's, and one that may be
@@ -675,6 +676,12 @@ pub enum Settings<'a> {
     File(&'a Utf8Path, Option<&'a Utf8Path>),
     /// Read none, with the root `dir`, or else the current directory.
     None(Option<&'a Utf8Path>),
+    /// Look for a [`FILE`] in `dir` and the directories above it, as
+    /// `Find(None)` looks from the current directory: for the language
+    /// server, which is given a folder that may be inside a site. A
+    /// [`FILE`] that is a symbolic link is passed over, since nobody asked
+    /// for this folder to be built.
+    FindAbove(&'a Utf8Path),
 }
 
 /// The root of a site and its settings, as `settings` asks.
@@ -686,6 +693,12 @@ pub enum Settings<'a> {
 /// search stops at the user's home directory, which it does not read, and
 /// where the file system changes, as at a mount point. With none found, the
 /// root is the current directory.
+///
+/// With [`Settings::FindAbove`], the search starts at the directory given,
+/// with the same stops and checks, and the root is the directory of the
+/// file found, spelled from the one given when that names the same
+/// directory (`/site/notes` up one is `/site`), and else with symbolic
+/// links resolved. With none found, the root is the directory given.
 ///
 /// # Errors
 ///
@@ -720,24 +733,62 @@ pub fn find(settings: Settings<'_>) -> Result<(Utf8PathBuf, Config)> {
             // Spelled as `home()` is, so the two compare: on Windows both
             // take the `\\?\` form.
             let here = std::fs::canonicalize(&here).unwrap_or(here);
-            let home = home();
-            let device = device_of(&here);
-            for (levels, dir) in here.ancestors().enumerate() {
-                let stop = levels > 0
-                    && (home.as_deref() == Some(dir)
-                        || device.is_some() && device != device_of(dir));
-                if stop {
-                    break;
-                }
-                if dir.join(FILE).is_file() {
+            match nearest(&here, true) {
+                Some((levels, _)) => {
                     let root = up(Utf8Path::new("."), levels);
                     let file = under(&root, FILE);
-                    return Ok((root, read_found(&file)?));
+                    Ok((root, read_found(&file)?))
                 }
+                None => Ok((Utf8PathBuf::from("."), Config::default())),
             }
-            Ok((Utf8PathBuf::from("."), Config::default()))
+        }
+        Settings::FindAbove(dir) => {
+            let given = given(Some(dir));
+            // Resolved, as `Find(None)` resolves the current directory.
+            let Ok(start) = std::fs::canonicalize(&given) else {
+                return Ok((given, Config::default()));
+            };
+            let Some((levels, found)) = nearest(&start, false) else {
+                return Ok((given, Config::default()));
+            };
+            let lexical = up(&given, levels);
+            let root = if std::fs::canonicalize(&lexical).is_ok_and(|real| real == found) {
+                lexical
+            } else {
+                Utf8PathBuf::from_path_buf(found)
+                    .map_err(|found| anyhow::anyhow!("{} is not a UTF-8 path", found.display()))?
+            };
+            let file = under(&root, FILE);
+            Ok((root, read_found(&file)?))
         }
     }
+}
+
+/// The nearest directory at or above `start`, a resolved path, that holds
+/// a [`FILE`], with how many levels up it is: not above the user's home
+/// directory, which is not read itself unless it is `start`, nor across a
+/// file system boundary, as at a mount point. With `links`, a [`FILE`] that
+/// is a symbolic link to a file counts; without, it is passed over.
+fn nearest(start: &std::path::Path, links: bool) -> Option<(usize, std::path::PathBuf)> {
+    let home = home();
+    let device = device_of(start);
+    for (levels, dir) in start.ancestors().enumerate() {
+        let stop = levels > 0
+            && (home.as_deref() == Some(dir) || device.is_some() && device != device_of(dir));
+        if stop {
+            return None;
+        }
+        let file = dir.join(FILE);
+        let found = if links {
+            file.is_file()
+        } else {
+            std::fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file())
+        };
+        if found {
+            return Some((levels, dir.to_owned()));
+        }
+    }
+    None
 }
 
 /// The user's home directory, with symbolic links resolved.
@@ -1372,5 +1423,44 @@ mod tests {
         assert_eq!(up(Utf8Path::new("./a"), 2), "..");
         assert_eq!(up(Utf8Path::new("../a"), 2), "../..");
         assert_eq!(up(Utf8Path::new("/w/site"), 1), "/w");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_from_a_directory_finds_the_nearest_trusted_file_above_it() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let dir = liminal_scratch::ScratchDir::new("config-above").expect("scratch");
+        let real = std::fs::canonicalize(dir.path()).expect("canonical");
+        let root = Utf8PathBuf::from_path_buf(real).expect("UTF-8");
+        std::fs::create_dir_all(root.join("site/notes/deep")).expect("dirs");
+        std::fs::write(root.join("site/Liminal.toml"), "[site]\ntitle = \"S\"\n").expect("file");
+        let above = |dir: &Utf8Path| find(Settings::FindAbove(dir));
+        for start in ["site/notes/deep", "site/notes", "site"] {
+            let (found, config) = above(&root.join(start)).expect(start);
+            assert_eq!(found, root.join("site"), "{start}");
+            assert_eq!(config.site.title.as_deref(), Some("S"), "{start}");
+        }
+        // Through a symbolic link into the site: the site as resolved.
+        symlink(root.join("site/notes"), root.join("notes-link")).expect("link");
+        let (found, _) = above(&root.join("notes-link")).expect("link");
+        assert_eq!(found, root.join("site"));
+        // A file that is a symbolic link is passed over.
+        std::fs::create_dir(root.join("other")).expect("dir");
+        symlink(
+            root.join("site/Liminal.toml"),
+            root.join("other/Liminal.toml"),
+        )
+        .expect("link");
+        let (found, config) = above(&root.join("other")).expect("other");
+        assert_eq!((found, config.file), (root.join("other"), None));
+        // A directory that is gone is its own root, with no settings.
+        let (found, config) = above(&root.join("gone")).expect("gone");
+        assert_eq!((found, config.file), (root.join("gone"), None));
+        // One anyone may write is refused, as `Find(None)` refuses it.
+        let file = root.join("site/Liminal.toml");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).expect("mode");
+        let error = above(&root.join("site/notes")).expect_err("refused");
+        let problems = error.downcast_ref::<Problems>().expect("problems");
+        assert_eq!(problems.0[0].code, Code::UnsafeConfig);
     }
 }

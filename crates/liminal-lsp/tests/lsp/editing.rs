@@ -423,3 +423,35 @@ fn a_footnote_without_a_definition_can_have_one_added() {
     );
     client.shutdown();
 }
+
+#[test]
+fn classes_attributes_and_values_complete_in_gfmx_attribute_blocks() {
+    let mut client = Client::new(&[
+        (
+            "Liminal.toml",
+            "[build]\nmarkdown = \"gfmx\"\n\n[classes.task]\nattributes = { due = \"date\", status = [\"open\", \"done\"] }\n\n[classes.aside]\n",
+        ),
+        ("a.md", "# A {.note}\n\n[Text]{.warning}\n"),
+        ("b.md", "# B {.}\n\n# C {.task s}\n\n# D {.task status=}\n"),
+    ]);
+    client.wait_loaded();
+    // Classes declared and used.
+    let answer = client.request("textDocument/completion", client.at("b.md", 0, 6));
+    assert_eq!(labels(&answer), ["aside", "note", "task", "warning"]);
+    let task = answer["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["label"] == "task"))
+        .expect("task");
+    assert_eq!(task["detail"], "declared in Liminal.toml");
+    // The attributes the block's classes declare.
+    let answer = client.request("textDocument/completion", client.at("b.md", 2, 12));
+    assert_eq!(labels(&answer), ["due", "status"]);
+    let status = answer["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["label"] == "status"))
+        .expect("status");
+    assert_eq!(status["textEdit"]["newText"], "status=");
+    // And an attribute's allowed values.
+    let answer = client.request("textDocument/completion", client.at("b.md", 4, 18));
+    assert_eq!(labels(&answer), ["open", "done"]);
+}

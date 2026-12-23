@@ -474,8 +474,7 @@ pub fn slug(text: &str) -> String {
 /// schema declares are content.
 pub(crate) fn role(registry: &Registry, node: NodeRef<'_>) -> Role {
     registry
-        .schema_for_kind(node.kind())
-        .and_then(|schema| schema.kind(node.kind()))
+        .kind_decl(node.kind())
         .map_or(Role::Content, |decl| decl.role)
 }
 

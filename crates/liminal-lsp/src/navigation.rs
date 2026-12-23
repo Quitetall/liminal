@@ -109,7 +109,7 @@ impl Server {
             let Some(folder) = folder else {
                 continue;
             };
-            for file in folder.workspace.files() {
+            for file in folder.loaded.workspace.files() {
                 let Some(uri) = self.uri(index, &file.name) else {
                     continue;
                 };
@@ -161,7 +161,7 @@ impl Server {
         let Some(folder) = self.folder(spot.folder) else {
             return Ok(Value::Null);
         };
-        let Some(found) = folder.workspace.definition(&spot.name, spot.offset) else {
+        let Some(found) = folder.loaded.workspace.definition(&spot.name, spot.offset) else {
             return Ok(Value::Null);
         };
         let location = self.location(spot.folder, &found.file, &found.range);
@@ -176,7 +176,7 @@ impl Server {
         let Some(folder) = self.folder(spot.folder) else {
             return Ok(Value::Null);
         };
-        let workspace = &folder.workspace;
+        let workspace = &folder.loaded.workspace;
         let Some(file) = workspace.file(&spot.name) else {
             return Ok(Value::Null);
         };
@@ -267,7 +267,7 @@ impl Server {
         let Some(folder) = self.folder(spot.folder) else {
             return Ok(Value::Null);
         };
-        let workspace = &folder.workspace;
+        let workspace = &folder.loaded.workspace;
         let Some(file) = workspace.file(&spot.name) else {
             return Ok(Value::Null);
         };
@@ -317,7 +317,7 @@ impl Server {
         let Some(folder) = self.folder(index) else {
             return Ok(Value::Null);
         };
-        let workspace = &folder.workspace;
+        let workspace = &folder.loaded.workspace;
         let Some(file) = workspace.file(&name) else {
             return Ok(Value::Null);
         };

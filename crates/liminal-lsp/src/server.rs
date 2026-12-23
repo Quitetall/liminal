@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use liminal_workspace::{Changed, Encoding, FileAnalysis, LineIndex, Markdown};
+use liminal_dialect::Registry;
+use liminal_workspace::config::Config as Settings;
+use liminal_workspace::{Changed, Encoding, FileAnalysis, LineIndex};
 use lsp_server::{
     Connection, ErrorCode, Message, Notification, Request, RequestId, Response, ResponseError,
 };
@@ -18,15 +20,20 @@ use lsp_types::{Location, Uri};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::state::{self, Document, Folder, Loaded, Progress, Synced};
+use crate::state::{self, Discovered, Document, Finished, Folder, Progress};
 use crate::transport::log;
-use crate::{Config, Error, convert, diagnostics, preview, walk};
+use crate::{Config, Error, convert, diagnostics, preview};
 
 /// How long after an edit problems are published, if no other edit comes.
 const DEBOUNCE: Duration = Duration::from_millis(50);
 
 /// The longest problems wait while edits keep coming.
 const MAX_WAIT: Duration = Duration::from_millis(250);
+
+/// The largest buffer analysed on the thread that answers requests, in
+/// bytes: about 60 ms of work. A larger one is analysed on a thread of its
+/// own, and requests are answered from its last analysis meanwhile.
+const INLINE_ANALYSIS: usize = 256 << 10;
 
 /// What the main loop waits for.
 pub(crate) enum Event {
@@ -35,9 +42,27 @@ pub(crate) enum Event {
     /// The client's end of the connection closed.
     Disconnected,
     /// A folder's files were read.
-    Loaded(Box<Loaded>),
+    Loaded(Box<Finished>),
+    /// A buffer was analysed on a thread of its own.
+    Analyzed(Box<Analyzed>),
     /// How far a load is, for the progress `token`.
     Progress(String, Progress),
+}
+
+/// An analysis of an open buffer, made on a thread of its own.
+pub(crate) struct Analyzed {
+    /// The folder's index.
+    folder: usize,
+    /// The file's name.
+    name: String,
+    /// Which analysis it is: the buffer's ticket when it was started.
+    ticket: u64,
+    /// The buffer's version it was made from.
+    version: i32,
+    /// The folder's generation when it was started.
+    generation: u64,
+    /// The analysis, if a dialect read the buffer.
+    analysis: Option<FileAnalysis>,
 }
 
 /// What the client can do, from its `initialize` request.
@@ -214,6 +239,10 @@ pub(crate) struct Server {
     pub(crate) first_pending: Option<Instant>,
     pub(crate) next_id: i32,
     pub(crate) previews: preview::Previews,
+    /// The dialects, made once and shared by every folder.
+    pub(crate) registry: Arc<Registry>,
+    /// The ticket of the last analysis started on a thread of its own.
+    pub(crate) next_ticket: u64,
 }
 
 /// Runs the server on `connection`.
@@ -258,16 +287,18 @@ pub(crate) fn run(connection: Connection, config: &Config) -> Result<(), Error> 
         first_pending: None,
         next_id: 0,
         previews: preview::Previews::default(),
+        registry: Arc::new((config.dialects)()),
+        next_ticket: 0,
     };
-    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut roots: Vec<Discovered> = Vec::new();
     for root in client_roots(&params) {
-        let root = server.discover(&root);
-        if !roots.contains(&root) {
-            roots.push(root);
+        let found = server.discover(&root);
+        if !roots.iter().any(|known| known.root == found.root) {
+            roots.push(found);
         }
     }
-    for root in roots {
-        server.add_folder(root, false);
+    for found in roots {
+        server.add_folder(found.root, &found.config, false);
     }
     server.serve(&receiver)
 }
@@ -364,6 +395,9 @@ impl Server {
                 }
                 Event::Message(Message::Response(_)) => {}
                 Event::Loaded(loaded) => self.guarded("loading", |server| server.loaded(*loaded)),
+                Event::Analyzed(analyzed) => {
+                    self.guarded("analysing", |server| server.analyzed(*analyzed));
+                }
                 Event::Progress(token, progress) => self.report(&token, progress),
                 Event::Disconnected => {
                     self.previews.stop_all();
@@ -406,17 +440,18 @@ impl Server {
         self.send(Request::new(id, method.to_owned(), params).into());
     }
 
-    /// Shows the user `message`: 1 an error, 2 a warning, 3 information.
-    /// The root for the folder `dir` (see [`state::discover`]), telling
-    /// the user why a `Liminal.toml` found is not used.
-    fn discover(&self, dir: &std::path::Path) -> PathBuf {
+    /// The root for the folder `dir` and its settings (see
+    /// [`state::discover`]), telling the user why a `Liminal.toml` found
+    /// is not used.
+    fn discover(&self, dir: &std::path::Path) -> Discovered {
         let found = state::discover(dir);
-        if let Some(why) = found.refused {
-            self.show(2, why);
+        if let Some(why) = &found.refused {
+            self.show(2, why.clone());
         }
-        found.root
+        found
     }
 
+    /// Shows the user `message`: 1 an error, 2 a warning, 3 information.
     pub(crate) fn show(&self, kind: u8, message: impl Into<String>) {
         self.notify(
             "window/showMessage",
@@ -512,9 +547,10 @@ impl Server {
 
     // ---- folders and loading ----
 
-    /// Adds a folder for `root` and starts reading its files.
-    fn add_folder(&mut self, root: PathBuf, shallow: bool) -> usize {
-        let folder = Folder::new(root, (self.config.dialects)(), shallow);
+    /// Adds a folder for `root` with the settings `config` and starts
+    /// reading its files.
+    fn add_folder(&mut self, root: PathBuf, config: &Settings, shallow: bool) -> usize {
+        let folder = Folder::new(root, config, &self.registry, shallow);
         self.folders.push(Some(folder));
         let index = self.folders.len() - 1;
         self.start_load(index);
@@ -530,6 +566,7 @@ impl Server {
         let generation = folder.generation;
         let root = folder.root.clone();
         let shallow = folder.shallow;
+        let config = folder.loaded.config().clone();
         let token = self
             .caps
             .progress
@@ -551,7 +588,7 @@ impl Server {
             );
         }
         let events = self.events.clone();
-        let dialects = self.config.dialects;
+        let registry = Arc::clone(&self.registry);
         let spawned = std::thread::Builder::new()
             .name("lim-lsp-load".to_owned())
             .spawn(move || {
@@ -561,26 +598,13 @@ impl Server {
                     }
                 };
                 let loaded = catch_unwind(AssertUnwindSafe(|| {
-                    state::load(&root, dialects(), shallow, &report)
-                }));
-                let (workspace, unread, truncated) = loaded.unwrap_or_else(|panic| {
-                    log(format_args!(
-                        "lim lsp: reading {} failed: {}",
-                        root.display(),
-                        panic_message(&*panic)
-                    ));
-                    (
-                        state::workspace(dialects(), &root, Markdown::Gfm),
-                        walk::Unread::new(),
-                        false,
-                    )
-                });
-                let _ = events.send(Event::Loaded(Box::new(Loaded {
+                    state::load(&root, &config, &registry, shallow, &report)
+                }))
+                .unwrap_or_else(|panic| Err(panic_message(&*panic)));
+                let _ = events.send(Event::Loaded(Box::new(Finished {
                     folder: index,
                     generation,
-                    workspace,
-                    unread,
-                    truncated,
+                    loaded,
                 })));
             });
         if let Err(error) = spawned {
@@ -618,54 +642,56 @@ impl Server {
 
     /// A folder's files were read: open buffers stand in for theirs, files
     /// changed meanwhile are read again, and every problem is published.
-    fn loaded(&mut self, loaded: Loaded) {
-        let index = loaded.folder;
-        let open: Vec<(String, Arc<str>)> = self
+    fn loaded(&mut self, finished: Finished) {
+        let index = finished.folder;
+        let open: BTreeSet<String> = self
             .documents
-            .iter()
-            .filter(|((folder, _), _)| *folder == index)
-            .map(|((_, name), document)| (name.clone(), Arc::from(document.text.as_str())))
+            .keys()
+            .filter(|(folder, _)| *folder == index)
+            .map(|(_, name)| name.clone())
             .collect();
-        let open_names: BTreeSet<String> = open.iter().map(|(name, _)| name.clone()).collect();
         let Some(folder) = self.folders.get_mut(index).and_then(Option::as_mut) else {
             return;
         };
-        if folder.generation != loaded.generation {
-            self.end_progress(index, loaded.generation);
+        if folder.generation != finished.generation {
+            self.end_progress(index, finished.generation);
             return;
         }
-        let mut workspace = loaded.workspace;
-        for (name, text) in open {
-            if workspace.file(&name).map(|file| &*file.text) != Some(&*text) {
-                let _ = workspace.update(&name, text);
-            }
+        match finished.loaded {
+            Ok(loaded) => folder.loaded = loaded,
+            Err(why) => log(format_args!(
+                "lim lsp: reading {} failed: {why}",
+                folder.root.display()
+            )),
         }
-        folder.workspace = workspace;
-        folder.unread = loaded.unread;
         folder.loading = false;
-        for name in std::mem::take(&mut folder.dirty) {
-            let _ = folder.sync(&name, &|name| open_names.contains(name));
+        let dirty = std::mem::take(&mut folder.dirty);
+        if !dirty.is_empty()
+            && let Err(why) = folder.sync(&dirty, &|name| open.contains(name))
+        {
+            log(format_args!("lim lsp: {why}"));
         }
+        let truncated = folder.loaded.truncated();
+        let root = folder.root.display().to_string();
+        // Open buffers stand in for the files read.
         for ((folder, _), document) in &mut self.documents {
             if *folder == index {
-                document.pending = false;
+                document.pending = true;
             }
         }
-        if loaded.truncated {
-            let root = self.folders[index]
-                .as_ref()
-                .map_or_else(String::new, |folder| folder.root.display().to_string());
+        if truncated {
             self.show(
                 2,
                 format!(
                     "Liminal read only the first {} files under {root}",
-                    walk::MAX_FILES
+                    state::MAX_FILES
                 ),
             );
         }
+        self.flush();
         self.publish_all(index);
         // The end says every problem is published.
-        self.end_progress(index, loaded.generation);
+        self.end_progress(index, finished.generation);
     }
 
     /// Publishes the problems of every file of folder `index` that has
@@ -675,11 +701,12 @@ impl Server {
             return;
         };
         let mut names: BTreeSet<String> = folder
+            .loaded
             .workspace
             .files()
             .map(|file| file.name.clone())
             .collect();
-        names.extend(folder.unread.keys().cloned());
+        names.extend(folder.loaded.problem_files().map(str::to_owned));
         names.extend(folder.published.keys().cloned());
         for name in names {
             self.publish(index, &name);
@@ -721,7 +748,7 @@ impl Server {
         if folder.loading {
             return;
         }
-        let lines = folder.workspace.file(name).map(|file| &file.lines);
+        let lines = folder.loaded.workspace.file(name).map(|file| &file.lines);
         let diagnostics: Vec<_> = state::problems(folder, name)
             .iter()
             .map(|problem| diagnostics::diagnostic(problem, lines, encoding))
@@ -782,14 +809,11 @@ impl Server {
         }
         let path = convert::uri_to_path(uri)?;
         let dir = path.parent()?.to_owned();
-        let found = state::discover(&dir);
-        if let Some(why) = &found.refused {
-            self.show(2, why.clone());
-        }
-        if found.marked {
-            self.add_folder(found.root, false);
+        let found = self.discover(&dir);
+        if found.marked() {
+            self.add_folder(found.root, &found.config, false);
         } else {
-            self.add_folder(dir, true);
+            self.add_folder(dir, &found.config, true);
         }
         self.locate(uri)
     }
@@ -806,7 +830,7 @@ impl Server {
     /// The file a request is about and the byte offset of its position.
     pub(crate) fn spot(&self, uri: &Uri, position: lsp_types::Position) -> Option<Spot> {
         let (folder, name) = self.locate(uri)?;
-        let file = self.folder(folder)?.workspace.file(&name)?;
+        let file = self.folder(folder)?.loaded.workspace.file(&name)?;
         let offset = convert::offset(&file.lines, position, self.caps.encoding);
         Some(Spot {
             folder,
@@ -817,7 +841,7 @@ impl Server {
 
     /// The analysis of the file at `spot`.
     pub(crate) fn file(&self, folder: usize, name: &str) -> Option<&FileAnalysis> {
-        self.folder(folder)?.workspace.file(name)
+        self.folder(folder)?.loaded.workspace.file(name)
     }
 
     /// The range of bytes `range` of file `name`, or the start of the file
@@ -858,32 +882,117 @@ impl Server {
     }
 
     /// Reads every buffer edited since the workspace last read it and
-    /// publishes the problems that changed.
+    /// publishes the problems that changed. A large buffer is analysed on
+    /// a thread of its own (see [`Server::analyzed`]).
     pub(crate) fn flush(&mut self) {
         self.deadline = None;
         self.first_pending = None;
         let mut changed: BTreeMap<usize, Changed> = BTreeMap::new();
+        let mut elsewhere = Vec::new();
         for ((index, name), document) in &mut self.documents {
-            if !document.pending {
+            // One being analysed is analysed again once that is done.
+            if !document.pending || document.analysing.is_some() {
                 continue;
             }
-            document.pending = false;
             let Some(folder) = self.folders.get_mut(*index).and_then(Option::as_mut) else {
                 continue;
             };
-            let text: Arc<str> = Arc::from(document.text.as_str());
-            let update = folder.workspace.update(name, text);
-            // The editor's text stands in for a file that is not UTF-8 on
-            // disk; closing the buffer reads the disk again.
-            let _ = folder.unread.remove(name);
+            document.pending = false;
+            let workspace = &mut folder.loaded.workspace;
             let mut more = Changed::default();
             more.files.insert(name.clone());
-            more.merge(update);
+            let same = workspace
+                .file(name)
+                .is_some_and(|file| *file.text == *document.text);
+            if !same {
+                if document.text.len() > INLINE_ANALYSIS {
+                    elsewhere.push((*index, name.clone()));
+                    continue;
+                }
+                more.merge(workspace.update(name, Arc::from(document.text.as_str())));
+            }
             changed.entry(*index).or_default().merge(more);
+        }
+        for (index, name) in elsewhere {
+            self.analyse_elsewhere(index, name);
         }
         for (index, changed) in changed {
             self.publish_changed(index, &changed, &BTreeSet::new());
         }
+    }
+
+    /// Starts analysing the buffer `name` of folder `index` on a thread of
+    /// its own.
+    fn analyse_elsewhere(&mut self, index: usize, name: String) {
+        let Some(folder) = self.folders.get(index).and_then(Option::as_ref) else {
+            return;
+        };
+        let analyzer = folder.loaded.workspace.analyzer();
+        let generation = folder.generation;
+        let Some(document) = self.documents.get_mut(&(index, name.clone())) else {
+            return;
+        };
+        self.next_ticket += 1;
+        let ticket = self.next_ticket;
+        document.analysing = Some(ticket);
+        let version = document.version;
+        let text: Arc<str> = Arc::from(document.text.as_str());
+        let events = self.events.clone();
+        let spawned = std::thread::Builder::new()
+            .name("lim-lsp-analyse".to_owned())
+            .spawn(move || {
+                let analysis = catch_unwind(AssertUnwindSafe(|| analyzer.analyze(&name, text)))
+                    .unwrap_or_else(|panic| {
+                        log(format_args!(
+                            "lim lsp: analysing {name} failed: {}",
+                            panic_message(&*panic)
+                        ));
+                        None
+                    });
+                let _ = events.send(Event::Analyzed(Box::new(Analyzed {
+                    folder: index,
+                    name,
+                    ticket,
+                    version,
+                    generation,
+                    analysis,
+                })));
+            });
+        if let Err(error) = spawned {
+            log(format_args!("lim lsp: cannot start analysing: {error}"));
+            document.analysing = None;
+        }
+    }
+
+    /// An analysis made on a thread of its own is put in, if it is of the
+    /// buffer's text as it is now; else it is dropped, and the buffer is
+    /// analysed again.
+    fn analyzed(&mut self, done: Analyzed) {
+        let key = (done.folder, done.name);
+        let Some(document) = self.documents.get_mut(&key) else {
+            return;
+        };
+        if document.analysing != Some(done.ticket) {
+            return;
+        }
+        document.analysing = None;
+        let Some(folder) = self.folders.get_mut(key.0).and_then(Option::as_mut) else {
+            return;
+        };
+        let current = document.version == done.version
+            && !document.pending
+            && folder.generation == done.generation;
+        if !current {
+            document.pending = true;
+            self.schedule(Duration::ZERO);
+            return;
+        }
+        let mut changed = match done.analysis {
+            Some(analysis) => folder.loaded.workspace.insert(analysis),
+            None => Changed::default(),
+        };
+        changed.files.insert(key.1);
+        self.publish_changed(key.0, &changed, &BTreeSet::new());
     }
 
     fn did_open(&mut self, params: lsp_types::DidOpenTextDocumentParams) {
@@ -898,6 +1007,7 @@ impl Server {
                 version: document.version,
                 text: document.text,
                 pending: true,
+                analysing: None,
             },
         );
         self.schedule(Duration::ZERO);
@@ -954,15 +1064,13 @@ impl Server {
             folder.dirty.extend(names.iter().cloned());
             return;
         }
-        let mut all = Synced::default();
-        for name in names {
-            let synced = folder.sync(name, &|name| open.contains(name));
-            all.changed.merge(synced.changed);
-            all.unread.extend(synced.unread);
-            // A file gone from the workspace has no problems.
-            all.unread.insert(name.clone());
+        let names: BTreeSet<String> = names.iter().cloned().collect();
+        match folder.sync(&names, &|name| open.contains(name)) {
+            // A file gone from the workspace, or no longer a page, may
+            // have problems no more.
+            Ok(changed) => self.publish_changed(index, &changed, &names),
+            Err(why) => log(format_args!("lim lsp: {why}")),
         }
-        self.publish_changed(index, &all.changed, &all.unread);
     }
 
     /// Syncs the files `uris` name, by folder.
@@ -1029,6 +1137,7 @@ impl Server {
                         document.uri = uri;
                     }
                     document.pending = true;
+                    document.analysing = None;
                     self.documents.insert((new_folder, name), document);
                 }
             }
@@ -1075,6 +1184,7 @@ impl Server {
                     && let Some(key) = self.locate_or_add(&document.uri)
                 {
                     document.pending = true;
+                    document.analysing = None;
                     self.documents.insert(key, document);
                 }
             }
@@ -1083,13 +1193,13 @@ impl Server {
             let Some(path) = convert::uri_to_path(&added.uri) else {
                 continue;
             };
-            let root = self.discover(&path);
+            let found = self.discover(&path);
             if !self
                 .folders
                 .iter()
-                .any(|folder| folder.as_ref().is_some_and(|f| f.root == root))
+                .any(|folder| folder.as_ref().is_some_and(|f| f.root == found.root))
             {
-                self.add_folder(root, false);
+                self.add_folder(found.root, &found.config, false);
             }
         }
         if self.documents.values().any(|document| document.pending) {

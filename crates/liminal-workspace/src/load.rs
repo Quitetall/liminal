@@ -4,10 +4,14 @@
 //!
 //! [`load`] walks the root (see [`walk`]), reads each page and analyses
 //! them all; [`Loaded::refresh`] walks it again after files changed and
-//! reads only the files named.
+//! reads only the files named. [`load_with`] and [`Loaded::refresh_with`]
+//! do the same for a caller that holds the text of some files itself, such
+//! as the language server with its open buffers, and wants to hear how far
+//! a load is.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
+use std::io::Read as _;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
@@ -15,9 +19,9 @@ use camino::{Utf8Path, Utf8PathBuf};
 use liminal_dialect::html::SiteOptions;
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry};
 
-use crate::config::{Config, under};
+use crate::config::{Config, FILE, under};
 use crate::glob::Glob;
-use crate::walk::{Walked, is_site_file, out_within_root, walk};
+use crate::walk::{Found, WalkOptions, Walked, hidden, is_site_file, out_within_root, walk};
 use crate::{Changed, Workspace, WorkspaceOptions};
 
 /// Which Markdown `lim build` reads `.md` and `.markdown` files as.
@@ -68,6 +72,11 @@ pub fn dialects() -> Registry {
 /// a dialect claims is not all held in memory as text.
 pub const MAX_PAGE_BYTES: u64 = 8 << 20;
 
+/// How many entries of every kind (directories, hidden and excluded names
+/// included) the walk looks at for each file [`LoadOptions::max_files`]
+/// allows.
+pub const ENTRIES_PER_FILE: usize = 10;
+
 /// How to load a directory, beyond its settings.
 #[derive(Debug, Clone, Default)]
 pub struct LoadOptions {
@@ -87,6 +96,54 @@ pub struct LoadOptions {
     /// Render each page's body for a site with these options (see
     /// [`WorkspaceOptions::bodies`]).
     pub bodies: Option<SiteOptions>,
+    /// The dialects to read with, shared; [`dialects`] when none.
+    pub registry: Option<Arc<Registry>>,
+    /// Read only the root's own files, not its directories': each
+    /// directory is left out, as an excluded one is.
+    pub shallow: bool,
+    /// The most files to read; a root with more is read only in part (see
+    /// [`Loaded::truncated`]). The walk then also looks at no more than
+    /// [`ENTRIES_PER_FILE`] times as many entries of every kind, so that
+    /// a tree of many directories or hidden files is bounded too.
+    pub max_files: Option<usize>,
+    /// Pass over what cannot be read instead of failing: a directory
+    /// other than the root, and a page that is gone or became a symbolic
+    /// link after the walk found it, are left out.
+    pub keep_going: bool,
+}
+
+/// What the caller of [`load_with`] or [`Loaded::refresh_with`] holds
+/// itself, and how it hears how far reading is.
+#[derive(Clone, Copy)]
+pub struct Reading<'a> {
+    /// Whether the caller holds the text of the file `name`, such as an
+    /// editor's open buffer: it is neither read from disk nor removed,
+    /// whatever the disk holds.
+    pub held: &'a dyn Fn(&str) -> bool,
+    /// Told how many pages of how many are read and analysed, at the start
+    /// and after each batch.
+    pub progress: &'a dyn Fn(usize, usize),
+}
+
+fn held_by_none(_: &str) -> bool {
+    false
+}
+
+fn unheard(_: usize, _: usize) {}
+
+impl Default for Reading<'_> {
+    fn default() -> Self {
+        Self {
+            held: &held_by_none,
+            progress: &unheard,
+        }
+    }
+}
+
+impl std::fmt::Debug for Reading<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reading").finish_non_exhaustive()
+    }
 }
 
 /// A loaded directory: its workspace, and what reading it found.
@@ -104,6 +161,8 @@ pub struct Loaded {
     walk_problems: Vec<Problem>,
     /// Problems of single files, by name: too large, or not UTF-8.
     file_problems: BTreeMap<String, Problem>,
+    /// Whether the last walk stopped at [`LoadOptions::max_files`].
+    truncated: bool,
 }
 
 /// What a file of the root is.
@@ -114,38 +173,46 @@ enum Kind {
     Asset(Option<Problem>),
 }
 
-/// Walk `root` with the settings `config`: the files it holds, the names
-/// left out, and the problems of the walk.
-fn walk_root(
-    root: &Utf8Path,
-    config: &Config,
-    options: &LoadOptions,
-    skip: Option<&str>,
-) -> Result<(Vec<Walked>, BTreeSet<String>, Vec<Problem>)> {
-    let exclude: Vec<Glob> = config
+/// The patterns of files and directories left out: the settings', then
+/// those of `options`.
+fn excludes(config: &Config, options: &LoadOptions) -> Vec<Glob> {
+    config
         .build
         .exclude
         .iter()
         .chain(&options.exclude)
         .map(|pattern| Glob::new(pattern))
-        .collect();
-    let mut used = vec![false; exclude.len()];
-    let mut left_out = Vec::new();
-    let mut problems = Vec::new();
-    let walked = walk(
+        .collect()
+}
+
+/// Walk `root` with the settings `config`: the files it holds, the names
+/// left out, the problems of the walk, and whether it stopped short.
+fn walk_root(
+    root: &Utf8Path,
+    config: &Config,
+    options: &LoadOptions,
+    skip: Option<&str>,
+) -> Result<(Found, BTreeSet<String>)> {
+    let exclude = excludes(config, options);
+    let mut found = walk(
         root,
-        skip,
-        &exclude,
-        &mut used,
-        &mut left_out,
-        &mut problems,
+        &WalkOptions {
+            skip,
+            exclude: &exclude,
+            shallow: options.shallow,
+            max_files: options.max_files,
+            max_entries: options
+                .max_files
+                .map(|most| most.saturating_mul(ENTRIES_PER_FILE)),
+            keep_going: options.keep_going,
+        },
     )?;
     // A pattern of the settings may match nothing in some trees; one given
     // on the command line was meant for this one.
     let given = exclude.len() - options.exclude.len();
-    for (glob, used) in exclude.iter().zip(&used).skip(given) {
+    for (glob, used) in exclude.iter().zip(&found.used).skip(given) {
         if !used {
-            problems.push(
+            found.problems.push(
                 Problem::new(
                     Code::ExcludeUnused,
                     format!("--exclude {} matched no file or directory", glob.written()),
@@ -154,7 +221,8 @@ fn walk_root(
             );
         }
     }
-    Ok((walked, left_out.into_iter().collect(), problems))
+    let left_out = std::mem::take(&mut found.left_out).into_iter().collect();
+    Ok((found, left_out))
 }
 
 /// Whether `file` is a page or an asset, by the settings `config`.
@@ -171,20 +239,62 @@ fn classify(registry: &Registry, config: &Config, file: &Walked) -> Kind {
         return Kind::Asset(None);
     }
     if file.len > MAX_PAGE_BYTES {
-        let says = format!(
-            "{} MiB is more than the {} MiB a page may be; copied as an asset, not rendered",
-            file.len.div_ceil(1 << 20),
-            MAX_PAGE_BYTES >> 20
-        );
-        return Kind::Asset(Some(Problem::new(Code::TooLarge, says).in_file(&file.path)));
+        return Kind::Asset(Some(too_large(&file.path, file.len)));
     }
     Kind::Page
 }
 
+/// Open the file `file` found by the walk, refusing any other: on Unix,
+/// one whose device and inode are not those the walk saw, as when the file
+/// or a directory on its way was replaced by a symbolic link after the
+/// walk; elsewhere, a symbolic link in the file's place.
+fn open_file(file: &Walked) -> Result<fs::File> {
+    let path = &file.path;
+    if file.id.is_none() && !fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
+        bail!("{path} is not a file");
+    }
+    let handle = fs::File::open(path).with_context(|| format!("read {path}"))?;
+    #[cfg(unix)]
+    if let Some(id) = file.id {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = handle.metadata().with_context(|| format!("read {path}"))?;
+        if (meta.dev(), meta.ino()) != id {
+            bail!("{path} changed while it was read");
+        }
+    }
+    Ok(handle)
+}
+
+/// At most `cap` bytes of `reader`, or `None` if it holds more.
+fn read_capped(
+    reader: impl std::io::Read,
+    cap: u64,
+    expected: u64,
+) -> std::io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::with_capacity(usize::try_from(expected.min(cap)).unwrap_or(0));
+    reader.take(cap.saturating_add(1)).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= cap).then_some(bytes))
+}
+
+/// The problem of a file larger than a page may be, `len` bytes or more.
+fn too_large(path: &Utf8Path, len: u64) -> Problem {
+    let says = format!(
+        "{} MiB is more than the {} MiB a page may be; copied as an asset, not rendered",
+        len.div_ceil(1 << 20),
+        MAX_PAGE_BYTES >> 20
+    );
+    Problem::new(Code::TooLarge, says).in_file(path)
+}
+
 /// The text of `file`, or the problem that makes it an asset: it is not
-/// UTF-8.
+/// UTF-8, or it grew past [`MAX_PAGE_BYTES`] since the walk.
 fn read_page(file: &Walked) -> Result<Result<Arc<str>, Problem>> {
-    let bytes = fs::read(&file.path).with_context(|| format!("read {}", file.path))?;
+    let handle = open_file(file)?;
+    let Some(bytes) = read_capped(handle, MAX_PAGE_BYTES, file.len)
+        .with_context(|| format!("read {}", file.path))?
+    else {
+        return Ok(Err(too_large(&file.path, MAX_PAGE_BYTES + 1)));
+    };
     Ok(match String::from_utf8(bytes) {
         Ok(text) => Ok(Arc::from(text)),
         Err(_) => Err(
@@ -192,6 +302,15 @@ fn read_page(file: &Walked) -> Result<Result<Arc<str>, Problem>> {
                 .in_file(&file.path),
         ),
     })
+}
+
+/// The output directory's name in `root`, to leave out, if it is inside.
+fn skip_of(root: &Utf8Path, options: &LoadOptions) -> Result<Option<String>> {
+    if options.out.as_str().is_empty() {
+        Ok(None)
+    } else {
+        out_within_root(root, &options.out)
+    }
 }
 
 /// Load the directory `root` with its settings `config`: walk it as
@@ -202,6 +321,21 @@ fn read_page(file: &Walked) -> Result<Result<Arc<str>, Problem>> {
 /// Fails if the root does not exist, is not a directory or cannot be read,
 /// if a page cannot be read, or if the output directory holds the root.
 pub fn load(root: &Utf8Path, config: &Config, options: &LoadOptions) -> Result<Loaded> {
+    load_with(root, config, options, Reading::default())
+}
+
+/// As [`load`], for a caller that holds some files' text itself and
+/// hears how far the load is (see [`Reading`]).
+///
+/// # Errors
+///
+/// As [`load`].
+pub fn load_with(
+    root: &Utf8Path,
+    config: &Config,
+    options: &LoadOptions,
+    reading: Reading<'_>,
+) -> Result<Loaded> {
     match fs::metadata(root) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             bail!("{root} does not exist");
@@ -210,37 +344,56 @@ pub fn load(root: &Utf8Path, config: &Config, options: &LoadOptions) -> Result<L
         Ok(meta) if !meta.is_dir() => bail!("{root} is not a directory"),
         Ok(_) => {}
     }
-    let skip = if options.out.as_str().is_empty() {
-        None
-    } else {
-        out_within_root(root, &options.out)?
-    };
-    let mut workspace = Workspace::new(
-        dialects(),
-        WorkspaceOptions {
-            root: Some(root.to_owned()),
-            keep_graphs: options.keep_graphs,
-            receipts: options.receipts.clone(),
-            bodies: options.bodies,
-        },
-    );
-    if options.markdown != Markdown::Gfm {
-        workspace.read_as(liminal_commonmark::Gfm.id(), options.markdown.dialect());
-    }
-    let mut loaded = Loaded {
-        workspace,
-        root: root.to_owned(),
-        config: config.clone(),
-        options: options.clone(),
-        skip,
-        walk_problems: Vec::new(),
-        file_problems: BTreeMap::new(),
-    };
-    loaded.refresh(&BTreeSet::new())?;
+    let skip = skip_of(root, options)?;
+    let mut loaded = Loaded::with_skip(root, config, options, skip);
+    loaded.refresh_with(&BTreeSet::new(), reading)?;
     Ok(loaded)
 }
 
 impl Loaded {
+    /// The directory `root`, with nothing read yet: [`Loaded::refresh`]
+    /// reads it. An output directory that would hold the root, which
+    /// [`load`] refuses, is not left out.
+    #[must_use]
+    pub fn new(root: &Utf8Path, config: &Config, options: &LoadOptions) -> Self {
+        let skip = skip_of(root, options).ok().flatten();
+        Self::with_skip(root, config, options, skip)
+    }
+
+    fn with_skip(
+        root: &Utf8Path,
+        config: &Config,
+        options: &LoadOptions,
+        skip: Option<String>,
+    ) -> Self {
+        let registry = options
+            .registry
+            .clone()
+            .unwrap_or_else(|| Arc::new(dialects()));
+        let mut workspace = Workspace::new(
+            registry,
+            WorkspaceOptions {
+                root: Some(root.to_owned()),
+                keep_graphs: options.keep_graphs,
+                receipts: options.receipts.clone(),
+                bodies: options.bodies,
+            },
+        );
+        if options.markdown != Markdown::Gfm {
+            workspace.read_as(liminal_commonmark::Gfm.id(), options.markdown.dialect());
+        }
+        Self {
+            workspace,
+            root: root.to_owned(),
+            config: config.clone(),
+            options: options.clone(),
+            skip,
+            walk_problems: Vec::new(),
+            file_problems: BTreeMap::new(),
+            truncated: false,
+        }
+    }
+
     /// The directory loaded.
     #[must_use]
     pub fn root(&self) -> &Utf8Path {
@@ -265,6 +418,13 @@ impl Loaded {
         under(&self.root, name)
     }
 
+    /// Whether the last walk stopped at [`LoadOptions::max_files`], so
+    /// that the root holds more files than were read.
+    #[must_use]
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+
     /// The problems of reading the directory: names that are not UTF-8,
     /// patterns given that matched nothing, and files copied because they
     /// are too large or not UTF-8. The settings' own problems are not
@@ -278,10 +438,50 @@ impl Loaded {
             .collect()
     }
 
+    /// The problem that made the file `name` an asset, if any: it is too
+    /// large, or not UTF-8.
+    #[must_use]
+    pub fn file_problem(&self, name: &str) -> Option<&Problem> {
+        self.file_problems.get(name)
+    }
+
     /// The files that [`Loaded::problems`] are in, by name. The other
     /// problems are in no one file.
     pub fn problem_files(&self) -> impl Iterator<Item = &str> {
         self.file_problems.keys().map(String::as_str)
+    }
+
+    /// Whether a file or directory `name`, from the root, could be one the
+    /// walk reads, by its name alone: a change to one that could not, such
+    /// as a file under `.git` or an excluded directory, needs no
+    /// [`Loaded::refresh`].
+    #[must_use]
+    pub fn may_hold(&self, name: &str) -> bool {
+        let parts: Vec<&str> = name.split('/').collect();
+        if name == FILE
+            || (self.options.shallow && parts.len() > 1)
+            || parts
+                .iter()
+                .any(|part| part.is_empty() || *part == "." || *part == "..")
+        {
+            return false;
+        }
+        let exclude = excludes(&self.config, &self.options);
+        let mut prefix = String::with_capacity(name.len());
+        for (index, part) in parts.iter().enumerate() {
+            if index > 0 {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            let directory = index + 1 < parts.len();
+            if hidden(part)
+                || (directory && (*part == "target" || self.skip.as_deref() == Some(&*prefix)))
+                || exclude.iter().any(|glob| glob.matches(&prefix))
+            {
+                return false;
+            }
+        }
+        true
     }
 
     /// Walk the root again, and read the files of `changed` (names from
@@ -294,18 +494,36 @@ impl Loaded {
     ///
     /// Fails if the root or a page cannot be read.
     pub fn refresh(&mut self, changed: &BTreeSet<String>) -> Result<Changed> {
-        let (walked, left_out, walk_problems) = walk_root(
+        self.refresh_with(changed, Reading::default())
+    }
+
+    /// As [`Loaded::refresh`], for a caller that holds some files' text
+    /// itself and hears how far reading is (see [`Reading`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Loaded::refresh`].
+    pub fn refresh_with(
+        &mut self,
+        changed: &BTreeSet<String>,
+        reading: Reading<'_>,
+    ) -> Result<Changed> {
+        let (found, left_out) = walk_root(
             &self.root,
             &self.config,
             &self.options,
             self.skip.as_deref(),
         )?;
-        self.walk_problems = walk_problems;
-        let mut seen = HashSet::with_capacity(walked.len());
+        self.walk_problems = found.problems;
+        self.truncated = found.truncated;
+        let mut seen = HashSet::with_capacity(found.files.len());
         let mut to_read = Vec::new();
         let mut assets = Vec::new();
-        for file in walked {
+        for file in found.files {
             seen.insert(file.name.clone());
+            if (reading.held)(&file.name) {
+                continue;
+            }
             let fresh = changed.contains(&file.name);
             match classify(self.workspace.registry(), &self.config, &file) {
                 Kind::Asset(problem) => {
@@ -328,30 +546,91 @@ impl Loaded {
                 }
             }
         }
-        let mut pages = Vec::with_capacity(to_read.len());
-        for file in to_read {
-            match read_page(&file)? {
-                Ok(text) => {
-                    self.file_problems.remove(&file.name);
-                    pages.push((file.name, text));
-                }
-                Err(problem) => {
-                    self.file_problems.insert(file.name.clone(), problem);
-                    assets.push(file.name);
+        let total = to_read.len();
+        (reading.progress)(0, total);
+        // About ten batches, so that a caller hears how far it is, each
+        // large enough that analysing in parallel pays.
+        let batch = (total / 10).max(256);
+        let mut analysed = Vec::with_capacity(total);
+        let mut done = 0;
+        for files in to_read.chunks(batch) {
+            let mut pages = Vec::with_capacity(files.len());
+            for file in files {
+                match read_page(file) {
+                    Ok(Ok(text)) => {
+                        self.file_problems.remove(&file.name);
+                        pages.push((file.name.clone(), text));
+                    }
+                    Ok(Err(problem)) => {
+                        self.file_problems.insert(file.name.clone(), problem);
+                        assets.push(file.name.clone());
+                    }
+                    // Gone since the walk, or another file in its place:
+                    // as if the walk had not found it.
+                    Err(_) if self.options.keep_going => {
+                        seen.remove(&file.name);
+                    }
+                    Err(error) => return Err(error),
                 }
             }
+            analysed.extend(self.workspace.analyse(pages));
+            done += files.len();
+            (reading.progress)(done, total);
         }
         let removed: Vec<String> = self
             .workspace
             .files
             .keys()
             .chain(&self.workspace.assets)
-            .filter(|name| !seen.contains(*name))
+            .filter(|name| !seen.contains(*name) && !(reading.held)(name))
             .cloned()
             .collect();
         self.file_problems.retain(|name, _| seen.contains(name));
         Ok(self
             .workspace
-            .change_all(pages, assets, removed, Some(left_out)))
+            .change_analysed(analysed, assets, removed, Some(left_out)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_stops_past_the_cap() {
+        let long = vec![b'a'; 100];
+        assert_eq!(
+            read_capped(&long[..], 100, 10).expect("read"),
+            Some(long.clone())
+        );
+        assert_eq!(read_capped(&long[..], 99, 1 << 40).expect("read"), None);
+        // What was expected allocates no more than the cap.
+        let read = read_capped(&long[..50], 64, u64::MAX)
+            .expect("read")
+            .expect("fits");
+        assert_eq!(read.len(), 50);
+        assert!(read.capacity() <= 64);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_replaced_after_the_walk_is_refused() {
+        let dir = liminal_scratch::ScratchDir::new("load-swap").expect("scratch");
+        let outside = liminal_scratch::ScratchDir::new("load-swap-outside").expect("scratch");
+        let root = dir.path();
+        fs::create_dir(root.join("sub")).expect("dir");
+        fs::write(root.join("sub/a.md"), "# A\n").expect("write");
+        fs::write(outside.path().join("a.md"), "# Secret\n").expect("write");
+        let found = walk(root, &WalkOptions::default()).expect("walk");
+        let file = &found.files[0];
+        assert!(matches!(read_page(file), Ok(Ok(_))));
+        // The directory on the way becomes a link out of the root.
+        fs::rename(root.join("sub"), root.join("old")).expect("rename");
+        std::os::unix::fs::symlink(outside.path(), root.join("sub")).expect("link");
+        let error = read_page(file).expect_err("refused");
+        assert!(
+            format!("{error:#}").contains("changed while it was read"),
+            "{error:#}"
+        );
     }
 }

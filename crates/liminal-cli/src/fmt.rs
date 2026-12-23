@@ -256,18 +256,18 @@ impl Site<'_> {
                     .iter()
                     .any(|glob| Glob::new(glob).matches(name))
         };
-        let mut used = vec![false; self.exclude.len()];
         let walked = walk::walk(
             dir,
-            skip,
-            &self.exclude,
-            &mut used,
-            &mut Vec::new(),
-            &mut Vec::new(),
+            &walk::WalkOptions {
+                skip,
+                exclude: &self.exclude,
+                ..walk::WalkOptions::default()
+            },
         );
         match walked {
             Ok(walked) => Some(
                 walked
+                    .files
                     .into_iter()
                     .filter(|file| is_markdown(&file.name) && !copied(&file.name))
                     .map(|file| (file.name, file.path))

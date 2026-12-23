@@ -719,3 +719,158 @@ fn graphs_are_kept_or_made_again() {
     assert_eq!(kept.graph("a.md"), made.graph("a.md"));
     assert!(made.graph("b.md").is_none());
 }
+
+#[test]
+fn a_missing_path_is_given_from_the_root_even_with_an_unreadable_escape() {
+    let workspace = workspace(&[(
+        "notes/a.md",
+        "[a](b.md) [b](../docs/%ff.md) [c](/x/%FF%FE.md) [d](../../%ff.md)\n",
+    )]);
+    let missing = |path: &str| Target::Missing {
+        path: path.to_owned(),
+        directory: false,
+    };
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "b.md"),
+        missing("notes/b.md")
+    );
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "../docs/%ff.md"),
+        missing("docs/%ff.md")
+    );
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "/x/%FF%FE.md"),
+        missing("x/%FF%FE.md")
+    );
+    assert_eq!(
+        *target(&workspace, "notes/a.md", "../../%ff.md"),
+        Target::Beyond
+    );
+}
+
+#[test]
+fn footnote_definitions_nothing_refers_to_are_known() {
+    let workspace = workspace(&[(
+        "a.md",
+        "Text[^a].\n\n[^a]: Used.\n[^b]: Not yet used.\n\n```\n[^c]: Code.\n```\n",
+    )]);
+    let file = workspace.file("a.md").expect("a page");
+    let labels = |footnotes: &[liminal_workspace::FootnoteDefinition]| -> Vec<String> {
+        footnotes.iter().map(|f| f.label.clone()).collect()
+    };
+    assert_eq!(labels(&file.footnotes), ["a"]);
+    assert_eq!(labels(&file.unused_footnotes), ["b"]);
+    assert_eq!(file.unused_footnotes[0].text, "Not yet used.");
+}
+
+#[test]
+fn the_classes_pages_use_are_counted() {
+    let mut workspace = Workspace::new(common::registry(), WorkspaceOptions::default());
+    workspace.read_as(
+        liminal_workspace::Markdown::Gfm.dialect().id(),
+        liminal_workspace::Markdown::Gfmx.dialect(),
+    );
+    workspace.load(vec![
+        (
+            "a.md".to_owned(),
+            "# A {.note .task}\n\n[x]{.note}\n".into(),
+        ),
+        ("b.md".to_owned(), "::: {.task}\nText.\n:::\n".into()),
+        ("c.md".to_owned(), "No classes {here}.\n".into()),
+    ]);
+    let a = workspace.file("a.md").expect("a page");
+    assert_eq!(a.classes, ["note", "task"]);
+    let classes: Vec<(&str, usize)> = workspace.classes().into_iter().collect();
+    assert_eq!(classes, [("note", 1), ("task", 2)]);
+}
+
+/// Every link's target, every file's backlinks and problems, as one
+/// string per file, to compare two workspaces.
+fn state(workspace: &Workspace) -> Vec<String> {
+    let mut names: Vec<String> = workspace.files().map(|f| f.name.clone()).collect();
+    names.extend(workspace.assets().map(str::to_owned));
+    names.sort();
+    names
+        .iter()
+        .map(|name| {
+            let targets: Vec<String> = workspace.file(name).map_or_else(Vec::new, |file| {
+                (0..file.links.len())
+                    .map(|at| format!("{:?}", workspace.target(name, at)))
+                    .collect()
+            });
+            let problems: Vec<String> = workspace
+                .problems(name)
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            format!(
+                "{name}: {targets:?} <- {:?} {problems:?}",
+                workspace.backlinks(name)
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn links_resolved_again_after_names_change_are_those_a_fresh_load_makes() {
+    let files = [
+        (
+            "index.md",
+            "[a](a.md) [d](docs/) [r](/) [x](docs/x.md) [img](pic.png)\n",
+        ),
+        (
+            "a.md",
+            "# A\n\n[b](b.md) [up](../a.md) [line](c.md:3) [html](c.html)\n",
+        ),
+        ("c.md", "[a](a.md#a) [dir](docs) [gone](gone.md)\n"),
+        ("docs/x.md", "[i](index.md) [root](../index.md) [y](y.md)\n"),
+        ("other/z.md", "[q](../a.md)\n"),
+    ];
+    let mut workspace = workspace(&files);
+    let _ = workspace.add_asset("pic.png");
+    // Add the files links wait for, remove and move others.
+    let _ = workspace.update("b.md", "# B\n\n[c](c.md)\n");
+    let _ = workspace.update("docs/index.md", "# Docs\n\n[x](x.md)\n");
+    let _ = workspace.update("gone.md", "# Gone\n");
+    let _ = workspace.remove("gone.md");
+    let _ = workspace.remove("other/z.md");
+    let _ = workspace.remove("pic.png");
+    let _ = workspace.update("c.html", "<p>c</p>\n");
+    let _ = workspace.update("docs/y.md", "[a](../a.md)\n");
+    let _ = workspace.add_asset("docs/y.md");
+    let mut fresh = Workspace::new(common::registry(), WorkspaceOptions::default());
+    fresh.load(
+        workspace
+            .files()
+            .map(|file| (file.name.clone(), Arc::clone(&file.text)))
+            .collect(),
+    );
+    let _ = fresh.add_asset("docs/y.md");
+    assert_eq!(state(&workspace), state(&fresh));
+}
+
+#[test]
+fn adding_a_file_resolves_again_only_the_links_that_name_it() {
+    let mut files: Vec<(String, String)> = (0..200)
+        .map(|at| {
+            (
+                format!("n{at}.md"),
+                format!("# N{at}\n\n[next](n{}.md)\n", at + 1),
+            )
+        })
+        .collect();
+    files.push(("hub.md".to_owned(), "[new](new.md)\n".to_owned()));
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    let mut workspace = workspace(&borrowed);
+    let changed = workspace.update("new.md", "# New\n");
+    assert!(changed.names_changed);
+    assert_eq!(changed.links_changed, set(&["hub.md"]));
+    assert_eq!(changed.backlinks_changed, set(&["new.md"]));
+    let changed = workspace.remove("n200.md");
+    assert_eq!(changed.links_changed, set(&[]));
+    let changed = workspace.update("n200.md", "# Back\n");
+    assert_eq!(changed.links_changed, set(&["n199.md"]));
+}

@@ -124,6 +124,16 @@ fn run(keep_graphs: bool) {
         ms(add),
         changed.0.links_changed.len()
     );
+    // The same, without the problems: what resolving links again costs.
+    let (add_alone, linkers) = best(10, || {
+        let changed = workspace.update(&added, "# Added\n\n## Notes\n");
+        workspace.remove(&added);
+        changed.links_changed.len()
+    });
+    println!(
+        "add a file (and remove it), no problems: {} ({linkers} linkers)",
+        ms(add_alone)
+    );
     let (problems_only, _) = best(20, || workspace.all_problems().len());
     println!("all problems alone: {}", ms(problems_only));
     let (one, _) = best(20, || workspace.problems(&edited).len());

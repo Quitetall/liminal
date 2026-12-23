@@ -102,8 +102,16 @@ pub struct FileAnalysis {
     pub headings: Vec<Heading>,
     /// The footnote definitions, in source order.
     pub footnotes: Vec<FootnoteDefinition>,
+    /// The footnote definitions written in a GFM page that nothing refers
+    /// to, in source order: GFM leaves them out of the page, so they are
+    /// not among [`FileAnalysis::footnotes`]. Found in the text outside
+    /// code, each with `number` 0 and its first line as its text.
+    pub unused_footnotes: Vec<FootnoteDefinition>,
     /// The footnote references, in source order.
     pub footnote_references: Vec<FootnoteReference>,
+    /// The classes the author gave the page's nodes (`{.name}` in gfmx),
+    /// each once, in order of first use.
+    pub classes: Vec<String>,
     /// The byte range of each code block, in source order.
     pub code_blocks: Vec<Range<usize>>,
     /// Ids given to more than one element of the page, each with the range
@@ -383,6 +391,55 @@ impl FileAnalysis {
     }
 }
 
+/// The footnote definitions written in `text` outside code that are not
+/// among those `walked` found, which GFM leaves out of the page; none for
+/// another dialect.
+fn unused_footnotes(
+    dialect: &dyn Dialect,
+    text: &str,
+    walked: &crate::anchors::Walked,
+) -> Vec<FootnoteDefinition> {
+    if !dialect.id().starts_with("gfm") || !text.contains("[^") {
+        return Vec::new();
+    }
+    let mut skip: Vec<Range<usize>> = walked
+        .code_blocks
+        .iter()
+        .chain(&walked.opaque)
+        .cloned()
+        .collect();
+    skip.sort_by_key(|range| (range.start, range.end));
+    syntax::footnote_definitions(text, &skip)
+        .into_iter()
+        .filter(|(label, _, _)| !walked.footnotes.iter().any(|used| used.label == *label))
+        .map(|(label, range, text)| FootnoteDefinition {
+            label,
+            number: 0,
+            range,
+            text,
+        })
+        .collect()
+}
+
+/// The body of a page as rendered, with each link's `href` tied to the
+/// link of `links` it was written from.
+fn body(rendered: Rendered, links: &[Link]) -> Arc<Body> {
+    let at: std::collections::HashMap<(usize, usize), usize> = links
+        .iter()
+        .enumerate()
+        .map(|(at, link)| ((link.range.start, link.range.end), at))
+        .collect();
+    let hrefs = rendered
+        .hrefs
+        .into_iter()
+        .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
+        .collect();
+    Arc::new(Body {
+        html: rendered.html,
+        hrefs,
+    })
+}
+
 /// Analyse the file `name` (relative to the workspace root,
 /// `/`-separated) whose text is `text`, read with `dialect`, whose regions
 /// in other dialects are read with the dialects of `registry`.
@@ -458,11 +515,13 @@ fn analyze_untimed(
     }
     let org = dialect.id().split('@').next() == Some("org");
     let (found_links, definitions) = find_links(&text, org, &walked);
-    let body = rendered.map(|rendered| body_of(rendered, &found_links));
+    let body = rendered.map(|rendered| body(rendered, &found_links));
     let prose = registry
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
     let mut analysis = FileAnalysis {
+        // Before the walk's parts are moved in.
+        unused_footnotes: unused_footnotes(dialect, &text, &walked),
         name: name.to_owned(),
         elapsed: std::time::Duration::ZERO,
         dialect: dialect.id(),
@@ -478,6 +537,7 @@ fn analyze_untimed(
         footnote_references: walked.footnote_references,
         code_blocks: walked.code_blocks,
         duplicate_ids: walked.duplicate_ids,
+        classes: walked.classes,
         title: walked.title,
         summary: walked.summary,
         front: walked.front,
@@ -525,25 +585,6 @@ fn render_body(
         );
     }
     rendered
-}
-
-/// The body of a page rendered as `rendered`, each link it writes tied to
-/// the link of `links` it was written from.
-fn body_of(rendered: Rendered, links: &[Link]) -> Arc<Body> {
-    let at: std::collections::HashMap<(usize, usize), usize> = links
-        .iter()
-        .enumerate()
-        .map(|(at, link)| ((link.range.start, link.range.end), at))
-        .collect();
-    let hrefs = rendered
-        .hrefs
-        .into_iter()
-        .filter_map(|(html, source)| Some((html, *at.get(&(source.start, source.end))?)))
-        .collect();
-    Arc::new(Body {
-        html: rendered.html,
-        hrefs,
-    })
 }
 
 /// The shared nodes of `graph`, whose view is `view`, that the page
