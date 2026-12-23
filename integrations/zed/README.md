@@ -18,6 +18,10 @@ The extension uses, in order:
 2. `lim` on your PATH;
 3. the latest `lim` release from GitHub, downloaded once.
 
+The first time Zed starts the server, the extension asks GitHub for the
+latest release. When GitHub cannot be reached, it uses the release it
+downloaded before.
+
 ## Settings
 
 ```json
