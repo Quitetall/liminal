@@ -351,10 +351,10 @@ pub fn tracked(root: &Utf8Path, options: &WalkOptions<'_>) -> Option<Tracked> {
         let depth = |path: &[u8]| path.split(|&b| b == b'/').count();
         (depth(&a.path), &a.path).cmp(&(depth(&b.path), &b.path))
     });
-    let marker = format!("/{MARKER}");
+    let in_dir = format!("/{MARKER}");
     let marked: std::collections::BTreeSet<&[u8]> = entries
         .iter()
-        .filter_map(|entry| entry.path.strip_suffix(marker.as_bytes()))
+        .filter_map(|entry| entry.path.strip_suffix(in_dir.as_bytes()))
         .collect();
     let mut tracked = Tracked {
         found: Found {
@@ -365,6 +365,7 @@ pub fn tracked(root: &Utf8Path, options: &WalkOptions<'_>) -> Option<Tracked> {
     };
     let found = &mut tracked.found;
     let mut left_out = std::collections::BTreeSet::new();
+    let mut dirs = Dirs::default();
     let mut budget = options.max_entries;
     for entry in &entries {
         let (mode, path) = (entry.mode & 0o170_000, &entry.path);
@@ -393,15 +394,18 @@ pub fn tracked(root: &Utf8Path, options: &WalkOptions<'_>) -> Option<Tracked> {
             left_out.insert(out);
             continue;
         }
+        // In the work tree as git says, every directory on the way a
+        // directory and none a symbolic link, as the walk would find it.
+        let present = !entry.sparse && dirs.real(root, name);
         if mode == 0o120_000
-            && !entry.sparse
+            && present
             && let Some(target) = link_target(&under(root, name), &base)
         {
             tracked.paths.links.insert(name.to_owned(), target);
         }
         // A submodule or a symbolic link is no file to read, nor is a file
         // a sparse checkout leaves out of the work tree.
-        let file = (mode == 0o100_000 && !entry.sparse)
+        let file = (mode == 0o100_000 && present)
             .then(|| fs::symlink_metadata(under(root, name)).ok())
             .flatten()
             .filter(fs::Metadata::is_file);
@@ -477,17 +481,48 @@ fn left_out_by(
     }
 }
 
+/// The directories under a root found to be directories, and not
+/// symbolic links, on disk.
+#[derive(Default)]
+struct Dirs {
+    /// Each directory looked at, from the root, and whether it is one.
+    seen: std::collections::HashMap<String, bool>,
+}
+
+impl Dirs {
+    /// Whether every directory on the way to `name`, a path from `root`,
+    /// is a directory and not a symbolic link, so that nothing read by
+    /// that path is outside the root.
+    fn real(&mut self, root: &Utf8Path, name: &str) -> bool {
+        name.match_indices('/').all(|(at, _)| {
+            let dir = &name[..at];
+            if let Some(&real) = self.seen.get(dir) {
+                return real;
+            }
+            let real = fs::symlink_metadata(under(root, dir)).is_ok_and(|meta| meta.is_dir());
+            self.seen.insert(dir.to_owned(), real);
+            real
+        })
+    }
+}
+
 /// Where the tracked symbolic link `link` leads, from `base`, the root made
-/// canonical, if it leads to a path inside it that exists. A link checked
-/// out as a file holding its target's path (git's `core.symlinks` off)
-/// leads nowhere.
+/// canonical, if it leads to a path inside it that exists: its parts
+/// joined by `/`, with no symbolic link among them. A link checked out as
+/// a file holding its target's path (git's `core.symlinks` off) leads
+/// nowhere.
 fn link_target(link: &Utf8Path, base: &Utf8Path) -> Option<String> {
     if !fs::symlink_metadata(link).ok()?.file_type().is_symlink() {
         return None;
     }
     let target = link.canonicalize_utf8().ok()?;
-    let name = target.strip_prefix(base).ok()?.as_str().replace('\\', "/");
-    (!name.is_empty()).then_some(name)
+    let parts: Vec<&str> = target
+        .strip_prefix(base)
+        .ok()?
+        .components()
+        .map(|part| part.as_str())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// A path git tracks (see [`git_ls_files`]).
@@ -501,15 +536,28 @@ struct Entry {
 }
 
 /// What `git ls-files --stage` lists under `root`, each path once, in
-/// git's order. `None` if git cannot be run there or lists nothing. A file
-/// system monitor that the repository's settings name is not run, and the
-/// repository the environment names (`GIT_DIR`) is not read, so that
-/// `root` alone says which repository it is in.
+/// git's order. `None` if git cannot be run there or lists nothing.
+///
+/// The directory may be anyone's, so git runs nothing its settings name:
+/// no file system monitor, no fetch of a missing object over any
+/// transport, and no bare repository found by looking (one a directory
+/// holds is no work tree to check). The repository the environment names
+/// (`GIT_DIR`) is not read either, so that `root` alone says which
+/// repository it is in.
 fn git_ls_files(root: &Utf8Path) -> Option<Vec<Entry>> {
     let output = std::process::Command::new("git")
-        .args(["-c", "core.fsmonitor=false", "-C"])
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "safe.bareRepository=explicit",
+            "-c",
+            "protocol.allow=never",
+            "-C",
+        ])
         .arg(root.as_std_path())
         .args(["ls-files", "-z", "--stage", "-t", "--"])
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")

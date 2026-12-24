@@ -310,3 +310,77 @@ fn git_lists_only_the_root_and_leaves_out_what_the_walk_would() {
     .expect("load");
     assert!(book.truncated());
 }
+
+/// What git lists is read only where the work tree is as git says: a
+/// tracked file under a directory that is a symbolic link on disk is not
+/// read, wherever the link leads.
+#[cfg(unix)]
+#[test]
+fn nothing_is_read_through_a_directory_that_became_a_symbolic_link() {
+    let dir = liminal_scratch::ScratchDir::new("repo-swapped").expect("scratch");
+    let root = dir.path().join("root");
+    let outside = dir.path().join("outside");
+    write(&outside, &[("notes.md", "[secret](nowhere-secret.md)\n")]);
+    repository(
+        &root,
+        &[
+            ("index.md", "[n](notes/notes.md)\n"),
+            ("notes/notes.md", "# Notes\n"),
+        ],
+    );
+    fs::remove_dir_all(root.join("notes")).expect("remove");
+    std::os::unix::fs::symlink(&outside, root.join("notes")).expect("link");
+    let loaded = load(&root, &Config::default(), &repository_rules()).expect("load");
+    assert_eq!(pages(&loaded), ["index.md"].map(str::to_owned).into());
+    let all: Vec<String> = loaded.problems().iter().map(ToString::to_string).collect();
+    assert!(all.iter().all(|p| !p.contains("secret")), "{all:?}");
+}
+
+/// A link is followed once: links whose targets' names, with `\` in them,
+/// would read as each other's names do not lead round in a circle.
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_is_followed_once() {
+    use std::os::unix::fs::symlink;
+    let dir = liminal_scratch::ScratchDir::new("repo-circle").expect("scratch");
+    let root = dir.path();
+    write(
+        root,
+        &[
+            ("index.md", "[one](a/b) [two](x/y)\n"),
+            ("x\\y", "x\n"),
+            ("a\\b", "a\n"),
+        ],
+    );
+    fs::create_dir_all(root.join("a")).expect("dir");
+    fs::create_dir_all(root.join("x")).expect("dir");
+    symlink("../x\\y", root.join("a/b")).expect("link");
+    symlink("../a\\b", root.join("x/y")).expect("link");
+    git(root, &["init", "-q"]);
+    git(root, &["add", "--", "."]);
+    let loaded = load(root, &Config::default(), &repository_rules()).expect("load");
+    assert_eq!(problems(&loaded, "index.md"), Vec::<String>::new());
+}
+
+/// git runs nothing the repository's settings name: not the file system
+/// monitor, which reading the index would otherwise run.
+#[cfg(unix)]
+#[test]
+fn git_runs_no_command_the_repository_names() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = liminal_scratch::ScratchDir::new("repo-monitor").expect("scratch");
+    let root = dir.path().join("root");
+    repository(&root, &[("index.md", "# Index\n")]);
+    let ran = dir.path().join("ran");
+    let hook = dir.path().join("monitor.sh");
+    fs::write(&hook, format!("#!/bin/sh\ntouch '{ran}'\n")).expect("hook");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).expect("mode");
+    git(&root, &["config", "core.fsmonitor", hook.as_str()]);
+    // The monitor runs for git itself, so the test can fail.
+    git(&root, &["status", "--short"]);
+    assert!(ran.as_std_path().exists(), "git ran the monitor");
+    fs::remove_file(&ran).expect("remove");
+    let loaded = load(&root, &Config::default(), &repository_rules()).expect("load");
+    assert_eq!(loaded.rules(), Rules::Repository);
+    assert!(!ran.as_std_path().exists(), "lim had git run the monitor");
+}

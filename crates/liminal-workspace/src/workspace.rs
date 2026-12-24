@@ -1576,29 +1576,14 @@ impl Workspace {
     /// page, or as a directory with an index or README page. `None` if it
     /// names nothing.
     fn file_target(&self, name: String) -> Option<Target> {
-        if self.contains(&name) {
-            return Some(Target::File {
-                name,
-                via: Via::Source,
-            });
-        }
-        if let Some(source) = self.sources.get(&name) {
-            return Some(Target::File {
-                name: source.clone(),
-                via: Via::Page,
-            });
-        }
-        if name == "index.html" {
-            return Some(Target::SiteIndex);
-        }
-        if self.dirs.contains_key(&name) {
-            return Some(self.directory_target(&name));
+        if let Some(found) = self.read_target(&name) {
+            return Some(found);
         }
         let tracked = self.tracked.as_ref()?;
-        // A symbolic link leads where it leads, which has its links
-        // resolved: no other link is on the way.
+        // A symbolic link leads where it leads, which has no link on the
+        // way, so it is followed once and never to another link.
         if let Some(target) = tracked.links.get(&name)
-            && let Some(found) = self.file_target(target.clone())
+            && let Some(found) = self.read_target(target)
             && !matches!(found, Target::Tracked { .. })
         {
             return Some(found);
@@ -1609,6 +1594,30 @@ impl Workspace {
             .any(|(at, _)| tracked.modules.contains(&name[..at]));
         (in_module || tracked.others.contains(&name) || tracked.links.contains_key(&name))
             .then_some(Target::Tracked { path: name })
+    }
+
+    /// What a link to `name` points at among what the workspace read: a
+    /// file, a page a file writes, the site's index or a directory.
+    fn read_target(&self, name: &str) -> Option<Target> {
+        if self.contains(name) {
+            return Some(Target::File {
+                name: name.to_owned(),
+                via: Via::Source,
+            });
+        }
+        if let Some(source) = self.sources.get(name) {
+            return Some(Target::File {
+                name: source.clone(),
+                via: Via::Page,
+            });
+        }
+        if name == "index.html" {
+            return Some(Target::SiteIndex);
+        }
+        if self.dirs.contains_key(name) {
+            return Some(self.directory_target(name));
+        }
+        None
     }
 
     /// Where the tracked symbolic link `name` leads, if it is one that
