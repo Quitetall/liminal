@@ -910,8 +910,11 @@ name = "liminal-grammar"
 version = "0.3.0"
 dependencies = [
  "liminal-codegen",
+ "liminal-commonmark",
  "liminal-dialect",
+ "liminal-hir",
  "liminal-ir",
+ "liminal-prose",
  "regex-automata",
 ]
 

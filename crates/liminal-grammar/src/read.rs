@@ -7,6 +7,7 @@ use liminal_dialect::{Code, Diagnostic, HirValue};
 use liminal_ir::{Checked, Kind as ProblemKind, Options, Sexpr, Unit};
 
 use crate::compile::{FieldType, Grammar, Kind, RUNTIME_BASE};
+use crate::graph::{Filler, Made};
 use crate::lex::{Tok, lex};
 use crate::lower::Lowerer;
 use crate::syntax::Class;
@@ -33,6 +34,9 @@ pub struct Item {
     pub span: Range<usize>,
     /// What its fields read, for the graph.
     pub attributes: Vec<(String, HirValue)>,
+    /// What its rule's document template makes of it, if the rule has
+    /// one: the item is then these nodes and this text in the graph.
+    pub document: Option<Vec<Made>>,
 }
 
 /// A file read.
@@ -53,6 +57,7 @@ struct Read {
     node: Option<u32>,
     values: Vec<Value>,
     span: Range<usize>,
+    document: Option<Vec<Made>>,
 }
 
 impl Grammar {
@@ -111,6 +116,7 @@ impl Grammar {
                         node,
                         values,
                         span,
+                        document: None,
                     });
                     pos = end;
                 }
@@ -135,8 +141,38 @@ impl Grammar {
                 }
             }
         }
-        // The IR of the items that read, and the runtime's, checked.
-        let (module_items, lowering) = self.lower_all(&tree, &tokens, source, &parsed, line_of);
+        // What the items that read are in the document.
+        for (range, message, code) in self.documents(&tree, &tokens, source, &mut parsed, line_of) {
+            diagnostics.push(Diagnostic::new(code, range, message));
+        }
+        let checked = self.check(&tree, &tokens, source, &parsed, line_of, &mut diagnostics);
+        diagnostics.sort_by_key(|d| (d.range.start, d.range.end));
+        let items = self.items(source, start, &tree, &tokens, &mut parsed, &unparsed);
+        Reading {
+            items,
+            diagnostics,
+            checked,
+        }
+    }
+
+    /// The IR of the items that read, and the runtime's, checked, with
+    /// what is wrong added to `diagnostics`. A language with no IR
+    /// templates and no runtime is a document language: its files are not
+    /// code.
+    fn check(
+        &self,
+        tree: &Tree,
+        tokens: &[Tok],
+        source: &str,
+        parsed: &[Read],
+        line_of: &(dyn Fn(usize) -> u64 + Sync),
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Checked {
+        let (module_items, lowering) = if self.code {
+            self.lower_all(tree, tokens, source, parsed, line_of)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         for (range, message) in lowering {
             diagnostics.push(Diagnostic::new(Code::CodeSyntax, range, message));
         }
@@ -163,13 +199,89 @@ impl Grammar {
         for problem in &checked.problems {
             diagnostics.push(self.diagnostic(problem, source.len()));
         }
-        diagnostics.sort_by_key(|d| (d.range.start, d.range.end));
-        let items = self.items(source, start, &tree, &tokens, &parsed, &unparsed);
-        Reading {
-            items,
-            diagnostics,
-            checked,
+        checked
+    }
+
+    /// Fill in the document templates of the items that read, in order, so
+    /// that what `@define` defines is there for `@use` after it. Gives what
+    /// is wrong, with its code.
+    fn documents(
+        &self,
+        tree: &Tree,
+        tokens: &[Tok],
+        source: &str,
+        parsed: &mut [Read],
+        line_of: &(dyn Fn(usize) -> u64 + Sync),
+    ) -> Vec<(Range<usize>, String, Code)> {
+        let has = |read: &Read| {
+            read.node.is_some_and(|n| {
+                tree.nodes[n as usize]
+                    .template
+                    .is_some_and(|t| self.graphs[usize::from(t)].is_some())
+            })
+        };
+        if !parsed.iter().any(has) {
+            return Vec::new();
         }
+        let run = |parsed: &mut [Read]| {
+            let mut filler = Filler {
+                grammar: self,
+                tree,
+                tokens,
+                source,
+                line_of,
+                defines: self.defines.iter().cloned().collect(),
+                problems: Vec::new(),
+                undefined: Vec::new(),
+                budget: (1 << 20) + 64 * source.len(),
+                depth: 0,
+                nesting: 0,
+                stopped: false,
+                deep_said: false,
+            };
+            for read in parsed.iter_mut() {
+                if filler.stopped {
+                    break;
+                }
+                if has(read)
+                    && let Some(n) = read.node
+                {
+                    read.document = Some(filler.item(n));
+                }
+            }
+            let mut problems: Vec<(Range<usize>, String, Code)> = filler
+                .problems
+                .into_iter()
+                .map(|(range, message)| (range, message, Code::CodeSyntax))
+                .collect();
+            problems.extend(
+                filler
+                    .undefined
+                    .into_iter()
+                    .map(|(range, message)| (range, message, Code::CodeCheck)),
+            );
+            problems
+        };
+        // Templates are filled in by recursion, as deep as the tree times
+        // the templates; a deep document is made on a thread with room.
+        if tree.depth.saturating_mul(self.graph_depth + 2) > 96 {
+            let deep = std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .stack_size(256 << 20)
+                    .spawn_scoped(scope, || run(parsed))
+                    .ok()
+                    .map(std::thread::ScopedJoinHandle::join)
+            });
+            if let Some(Ok(problems)) = deep {
+                return problems;
+            }
+            return vec![(
+                0..0,
+                "the document of this file nests too deep to make".to_owned(),
+                Code::CodeSyntax,
+            )];
+        }
+        run(parsed)
     }
 
     /// Where reading goes on after a mistake: the first token from `from`
@@ -274,11 +386,11 @@ impl Grammar {
         start: usize,
         tree: &Tree,
         tokens: &[Tok],
-        parsed: &[Read],
+        parsed: &mut [Read],
         unparsed: &[Range<usize>],
     ) -> Vec<Item> {
-        let mut all: Vec<(Range<usize>, Option<&Read>)> = parsed
-            .iter()
+        let mut all: Vec<(Range<usize>, Option<&mut Read>)> = parsed
+            .iter_mut()
             .map(|r| (r.span.clone(), Some(r)))
             .chain(unparsed.iter().map(|s| (s.clone(), None)))
             .collect();
@@ -292,24 +404,36 @@ impl Grammar {
                     kind: ItemKind::Text,
                     span: at..begin,
                     attributes: Vec::new(),
+                    document: None,
                 });
             }
             let end = line_end(source, span.end).max(begin);
-            let (kind, attributes) = match read {
+            let (kind, attributes, document) = match read {
                 Some(read) if read.rule != u16::MAX => {
                     let rule = &self.rules[usize::from(read.rule)];
                     let attributes = read
                         .node
                         .map_or_else(Vec::new, |n| self.attributes(tree, tokens, source, n));
-                    (ItemKind::Rule(rule.name.clone()), attributes)
+                    let mut document = read.document.take();
+                    // A node of the language's own that is all the item is
+                    // holds the item's whole lines, so the file is written
+                    // back as it was.
+                    if let Some([Made::Node(node)]) = document.as_deref_mut()
+                        && node.own
+                    {
+                        node.span = begin..end;
+                        node.literal = Some(source[begin..end].replace('\0', "\u{FFFD}"));
+                    }
+                    (ItemKind::Rule(rule.name.clone()), attributes, document)
                 }
-                Some(_) => (ItemKind::Text, Vec::new()),
-                None => (ItemKind::Unparsed, Vec::new()),
+                Some(_) => (ItemKind::Text, Vec::new(), None),
+                None => (ItemKind::Unparsed, Vec::new(), None),
             };
             items.push(Item {
                 kind,
                 span: begin..end,
                 attributes,
+                document,
             });
             at = end;
         }
@@ -318,6 +442,7 @@ impl Grammar {
                 kind: ItemKind::Text,
                 span: at..source.len(),
                 attributes: Vec::new(),
+                document: None,
             });
         }
         items

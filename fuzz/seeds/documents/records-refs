@@ -1,0 +1,4 @@
+@abbrev acm = {ACM Press}
+@book{knuth84, publisher = acm # { Inc}, title = {The {TeX}book},
+  note = std, year = 1984,}
+@book{x, title = nope}

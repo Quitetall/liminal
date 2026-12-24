@@ -66,7 +66,10 @@ pub(crate) enum Pat {
 
 pub(crate) struct Alt {
     pub pat: Pat,
+    /// What it means as IR: the template after `=>`.
     pub template: Option<Sexpr>,
+    /// What it is in the document: the template after `->`.
+    pub graph: Option<Sexpr>,
     pub span: Span,
 }
 
@@ -109,6 +112,11 @@ pub(crate) struct Spec {
     /// The runtime's IR text and where it starts in the file.
     pub runtime: Option<(String, usize)>,
     pub rules: Vec<RuleSpec>,
+    /// The schema the document templates make nodes of, besides the
+    /// language's own: `schema prose`.
+    pub schema: Option<(String, Span)>,
+    /// Names `@use` finds in every file: `define NAME "text"`.
+    pub defines: Vec<(String, String, Span)>,
 }
 
 /// Words a rule or token may not be called, as they mean something in a
@@ -133,6 +141,8 @@ enum T {
     Regex(String),
     Punct(&'static str),
     Template(Sexpr),
+    /// A document template, after `->`.
+    Graph(Sexpr),
     Runtime(String, usize),
 }
 
@@ -144,8 +154,8 @@ struct Tk {
     first: bool,
 }
 
-const PUNCT: [&str; 13] = [
-    "=>", "=", "|", "(", ")", "?", "*", "+", "!", "&", "~", ":", ",",
+const PUNCT: [&str; 14] = [
+    "=>", "->", "=", "|", "(", ")", "?", "*", "+", "!", "&", "~", ":", ",",
 ];
 
 /// Read the declarations of `text`.
@@ -281,18 +291,22 @@ fn tokens(text: &str) -> (Vec<Tk>, Vec<GrammarProblem>) {
             _ => {
                 if let Some(p) = PUNCT.iter().find(|p| text[i..].starts_with(**p)) {
                     i += p.len();
-                    if *p == "=>" {
+                    if *p == "=>" || *p == "->" {
                         out.push(Tk {
                             t: T::Punct(p),
                             span: start..i,
                             first,
                         });
-                        let (template, end) = template(text, i, &mut problems);
+                        let (template, end) = template(text, i, p, &mut problems);
                         line_start = text[..end].rfind('\n').map_or(0, |n| n + 1);
                         if let Some(template) = template {
                             let span = template.span.clone();
                             out.push(Tk {
-                                t: T::Template(template),
+                                t: if *p == "=>" {
+                                    T::Template(template)
+                                } else {
+                                    T::Graph(template)
+                                },
                                 span,
                                 first: false,
                             });
@@ -368,9 +382,14 @@ fn string(text: &str, at: usize, problems: &mut Vec<GrammarProblem>) -> (String,
     }
 }
 
-/// The template that follows `=>` at `at`: one s-expression, and where it
-/// ends.
-fn template(text: &str, at: usize, problems: &mut Vec<GrammarProblem>) -> (Option<Sexpr>, usize) {
+/// The template that follows `arrow` (`=>` or `->`) at `at`: one
+/// s-expression, and where it ends.
+fn template(
+    text: &str,
+    at: usize,
+    arrow: &str,
+    problems: &mut Vec<GrammarProblem>,
+) -> (Option<Sexpr>, usize) {
     let bytes = text.as_bytes();
     let mut i = at;
     while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\r' | b'\n') {
@@ -432,7 +451,7 @@ fn template(text: &str, at: usize, problems: &mut Vec<GrammarProblem>) -> (Optio
         if i == start {
             problems.push(GrammarProblem::new(
                 start..start,
-                "expected a template after `=>`",
+                format!("expected a template after `{arrow}`"),
             ));
             return (None, i);
         }
@@ -519,6 +538,10 @@ impl Decl<'_, '_> {
         }
     }
 
+    fn at_punct(&self, p: &str) -> bool {
+        matches!(self.peek(), Some(T::Punct(q)) if *q == p)
+    }
+
     fn expect_punct(&mut self, p: &str) -> Result<(), Stop> {
         if self.punct(p) {
             Ok(())
@@ -596,6 +619,26 @@ impl Decl<'_, '_> {
                             spec.messages.push((key, m, start));
                         })
                     })
+            }
+            "schema" if !self.at_punct("=") => {
+                self.word("the schema, such as `prose`")
+                    .map(|(name, span)| {
+                        if spec.schema.is_some() {
+                            self.problems.push(GrammarProblem::new(
+                                span.clone(),
+                                "a grammar names one schema besides its own",
+                            ));
+                        }
+                        spec.schema = Some((name, span));
+                    })
+            }
+            "define" if !self.at_punct("=") => {
+                let start = first.span.clone();
+                self.word("the name it defines").and_then(|(name, _)| {
+                    self.string("what the name stands for").map(|text| {
+                        spec.defines.push((name, text, start));
+                    })
+                })
             }
             "builtins" => {
                 let names = spec.builtins.get_or_insert_with(Vec::new);
@@ -713,6 +756,12 @@ impl Decl<'_, '_> {
                             "an operator needs a template: `=> (…)`",
                         ));
                     }
+                    if op.graph.is_some() {
+                        self.problems.push(GrammarProblem::new(
+                            op.span.clone(),
+                            "an operator means code: it has no document template after `->`",
+                        ));
+                    }
                 }
                 levels.push(Level { assoc, ops });
             }
@@ -735,21 +784,36 @@ impl Decl<'_, '_> {
         let start = self.span().start;
         let pat = self.seq(in_operators)?;
         let end = self.tokens[..self.at].last().map_or(start, |t| t.span.end);
-        let template = if self.punct("=>") {
-            if let Some(T::Template(t)) = self.peek() {
-                let t = t.clone();
-                self.at += 1;
-                Some(t)
+        let mut template = None;
+        let mut graph = None;
+        loop {
+            let arrow = if self.punct("=>") {
+                "=>"
+            } else if self.punct("->") {
+                "->"
             } else {
+                break;
+            };
+            let read = match self.peek() {
+                Some(T::Template(t) | T::Graph(t)) => t.clone(),
                 // The template could not be read; that is reported.
-                return Err(Stop);
+                _ => return Err(Stop),
+            };
+            let slot = if arrow == "=>" {
+                &mut template
+            } else {
+                &mut graph
+            };
+            if slot.is_some() {
+                return self.fail(format!("a choice has one template after `{arrow}`"));
             }
-        } else {
-            None
-        };
+            *slot = Some(read);
+            self.at += 1;
+        }
         Ok(Alt {
             pat,
             template,
+            graph,
             span: start..end.max(start),
         })
     }
@@ -772,7 +836,7 @@ impl Decl<'_, '_> {
         let mut cut = None;
         loop {
             match self.peek() {
-                None | Some(T::Punct("|" | ")" | "," | "=>")) => break,
+                None | Some(T::Punct("|" | ")" | "," | "=>" | "->")) => break,
                 Some(T::Word(w))
                     if in_operators && matches!(w.as_str(), "left" | "right" | "postfix") =>
                 {
@@ -928,6 +992,7 @@ impl Decl<'_, '_> {
             }
             Some(T::Punct(p)) => self.fail(format!("`{p}` cannot start what a rule reads")),
             Some(T::Template(_)) => self.fail("a template follows `=>` only"),
+            Some(T::Graph(_)) => self.fail("a document template follows `->` only"),
             Some(T::Regex(_)) => self.fail("a pattern belongs in a `token` declaration"),
             Some(T::Runtime(..)) | None => self.fail("expected something to read"),
         }

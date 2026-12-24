@@ -1,0 +1,4 @@
+@book{
+@abbrev = 
+@a{1, b = {unclosed}
+@c{d, e = f # }

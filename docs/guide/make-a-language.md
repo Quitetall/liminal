@@ -218,6 +218,112 @@ template, or in the language's `runtime`, declares a function defined
 elsewhere. See [Programs](programs.md#programs-of-a-project) and
 [Calls between languages](programs.md#calls-between-languages).
 
+## A language of documents
+
+A grammar can also make a document instead of code. After `->`, a
+template says what a construct is in the document graph: a heading, a
+paragraph, a list, or a kind of the language's own. A grammar with such
+templates and no `=>` is a document language. Its files are pages:
+`lim build` renders them, `lim check` checks their links and ids, and
+`lim convert` writes them in another dialect.
+
+Memo is a small markup of titles, lists and paragraphs:
+
+```text
+language memo 1
+summary "Memo: titles, lists and paragraphs"
+extensions memo
+schema prose
+
+token newline /\r\n|\n|\r/ "the end of the line"
+token note /%[^\r\n]*/ comment
+token title_mark /=[ \t]*/ "`=`"
+token bullet_mark /-[ \t]*/ "`-`"
+token word /[^*\r\n%=\-][^*\r\n%]*/ "text"
+unknown "`{text}` has no meaning in a memo"
+
+items _item skip newline
+
+_item = title | bullets | para
+
+title = title_mark ~ text:line -> (heading :level 1 :id (@lower $text) $text)
+bullets = items:bullet+ -> (list :ordered false :tight true $items...)
+bullet = bullet_mark ~ text:line (newline | eof) -> (item (paragraph $text))
+para = parts:line (parts:break parts:line)* -> (div :class "memo" (paragraph $parts...))
+break = newline &word -> (soft-break)
+line = (word | emph)+
+emph = "*" ~ text:word "*" -> (emph $text)
+```
+
+`schema prose` says its templates make the kinds of `prose@1`, the
+schema Markdown and Org share, so a Memo file renders, converts and is
+queried as theirs are. A template is `(KIND :name VALUE … CHILD …)`:
+
+- `:id`, `:class` and `:attr.KEY` are what an author writes about a
+  node, as `{#id .class key=value}` does in Markdown. Other names are the
+  kind's attributes: a heading's `:level`, a list's `:ordered`. A kind
+  that needs one is refused without it when the grammar loads.
+- `$text` is what the field read: a token's text, or what the rule it
+  names made. A rule with no template is what it read, in order, so
+  `line` is text and emphasis.
+- `$items...` is each value of a field that repeats, and `(@lower V)`
+  is `V` in lower case.
+
+Blank lines and the `%` notes are no part of the document.
+`lim compile plans.memo --to tree` shows what it made of a file:
+
+```text
+= Plans
+Some *bold* words
+on two lines.
+
+- first
+- second
+% a note
+```
+
+```text
+document 0..67
+  heading id="plans" level=1 0..7
+    "Plans" 2..7
+  div class=["memo"] 8..39
+    paragraph 8..39
+      "Some " 8..13
+      emph 13..19
+        "bold" 14..18
+      " words" 19..25
+      soft-break 25..26
+      "on two lines." 26..39
+  list ordered=false tight=true 41..58
+    item 41..49
+      paragraph 41..49
+        "first" 43..48
+    item 49..58
+      paragraph 49..58
+        "second" 51..57
+```
+
+A language of records needs kinds of its own. Without `schema prose`, a
+kind such as `record` is the language's, `rec.record`, and holds the text
+it was read from, so `lim convert` writes the file back as it was. Its
+attributes come from its templates. Two more forms make data:
+
+- `(@pair NAME VALUE)` gives the node around it the pair `attr.NAME`,
+  as a field of a record does.
+- `(@define NAME VALUE)` names a value for the rest of the file, and
+  `(@use NAME "message")` is the value it names, or a problem with that
+  message. `define NAME "text"` names one for every file.
+
+```text
+record = "@" kind:word "{" ~ key:word fields:field* "}"
+  -> (record :id $key :type (@lower $kind) $fields...)
+field = name:word "=" ~ (value:braced | value:macro) -> (@pair (@lower $name) $value)
+macro = name:word -> (@use (@lower $name) "no abbreviation `{text}`")
+```
+
+A record's `:id` is its id in the graph, so a page links to it as to a
+heading: `refs.rec#knuth84`.
+
 ## Going further
 
 - `runtime` gives IR every file of the language has, such as functions

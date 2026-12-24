@@ -214,3 +214,46 @@ fn too_many_rules_are_refused() {
         "{problems:?}"
     );
 }
+
+/// A document template that uses what it read twice, inside itself.
+const DOUBLING_DOCUMENT: &str = r#"language toy 1
+schema prose
+token space /[ \t\r\n]+/ skip
+token word /[a-z]+/
+items x
+x = "(" inner:(x | word) ")" -> (span $inner $inner)
+"#;
+
+#[test]
+fn document_templates_that_double_are_stopped_at_a_budget() {
+    let grammar = Grammar::load(DOUBLING_DOCUMENT).expect("the grammar loads");
+    let source = format!("{}a{}", "(".repeat(40), ")".repeat(40));
+    let started = std::time::Instant::now();
+    let reading = small_stack(|| grammar.read(&source));
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    let messages: Vec<&str> = reading
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert!(
+        messages.contains(&"the grammar's document templates make more for this file than is kept"),
+        "{messages:?}"
+    );
+}
+
+/// The line asked of every made node costs no scan of the file before it,
+/// and a file of many items is read in time linear in it.
+#[test]
+fn documents_of_many_items_cost_no_scan_each() {
+    let grammar = Grammar::load(
+        "language toy 1\nschema prose\ntoken newline /\\n/\ntoken word /[a-z ]+/\nitems x skip newline\nx = w:word -> (div :attr.line $@line (paragraph $w))\n",
+    )
+    .expect("the grammar loads");
+    let source: String = (0..20_000).map(|_| "some words here\n").collect();
+    let started = std::time::Instant::now();
+    let reading = grammar.read(&source);
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    assert!(reading.diagnostics.is_empty(), "{:?}", &reading.diagnostics[..1]);
+    assert_eq!(reading.items.len(), 20_000);
+}

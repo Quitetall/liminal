@@ -21,6 +21,7 @@ liminal-cir = { path = "../crates/liminal-cir" }
 liminal-commonmark = { path = "../dialects/commonmark" }
 liminal-data = { path = "../dialects/data" }
 liminal-dialect = { path = "../crates/liminal-dialect" }
+liminal-grammar = { path = "../crates/liminal-grammar" }
 liminal-id = { path = "../crates/liminal-id" }
 liminal-org = { path = "../dialects/org" }
 liminal-plaintext = { path = "../dialects/plaintext" }
@@ -134,6 +135,13 @@ bench = false
 [[bin]]
 name = "serve_resolve"
 path = "fuzz_targets/serve_resolve.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_grammar_documents"
+path = "fuzz_targets/parse_grammar_documents.rs"
 test = false
 doc = false
 bench = false
