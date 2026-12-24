@@ -387,7 +387,8 @@ pub fn tracked(root: &Utf8Path, options: &WalkOptions<'_>) -> Option<Tracked> {
                 .push(Problem::new(Code::NameNotUtf8, says).in_file(root));
             continue;
         };
-        if name == FILE {
+        // git never lists another path, but a hand-made index can.
+        if name == FILE || !plain(name) {
             continue;
         }
         if let Some(out) = left_out_by(name, options, &marked, &mut found.used) {
@@ -442,6 +443,18 @@ pub fn tracked(root: &Utf8Path, options: &WalkOptions<'_>) -> Option<Tracked> {
     found.left_out = left_out.into_iter().collect();
     found.files.sort_by(|a, b| a.name.cmp(&b.name));
     Some(tracked)
+}
+
+/// Whether `name` is a plain path down from the root: no part empty (so
+/// it does not start at a root), `.` or `..`, and on Windows none holding
+/// `\\` or `:`, which could name a drive, a share or a stream.
+fn plain(name: &str) -> bool {
+    name.split('/').all(|part| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && !(cfg!(windows) && part.contains(['\\', ':']))
+    })
 }
 
 /// What leaves the tracked file `name` out of the walk, if anything: the
@@ -551,12 +564,12 @@ fn git_ls_files(root: &Utf8Path) -> Option<Vec<Entry>> {
             "core.fsmonitor=false",
             "-c",
             "safe.bareRepository=explicit",
-            "-c",
-            "protocol.allow=never",
             "-C",
         ])
         .arg(root.as_std_path())
         .args(["ls-files", "-z", "--stage", "-t", "--"])
+        // Checked before any setting, which cannot allow a transport back.
+        .env("GIT_ALLOW_PROTOCOL", "none")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")

@@ -384,3 +384,54 @@ fn git_runs_no_command_the_repository_names() {
     assert_eq!(loaded.rules(), Rules::Repository);
     assert!(!ran.as_std_path().exists(), "lim had git run the monitor");
 }
+
+/// A hand-made index can list paths git never writes: one up out of the
+/// root, or from the file system's root. They are not read.
+#[test]
+fn a_path_out_of_the_root_in_the_index_is_not_read() {
+    let dir = liminal_scratch::ScratchDir::new("repo-crafted").expect("scratch");
+    let root = dir.path().join("root");
+    write(
+        dir.path(),
+        &[("escape.md", "[secret](nowhere-secret.md)\n")],
+    );
+    write(&root, &[("ok.md", "# Ok\n")]);
+    git(&root, &["init", "-q"]);
+    // An index written by hand, its checksum left out as `index.skipHash`
+    // lets it be.
+    git(&root, &["config", "index.skipHash", "true"]);
+    let mut names: Vec<&[u8]> = vec![b"../escape.md", b"/abs.md", b"ok.md"];
+    names.sort_unstable();
+    let mut index = b"DIRC".to_vec();
+    index.extend(2u32.to_be_bytes());
+    index.extend(u32::try_from(names.len()).expect("count").to_be_bytes());
+    for name in names {
+        let start = index.len();
+        for field in [0, 0, 0, 0, 0, 0, 0o100_644, 0, 0, 0u32] {
+            index.extend(field.to_be_bytes());
+        }
+        index.extend([0; 20]);
+        index.extend(u16::try_from(name.len()).expect("length").to_be_bytes());
+        index.extend(name);
+        let len = index.len() - start;
+        index.extend(std::iter::repeat_n(0, 8 - len % 8));
+    }
+    index.extend([0; 20]);
+    fs::write(root.join(".git/index"), index).expect("index");
+    let listed = Command::new("git")
+        .arg("-C")
+        .arg(root.as_std_path())
+        .args(["ls-files", "-z"])
+        .output()
+        .expect("git runs");
+    if !String::from_utf8_lossy(&listed.stdout).contains("../escape.md") {
+        // A git older than 2.40 reads no index without its checksum.
+        eprintln!("skipped: this git does not list a hand-made index");
+        return;
+    }
+    let loaded = load(&root, &Config::default(), &repository_rules()).expect("load");
+    assert_eq!(loaded.rules(), Rules::Repository);
+    assert_eq!(pages(&loaded), ["ok.md"].map(str::to_owned).into());
+    let all: Vec<String> = loaded.problems().iter().map(ToString::to_string).collect();
+    assert!(all.iter().all(|p| !p.contains("secret")), "{all:?}");
+}
