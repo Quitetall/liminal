@@ -129,7 +129,7 @@ pub fn workspace_basis<'a>(
         );
     }
     WorkspaceBasis {
-        transaction: TransactionId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)),
+        transaction: TransactionId::from_uuid(liminal_id::uuid_v5(&Uuid::NAMESPACE_URL, &bytes)),
         perspective: BasisPerspective::DurableOnly,
         components,
     }

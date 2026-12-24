@@ -10,6 +10,24 @@ at the `archive/governance` tag (`docs/adr/`).
   build's: a fuzz target checks that on every input. The large files are
   parsed by their dialect's own parser, not a second streaming one, so the
   diagnostics are the same by construction; a page is at most 8 MiB.
+- 2026-12-24: Node and relation ids stay UUIDv5, computed with RustCrypto's
+  `sha1` (MIT OR Apache-2.0), which uses the CPU's SHA instructions where
+  it has them: `uuid`'s portable SHA-1 was 13 to 17% of compiling a large
+  page. The ids are the same; `uuid`'s own v5 is used only by the test that
+  compares the two.
+- 2026-12-24: The road to 1.0 ([`roadmap.md`](roadmap.md)) brings in all
+  of the v4 specification, breadth first and integration second. The
+  breadth bands come in this order: writing domains (0.4), media (0.5),
+  history and sync (0.6), AI and plugins (0.7), and clients (0.8).
+- 2026-12-24: Liminal's own clients are one web app with the core
+  compiled to Wasm, for desktop, phone and tablet. A native wrapper comes
+  only if one is needed.
+- 2026-12-24: Ownership (v4 Jurisdiction) grows as it is needed: in the
+  breadth releases each domain declares a simple owner and how it merges.
+  The crash-safe repair protocol returns in integration, when sync and
+  the clients write across owners.
+- 2026-12-24: Work on languages of your own continues in every release,
+  beside the breadth bands.
 - 2026-12-24: `lim check` and `lim query` read a directory git tracks files
   in, with no `[site]` table, by a repository's rules, as GitHub shows it:
   only tracked files, tracked dot-files included; a link to any tracked path

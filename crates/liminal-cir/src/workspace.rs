@@ -168,7 +168,7 @@ pub fn workspace_relation_id(kind: &str, source: NodeId, target: NodeId) -> Rela
     bytes.push(0);
     bytes.extend_from_slice(source.as_uuid().as_bytes());
     bytes.extend_from_slice(target.as_uuid().as_bytes());
-    RelationId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes))
+    RelationId::from_uuid(liminal_id::uuid_v5(&Uuid::NAMESPACE_URL, &bytes))
 }
 
 /// Add a relation of `kind` from `source` to `target`, keeping the
