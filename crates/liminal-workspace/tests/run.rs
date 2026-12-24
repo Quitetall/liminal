@@ -11,7 +11,7 @@ use liminal_dialect::html::SiteOptions;
 use liminal_effect::{CONTRACT_VERSION, Receipt, Receipts, Status};
 use liminal_workspace::config::Config;
 use liminal_workspace::run::{self, Language, RunReceipts, RunState};
-use liminal_workspace::{LoadOptions, Loaded, Markdown, load};
+use liminal_workspace::{LoadOptions, Loaded, Markdown, Render, load};
 use serde_json::json;
 
 fn write(root: &Utf8Path, files: &[(&str, &str)]) {
@@ -58,7 +58,7 @@ fn keep(root: &Utf8Path, file: &str, block: &str, language: Language, code: &str
 fn loaded(root: &Utf8Path, markdown: Markdown) -> Loaded {
     let options = LoadOptions {
         markdown,
-        bodies: Some(SiteOptions::default()),
+        render: Render::Body(SiteOptions::default()),
         ..LoadOptions::default()
     };
     load(root, &Config::default(), &options).expect("load")
@@ -284,7 +284,7 @@ fn a_failed_run_says_why() {
         &liminal_commonmark::Gfm,
         &liminal_workspace::AnalyzeOptions {
             runs: Some(&receipts),
-            body: Some(SiteOptions::default()),
+            render: Render::Body(SiteOptions::default()),
             ..Default::default()
         },
     );

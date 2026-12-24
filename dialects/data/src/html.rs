@@ -227,6 +227,11 @@ impl Pieces for Writer {
 }
 
 impl HtmlBackend for DataHtml {
+    /// Nothing here warns.
+    fn may_warn(&self, _: NodeRef<'_>) -> bool {
+        false
+    }
+
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
         match node.kind() {
             ARRAY | OBJECT => {

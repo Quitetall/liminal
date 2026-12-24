@@ -458,6 +458,11 @@ fn footnote_definition(node: NodeRef<'_>, page: &mut Page<'_>) {
     page.out.push_str("</li>\n");
 }
 
+/// The language a code block's info string names: its first word.
+fn language(info: &str) -> Option<&str> {
+    info.split_ascii_whitespace().next()
+}
+
 /// Warn, as a site page does when it renders math, if `tex` would not be
 /// rendered as math: `lim compile` writes TeX as it is written, and still
 /// says what a site would show as code.
@@ -692,7 +697,7 @@ fn code_block(node: NodeRef<'_>, page: &mut Page<'_>) {
     }
     let site = page.site();
     let info = node.str_attr("info").unwrap_or("");
-    let language = info.split_ascii_whitespace().next();
+    let language = language(info);
     let code = node.own_literal().unwrap_or("");
     if site.math && language == Some("math") {
         attributes
@@ -752,6 +757,13 @@ fn code_block(node: NodeRef<'_>, page: &mut Page<'_>) {
 }
 
 impl HtmlBackend for ProseHtml {
+    /// Only TeX math warns, when it cannot be rendered: inline math, and a
+    /// code block in the language `math` (see [`check_tex`]).
+    fn may_warn(&self, node: NodeRef<'_>) -> bool {
+        node.is(MATH)
+            || node.is(CODE_BLOCK) && language(node.str_attr("info").unwrap_or("")) == Some("math")
+    }
+
     #[allow(clippy::too_many_lines)]
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
         match node.kind() {

@@ -3,6 +3,13 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-24: `lim check` does only the work a problem can come of. It
+  renders a page only if a backend says the page may warn (today, TeX
+  math), and reads a JSON or CSV file over 256 KiB only for its
+  diagnostics, with the document as its one node. Its problems are a
+  build's: a fuzz target checks that on every input. The large files are
+  parsed by their dialect's own parser, not a second streaming one, so the
+  diagnostics are the same by construction; a page is at most 8 MiB.
 - 2026-12-23: `THIRD_PARTY_LICENSES.md` holds the licence files of every
   crate `lim` links, written by `scripts/third_party_licenses.py` from
   `cargo metadata`, committed, checked in CI and shipped in every archive

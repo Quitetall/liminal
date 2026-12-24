@@ -61,6 +61,17 @@ pub trait HtmlBackend: Sync {
         let _ = node;
         None
     }
+
+    /// Whether rendering `node` itself, not its children, may give a
+    /// warning ([`Page::warn`]). A page none of whose nodes may is not
+    /// rendered when only its problems are wanted (see [`may_warn`]), so a
+    /// backend that says `false` must never warn of such a node. It may say
+    /// `true` of a node it then renders with no warning. The default is
+    /// `true`.
+    fn may_warn(&self, node: NodeRef<'_>) -> bool {
+        let _ = node;
+        true
+    }
 }
 
 /// Writes one node from parts of it: each call to [`Pieces::piece`] has the
@@ -866,6 +877,28 @@ pub fn render_document(registry: &Registry, document: NodeRef<'_>, links: Links<
     let mut page = Page::new(registry, links);
     render_into(document, &mut page);
     page.finish()
+}
+
+/// Whether rendering `document` may give a warning ([`Page::warn`]): the
+/// backend of some node in it says it may ([`HtmlBackend::may_warn`]). A
+/// caller that wants only a page's problems need not render one that
+/// cannot have any.
+#[must_use]
+pub fn may_warn(registry: &Registry, document: NodeRef<'_>) -> bool {
+    let mut stack = vec![document];
+    while let Some(node) = stack.pop() {
+        if node.literal().is_some() {
+            continue;
+        }
+        if registry
+            .schema_for_kind(node.kind())
+            .is_some_and(|schema| schema.html.may_warn(node))
+        {
+            return true;
+        }
+        stack.extend(node.children());
+    }
+    false
 }
 
 /// Render a document node onto `page`, as [`render_document`] does onto a

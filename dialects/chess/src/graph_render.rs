@@ -44,6 +44,11 @@ pub struct ChessHtml;
 pub static CHESS_HTML: ChessHtml = ChessHtml;
 
 impl HtmlBackend for ChessHtml {
+    /// Nothing here warns.
+    fn may_warn(&self, _: NodeRef<'_>) -> bool {
+        false
+    }
+
     /// A game or a record renders as a section. Other kinds render only
     /// inside a game, so on their own they write nothing.
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {

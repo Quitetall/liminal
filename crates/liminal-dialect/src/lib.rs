@@ -1184,6 +1184,16 @@ mod lowering {
     }
 }
 
+/// Human IR for a document with none of its content, tied to `basis`: the
+/// document alone, as resolving gives it.
+///
+/// # Errors
+///
+/// None in practice: as [`lower_tree`] for no nodes.
+pub fn lower_nothing(basis: &SourceBasis, source_len: u64) -> Result<HirDocument, HirError> {
+    lowering::Lowering::new(basis, &no_embed).finish(source_len)
+}
+
 /// Lower a syntax tree to Human IR. Each node becomes one item (two when it
 /// carries literal text), in document order, with its exact source range.
 /// A node's [`Link`]s become relations to shared nodes, and its

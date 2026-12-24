@@ -14,7 +14,10 @@
 //!   naming a link of the file;
 //! - for text without raw HTML (no `<`), the anchors are the ids of the
 //!   rendered page (the oracle of `tests/anchors_oracle.rs`), but for one
-//!   known difference (see below).
+//!   known difference (see below);
+//! - analysed for its problems only, as `lim check` reads it (with every
+//!   data file read only for its diagnostics), the file has the problems it
+//!   has read whole and with its body rendered.
 
 #![no_main]
 
@@ -26,7 +29,7 @@ use liminal_cir::view::GraphView;
 use liminal_commonmark::Gfm;
 use liminal_dialect::html::{Links, Page, SiteOptions, render_into};
 use liminal_fuzz::{NAME, check_range, registry};
-use liminal_workspace::{AnalyzeOptions, Anchor, analyze};
+use liminal_workspace::{AnalyzeOptions, Anchor, Render, analyze};
 
 /// The body of the page `lim build` renders for `text`, with heading ids
 /// and no site option, as the anchors oracle renders it.
@@ -47,9 +50,20 @@ fuzz_target!(|data: &[u8]| {
         keep_graph: true,
         receipts: None,
         runs: None,
-        body: Some(SiteOptions::ALL),
+        render: Render::Body(SiteOptions::ALL),
+        bare_data_over: None,
     };
     let file = analyze(registry(), NAME, Arc::from(&*text), dialect, &options);
+    let checked = AnalyzeOptions {
+        render: Render::Problems(SiteOptions::ALL),
+        bare_data_over: Some(0),
+        ..options
+    };
+    let checked = analyze(registry(), NAME, Arc::from(&*text), dialect, &checked);
+    assert_eq!(
+        checked.problems, file.problems,
+        "the problems of a check differ from a build's"
+    );
 
     let mut places = Vec::new();
     let mut check = |range: &std::ops::Range<usize>, what: &str| {

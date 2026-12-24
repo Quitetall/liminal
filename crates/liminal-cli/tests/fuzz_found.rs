@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use liminal_commonmark::Gfm;
 use liminal_dialect::html::SiteOptions;
-use liminal_workspace::{AnalyzeOptions, Target, Via, Workspace, WorkspaceOptions, analyze};
+use liminal_workspace::{
+    AnalyzeOptions, Render, Target, Via, Workspace, WorkspaceOptions, analyze,
+};
 
 /// The values of the `id` attributes of `html`, which holds no raw HTML.
 fn ids(html: &str) -> BTreeSet<String> {
@@ -28,7 +30,7 @@ fn ids(html: &str) -> BTreeSet<String> {
 fn a_footnote_reference_the_page_does_not_render_is_no_anchor() {
     let text = "[^n]:[^e]\n[^e]:";
     let options = AnalyzeOptions {
-        body: Some(SiteOptions::default()),
+        render: Render::Body(SiteOptions::default()),
         ..AnalyzeOptions::default()
     };
     let registry = liminal_workspace::dialects();

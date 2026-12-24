@@ -208,6 +208,27 @@ pub fn lower_parsed(
     })
 }
 
+/// As [`lower_parsed`], for a file read only for its diagnostics: its Human
+/// IR is the document alone, with none of its content (see
+/// [`crate::lower_nothing`]). The diagnostics are the dialect's own:
+/// regions in other dialects are not lowered, so it is for a dialect that
+/// embeds none, and it answers no request.
+///
+/// # Errors
+///
+/// As [`lower_parsed`].
+pub fn lower_bare(parsed: Box<dyn Parsed>, name: &str, text: &str) -> Result<Lowered, HirError> {
+    let basis = source_basis(name, text.as_bytes());
+    let hir = crate::lower_nothing(&basis, text.len() as u64)?;
+    let diagnostics = crate::in_source_order(parsed.diagnostics(), Vec::new());
+    Ok(Lowered {
+        parsed,
+        hir,
+        diagnostics,
+        effects: None,
+    })
+}
+
 /// Resolve Human IR to a graph at `basis`. The document node records the
 /// dialect (`liminal.dialect`) and the source's name (`liminal.path`).
 pub fn resolve(
