@@ -149,18 +149,42 @@ pub(crate) struct GraphTpl {
     pub depth: usize,
 }
 
+/// How deep `parts` nest, with the values in them: what filling them in
+/// recurses through.
 fn depth_of(parts: &[G]) -> usize {
     parts
         .iter()
         .map(|p| match p {
-            G::Node { children, .. } | G::Each(_, children) | G::At(_, children) => {
-                1 + depth_of(children)
+            G::Node {
+                attributes,
+                children,
+                ..
+            } => {
+                let values = attributes.iter().map(|(_, v)| value_depth(v)).max();
+                1 + depth_of(children).max(values.unwrap_or(0))
             }
+            G::Each(_, children) | G::At(_, children) => 1 + depth_of(children),
             G::If(_, a, b) => 1 + depth_of(a).max(depth_of(b)),
-            _ => 1,
+            G::Value(v) => 1 + value_depth(v),
+            G::Pair(a, b) | G::Define(a, b) => 1 + value_depth(a).max(value_depth(b)),
+            G::Hole(_) | G::Text(_) => 1,
         })
         .max()
         .unwrap_or(0)
+}
+
+/// How deep a value nests.
+fn value_depth(v: &V) -> usize {
+    match v {
+        V::List(items) | V::Join(items) => 1 + items.iter().map(value_depth).max().unwrap_or(0),
+        V::Lower(inner) | V::Use(inner, _) => 1 + value_depth(inner),
+        V::If(_, a, b) => {
+            let a = a.as_deref().map_or(0, value_depth);
+            let b = b.as_deref().map_or(0, value_depth);
+            1 + a.max(b)
+        }
+        V::Hole(_) | V::Each(_) | V::Str(_) | V::Int(_) | V::Bool(_) | V::Text | V::Line => 1,
+    }
 }
 
 /// Compile `sexpr`, a document template of a rule whose fields are
@@ -198,7 +222,7 @@ pub(crate) fn compile(
         [G::Value(v)] => Some(v.clone()),
         _ => None,
     };
-    let depth = depth_of(&parts);
+    let depth = depth_of(&parts).max(value.as_ref().map_or(0, value_depth));
     Ok(GraphTpl {
         parts,
         value,
@@ -894,7 +918,10 @@ impl<'a> Filler<'a> {
                         self.compute(name, node, it, span),
                         self.compute(value, node, it, span),
                     ) {
-                        self.defines.insert(name.into_text(), value.into_text());
+                        let (name, value) = (name.into_text(), value.into_text());
+                        if self.spend(span, name.len() + value.len()) {
+                            self.defines.insert(name, value);
+                        }
                     }
                 }
                 G::If(cond, then, otherwise) => {
@@ -986,6 +1013,22 @@ impl<'a> Filler<'a> {
                 }
             }
         }
+        self.take(&mut made, decl, inner, span);
+        made.pairs.sort();
+        vec![Piece::Made(Made::Node(made))]
+    }
+
+    /// Give `made`, a node of `decl`, what was made inside it: its pairs,
+    /// and its children or the text it holds.
+    fn take(
+        &mut self,
+        made: &mut MadeNode,
+        decl: &DocKind,
+        inner: Vec<Piece>,
+        span: &Range<usize>,
+    ) {
+        let own = made.own;
+        let short = decl.name.rsplit('.').next().unwrap_or(&decl.name);
         let pairs_allowed = decl.prose.is_none_or(|prose| {
             prose
                 .attributes
@@ -1012,10 +1055,7 @@ impl<'a> Filler<'a> {
                     }
                 }
                 Piece::Made(Made::Text { text: t, .. }) if own && t.trim().is_empty() => {}
-                Piece::Made(child) if own => {
-                    let _ = child;
-                    left_out = true;
-                }
+                Piece::Made(_) if own => left_out = true,
                 Piece::Made(Made::Text { text: t, .. }) if holds_text => text.push_str(&t),
                 Piece::Made(Made::Node(_)) if holds_text => left_out = true,
                 Piece::Made(child) => push_made(&mut made.children, child),
@@ -1036,8 +1076,6 @@ impl<'a> Filler<'a> {
         } else if holds_text {
             made.literal = Some(text);
         }
-        made.pairs.sort();
-        vec![Piece::Made(Made::Node(made))]
     }
 
     /// Give `made` `value` at `slot`, as the slot's type.
@@ -1114,8 +1152,29 @@ impl<'a> Filler<'a> {
         }
     }
 
+    /// The value `v` gives, each step and byte of it charged to the budget.
     fn compute(&mut self, v: &V, node: u32, it: Option<Value>, span: &Range<usize>) -> Option<Val> {
-        if !self.spend(span, 1) {
+        if !self.spend(span, 1) || !self.deeper(span) {
+            return None;
+        }
+        let value = self.computed(v, node, it, span);
+        self.depth -= 1;
+        value
+    }
+
+    /// The cost of looking among what `node` read for a field's values.
+    fn scan(&self, node: u32) -> usize {
+        self.tree.nodes[node as usize].values.len()
+    }
+
+    fn computed(
+        &mut self,
+        v: &V,
+        node: u32,
+        it: Option<Value>,
+        span: &Range<usize>,
+    ) -> Option<Val> {
+        if matches!(v, V::Hole(_) | V::Each(_) | V::If(..)) && !self.spend(span, self.scan(node)) {
             return None;
         }
         Some(match v {
@@ -1140,7 +1199,12 @@ impl<'a> Filler<'a> {
                 }
                 Val::List(items)
             }
-            V::Str(text) => Val::Text(text.clone()),
+            V::Str(text) => {
+                if !self.spend(span, text.len()) {
+                    return None;
+                }
+                Val::Text(text.clone())
+            }
             V::Int(n) => Val::Int(*n),
             V::Bool(b) => Val::Bool(*b),
             V::List(items) => {
@@ -1158,25 +1222,33 @@ impl<'a> Filler<'a> {
                 let mut out = String::new();
                 for item in items {
                     if let Some(value) = self.compute(item, node, it, span) {
-                        out.push_str(&value.into_text());
+                        let text = value.into_text();
+                        if !self.spend(span, text.len()) {
+                            return None;
+                        }
+                        out.push_str(&text);
                     }
                 }
                 Val::Text(out)
             }
-            V::Lower(inner) => Val::Text(
-                self.compute(inner, node, it, span)?
-                    .into_text()
-                    .to_lowercase(),
-            ),
+            V::Lower(inner) => {
+                let text = self.compute(inner, node, it, span)?.into_text();
+                if !self.spend(span, text.len()) {
+                    return None;
+                }
+                Val::Text(text.to_lowercase())
+            }
             V::Use(name, message) => {
                 let name = self.compute(name, node, it, span)?.into_text();
+                let defined = self.defines.get(&name).map_or(0, String::len);
+                let message = message.as_deref().unwrap_or("`{text}` is not defined");
+                if !self.spend(span, defined.max(message.len() + name.len())) {
+                    return None;
+                }
                 if let Some(text) = self.defines.get(&name) {
                     Val::Text(text.clone())
                 } else {
-                    let message = message
-                        .as_deref()
-                        .unwrap_or("`{text}` is not defined")
-                        .replace("{text}", &name);
+                    let message = message.replace("{text}", &name);
                     self.undefined.push((span.clone(), message));
                     Val::Text(name)
                 }

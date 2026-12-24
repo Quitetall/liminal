@@ -254,6 +254,52 @@ fn documents_of_many_items_cost_no_scan_each() {
     let started = std::time::Instant::now();
     let reading = grammar.read(&source);
     assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
-    assert!(reading.diagnostics.is_empty(), "{:?}", &reading.diagnostics[..1]);
+    assert!(
+        reading.diagnostics.is_empty(),
+        "{:?}",
+        &reading.diagnostics[..1]
+    );
     assert_eq!(reading.items.len(), 20_000);
+}
+
+/// What is wrong with `source`, read by `grammar` on a small stack in
+/// less than ten seconds.
+fn stopped(grammar: &str, source: &str) -> Vec<String> {
+    let grammar = Grammar::load(grammar).expect("the grammar loads");
+    let started = std::time::Instant::now();
+    let reading = small_stack(|| grammar.read(source));
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    reading.diagnostics.into_iter().map(|d| d.message).collect()
+}
+
+const OVER_BUDGET: &str = "the grammar's document templates make more for this file than is kept";
+
+#[test]
+fn names_defined_to_double_are_stopped_at_a_budget() {
+    // Each item defines `a` as itself twice: 64 items would make 2^64 bytes.
+    let grammar = "language toy 1\ntoken space /[ \\t\\r\\n]+/ skip\ndefine a \"x\"\nitems d\nd = \"d\" -> (thing (@define \"a\" (@join (@use \"a\") (@use \"a\"))))\n";
+    let messages = stopped(grammar, &"d\n".repeat(64));
+    assert!(messages.iter().any(|m| m == OVER_BUDGET), "{messages:?}");
+}
+
+#[test]
+fn tests_of_a_field_in_each_of_its_values_are_charged() {
+    // A test of `$items` for each of them would be quadratic in the file.
+    let grammar = "language toy 1\nschema prose\ntoken space /[ \\t\\r\\n]+/ skip\ntoken word /[a-z]+/\nitems x\nx = items:word+ -> (div (@each $items (@join (@if $items \"a\"))))\n";
+    let messages = stopped(grammar, &"w ".repeat(200_000));
+    assert!(messages.iter().any(|m| m == OVER_BUDGET), "{messages:?}");
+}
+
+#[test]
+fn values_nested_deep_in_deep_documents_fill_on_a_small_stack() {
+    // Each `x` is a value: its text lowered as deep as a template nests,
+    // over the value of the `x` inside it. Values filled in so recurse
+    // through every level of the file.
+    let value = format!("{}$inner{}", "(@lower ".repeat(500), ")".repeat(500));
+    let grammar = format!(
+        "language toy 1\nschema prose\ntoken word /[a-z]+/\nitems item\nitem = v:x -> (paragraph $v)\nx = \"(\" inner:(x | word) \")\" -> {value}\n"
+    );
+    let source = format!("{}a{}", "(".repeat(30), ")".repeat(30));
+    let messages = stopped(&grammar, &source);
+    assert!(messages.len() <= 1, "{messages:?}");
 }
