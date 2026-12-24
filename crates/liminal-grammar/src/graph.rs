@@ -1242,7 +1242,12 @@ impl<'a> Filler<'a> {
                 let name = self.compute(name, node, it, span)?.into_text();
                 let defined = self.defines.get(&name).map_or(0, String::len);
                 let message = message.as_deref().unwrap_or("`{text}` is not defined");
-                if !self.spend(span, defined.max(message.len() + name.len())) {
+                // The message as it is said: each `{text}` in it the name.
+                let holes = message.matches("{text}").count();
+                let said = message
+                    .len()
+                    .saturating_add(holes.saturating_mul(name.len()));
+                if !self.spend(span, defined.max(said)) {
                     return None;
                 }
                 if let Some(text) = self.defines.get(&name) {

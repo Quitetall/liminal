@@ -303,3 +303,20 @@ fn values_nested_deep_in_deep_documents_fill_on_a_small_stack() {
     let messages = stopped(&grammar, &source);
     assert!(messages.len() <= 1, "{messages:?}");
 }
+
+#[test]
+fn messages_that_say_a_long_name_many_times_are_charged() {
+    // Each use of a long name no one defined says it 10,000 times.
+    let message = "{text}".repeat(10_000);
+    let grammar = format!(
+        "language toy 1\ntoken space /[ \\t\\r\\n]+/ skip\ntoken word /[a-z]+/\nitems d\nd = n:word -> (thing (@pair \"x\" (@use $n \"{message}\")))\n"
+    );
+    let name = "a".repeat(100_000);
+    let source = format!("{name}\n").repeat(20);
+    let messages = stopped(&grammar, &source);
+    assert!(
+        messages.iter().any(|m| m == OVER_BUDGET),
+        "{} messages",
+        messages.len()
+    );
+}
