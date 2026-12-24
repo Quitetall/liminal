@@ -536,7 +536,7 @@ pub fn derived_relation_id(source: SourceId, tag: &str, form: &str, path: &[u32]
 pub fn shared_node_id(spelling: &str) -> NodeId {
     let mut bytes = Vec::from(&b"liminal:shared:v1\0"[..]);
     bytes.extend_from_slice(spelling.as_bytes());
-    NodeId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes))
+    NodeId::from_uuid(liminal_id::uuid_v5(&Uuid::NAMESPACE_URL, &bytes))
 }
 
 /// The id of the document node of a source.
@@ -550,7 +550,7 @@ fn explicit_node_id(source: SourceId, spelling: &str) -> NodeId {
     bytes.extend_from_slice(source.as_uuid().as_bytes());
     bytes.push(0);
     bytes.extend_from_slice(spelling.as_bytes());
-    NodeId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes))
+    NodeId::from_uuid(liminal_id::uuid_v5(&Uuid::NAMESPACE_URL, &bytes))
 }
 
 fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid {
@@ -558,7 +558,7 @@ fn derived_uuid(tag: &[u8], source: SourceId, form: &str, path: &[u32]) -> Uuid 
     for child in path {
         bytes.extend_from_slice(&child.to_be_bytes());
     }
-    Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+    liminal_id::uuid_v5(&Uuid::NAMESPACE_URL, &bytes)
 }
 
 fn derived_prefix(tag: &[u8], source: SourceId, form: &str, length: usize) -> Vec<u8> {
@@ -814,7 +814,7 @@ fn key_uuid(tag: &[u8], source: SourceId, form: &str, key: &PathKey) -> Uuid {
         PathKey::Deep { length, digest } => {
             let mut bytes = derived_prefix(tag, source, form, *length);
             bytes.extend_from_slice(digest);
-            Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
+            liminal_id::uuid_v5(&Uuid::NAMESPACE_URL, &bytes)
         }
     }
 }

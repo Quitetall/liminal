@@ -3,6 +3,11 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-24: Node and relation ids stay UUIDv5, computed with RustCrypto's
+  `sha1` (MIT OR Apache-2.0), which uses the CPU's SHA instructions where
+  it has them: `uuid`'s portable SHA-1 was 13 to 17% of compiling a large
+  page. The ids are the same; `uuid`'s own v5 is used only by the test that
+  compares the two.
 - 2026-12-24: The road to 1.0 ([`roadmap.md`](roadmap.md)) brings in all
   of the v4 specification, breadth first and integration second. The
   breadth bands come in this order: writing domains (0.4), media (0.5),
