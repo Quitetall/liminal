@@ -164,6 +164,37 @@ index.md:1:1: error[L0301]: broken local link to notes/
   help: notes is a directory with no index or README page; link to a file in it
 ```
 
+### Repositories
+
+A directory git tracks files in is checked by `lim check` and `lim query`
+as GitHub shows a repository, unless its `Liminal.toml` has a `[site]`
+table, which says it is a site:
+
+- Only the files git tracks are read. Build output, dependencies and
+  scratch files that git ignores or does not track are not, and a tracked
+  file whose name starts with a dot, such as `.github/workflows/ci.yml`,
+  is.
+- A link to any path git tracks is good: a directory with no index or
+  README page, which GitHub shows as a list of its files, a submodule, or
+  any path in one.
+- A tracked symbolic link is a name for the file or directory it leads
+  to, when that is inside the directory: a link to it is checked as a
+  link to there, `#fragment` and all. The file is read once, by its own
+  name.
+- A link to a file on disk that git does not track is a problem with its
+  own message, since the link is broken where the repository is
+  published:
+
+  ```text
+  index.md:1:1: error[L0301]: link to a path git does not track: new.md
+    help: add new.md to the repository with git add, or the link is broken where the repository is published
+  ```
+
+- What only a site can get wrong is not a problem: two sources that would
+  write one page, and links to pages the site leaves out as drafts.
+
+`lim build` and `lim serve` always read a directory as a site.
+
 ### Links to `.html`
 
 ```markdown
