@@ -758,7 +758,7 @@ fn code_block(node: NodeRef<'_>, page: &mut Page<'_>) {
 
 impl HtmlBackend for ProseHtml {
     /// Only TeX math warns, when it cannot be rendered: inline math, and a
-    /// code block in the language `math` (see [`check_tex`]).
+    /// code block in the language `math`.
     fn may_warn(&self, node: NodeRef<'_>) -> bool {
         node.is(MATH)
             || node.is(CODE_BLOCK) && language(node.str_attr("info").unwrap_or("")) == Some("math")

@@ -183,8 +183,8 @@ pub struct FileAnalysis {
     /// The resolved graph, when [`AnalyzeOptions::keep_graph`] asked for
     /// it.
     pub graph: Option<Arc<DerivedGraph>>,
-    /// The body as the site renders it, when [`AnalyzeOptions::body`]
-    /// asked for it.
+    /// The body as the site renders it, when [`AnalyzeOptions::render`]
+    /// asked for it ([`Render::Body`]).
     pub body: Option<Arc<Body>>,
     /// The nodes shared across pages that the page holds: those it holds
     /// directly, in order, then the others, by id.
