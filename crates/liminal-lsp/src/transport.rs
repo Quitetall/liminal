@@ -5,7 +5,7 @@
 //! is not JSON; this transport says so on standard error and reads on.
 
 use std::fmt;
-use std::io::{self, BufReader, ErrorKind, Write};
+use std::io::{self, ErrorKind, Write};
 use std::thread::JoinHandle;
 
 use lsp_server::{Connection, Message};
@@ -26,7 +26,8 @@ pub(crate) fn stdio(client: Connection) -> Option<JoinHandle<()>> {
     let reader = std::thread::Builder::new()
         .name("lim-lsp-read".to_owned())
         .spawn(move || {
-            let mut input = BufReader::new(io::stdin().lock());
+            // Standard input is buffered already.
+            let mut input = io::stdin().lock();
             loop {
                 match Message::read(&mut input) {
                     Ok(Some(message)) => {
