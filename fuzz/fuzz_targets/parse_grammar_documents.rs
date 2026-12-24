@@ -16,7 +16,7 @@ use liminal_dialect::{Dialect, Registry, schema};
 
 /// Titles, lists, paragraphs with emphasis, spans that nest, and notes:
 /// prose kinds, with an id and a class from the text.
-const PROSE: &str = r#"
+const PROSE: &str = r##"
 language fuzzprose 1
 summary "Prose for fuzzing"
 extensions fuzzprose
@@ -36,11 +36,11 @@ break = newline &(word | "*" | "(") -> (soft-break)
 line = (word | emph | group | "*" | "(" | ")")+
 emph = "*" text:(word | group)+ "*" -> (emph $text...)
 group = "(" inner:(word | group | emph)* ")" -> (span :class (@if $inner "full" "empty") $inner...)
-"#;
+"##;
 
 /// Records of fields, with abbreviations the file defines and a few the
 /// grammar does: kinds of the language's own, with pairs.
-const RECORDS: &str = r#"
+const RECORDS: &str = r##"
 language fuzzrec 1
 summary "Records for fuzzing"
 extensions fuzzrec
@@ -64,7 +64,7 @@ count = n:number -> $n
 macro = name:word -> (@use (@lower $name) "`{text}` is not defined")
 _inner = word | number | "," | "=" | "#" | "@" | _braces
 _braces = "{" _inner* "}"
-"#;
+"##;
 
 struct Fuzzed {
     registry: Registry,
@@ -78,7 +78,9 @@ fn fuzzed() -> &'static Fuzzed {
         let mut registry = liminal_workspace::dialects();
         let mut add = |grammar: &str| -> &'static dyn Dialect {
             let dialect = liminal_grammar::intern(grammar).expect("the grammar loads");
-            registry.try_register(dialect).expect("the grammar registers");
+            registry
+                .try_register(dialect)
+                .expect("the grammar registers");
             dialect
         };
         let prose = add(PROSE);
@@ -106,7 +108,10 @@ fuzz_target!(|data: &[u8]| {
     };
     let view = GraphView::new(&resolved.graph).expect("a resolved graph has a view");
     let problems = schema::check(&view, dialect.schemas());
-    assert!(problems.is_empty(), "the graph breaks its schemas: {problems:?}");
+    assert!(
+        problems.is_empty(),
+        "the graph breaks its schemas: {problems:?}"
+    );
     let document = liminal_fuzz::document(&view);
     let mut page = Page::new(&fuzzed.registry, Links::Verbatim).with_heading_ids();
     render_into(document, &mut page);
