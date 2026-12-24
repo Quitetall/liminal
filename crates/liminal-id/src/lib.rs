@@ -11,6 +11,7 @@ mod hash;
 mod ids;
 mod subject;
 mod time;
+mod v5;
 
 pub use grade::{IdentityGrade, ParseGradeError};
 pub use hash::{ContentHash, ParseHashError, VersionId};
@@ -22,3 +23,4 @@ pub use ids::{
 };
 pub use subject::{JurisdictionKey, JurisdictionSubject, ParseSubjectError};
 pub use time::Timestamp;
+pub use v5::uuid_v5;

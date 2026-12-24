@@ -23,7 +23,8 @@ serde_json = "1"
 thiserror = "2" # library error enums
 anyhow = "1" # the lim binary and tests
 camino = { version = "1", features = ["serde1"] } # UTF-8 paths
-uuid = { version = "1", features = ["v5", "v7", "serde"] } # node and relation ids
+uuid = { version = "1", features = ["v7", "serde"] } # node and relation ids
+sha1 = { version = "0.11", default-features = false } # UUIDv5 ids, with the CPU's SHA instructions
 blake3 = "1" # content hashes
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4.6" # lim completions

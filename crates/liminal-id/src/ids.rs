@@ -146,7 +146,7 @@ impl SourceId {
     /// frozen Basis replays byte-identically (v4 §42; M08 reactor, DG-8.1).
     #[must_use]
     pub fn from_name(name: &str) -> Self {
-        Self::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_OID, name.as_bytes()))
+        Self::from_uuid(crate::uuid_v5(&Uuid::NAMESPACE_OID, name.as_bytes()))
     }
 }
 define_id!(

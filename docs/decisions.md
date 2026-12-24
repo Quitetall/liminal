@@ -3,6 +3,11 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-24: Node and relation ids stay UUIDv5, computed with RustCrypto's
+  `sha1` (MIT OR Apache-2.0), which uses the CPU's SHA instructions where
+  it has them: `uuid`'s portable SHA-1 was 13 to 17% of compiling a large
+  page. The ids are the same; `uuid`'s own v5 is used only by the test that
+  compares the two.
 - 2026-12-23: `THIRD_PARTY_LICENSES.md` holds the licence files of every
   crate `lim` links, written by `scripts/third_party_licenses.py` from
   `cargo metadata`, committed, checked in CI and shipped in every archive
