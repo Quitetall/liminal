@@ -214,6 +214,13 @@ pub struct Workspace {
     /// Whether the root has files this workspace did not read (see
     /// [`Workspace::set_unread`]).
     unread: bool,
+    /// When the workspace is read by a repository's rules, the paths the
+    /// repository has that are not files of it (see [`Target::Tracked`]);
+    /// `None` by a site's.
+    tracked: Option<crate::walk::TrackedPaths>,
+    /// Whether every link is to be resolved again at the next change: the
+    /// rules or the tracked paths changed.
+    retarget: bool,
 }
 
 /// A file's link targets, and the names they look up (see
@@ -552,6 +559,8 @@ impl Workspace {
             incoming: HashMap::new(),
             by_key: HashMap::new(),
             unread: false,
+            tracked: None,
+            retarget: false,
         }
     }
 
@@ -560,6 +569,24 @@ impl Workspace {
     /// then looked for on disk, and is not called broken when it is there.
     pub fn set_unread(&mut self, unread: bool) {
         self.unread = unread;
+    }
+
+    /// Read the workspace by a repository's rules, with `tracked` the paths
+    /// it has that are not files of the workspace (see
+    /// [`Target::Tracked`]), or by a site's with `None`. Links are resolved
+    /// again at the next change.
+    pub(crate) fn set_tracked(&mut self, tracked: Option<crate::walk::TrackedPaths>) {
+        if tracked != self.tracked {
+            self.tracked = tracked;
+            self.retarget = true;
+        }
+    }
+
+    /// Whether the workspace is read by a repository's rules (see
+    /// [`crate::Rules::Repository`]).
+    #[must_use]
+    pub fn is_repository(&self) -> bool {
+        self.tracked.is_some()
     }
 
     /// Whether a link to `destination` is not checked: its path, as written
@@ -579,35 +606,38 @@ impl Workspace {
     }
 
     /// Whether `name`, a file the workspace did not read, is on disk under
-    /// a root not read in full. Only a plain name from the root is looked
-    /// for (no `..`, no root or drive, no `\\` or `:`, so nothing outside
-    /// the root, such as a network share, is touched), and each part is
-    /// looked at without following a symbolic link, as the walk does.
+    /// a root not read in full.
     fn unread_on_disk(&self, name: &str) -> bool {
-        let Some(root) = self.options.root.as_ref().filter(|_| self.unread) else {
-            return false;
-        };
+        self.unread && self.on_disk(name) == Some(false)
+    }
+
+    /// Whether `name`, a path the workspace did not read, is a file
+    /// (`Some(false)`) or a directory (`Some(true)`) on disk under the
+    /// root. Only a plain name from the root is looked for (no `..`, no
+    /// root or drive, no `\\` or `:`, so nothing outside the root, such as
+    /// a network share, is touched), and each part is looked at without
+    /// following a symbolic link, as the walk does.
+    fn on_disk(&self, name: &str) -> Option<bool> {
+        let root = self.options.root.as_ref()?;
         let plain = |part: &str| {
             !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0'])
         };
         if !name.split('/').all(plain) {
-            return false;
+            return None;
         }
         let mut path = root.clone();
         let mut parts = name.split('/').peekable();
         while let Some(part) = parts.next() {
             path.push(part);
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                return false;
-            };
+            let meta = std::fs::symlink_metadata(&path).ok()?;
             if parts.peek().is_none() {
-                return meta.is_file();
+                return (meta.is_file() || meta.is_dir()).then_some(meta.is_dir());
             }
             if !meta.is_dir() {
-                return false;
+                return None;
             }
         }
-        false
+        None
     }
 
     /// Read files the registry gives the dialect `id` with `dialect`
@@ -751,6 +781,7 @@ impl Workspace {
             self.excluded = left_out;
             names.everything = true;
         }
+        names.everything |= std::mem::take(&mut self.retarget);
         for name in removed {
             if !self.assets.remove(&name) {
                 let Some(old) = self.files.remove(&name) else {
@@ -1352,9 +1383,11 @@ impl Workspace {
     /// Whether `path` is left out: hidden, or excluded or under an
     /// excluded directory.
     fn is_excluded(&self, path: &str) -> bool {
-        if path
-            .split('/')
-            .any(|part| part != "." && part != ".." && crate::walk::hidden(part))
+        // A repository's dot-files are read when it tracks them.
+        if self.tracked.is_none()
+            && path
+                .split('/')
+                .any(|part| part != "." && part != ".." && crate::walk::hidden(part))
         {
             return true;
         }
@@ -1506,6 +1539,9 @@ impl Workspace {
             }
             Local::File(name) => {
                 keys.push(name.clone());
+                if let Some(target) = self.linked(&name) {
+                    keys.push(target.to_owned());
+                }
                 self.file_target(name.clone()).unwrap_or_else(|| {
                     if self.is_excluded(&name) {
                         Target::Excluded { path: name }
@@ -1540,13 +1576,36 @@ impl Workspace {
     /// page, or as a directory with an index or README page. `None` if it
     /// names nothing.
     fn file_target(&self, name: String) -> Option<Target> {
-        if self.contains(&name) {
+        if let Some(found) = self.read_target(&name) {
+            return Some(found);
+        }
+        let tracked = self.tracked.as_ref()?;
+        // A symbolic link leads where it leads, which has no link on the
+        // way, so it is followed once and never to another link.
+        if let Some(target) = tracked.links.get(&name)
+            && let Some(found) = self.read_target(target)
+            && !matches!(found, Target::Tracked { .. })
+        {
+            return Some(found);
+        }
+        // A path in a submodule is another repository's.
+        let in_module = name
+            .match_indices('/')
+            .any(|(at, _)| tracked.modules.contains(&name[..at]));
+        (in_module || tracked.others.contains(&name) || tracked.links.contains_key(&name))
+            .then_some(Target::Tracked { path: name })
+    }
+
+    /// What a link to `name` points at among what the workspace read: a
+    /// file, a page a file writes, the site's index or a directory.
+    fn read_target(&self, name: &str) -> Option<Target> {
+        if self.contains(name) {
             return Some(Target::File {
-                name,
+                name: name.to_owned(),
                 via: Via::Source,
             });
         }
-        if let Some(source) = self.sources.get(&name) {
+        if let Some(source) = self.sources.get(name) {
             return Some(Target::File {
                 name: source.clone(),
                 via: Via::Page,
@@ -1555,10 +1614,16 @@ impl Workspace {
         if name == "index.html" {
             return Some(Target::SiteIndex);
         }
-        if self.dirs.contains_key(&name) {
-            return Some(self.directory_target(&name));
+        if self.dirs.contains_key(name) {
+            return Some(self.directory_target(name));
         }
         None
+    }
+
+    /// Where the tracked symbolic link `name` leads, if it is one that
+    /// leads inside the root.
+    fn linked(&self, name: &str) -> Option<&str> {
+        self.tracked.as_ref()?.links.get(name).map(String::as_str)
     }
 
     /// What a link to the directory `dir` points at: its index or README
@@ -1570,6 +1635,10 @@ impl Workspace {
                 via: Via::Directory,
             },
             None if dir.is_empty() => Target::SiteIndex,
+            // A repository shows a list of the directory's files.
+            None if self.tracked.is_some() => Target::Tracked {
+                path: dir.to_owned(),
+            },
             None => Target::Missing {
                 path: dir.to_owned(),
                 directory: true,
@@ -1665,6 +1734,23 @@ impl Workspace {
                     path,
                     directory: false,
                 } if self.unread_on_disk(path) => None,
+                // On disk, but not in the repository where it is published.
+                Target::Missing {
+                    path,
+                    directory: false,
+                } if self.is_repository() && self.on_disk(path).is_some() => {
+                    found.push(
+                        at(
+                            Code::BrokenLink,
+                            format!("link to a path git does not track: {destination}"),
+                        )
+                        .with_help(format!(
+                            "add {path} to the repository with git add, or the link is broken \
+                             where the repository is published"
+                        )),
+                    );
+                    None
+                }
                 Target::Missing { path, directory } => {
                     let problem = at(
                         Code::BrokenLink,
@@ -1722,7 +1808,9 @@ impl Workspace {
                 Target::File { name: target, .. } => {
                     self.files.contains_key(target).then_some(target.as_str())
                 }
-                Target::SiteIndex | Target::External | Target::Empty => None,
+                Target::SiteIndex | Target::Tracked { .. } | Target::External | Target::Empty => {
+                    None
+                }
             };
             if let Some(target) = checked
                 && let Some(fragment) = link.fragment.as_deref().filter(|f| !needs_no_match(f))

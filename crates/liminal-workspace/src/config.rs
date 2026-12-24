@@ -39,6 +39,10 @@ pub struct Config {
     pub file: Option<Utf8PathBuf>,
     /// `[site]`: what the site says about itself.
     pub site: SiteConfig,
+    /// Whether the settings have a `[site]` table, even an empty one: the
+    /// directory is a site, checked by a site's rules, not a repository's
+    /// (see [`crate::Rules`]).
+    pub is_site: bool,
     /// `[build]`: what is read, and how.
     pub build: BuildConfig,
     /// `[style]`: the stylesheets of every page.
@@ -1049,6 +1053,7 @@ impl Config {
             },
         };
         for (key, value) in table.get_ref() {
+            reader.config.is_site |= key.get_ref().as_ref() == "site";
             reader.section(key, value);
         }
         if let (Some(true), None, Some(at)) = (
