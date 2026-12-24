@@ -91,7 +91,7 @@ use liminal_dialect::html::SiteOptions;
 use liminal_dialect::{Code, Problem};
 pub use liminal_workspace::Markdown;
 use liminal_workspace::config::IndexPages;
-use liminal_workspace::{Body, Changed, LoadOptions, Loaded, Target, Workspace};
+use liminal_workspace::{Body, Changed, LoadOptions, Loaded, Rules, Target, Workspace};
 
 use self::frame::{
     DEFAULT_STYLE, Frame, NOT_FOUND, PageHead, SCRIPT, SiteParts, base_name, base_url, dir_of,
@@ -293,9 +293,20 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 /// Fails if the root or a page cannot be read, the receipts file cannot be
 /// read, or the output directory holds the root.
 pub fn check_site(options: &BuildOptions) -> Result<Built> {
-    let loaded = liminal_workspace::load(&options.root, &options.config, &options.load_options()?)?;
+    let load = LoadOptions {
+        rules: Rules::Repository,
+        ..options.load_options()?
+    };
+    let loaded = liminal_workspace::load(&options.root, &options.config, &load)?;
+    // A repository is checked as GitHub shows it: it writes no site, so no
+    // page is a draft left out of one, and no two sources write one file.
+    let repository = loaded.rules() == Rules::Repository;
+    let mut options = options.clone();
+    if repository {
+        options.config.build.drafts = Some(true);
+    }
     let mut builder = SiteBuilder {
-        options: options.clone(),
+        options,
         loaded,
         written: Written::new(),
         shared: Shared::default(),
@@ -305,7 +316,9 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
         collided: false,
     };
     let (mut built, outputs) = builder.make(None)?;
-    let _ = collided(&mut built, &outputs);
+    if !repository {
+        let _ = collided(&mut built, &outputs);
+    }
     in_file_order(&mut built.diagnostics);
     built.site = Some(Arc::new(builder.loaded));
     Ok(built)
@@ -334,10 +347,12 @@ fn collided(built: &mut Built, outputs: &Outputs) -> bool {
 pub fn read_site(options: &BuildOptions) -> Result<(Loaded, BTreeSet<String>)> {
     let load = LoadOptions {
         bodies: None,
+        rules: Rules::Repository,
         ..options.load_options()?
     };
     let loaded = liminal_workspace::load(&options.root, &options.config, &load)?;
-    let drafts = if options.drafts() {
+    // A repository has no drafts: it writes no site to leave them out of.
+    let drafts = if options.drafts() || loaded.rules() == Rules::Repository {
         BTreeSet::new()
     } else {
         loaded

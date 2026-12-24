@@ -16,6 +16,13 @@ at the `archive/governance` tag (`docs/adr/`).
   the clients write across owners.
 - 2026-12-24: Work on languages of your own continues in every release,
   beside the breadth bands.
+- 2026-12-24: `lim check` and `lim query` read a directory git tracks files
+  in, with no `[site]` table, by a repository's rules, as GitHub shows it:
+  only tracked files, tracked dot-files included; a link to any tracked path
+  is good; tracked symbolic links name what they lead to inside the root.
+  `lim build` and `lim serve` read a site. The list comes from
+  `git ls-files`, run with no file system monitor and no repository but the
+  root's.
 - 2026-12-23: `THIRD_PARTY_LICENSES.md` holds the licence files of every
   crate `lim` links, written by `scripts/third_party_licenses.py` from
   `cargo metadata`, committed, checked in CI and shipped in every archive

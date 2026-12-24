@@ -34,6 +34,16 @@ pub enum Target {
         /// The root-relative path.
         path: String,
     },
+    /// A path a repository shows that is not a file of the workspace: a
+    /// directory with no index or README page, a submodule or a path in
+    /// one, a file a sparse checkout leaves out, or a symbolic link that
+    /// leads to no file of the workspace. Only a workspace read by a
+    /// repository's rules has them (see [`crate::Rules::Repository`]), and
+    /// a link to one is good, as it is on GitHub.
+    Tracked {
+        /// The root-relative path.
+        path: String,
+    },
     /// A path that leaves the root and does not come back into it.
     Beyond,
     /// A URL with a scheme, or a `//host` URL.
