@@ -99,15 +99,21 @@ severity does.
 lim check [DIR] [OPTIONS] [--strict]
 ```
 
-Reads, resolves and renders the directory as `lim build` does, reports
-its problems, and writes nothing. Exits 4 if any problem is an error, and
-with `--strict` if any is a warning too.
+Reads and resolves the directory, reports its problems, and writes
+nothing. Exits 4 if any problem is an error, and with `--strict` if any
+is a warning too.
 
 A directory git tracks files in, whose settings have no `[site]` table,
 is checked as a repository, as GitHub shows it: only the files git
 tracks are read, and a link to any path git tracks is good (see
 [Repositories](linking.md#repositories)). Any other directory is checked
-as the site `lim build` would write.
+as the site `lim build` would write, for the problems a build would
+find.
+
+It does only the work a problem can come of. A page is rendered only if
+it has TeX math, which may not render. A JSON or CSV file longer than
+256 KiB is parsed for its mistakes, but its values are not read into the
+graph: nothing but its own text can be wrong with it.
 
 ### `lim query`
 

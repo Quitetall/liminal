@@ -25,7 +25,7 @@ use liminal_commonmark::{Gfm, Gfmx};
 use liminal_dialect::Dialect as _;
 use liminal_dialect::html::SiteOptions;
 use liminal_fuzz::registry;
-use liminal_workspace::{AnalyzeOptions, Query, Workspace, WorkspaceOptions, analyze};
+use liminal_workspace::{AnalyzeOptions, Query, Render, Workspace, WorkspaceOptions, analyze};
 
 /// The pages the queries run over: headings with attributes, tasks, spans,
 /// divs and links between the pages.
@@ -117,7 +117,7 @@ fuzz_target!(|data: &[u8]| {
     let fence = "`".repeat((longest + 1).max(3));
     let page = format!("# Q\n\n{fence}lim-query\n{text}\n{fence}\n");
     let options = AnalyzeOptions {
-        body: Some(SiteOptions::ALL),
+        render: Render::Body(SiteOptions::ALL),
         ..AnalyzeOptions::default()
     };
     let analysis = analyze(

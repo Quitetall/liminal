@@ -463,6 +463,11 @@ impl GrammarHtml {
 }
 
 impl HtmlBackend for GrammarHtml {
+    /// Nothing here warns.
+    fn may_warn(&self, _: NodeRef<'_>) -> bool {
+        false
+    }
+
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
         let text = node.own_literal().unwrap_or("");
         // A page of its own has the document as the parent of its nodes;
@@ -700,6 +705,11 @@ struct GrammarFileHtml;
 static GRAMMAR_FILE_HTML: GrammarFileHtml = GrammarFileHtml;
 
 impl HtmlBackend for GrammarFileHtml {
+    /// Nothing here warns.
+    fn may_warn(&self, _: NodeRef<'_>) -> bool {
+        false
+    }
+
     fn node(&self, node: NodeRef<'_>, page: &mut Page<'_>) {
         page.out
             .push_str("<pre class=\"grammar\"><code class=\"language-grammar\">");

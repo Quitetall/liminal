@@ -6,12 +6,14 @@ use std::sync::Arc;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use liminal_cir::DerivedGraph;
-use liminal_dialect::html::{SiteOptions, page_path, shown_id};
+use liminal_dialect::html::{page_path, shown_id};
 use liminal_dialect::line_index::Encoding;
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, Severity};
 use liminal_id::ContentHash;
 
-use crate::analysis::{AnalyzeOptions, Anchor, AnchorKind, FileAnalysis, analyze, resolve_file};
+use crate::analysis::{
+    AnalyzeOptions, Anchor, AnchorKind, FileAnalysis, Render, analyze, resolve_file,
+};
 use crate::code::CodeKind;
 use crate::config::{AttributeType, ClassDecl};
 use crate::element::Element;
@@ -41,9 +43,11 @@ pub struct WorkspaceOptions {
     /// `run` (see [`crate::run`]); `None` when the workspace has no
     /// receipts directory.
     pub runs: Option<Arc<RunReceipts>>,
-    /// Render each page's body as `lim build` does, with these site
-    /// options (see [`crate::AnalyzeOptions::body`]).
-    pub bodies: Option<SiteOptions>,
+    /// What of each page to render (see [`crate::AnalyzeOptions::render`]).
+    pub render: Render,
+    /// Read a longer data file only for its problems (see
+    /// [`crate::AnalyzeOptions::bare_data_over`]).
+    pub bare_data_over: Option<usize>,
     /// The classes `[classes]` declares, by name: a node with one whose
     /// attributes do not say what it declares has a problem (see
     /// [`Workspace::problems`]).
@@ -493,7 +497,8 @@ pub struct Analyzer {
     keep_graph: bool,
     receipts: Option<Arc<[Receipt]>>,
     runs: Option<Arc<RunReceipts>>,
-    body: Option<SiteOptions>,
+    render: Render,
+    bare_data_over: Option<usize>,
 }
 
 impl std::fmt::Debug for Analyzer {
@@ -533,7 +538,8 @@ impl Analyzer {
             keep_graph: self.keep_graph,
             receipts: self.receipts.as_deref(),
             runs: self.runs.as_deref(),
-            body: self.body,
+            render: self.render,
+            bare_data_over: self.bare_data_over,
         }
     }
 }
@@ -680,7 +686,8 @@ impl Workspace {
             keep_graph: self.options.keep_graphs,
             receipts: self.options.receipts.clone(),
             runs: self.options.runs.clone(),
-            body: self.options.bodies,
+            render: self.options.render,
+            bare_data_over: self.options.bare_data_over,
         }
     }
 
@@ -689,7 +696,8 @@ impl Workspace {
             keep_graph: self.options.keep_graphs,
             receipts: self.options.receipts.as_deref(),
             runs: self.options.runs.as_deref(),
-            body: self.options.bodies,
+            render: self.options.render,
+            bare_data_over: self.options.bare_data_over,
         }
     }
 
@@ -2172,6 +2180,7 @@ impl Workspace {
             file.hash,
             dialect,
             self.options.receipts.as_deref(),
+            false,
             &file.lines,
             &mut Vec::new(),
             &mut Vec::new(),

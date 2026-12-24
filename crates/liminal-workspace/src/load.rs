@@ -16,14 +16,13 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use camino::{Utf8Path, Utf8PathBuf};
-use liminal_dialect::html::SiteOptions;
 use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry};
 
 use crate::config::{Config, FILE, under};
 use crate::glob::Glob;
 use crate::run::RunReceipts;
 use crate::walk::{Found, WalkOptions, Walked, hidden, is_site_file, out_within_root, walk};
-use crate::{Changed, Workspace, WorkspaceOptions};
+use crate::{Changed, Render, Workspace, WorkspaceOptions};
 
 /// Which Markdown `lim build` reads `.md` and `.markdown` files as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -216,9 +215,11 @@ pub struct LoadOptions {
     pub receipts: Option<Arc<[Receipt]>>,
     /// Keep each page's graph (see [`WorkspaceOptions::keep_graphs`]).
     pub keep_graphs: bool,
-    /// Render each page's body for a site with these options (see
-    /// [`WorkspaceOptions::bodies`]).
-    pub bodies: Option<SiteOptions>,
+    /// What of each page to render (see [`WorkspaceOptions::render`]).
+    pub render: Render,
+    /// Read a longer data file only for its problems (see
+    /// [`WorkspaceOptions::bare_data_over`]).
+    pub bare_data_over: Option<usize>,
     /// The dialects to read with, shared; [`dialects`] when none.
     pub registry: Option<Arc<Registry>>,
     /// Read only the root's own files, not its directories': each
@@ -528,7 +529,8 @@ impl Loaded {
                 keep_graphs: options.keep_graphs,
                 receipts: options.receipts.clone(),
                 runs: None,
-                bodies: options.bodies,
+                render: options.render,
+                bare_data_over: options.bare_data_over,
                 classes: config.classes.clone(),
                 ignore_links: config
                     .links

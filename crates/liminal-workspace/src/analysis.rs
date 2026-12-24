@@ -34,9 +34,35 @@ pub struct AnalyzeOptions<'a> {
     /// marked `run` show (see [`crate::run`]). `None` is a workspace with
     /// no receipts directory.
     pub runs: Option<&'a RunReceipts>,
-    /// Render the page's body as `lim build` does, with heading ids and
-    /// these site options, into [`FileAnalysis::body`].
-    pub body: Option<SiteOptions>,
+    /// What of the page to render.
+    pub render: Render,
+    /// Read a data file (one whose dialect writes the `data@1` schema)
+    /// longer than this many bytes only for its problems: it is parsed for
+    /// its diagnostics, but its graph is its document alone, not a node for
+    /// each value (see [`liminal_dialect::pipeline::lower_bare`]), and it
+    /// is not kept. Data has no other problem. `None` reads every data file
+    /// whole; `lim check` gives [`DATA_DETAIL_BYTES`].
+    pub bare_data_over: Option<usize>,
+}
+
+/// The longest data file `lim check` reads whole: a longer one is read only
+/// for its diagnostics (see [`AnalyzeOptions::bare_data_over`]).
+pub const DATA_DETAIL_BYTES: usize = 256 << 10;
+
+/// What [`analyze`] renders of a page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Render {
+    /// Nothing: no body, and none of the problems only rendering finds.
+    #[default]
+    Nothing,
+    /// The problems rendering as `lim build` does, with these site
+    /// options, finds, such as TeX that cannot be shown as math, but no
+    /// body: a page that cannot have one is not rendered (see
+    /// [`liminal_dialect::html::may_warn`]). For `lim check`.
+    Problems(SiteOptions),
+    /// The body, as `lim build` renders it with heading ids and these site
+    /// options, into [`FileAnalysis::body`], with its problems.
+    Body(SiteOptions),
 }
 
 /// A page's body as the site renders it, with its links as written.
@@ -157,8 +183,8 @@ pub struct FileAnalysis {
     /// The resolved graph, when [`AnalyzeOptions::keep_graph`] asked for
     /// it.
     pub graph: Option<Arc<DerivedGraph>>,
-    /// The body as the site renders it, when [`AnalyzeOptions::body`]
-    /// asked for it.
+    /// The body as the site renders it, when [`AnalyzeOptions::render`]
+    /// asked for it ([`Render::Body`]).
     pub body: Option<Arc<Body>>,
     /// The nodes shared across pages that the page holds: those it holds
     /// directly, in order, then the others, by id.
@@ -561,6 +587,12 @@ fn analyze_untimed(
     let hash = ContentHash::of(text.as_bytes());
     let mut problems = Vec::new();
     let mut requests = Vec::new();
+    let bare = options
+        .bare_data_over
+        .is_some_and(|limit| text.len() > limit)
+        && registry
+            .primary_schema(dialect)
+            .is_some_and(|schema| schema.id == liminal_data::DATA.id);
     let graph = resolve_file(
         registry,
         name,
@@ -568,6 +600,7 @@ fn analyze_untimed(
         hash,
         dialect,
         options.receipts,
+        bare,
         &lines,
         &mut problems,
         &mut requests,
@@ -585,20 +618,21 @@ fn analyze_untimed(
                     if crate::run::may_hold_runs(&text) {
                         run_blocks = runs_of(document, name, options.runs, &lines, &mut problems);
                     }
-                    if let Some(site) = options.body {
-                        let marked = Marked {
-                            queries: &walked.query_blocks,
-                            runs: &run_blocks,
-                        };
-                        rendered = Some(render_body(
-                            registry,
-                            name,
-                            document,
-                            site,
-                            &marked,
-                            &lines,
-                            &mut problems,
-                        ));
+                    let marked = Marked {
+                        queries: &walked.query_blocks,
+                        runs: &run_blocks,
+                    };
+                    let render = |site, problems: &mut Vec<Problem>| {
+                        render_body(registry, name, document, site, &marked, &lines, problems)
+                    };
+                    match options.render {
+                        Render::Nothing => {}
+                        Render::Problems(site) => {
+                            if liminal_dialect::html::may_warn(registry, document) {
+                                render(site, &mut problems);
+                            }
+                        }
+                        Render::Body(site) => rendered = Some(render(site, &mut problems)),
                     }
                     shared = shared_nodes(graph, &view, document);
                 }
@@ -653,7 +687,7 @@ fn analyze_untimed(
         front: walked.front,
         requests,
         index: PositionIndex::default(),
-        graph: graph.filter(|_| options.keep_graph).map(Arc::new),
+        graph: graph.filter(|_| options.keep_graph && !bare).map(Arc::new),
         body,
         shared,
         code,
@@ -1027,6 +1061,7 @@ pub(crate) fn resolve_file(
     hash: ContentHash,
     dialect: &'static dyn Dialect,
     receipts: Option<&[Receipt]>,
+    bare: bool,
     lines: &LineIndex,
     problems: &mut Vec<Problem>,
     requests: &mut Vec<String>,
@@ -1044,7 +1079,12 @@ pub(crate) fn resolve_file(
         requests.extend(asked.iter().map(|request| request.id.clone()));
     }
     let answered = asked.as_deref().zip(receipts);
-    let lowered = match pipeline::lower_parsed(registry, parsed, name, text, answered) {
+    let lowered = if bare {
+        pipeline::lower_bare(parsed, name, text)
+    } else {
+        pipeline::lower_parsed(registry, parsed, name, text, answered)
+    };
+    let lowered = match lowered {
         Ok(lowered) => lowered,
         Err(error) => {
             problems.push(

@@ -91,7 +91,7 @@ use liminal_dialect::html::SiteOptions;
 use liminal_dialect::{Code, Problem};
 pub use liminal_workspace::Markdown;
 use liminal_workspace::config::IndexPages;
-use liminal_workspace::{Body, Changed, LoadOptions, Loaded, Rules, Target, Workspace};
+use liminal_workspace::{Body, Changed, LoadOptions, Loaded, Render, Rules, Target, Workspace};
 
 use self::frame::{
     DEFAULT_STYLE, Frame, NOT_FOUND, PageHead, SCRIPT, SiteParts, base_name, base_url, dir_of,
@@ -168,7 +168,7 @@ impl BuildOptions {
             out: self.out.clone(),
             receipts: read_receipts(self.receipts.as_deref())?.map(Arc::from),
             keep_graphs: false,
-            bodies: Some(SiteOptions::ALL),
+            render: Render::Body(SiteOptions::ALL),
             ..LoadOptions::default()
         })
     }
@@ -293,7 +293,12 @@ pub fn build_site(options: &BuildOptions) -> Result<Built> {
 /// Fails if the root or a page cannot be read, the receipts file cannot be
 /// read, or the output directory holds the root.
 pub fn check_site(options: &BuildOptions) -> Result<Built> {
+    // Only the problems are wanted: those rendering finds, but not the
+    // pages, and those of a large data file, but not its values. A
+    // repository is read by its own rules.
     let load = LoadOptions {
+        render: Render::Problems(SiteOptions::ALL),
+        bare_data_over: Some(liminal_workspace::DATA_DETAIL_BYTES),
         rules: Rules::Repository,
         ..options.load_options()?
     };
@@ -346,7 +351,7 @@ fn collided(built: &mut Built, outputs: &Outputs) -> bool {
 /// cannot be read.
 pub fn read_site(options: &BuildOptions) -> Result<(Loaded, BTreeSet<String>)> {
     let load = LoadOptions {
-        bodies: None,
+        render: Render::Nothing,
         rules: Rules::Repository,
         ..options.load_options()?
     };
