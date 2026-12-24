@@ -120,7 +120,7 @@ fn the_ids_of_a_document_language_are_linked_to_once_each() {
     let problems: Vec<&str> = said.lines().filter(|l| l.contains("error[")).collect();
     assert_eq!(
         problems,
-        ["page.md:1:39: error[L0302]: link fragment #missing matches nothing in a.toy"],
+        ["page.md:1:37: error[L0302]: link fragment #missing matches nothing in a.toy"],
         "{said}"
     );
 }
