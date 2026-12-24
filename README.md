@@ -18,6 +18,7 @@ anything is compiled.
 
 **Status: pre-alpha.** Version 0.3.0 is the latest release. The JSON
 outputs, the problem codes and the grammar file format may still change.
+[`docs/roadmap.md`](docs/roadmap.md) says what comes next, up to 1.0.
 
 ## What it does today
 

@@ -3,6 +3,19 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-24: The road to 1.0 ([`roadmap.md`](roadmap.md)) brings in all
+  of the v4 specification, breadth first and integration second. The
+  breadth bands come in this order: writing domains (0.4), media (0.5),
+  history and sync (0.6), AI and plugins (0.7), and clients (0.8).
+- 2026-12-24: Liminal's own clients are one web app with the core
+  compiled to Wasm, for desktop, phone and tablet. A native wrapper comes
+  only if one is needed.
+- 2026-12-24: Ownership (v4 Jurisdiction) grows as it is needed: in the
+  breadth releases each domain declares a simple owner and how it merges.
+  The crash-safe repair protocol returns in integration, when sync and
+  the clients write across owners.
+- 2026-12-24: Work on languages of your own continues in every release,
+  beside the breadth bands.
 - 2026-12-24: `lim check` and `lim query` read a directory git tracks files
   in, with no `[site]` table, by a repository's rules, as GitHub shows it:
   only tracked files, tracked dot-files included; a link to any tracked path
