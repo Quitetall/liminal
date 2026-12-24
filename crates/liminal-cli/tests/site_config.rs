@@ -434,6 +434,58 @@ fn check_reports_a_collision_as_a_problem() {
     assert_eq!(strict.status.code(), Some(4), "{}", stderr(&strict));
 }
 
+/// A directory git tracks files in, with no `[site]` table, is checked as
+/// a repository: as GitHub shows it, not as a site `lim build` would
+/// write. Only what git tracks is read, a link to a directory with no
+/// index is good, and what only a site can get wrong is not a problem:
+/// two sources writing one page, or a link to a draft. `lim build` still
+/// builds it as a site, and a `[site]` table makes `lim check` check one.
+#[test]
+fn check_reads_a_repository_by_its_rules() {
+    let dir = scratch(
+        "check-repository",
+        &[
+            (
+                "README.md",
+                "[docs](docs/) [draft](plan.md) [ci](.github/ci.yml)\n",
+            ),
+            ("docs/a.md", "# A\n"),
+            ("plan.md", "---\ndraft: true\n---\n# Plan\n"),
+            (".github/ci.yml", "on: push\n"),
+            ("r.md", "# R\n"),
+            ("r.json", "{}\n"),
+            ("r.json.md", "# J\n"),
+        ],
+    );
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "init.defaultBranch=main"])
+            .args(args)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "--", "."]);
+    std::fs::write(dir.join("scratch.json"), "{").unwrap();
+    let check = lim_in(&dir, &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert_eq!(stderr(&check), "");
+    let report = stderr(&lim_in(&dir, &["build", "--out", "site"]));
+    assert!(report.contains("error[L0402]"), "{report}");
+    assert!(report.contains("is a directory with no index"), "{report}");
+    assert!(report.contains("link to a draft"), "{report}");
+    std::fs::remove_dir_all(dir.join("site")).unwrap();
+    std::fs::write(dir.join("Liminal.toml"), "[site]\n").unwrap();
+    let site = lim_in(&dir, &["check"]);
+    assert_eq!(site.status.code(), Some(4), "{}", stderr(&site));
+    assert!(stderr(&site).contains("error[L0402]"), "{}", stderr(&site));
+}
+
 /// With a directory given, its own `Liminal.toml` is read and none above
 /// it: settings in a parent never widen the site or change it.
 #[test]

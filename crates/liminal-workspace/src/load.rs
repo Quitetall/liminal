@@ -182,6 +182,23 @@ pub const MAX_PAGE_BYTES: u64 = 8 << 20;
 /// allows.
 pub const ENTRIES_PER_FILE: usize = 10;
 
+/// The rules a directory is read and its links checked by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rules {
+    /// A site's, which `lim build` writes: every file the walk finds but
+    /// dot-files, symbolic links not followed, and a link to a directory
+    /// needs its index or README page.
+    #[default]
+    Site,
+    /// A repository's, as GitHub shows it, for a directory whose settings
+    /// have no `[site]` table and in which git tracks files: only those
+    /// files are read, tracked dot-files among them; a tracked symbolic
+    /// link is a name for what it leads to inside the root; and a link to
+    /// any tracked path is good (see [`crate::Target::Tracked`]).
+    /// Elsewhere, a site's.
+    Repository,
+}
+
 /// How to load a directory, beyond its settings.
 #[derive(Debug, Clone, Default)]
 pub struct LoadOptions {
@@ -217,6 +234,9 @@ pub struct LoadOptions {
     /// other than the root, and a page that is gone or became a symbolic
     /// link after the walk found it, are left out.
     pub keep_going: bool,
+    /// The rules to read by: [`Rules::Repository`] reads a repository by
+    /// its rules, and any other directory by a site's.
+    pub rules: Rules,
 }
 
 /// What the caller of [`load_with`] or [`Loaded::refresh_with`] holds
@@ -309,21 +329,25 @@ fn walk_root(
     config: &Config,
     options: &LoadOptions,
     skip: Option<&str>,
-) -> Result<(Found, BTreeSet<String>)> {
+) -> Result<(Found, BTreeSet<String>, Option<crate::walk::TrackedPaths>)> {
     let exclude = excludes(config, options);
-    let mut found = walk(
-        root,
-        &WalkOptions {
-            skip,
-            exclude: &exclude,
-            shallow: options.shallow,
-            max_files: options.max_files,
-            max_entries: options
-                .max_files
-                .map(|most| most.saturating_mul(ENTRIES_PER_FILE)),
-            keep_going: options.keep_going,
-        },
-    )?;
+    let walk_options = WalkOptions {
+        skip,
+        exclude: &exclude,
+        shallow: options.shallow,
+        max_files: options.max_files,
+        max_entries: options
+            .max_files
+            .map(|most| most.saturating_mul(ENTRIES_PER_FILE)),
+        keep_going: options.keep_going,
+    };
+    let repository = (options.rules == Rules::Repository && !config.is_site)
+        .then(|| crate::walk::tracked(root, &walk_options))
+        .flatten();
+    let (mut found, tracked) = match repository {
+        Some(tracked) => (tracked.found, Some(tracked.paths)),
+        None => (walk(root, &walk_options)?, None),
+    };
     // The settings file read, given with --config, is no file of the tree
     // even when it is in it, as the root's Liminal.toml is not.
     if let Some(file) = &config.file
@@ -348,7 +372,7 @@ fn walk_root(
         }
     }
     let left_out = std::mem::take(&mut found.left_out).into_iter().collect();
-    Ok((found, left_out))
+    Ok((found, left_out, tracked))
 }
 
 /// Whether `file` is a page or an asset, by the settings `config`.
@@ -590,6 +614,18 @@ impl Loaded {
             .collect()
     }
 
+    /// The rules the directory was read by at the last walk: a
+    /// repository's only when [`LoadOptions::rules`] asked for them and it
+    /// is one (see [`Rules::Repository`]).
+    #[must_use]
+    pub fn rules(&self) -> Rules {
+        if self.workspace.is_repository() {
+            Rules::Repository
+        } else {
+            Rules::Site
+        }
+    }
+
     /// The problem that made the file `name` an asset, if any: it is too
     /// large, or not UTF-8.
     #[must_use]
@@ -672,7 +708,7 @@ impl Loaded {
                 .workspace
                 .set_runs(runs.is_present().then(|| Arc::new(runs)));
         }
-        let (found, left_out) = walk_root(
+        let (found, left_out, tracked) = walk_root(
             &self.root,
             &self.config,
             &self.options,
@@ -681,6 +717,7 @@ impl Loaded {
         self.walk_problems = found.problems;
         self.truncated = found.truncated;
         self.workspace.set_unread(found.truncated);
+        self.workspace.set_tracked(tracked);
         let mut seen = HashSet::with_capacity(found.files.len());
         let mut to_read = Vec::new();
         let mut assets = Vec::new();
