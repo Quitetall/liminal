@@ -23,6 +23,7 @@
 //! block can name its file as a caption, math is MathML, headings link to
 //! themselves, tables scroll sideways and images load lazily.
 
+pub mod cite;
 pub mod footnotes;
 mod front_matter;
 mod highlight;
@@ -127,6 +128,17 @@ pub mod kinds {
     /// TeX math; the TeX is its literal. Attribute `display`, written only
     /// when true, for display math.
     pub const MATH: &str = "math";
+    /// A citation of works a bibliography lists, such as `[see @knuth84,
+    /// p. 3; @sicp]` in the Markdown superset; its literal is the
+    /// citation as written. Its children are [`CITE`]s, one for each
+    /// work, in the order written.
+    pub const CITATION: &str = "citation";
+    /// One work a [`CITATION`] cites: attribute `key`, the work's key in
+    /// a bibliography; `prefix` and `suffix`, the text written before and
+    /// after it, such as `see` and `, p. 3`, each written only when there
+    /// is one; and `suppress-author`, written only when true (`-@key`),
+    /// for a work whose author the text around it already names.
+    pub const CITE: &str = "cite";
 }
 
 /// The attributes an author may put on a heading, code block, code span,
@@ -297,6 +309,18 @@ pub static PROSE: Schema = Schema {
             kinds::MATH,
             &[attr("display", AttrType::Bool, false)],
             true,
+            None,
+        ),
+        kind(kinds::CITATION, &[], true, None),
+        kind(
+            kinds::CITE,
+            &[
+                attr("key", AttrType::String, true),
+                attr("prefix", AttrType::String, false),
+                attr("suffix", AttrType::String, false),
+                attr("suppress-author", AttrType::Bool, false),
+            ],
+            false,
             None,
         ),
     ],

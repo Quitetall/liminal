@@ -20,13 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-liminal-chess.workspace = true
 liminal-commonmark.workspace = true
-liminal-data.workspace = true
-liminal-org.workspace = true
-liminal-grammar.workspace = true
-liminal-plaintext.workspace = true
-liminal-tessel.workspace = true
 
 [lints]
 workspace = true

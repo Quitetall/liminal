@@ -66,7 +66,7 @@ fn content(node: NodeRef<'_>) -> Vec<NodeRef<'_>> {
 fn carries_literal(node: NodeRef<'_>) -> bool {
     matches!(
         node.kind(),
-        "code-block" | "code" | "html-block" | "html-inline" | "front-matter" | "math"
+        "code-block" | "code" | "html-block" | "html-inline" | "front-matter" | "math" | "citation"
     )
 }
 
@@ -326,6 +326,24 @@ impl<'v> Normaliser<'v> {
                 self.inlines(node),
             ),
             "span" => array(vec![json!("span"), attributes(node)], self.inlines(node)),
+            // pandoc's `markdown` reads citations; its `commonmark_x` does
+            // not (deviation 7). Each cite is `[prefix, key, suffix,
+            // suppress-author]`.
+            "citation" => array(
+                vec![json!("cite")],
+                content(node)
+                    .into_iter()
+                    .map(|cite| {
+                        let text = |name: &str| cite.str_attr(name).unwrap_or("").to_owned();
+                        json!([
+                            text("prefix"),
+                            text("key"),
+                            text("suffix"),
+                            cite.bool_attr("suppress-author") == Some(true)
+                        ])
+                    })
+                    .collect(),
+            ),
             "math" => json!([
                 "math",
                 if node.bool_attr("display") == Some(true) {

@@ -31,10 +31,10 @@ use liminal_dialect::{Code, raw_html};
 
 use crate::footnotes;
 use crate::kinds::{
-    ALERT, BLOCK_QUOTE, CODE, CODE_BLOCK, DEFINITION, DEFINITION_ITEM, DEFINITION_LIST, DIV, EMPH,
-    FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES, FRONT_MATTER, HARD_BREAK, HEADING,
-    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE,
-    STRONG, TABLE, TABLE_CELL, TABLE_ROW, TERM, THEMATIC_BREAK, UNDERLINE,
+    ALERT, BLOCK_QUOTE, CITATION, CODE, CODE_BLOCK, DEFINITION, DEFINITION_ITEM, DEFINITION_LIST,
+    DIV, EMPH, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES, FRONT_MATTER, HARD_BREAK,
+    HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN,
+    STRIKE, STRONG, TABLE, TABLE_CELL, TABLE_ROW, TERM, THEMATIC_BREAK, UNDERLINE,
 };
 use crate::tagfilter::{tagfilter_block, tagfilter_inline};
 
@@ -923,6 +923,11 @@ impl HtmlBackend for ProseHtml {
                     check_tex(node, tex, display, page);
                 }
             }
+            CITATION => crate::cite::html(
+                &mut page.out,
+                &crate::cite::of(node),
+                node.own_literal().unwrap_or(""),
+            ),
             _ => page.children(node),
         }
     }

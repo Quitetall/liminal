@@ -18,7 +18,7 @@ markdown = "gfmx"
 | Value | Dialect | Choose it when |
 |---|---|---|
 | `"gfm"` (the default) | `gfm@0.29` | Your files are also read on GitHub. Tables, task lists, strikethrough, autolinks, footnotes and front matter |
-| `"gfmx"` | `gfmx@1` | You want attributes, divs, spans, definition lists, math and alerts. A file without the new syntax reads exactly as GFM |
+| `"gfmx"` | `gfmx@1` | You want attributes, divs, spans, definition lists, math, alerts and citations. A file without the new syntax reads exactly as GFM |
 | `"commonmark"` | `commonmark@0.31.2` | You want strict CommonMark and nothing else |
 
 Set it with `markdown` under `[build]` in [`Liminal.toml`](config.md), or
@@ -121,6 +121,33 @@ $$\sum_{i=1}^n i$$
 ```
 
 See [Math](#math) below for how it renders.
+
+### Citations
+
+```markdown
+Knuth set his books in TeX [-@knuth84], and programs are for people to
+read [see @sicp, preface; @knuth84, p. 3].
+```
+
+```html
+<p>Knuth set his books in TeX <span class="citation" data-cites="knuth84">[-@knuth84]</span>, …</p>
+```
+
+A citation is Pandoc's: in brackets, works separated by `;`, each an `@`
+and a key with text before and after it, such as `see` and `, p. 3`.
+`-@key` leaves the author's name out. A key is letters, digits and `_`,
+with punctuation such as `:` or `.` inside it; any other key is written
+in braces, `@{https://example.com/a?b}`. The keys name entries of the
+BibTeX files (`.bib`) of the workspace, and
+[`L0305`](problems.md#l0305-a-citation-of-a-work-no-bibliography-has-error)
+reports a key none of them has.
+
+Only the bracketed form is a citation: `@name` alone is text, as a mention
+on GitHub is. A link, a reference link or a bracketed span comes first,
+so `[@a](u)` is a link, and `[x@a]` or a bracket with a part that has no
+key is text. The text before and after a key is kept as written: Markdown
+in it is not read. `lim` does not format citations in a bibliography
+style yet: a citation is shown as written, as above.
 
 Superscript, subscript, smart punctuation, emoji and pandoc's own heading
 ids are not part of the superset. A stray `{#x}` that attaches to nothing

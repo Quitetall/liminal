@@ -1,0 +1,21 @@
+gfmx
+u refs.bib
+@book{knuth, title = {T}}
+u a.md
+# A
+
+As [@knuth84, p. 3] and [see -@knuth; @{x.y.}] say.
+u b.md
+# B
+
+[@knuth
+  , ch. 2] [@a](a.md) [x@y]
+u refs.bib
+@book{knuth84, title = {T}}
+@misc{x.y., title = {U}}
+q a.md 10
+m refs.bib works/refs.bib
+r works/refs.bib
+u c.bib
+@book{knuth, title = {T}}
+x c.bib

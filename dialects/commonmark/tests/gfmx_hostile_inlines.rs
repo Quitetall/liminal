@@ -1,5 +1,5 @@
 //! Hostile input for `gfmx@1`'s inline syntax (attributes, bracketed
-//! spans and math) through the whole pipeline on a 1 MiB stack, the size
+//! spans, math and citations) through the whole pipeline on a 1 MiB stack, the size
 //! of a Windows main thread: parse, outline, lower, resolve, view, HTML
 //! and emit.
 //!
@@ -84,6 +84,7 @@ fn nesting_100000_deep_is_bounded() {
         deep("[", "$a$", "]{.x}", DEPTH),
         deep("$", "a", "{", DEPTH),
         deep("${", "a", "}$", DEPTH),
+        deep("[@a ", "@b", "]", DEPTH),
         deep("", "a", "{.x}", DEPTH),
     ];
     for text in &inputs {
@@ -166,6 +167,12 @@ const PIECES: &[&str] = &[
     "[^a]{.x}",
     "a@b.co{.x}",
     "`a`{.x}",
+    "[@a]",
+    "[see @a, p. 3; -@b]",
+    "[@a;",
+    "; @a]",
+    "[@{",
+    "[-@a `;` ",
 ];
 
 /// Each piece repeated: four times the text takes about four times as
@@ -190,16 +197,18 @@ fn repeated_pieces_take_linear_time() {
 
 /// Shapes whose later openers sit inside earlier ones' scans: math
 /// openers inside a comment or a group, `[` openers before one `]{…}`,
-/// and a long line after each.
+/// citations' brackets inside others, and a long line after each.
 #[test]
 fn openers_inside_openers_take_linear_time() {
     let limit = Duration::from_secs(30);
-    let shapes: [(&str, &str); 5] = [
+    let shapes: [(&str, &str); 7] = [
         ("$a%", "\nx"),
         ("{%", "\n}"),
         ("$a{", "}"),
         ("[", "]{.x}"),
         ("{k=\"", "\""),
+        ("[@a; ", "]"),
+        ("[see ", "@a]"),
     ];
     for (unit, tail) in shapes {
         let mut times = Vec::new();

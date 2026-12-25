@@ -124,6 +124,17 @@ fn math_is_a_span_with_its_tex_escaped() {
     );
 }
 
+/// With no bibliography formatted, a citation is a span of its keys
+/// holding its text as written, on one line, as pandoc writes it.
+#[test]
+fn a_citation_is_a_span_of_its_keys_and_its_text() {
+    assert_eq!(
+        html("[see @a&b, p. <3>;\n  -@{c.}]\n"),
+        "<p><span class=\"citation\" data-cites=\"a&amp;b c.\">\
+         [see @a&amp;b, p. &lt;3&gt;; -@{c.}]</span></p>\n"
+    );
+}
+
 #[test]
 fn spans_and_inline_elements_take_attributes() {
     assert_eq!(
@@ -222,6 +233,26 @@ fn attribute_names_are_never_handlers() {
     }
 }
 
+/// An `id` or `class` written as a pair is the span's id or classes,
+/// escaped; an empty id and classes of white space are dropped.
+#[test]
+fn id_and_class_pairs_are_the_id_and_classes() {
+    for (markdown, out) in [
+        (r#"[x]{id="a" class="b c"}"#, r#"<span id="a" class="b c">"#),
+        (
+            r#"[x]{id="a<b" class="c&d"}"#,
+            r#"<span id="a&lt;b" class="c&amp;d">"#,
+        ),
+        (r#"[x]{id="" class=" "}"#, "<span>"),
+    ] {
+        assert_eq!(
+            html(markdown),
+            format!("<p>{out}x</span></p>\n"),
+            "{markdown}"
+        );
+    }
+}
+
 /// A name is one HTML keeps as it is, and none is an event handler or one
 /// of `style`, `href`, `src`.
 fn safe(name: &str) -> bool {
@@ -247,7 +278,9 @@ proptest! {
     }
 
     /// Whatever key and value an author writes, the span's tag has one
-    /// safe attribute whose value stays inside its quotes.
+    /// attribute whose value stays inside its quotes: `id` or `class` for
+    /// those keys, and a safe name for any other. An empty `id` or a
+    /// `class` of white space gives none.
     #[test]
     fn no_pair_breaks_out_of_its_tag(
         key in "[A-Za-z_:][A-Za-z0-9_.:-]{0,10}",
@@ -255,9 +288,18 @@ proptest! {
     ) {
         let markdown = format!("[x]{{{key}=\"{value}\"}}\n");
         let out = html(&markdown);
+        let own = key == "id" || key == "class";
+        if out == "<p><span>x</span></p>\n" {
+            prop_assert!(own, "{key:?}={value:?}");
+            return Ok(());
+        }
         let rest = out.strip_prefix("<p><span ").expect("a span");
         let (name, rest) = rest.split_once("=\"").expect("an attribute");
-        prop_assert!(safe(name), "{name:?}");
+        if own {
+            prop_assert_eq!(name, key.as_str());
+        } else {
+            prop_assert!(safe(name), "{name:?}");
+        }
         let (escaped, rest) = rest.split_once('"').expect("a closing quote");
         prop_assert!(!escaped.contains(['<', '>']), "{escaped:?}");
         prop_assert_eq!(rest, ">x</span></p>\n");

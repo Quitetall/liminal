@@ -19,7 +19,7 @@
 //! CommonMark 0.31.2 specification and commonmark-extensions 0.2.8; see
 //! `THIRD_PARTY_NOTICES.md`.
 
-use liminal_commonmark::{AlertKind, Attributes, CommonMark, Gfm, Gfmx, Kind, Node};
+use liminal_commonmark::{AlertKind, Attributes, Cite, CommonMark, Gfm, Gfmx, Kind, Node};
 use liminal_dialect::emit::{Loss, LossWhat, convert};
 use liminal_dialect::html::{Links, render_document};
 use liminal_dialect::view::GraphView;
@@ -424,6 +424,73 @@ fn alerts_definition_lists_and_math_read_back() {
          a\n: one\n\n: two\n\nb\n\n: three\n\n\
          so $x^2$&#50; and $$\\sum_{i} i$$\n"
     );
+}
+
+/// A citation written `written`, of `cites`: `(prefix, key, suffix,
+/// suppress-author)`.
+fn citation(written: &str, cites: &[(&str, &str, &str, bool)]) -> Node {
+    let cites = cites
+        .iter()
+        .map(|&(prefix, key, suffix, suppress_author)| {
+            node(
+                Kind::Cite(Cite {
+                    key: key.to_owned(),
+                    prefix: prefix.to_owned(),
+                    suffix: suffix.to_owned(),
+                    suppress_author,
+                }),
+                Vec::new(),
+            )
+        })
+        .collect();
+    node(Kind::Citation(written.to_owned()), cites)
+}
+
+#[test]
+fn citations_are_written_as_written() {
+    let tree = document(vec![paragraph(vec![
+        words("as "),
+        citation(
+            "[see @a,  p. 3;-@b]",
+            &[("see", "a", ",  p. 3", false), ("", "b", "", true)],
+        ),
+        words(" said; "),
+        citation("[@{a.b.}]", &[("", "a.b.", "", false)]),
+    ])]);
+    assert_eq!(
+        assert_reads_back(&tree),
+        "as [see @a,  p. 3;-@b] said; [@{a.b.}]\n"
+    );
+}
+
+/// A citation whose text does not read back as its cites is written from
+/// them; GFM and CommonMark write its text. Each is reported.
+#[test]
+fn a_citation_that_cannot_be_kept_is_reported() {
+    let tree = document(vec![paragraph(vec![citation(
+        "[@x]",
+        &[("", "a.b.", "", false), ("see", "c", "d", true)],
+    )])]);
+    let (text, _, losses) = written(&tree, &Gfmx);
+    assert_eq!(text, "[@{a.b.}; see -@{c}d]\n");
+    assert_eq!(
+        notes(&losses),
+        [
+            "citation: this citation's text does not read back as its cites; they are written \
+          as the superset writes them"
+        ]
+    );
+    for to in [&Gfm as &'static dyn Dialect, &CommonMark] {
+        let (text, _, losses) = written(&tree, to);
+        assert_eq!(text.replace('\\', ""), "[@x]\n", "{}", to.id());
+        assert!(
+            notes(&losses).contains(
+                &"citation: a citation is written as its text, which reads back as text".to_owned()
+            ),
+            "{:?}",
+            notes(&losses)
+        );
+    }
 }
 
 #[test]

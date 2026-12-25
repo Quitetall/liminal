@@ -93,11 +93,13 @@ jobs:
       # problem in it fails CI.
       - name: Check the guide
         run: cargo run --locked -p liminal-cli -- check --strict docs/guide
-      # The two site examples, so the README's quickstart keeps working.
+      # The two site examples, so the README's quickstart keeps working,
+      # and the paper, whose citations must name works it has.
       - name: Check the examples
         run: |
           cargo run --locked -p liminal-cli -- check --strict examples/notes
           cargo run --locked -p liminal-cli -- check --strict examples/docs-site
+          cargo run --locked -p liminal-cli -- check --strict examples/paper
 
   deny:
     runs-on: ubuntu-latest

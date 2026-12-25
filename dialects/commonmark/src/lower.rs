@@ -50,6 +50,23 @@ pub(crate) fn language(node: &Node) -> Option<&str> {
     })
 }
 
+/// A cite's attributes: its key, its prefix and suffix if it has them,
+/// and `suppress-author` only when true.
+fn cite_attributes(cite: &crate::Cite) -> Vec<(&'static str, HirValue)> {
+    let text = |value: &str| HirValue::String(value.to_owned());
+    let mut attributes = vec![("key", text(&cite.key))];
+    if !cite.prefix.is_empty() {
+        attributes.push(("prefix", text(&cite.prefix)));
+    }
+    if !cite.suffix.is_empty() {
+        attributes.push(("suffix", text(&cite.suffix)));
+    }
+    if cite.suppress_author {
+        attributes.push(("suppress-author", HirValue::Bool(true)));
+    }
+    attributes
+}
+
 /// The `prose@1` kind a node lowers to. Text lowers to a literal, and the
 /// document's children are the roots, so neither has a kind here.
 fn prose_kind(node: &Node) -> &'static str {
@@ -84,6 +101,8 @@ fn prose_kind(node: &Node) -> &'static str {
         Kind::Span if is_underline(node) => kinds::UNDERLINE,
         Kind::Span => kinds::SPAN,
         Kind::Math { .. } => kinds::MATH,
+        Kind::Citation(_) => kinds::CITATION,
+        Kind::Cite(_) => kinds::CITE,
         Kind::Alert(_) => kinds::ALERT,
         Kind::DefinitionList => kinds::DEFINITION_LIST,
         Kind::DefinitionItem { .. } => kinds::DEFINITION_ITEM,
@@ -180,7 +199,10 @@ impl SyntaxNode for Node {
                 literal = Some(code.as_str());
                 vec![("info", text(info)), ("fenced", HirValue::Bool(*fenced))]
             }
-            Kind::HtmlBlock(value) | Kind::Code(value) | Kind::HtmlInline(value) => {
+            Kind::HtmlBlock(value)
+            | Kind::Code(value)
+            | Kind::HtmlInline(value)
+            | Kind::Citation(value) => {
                 literal = Some(value.as_str());
                 Vec::new()
             }
@@ -227,6 +249,7 @@ impl SyntaxNode for Node {
             }
             Kind::Alert(kind) => vec![("type", text(kind.name()))],
             Kind::DefinitionItem { tight } => vec![("tight", HirValue::Bool(*tight))],
+            Kind::Cite(cite) => cite_attributes(cite),
             _ => Vec::new(),
         };
         Form::Node {

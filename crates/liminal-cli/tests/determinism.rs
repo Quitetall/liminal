@@ -108,9 +108,9 @@ fn ids_of_non_shared_nodes_equal_the_goldens() {
 #[test]
 fn html_equals_the_goldens() {
     let examples = root().join("examples");
-    // The two site examples are newer than the goldens; CI checks them
-    // with `lim check --strict` instead.
-    let skip = ["notes", "docs-site"].map(|name| examples.join(name));
+    // The two site examples and the paper are newer than the goldens; CI
+    // checks them with `lim check --strict` instead.
+    let skip = ["notes", "docs-site", "paper"].map(|name| examples.join(name));
     let mut stack = vec![examples.clone()];
     let mut seen = 0;
     while let Some(dir) = stack.pop() {

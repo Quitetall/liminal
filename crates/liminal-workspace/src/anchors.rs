@@ -19,12 +19,12 @@ use liminal_dialect::schema::Role;
 use liminal_dialect::{HirValue, Registry, author, raw_html};
 use liminal_hir::reserved;
 use liminal_prose::kinds::{
-    ALERT, CODE, CODE_BLOCK, DIV, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FRONT_MATTER, HEADING,
-    HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH, SPAN, TABLE,
+    ALERT, CITE, CODE, CODE_BLOCK, DIV, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FRONT_MATTER,
+    HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH, SPAN, TABLE,
 };
 
 use crate::analysis::{
-    Anchor, AnchorKind, FootnoteDefinition, FootnoteReference, Heading, SUMMARY_CHARS,
+    Anchor, AnchorKind, Cite, FootnoteDefinition, FootnoteReference, Heading, SUMMARY_CHARS,
 };
 use crate::text::{cut, plain_text, slug_text};
 
@@ -48,6 +48,8 @@ pub(crate) struct Walked {
     pub(crate) anchors: Vec<Anchor>,
     pub(crate) footnotes: Vec<FootnoteDefinition>,
     pub(crate) footnote_references: Vec<FootnoteReference>,
+    /// Each cite of each citation.
+    pub(crate) cites: Vec<Cite>,
     pub(crate) code_blocks: Vec<Range<usize>>,
     /// Raw HTML blocks and front matter, where no link definition is.
     pub(crate) opaque: Vec<Range<usize>>,
@@ -214,6 +216,10 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                 FOOTNOTE_REFERENCE => found.footnote_references.push(FootnoteReference {
                     label: node.str_attr("label").unwrap_or("").to_owned(),
                     occurrence: node.int_attr("occurrence").unwrap_or(1),
+                    range: range.clone(),
+                }),
+                CITE => found.cites.push(Cite {
+                    key: node.str_attr("key").unwrap_or("").to_owned(),
                     range: range.clone(),
                 }),
                 CODE_BLOCK => found.code_blocks.push(range.clone()),

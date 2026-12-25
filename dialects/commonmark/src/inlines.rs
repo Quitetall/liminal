@@ -30,7 +30,7 @@ use crate::scan::{
     decode_entity, is_ascii_punct, is_punct, is_unicode_ws, normalize_label, normalize_uri,
     scan_html_inline, scan_link_destination, scan_link_label, scan_link_title, skip_spnl,
 };
-use crate::{Flavor, Kind, Node};
+use crate::{Cite, Flavor, Kind, Node};
 use liminal_dialect::limits::MAX_NESTING;
 
 /// One link reference definition.
@@ -132,6 +132,9 @@ enum IKind {
     Math,
     /// `gfmx@1` display math, `$$…$$`. Its literal is the TeX.
     DisplayMath,
+    /// A `gfmx@1` citation, `[@key]`. Its cites are kept apart, in
+    /// [`Parser::cites`].
+    Citation,
     /// A run of attributes, `{…}`, not yet applied to the inline before
     /// it. None is left once the inline phase is done.
     Attrs,
@@ -219,6 +222,8 @@ struct Parser<'a> {
     /// The attribute runs read, in order, to apply once the subject is
     /// read.
     markers: Vec<usize>,
+    /// The cites of each citation, by its node, each with its range.
+    cites: HashMap<usize, Vec<(Range<usize>, Cite)>>,
 }
 
 /// Parse the inline content `subject` of one leaf block, in the document
@@ -249,6 +254,7 @@ pub(crate) fn parse(
         attributes: None,
         math: None,
         markers: Vec::new(),
+        cites: HashMap::new(),
     };
     parser.new_node(IKind::Root, String::new(), 0, subject.len());
     while parser.pos < subject.len() {
@@ -869,20 +875,8 @@ impl Parser<'_> {
             }
         }
 
-        if matched.is_none()
-            && self.gfm
-            && !image
-            && bytes.get(opener_index + 1) == Some(&b'^')
-            && close_at > opener_index + 2
-        {
-            self.footnote_reference(opener_node, close_at, bracket_after, prev_delim);
-            return true;
-        }
-
         let Some((destination, title)) = matched else {
-            self.brackets.pop();
-            self.pos = start;
-            self.push_text(close_at, start);
+            self.unmatched(close_at, start);
             return true;
         };
 
@@ -947,6 +941,122 @@ impl Parser<'_> {
             Some(label) => self.push(IKind::FootnoteRef, label, start, end),
             None => self.push(IKind::Raw, String::new(), start, end),
         };
+        self.brackets.pop();
+        self.pos = end;
+    }
+
+    /// The citation that arena node `index` is, at `span` of the source,
+    /// with a cite for each work.
+    fn citation_node(&self, index: usize, span: Range<usize>, map: &SourceMap<'_>) -> Node {
+        let node = &self.nodes[index];
+        let cites = self.cites.get(&index).map_or(&[][..], Vec::as_slice);
+        let children = cites
+            .iter()
+            .map(|(range, cite)| Node {
+                kind: Kind::Cite(cite.clone()),
+                span: map.range(range.start, range.end),
+                children: Vec::new(),
+                attrs: None,
+            })
+            .collect();
+        Node {
+            kind: Kind::Citation(crate::cite::one_line(&without_nul(
+                &self.s[node.start..node.end],
+            ))),
+            span,
+            children,
+            attrs: None,
+        }
+    }
+
+    /// The `]` at `close_at` closes the bracket on top of the stack with
+    /// no link: it is a footnote reference, in `gfmx@1` a citation, or
+    /// text, and reading goes on from `start`.
+    fn unmatched(&mut self, close_at: usize, start: usize) {
+        let Some(&Bracket {
+            node: opener_node,
+            prev_delim,
+            index: opener_index,
+            image,
+            bracket_after,
+        }) = self.brackets.last()
+        else {
+            return;
+        };
+        if self.gfm
+            && !image
+            && self.s.as_bytes().get(opener_index + 1) == Some(&b'^')
+            && close_at > opener_index + 2
+        {
+            self.footnote_reference(opener_node, close_at, bracket_after, prev_delim);
+            return;
+        }
+        // A bracket that opened after this one has closed inside it, and
+        // a citation holds no bracket.
+        if self.ext
+            && !image
+            && !bracket_after
+            && let Some(cites) = self.citation_cites(opener_node, opener_index, close_at)
+        {
+            self.citation(opener_node, cites, prev_delim, close_at);
+            return;
+        }
+        self.brackets.pop();
+        self.pos = start;
+        self.push_text(close_at, start);
+    }
+
+    /// `gfmx@1`: the cites of the bracket from `opener_index` to its `]`
+    /// at `close_at`, whose first node is `opener_node`, if it is a
+    /// citation (see [`crate::cite::cites`]). What was read inside it as
+    /// code, math, HTML, a link or attributes holds no key or separator.
+    /// The caller asks only of a bracket with no bracket after its `[`, so
+    /// the nodes after it are its own, and no text is read twice: each
+    /// `[` is closed once, and no other is inside it.
+    fn citation_cites(
+        &self,
+        opener_node: usize,
+        opener_index: usize,
+        close_at: usize,
+    ) -> Option<Vec<(Range<usize>, Cite)>> {
+        let inner = opener_index + 1;
+        let mut skip = Vec::new();
+        let mut at = self.nodes[opener_node].next;
+        while at != NONE {
+            let node = &self.nodes[at];
+            if !matches!(node.kind, IKind::Text | IKind::SoftBreak | IKind::HardBreak) {
+                skip.push(node.start.saturating_sub(inner)..node.end.saturating_sub(inner));
+            }
+            at = node.next;
+        }
+        let mut cites = crate::cite::cites(&self.s[inner..close_at], &skip)?;
+        for (range, _) in &mut cites {
+            *range = inner + range.start..inner + range.end;
+        }
+        Some(cites)
+    }
+
+    /// `gfmx@1`: the citation whose cites are `cites`, whose `]` is at
+    /// `close_at`. It replaces everything from its `[`, as a footnote
+    /// reference does; delimiters inside it close nothing outside.
+    fn citation(
+        &mut self,
+        opener_node: usize,
+        cites: Vec<(Range<usize>, Cite)>,
+        prev_delim: Option<usize>,
+        close_at: usize,
+    ) {
+        let start = self.nodes[opener_node].start;
+        let end = close_at + 1;
+        self.drop_delims(prev_delim);
+        let mut tmp = opener_node;
+        while tmp != NONE {
+            let next = self.nodes[tmp].next;
+            self.unlink(tmp);
+            tmp = next;
+        }
+        let node = self.push(IKind::Citation, String::new(), start, end);
+        self.cites.insert(node, cites);
         self.brackets.pop();
         self.pos = end;
     }
@@ -1398,6 +1508,10 @@ impl Parser<'_> {
                     display: node.kind == IKind::DisplayMath,
                     tex: without_nul(&node.literal),
                 },
+                IKind::Citation => {
+                    out.push(self.citation_node(index, span, map));
+                    continue;
+                }
             };
             let attrs = node
                 .attrs

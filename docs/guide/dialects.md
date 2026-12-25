@@ -7,7 +7,7 @@ lim dialects
 ```text
 commonmark@0.31.2    -               CommonMark Markdown, as specified by CommonMark 0.31.2
 gfm@0.29             .md .markdown   GitHub Flavored Markdown: CommonMark 0.31.2 with GFM tables, task lists, strikethrough, autolinks and tag filter, footnotes and YAML front matter
-gfmx@1               -               The Markdown superset: GitHub Flavored Markdown with attributes, fenced divs, bracketed spans, definition lists, TeX math and alerts
+gfmx@1               -               The Markdown superset: GitHub Flavored Markdown with attributes, fenced divs, bracketed spans, definition lists, TeX math, alerts and citations
 chess.pgn@1          .pgn            Chess games in Portable Game Notation, every move checked against the rules
 chess.fen@1          .fen .epd       Chess positions, one FEN or EPD record per line
 text@1               .txt .text      Plain text: paragraphs separated by blank lines
@@ -30,7 +30,7 @@ such as `gfm@0.29`. A file's extension picks its dialect.
 |---|---|---|
 | `gfm@0.29` | `.md`, `.markdown` | GitHub Flavored Markdown: CommonMark 0.31.2 with tables, task lists, strikethrough, extended autolinks, the tag filter, footnotes and YAML front matter |
 | `commonmark@0.31.2` | none | CommonMark as specified. Passes all 652 examples of the specification |
-| `gfmx@1` | none | The Markdown superset: GFM with attributes, fenced divs, spans, definition lists, TeX math and alerts. See [Writing](writing.md#the-markdown-superset) |
+| `gfmx@1` | none | The Markdown superset: GFM with attributes, fenced divs, spans, definition lists, TeX math, alerts and citations. See [Writing](writing.md#the-markdown-superset) |
 | `org@0.1` | `.org` | A subset of Org mode: headings with TODO keywords and tags, lists, quote, source and example blocks, markup and links |
 | `text@1` | `.txt`, `.text` | Paragraphs separated by blank lines. Nothing else is interpreted |
 | `json@rfc8259` | `.json` | JSON, read strictly, with duplicate keys kept in order |

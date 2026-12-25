@@ -26,10 +26,10 @@ title = {title}
 # Where lim build writes the site, relative to this file.
 out = "site"
 # How .md files are read. "gfmx" is GitHub's Markdown with attributes,
-# divs, spans, definition lists, math and alerts, so that lim query finds
-# a heading written ## Fix login {.task status=open}; a file without them
-# reads as GitHub reads it. "gfm", the default without this key, and
-# "commonmark" read none of them.
+# divs, spans, definition lists, math, alerts and citations, so that
+# lim query finds a heading written ## Fix login {.task status=open}; a
+# file without them reads as GitHub reads it. "gfm", the default without
+# this key, and "commonmark" read none of them.
 markdown = "gfmx"
 # Files and directories to leave out.
 # exclude = ["drafts"]

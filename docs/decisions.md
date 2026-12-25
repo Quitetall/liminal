@@ -3,6 +3,18 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-24: Citations are pandoc Markdown's bracketed form,
+  `[see @knuth84, p. 3; -@sicp]`, in `gfmx@1` only; `@name` alone stays
+  text, as a GitHub mention does. A `citation` holds its text as written,
+  on one line, and a `cite` for each work (`key`, `prefix`, `suffix`,
+  `suppress-author`), in prose@1. Prefixes and suffixes are text as
+  written, not inlines, as footnote labels are. The keys are the ids of
+  the workspace's BibTeX entries, gathered again when a `.bib` file
+  changes; a key none has is `L0305`, its help the closest key by edit
+  distance, now shared with the editor's fixes. Until a CSL processor is
+  chosen, a citation renders as pandoc renders it without one: a
+  `citation` span of its keys holding its text.
+
 - 2026-12-24: BibTeX (`bibtex@1`) and Fountain (`fountain@1`) are grammar
   files `lim` carries, as interface files are: languages added with no Rust
   of their own. A BibTeX entry is a record whose id is its key, whose

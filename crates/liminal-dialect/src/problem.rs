@@ -199,6 +199,11 @@ codes! {
     OrgSearchLink = "L0304", Note, Some(
         "link to the file itself; Org heading and search links are not resolved yet"
     );
+    /// A citation's key that no bibliography of the workspace gives an
+    /// entry.
+    UnknownCitation = "L0305", Error, Some(
+        "cite a key a BibTeX file (.bib) of the workspace gives an entry, or add the entry"
+    );
 
     /// An id given to more than one element of a page.
     DuplicateId = "L0401", Error, Some("give each element an id of its own");
