@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::convert;
 use crate::fuzzy;
-use crate::server::{Answer, COMMANDS, Server, failure, to_json};
+use crate::server::{Answer, COMMANDS, Server, Spot, failure, to_json};
 
 /// The most workspace symbols answered.
 const MAX_SYMBOLS: usize = 256;
@@ -220,26 +220,7 @@ impl Server {
                 .collect();
             return to_json(locations);
         }
-        // A cite, or a record of a bibliography: every cite of the work.
-        let cited = workspace
-            .work_at(&spot.name, spot.offset)
-            .map(str::to_owned)
-            .or_else(|| {
-                file.at(spot.offset)
-                    .into_iter()
-                    .find_map(|item| match item {
-                        Item::Cite(at) => Some(file.cites[at].key.clone()),
-                        _ => None,
-                    })
-            });
-        if let Some(key) = cited {
-            let mut locations: Vec<Location> = Vec::new();
-            if declare && let Some(work) = workspace.work(&key) {
-                locations.extend(self.location(spot.folder, work.file, &work.record.range));
-            }
-            for cite in workspace.citations(&key) {
-                locations.extend(self.location(spot.folder, &cite.file, &cite.range));
-            }
+        if let Some(locations) = self.work_references(&spot, declare) {
             return to_json(locations);
         }
         let mut locations: Vec<Location> = Vec::new();
@@ -318,6 +299,33 @@ impl Server {
             locations.extend(self.location(spot.folder, &reference.file, &reference.range));
         }
         to_json(locations)
+    }
+
+    /// Every cite of the work whose key, or whose record in a
+    /// bibliography, is at `spot`, with the record if `declare`; `None`
+    /// if no work is there.
+    fn work_references(&self, spot: &Spot, declare: bool) -> Option<Vec<Location>> {
+        let workspace = &self.folder(spot.folder)?.loaded.workspace;
+        let file = workspace.file(&spot.name)?;
+        let key = workspace
+            .work_at(&spot.name, spot.offset)
+            .map(str::to_owned)
+            .or_else(|| {
+                file.at(spot.offset)
+                    .into_iter()
+                    .find_map(|item| match item {
+                        Item::Cite(at) => Some(file.cites[at].key.clone()),
+                        _ => None,
+                    })
+            })?;
+        let mut locations: Vec<Location> = Vec::new();
+        if declare && let Some(work) = workspace.work(&key) {
+            locations.extend(self.location(spot.folder, work.file, &work.record.range));
+        }
+        for cite in workspace.citations(&key) {
+            locations.extend(self.location(spot.folder, &cite.file, &cite.range));
+        }
+        Some(locations)
     }
 
     pub(crate) fn hover(&self, params: &lsp_types::HoverParams) -> Answer {
