@@ -451,10 +451,11 @@ fn field(name: &str, values: Vec<Value>) -> Result<Test, QueryError> {
                 let Some(kind) = ElementKind::named(&value) else {
                     let names: Vec<&str> =
                         ElementKind::ALL.iter().map(|kind| kind.name()).collect();
+                    let (last, rest) = names.split_last().expect("there are kinds");
                     return Err(QueryError::new(
                         at,
                         format!("`{value}` is not a kind"),
-                        format!("the kinds are {}", names.join(", ")),
+                        format!("the kinds are {} or {last}", rest.join(", ")),
                     ));
                 };
                 kinds.push(kind);

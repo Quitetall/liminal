@@ -60,7 +60,7 @@ fn a_query_finds_elements_across_the_workspace() {
     assert_eq!(
         error.message,
         "the query does not parse at column 17: `nope` is not a kind; the kinds are heading, \
-         task, list-item, paragraph, div, span, code, link, table"
+         task, list-item, paragraph, div, span, code, link, table or record"
     );
     let error = client
         .try_request(

@@ -168,7 +168,7 @@ fn exit_statuses_say_whether_anything_was_found() {
     assert_eq!(
         stderr(&malformed),
         "<query>:1:17: error[L0804]: `nope` is not a kind\n  help: the kinds are heading, \
-         task, list-item, paragraph, div, span, code, link, table\n  class:task kind:nope\n                  ^^^^\n"
+         task, list-item, paragraph, div, span, code, link, table or record\n  class:task kind:nope\n                  ^^^^\n"
     );
     let json = lim(&dir, &["query", "attr.due<", "--message-format", "json"]);
     assert_eq!(json.status.code(), Some(2));
