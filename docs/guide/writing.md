@@ -140,7 +140,9 @@ with punctuation such as `:` or `.` inside it; any other key is written
 in braces, `@{https://example.com/a?b}`. The keys name entries of the
 BibTeX files (`.bib`) of the workspace, and
 [`L0305`](problems.md#l0305-a-citation-of-a-work-no-bibliography-has-error)
-reports a key none of them has.
+reports a key none of them has. In an editor, [`lim lsp`](editors.md)
+completes keys after `@`, goes from a key to its entry, and shows the
+work's title, author and year over it.
 
 Only the bracketed form is a citation: `@name` alone is text, as a mention
 on GitHub is. A link, a reference link or a bracketed span comes first,

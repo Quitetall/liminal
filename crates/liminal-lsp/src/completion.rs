@@ -1,10 +1,12 @@
-//! Completion of link paths, `#fragments` and footnote labels, and in a
-//! gfmx attribute block (`{.class key=value}`) of classes, attribute names
-//! and their values.
+//! Completion of link paths, `#fragments` and footnote labels, and in
+//! gfmx of citation keys and, in an attribute block (`{.class
+//! key=value}`), of classes, attribute names and their values.
 
 use liminal_workspace::config::{AttributeType, Config};
 use liminal_workspace::{AnchorKind, Encoding, Target, Workspace};
-use lsp_types::{CompletionItem, CompletionItemKind, CompletionList, CompletionTextEdit, TextEdit};
+use lsp_types::{
+    CompletionItem, CompletionItemKind, CompletionList, CompletionTextEdit, Documentation, TextEdit,
+};
 use serde_json::Value;
 
 use crate::convert;
@@ -20,6 +22,9 @@ enum Context {
     Anchor { path: String, start: usize },
     /// A footnote label after `[^`, from byte `start` of the line.
     Footnote { start: usize },
+    /// A citation key after `@`, from byte `start` of the line: the `{`
+    /// of a key written in braces (`braced`) and all.
+    Cite { start: usize, braced: bool },
     /// A class after `.` in an attribute block, from byte `start` of the
     /// line.
     Class { start: usize },
@@ -92,8 +97,45 @@ fn definition_destination(line: &str) -> Option<usize> {
 
 /// What is being written at the end of `before`, the line up to the
 /// cursor.
-fn context(before: &str, attributes: bool) -> Option<Context> {
-    if attributes && let Some(context) = attribute_context(before) {
+/// A citation key being written at the end of `before`, the line up to
+/// the cursor: after an `@` that starts a key, as the superset reads one,
+/// in a bracket not yet closed (`[see @kn`, `[@a; -@{Kn`).
+fn cite_context(before: &str) -> Option<Context> {
+    let at = before.rfind('@')?;
+    let open = before[..at].rfind('[')?;
+    if before[open..].contains(']') {
+        return None;
+    }
+    let part = before[open..at]
+        .rfind(';')
+        .map_or(open + 1, |semi| open + semi + 1);
+    // As the reader has it: the `@` starts the part, ignoring white space,
+    // or follows white space; or a `-` that does.
+    let starts = |end: usize| {
+        before.as_bytes()[part..end]
+            .iter()
+            .all(u8::is_ascii_whitespace)
+            || before.as_bytes()[end - 1].is_ascii_whitespace()
+    };
+    let starts = starts(at) || (at > part && before.as_bytes()[at - 1] == b'-' && starts(at - 1));
+    let written = &before[at + 1..];
+    let braced = written.starts_with('{');
+    let so_far = if braced {
+        !written[1..].contains(|c: char| c == '}' || c.is_whitespace())
+    } else {
+        written.chars().all(liminal_prose::cite::in_key)
+    };
+    (starts && so_far).then_some(Context::Cite {
+        start: at + 1,
+        braced,
+    })
+}
+
+fn context(before: &str, gfmx: bool) -> Option<Context> {
+    if gfmx && let Some(context) = cite_context(before) {
+        return Some(context);
+    }
+    if gfmx && let Some(context) = attribute_context(before) {
         return Some(context);
     }
     if let Some(at) = before.rfind("[^") {
@@ -265,6 +307,37 @@ fn footnotes(
         .collect()
 }
 
+/// Every work the bibliographies give, by key, written in braces if
+/// `braced` or if it must be.
+fn works(workspace: &Workspace, range: lsp_types::Range, braced: bool) -> Vec<CompletionItem> {
+    workspace
+        .works()
+        .enumerate()
+        .map(|(index, work)| {
+            let insert = if braced {
+                format!("{{{}}}", work.key)
+            } else {
+                liminal_prose::cite::named(work.key)
+            };
+            let mut item = item(
+                work.key.to_owned(),
+                CompletionItemKind::REFERENCE,
+                crate::navigation::work_byline(work),
+                insert.clone(),
+                range,
+                format!("{index:08}"),
+            );
+            // What is filtered is what the edit replaces: the brace too.
+            item.filter_text = Some(insert);
+            item.documentation = work
+                .record
+                .attribute("title")
+                .map(|title| Documentation::String(title.to_owned()));
+            item
+        })
+        .collect()
+}
+
 /// The attributes `[classes]` in `Liminal.toml` declares for `class`
 /// (`[classes.task] attributes = { due = "date" }`), by name.
 fn declared<'c>(config: &'c Config, class: &str) -> Vec<(&'c str, &'c AttributeType)> {
@@ -401,8 +474,8 @@ impl Server {
         let Some(before) = file.text.get(line_range.start..spot.offset) else {
             return Ok(Value::Null);
         };
-        let attributes = file.dialect.starts_with("gfmx");
-        let Some(context) = context(before, attributes) else {
+        let gfmx = file.dialect.starts_with("gfmx");
+        let Some(context) = context(before, gfmx) else {
             return Ok(Value::Null);
         };
         let edit_range = |start: usize| {
@@ -433,6 +506,7 @@ impl Server {
                 let closed = file.text[spot.offset..].starts_with(']');
                 footnotes(workspace, &spot.name, edit_range(start), closed)
             }
+            Context::Cite { start, braced } => works(workspace, edit_range(start), braced),
             Context::Class { start } => {
                 classes(workspace, folder.loaded.config(), edit_range(start))
             }
@@ -458,6 +532,25 @@ mod tests {
 
     fn context_md(before: &str) -> Option<Context> {
         context(before, false)
+    }
+
+    #[test]
+    fn cite_contexts() {
+        let cite = |start, braced| Some(Context::Cite { start, braced });
+        assert_eq!(cite_context("[@"), cite(2, false));
+        assert_eq!(cite_context("as [see @kn"), cite(9, false));
+        assert_eq!(cite_context("[see @a.b"), cite(6, false));
+        assert_eq!(cite_context("[@a; -@{Kn"), cite(7, true));
+        assert_eq!(cite_context("[@a;@b"), cite(5, false));
+        assert_eq!(cite_context("[ \t@b"), cite(4, false));
+        for before in [
+            "@kn", "[me@kn", "[x-@kn", "[@a] @b", "[@{a b", "[@{a}", "[@a, p", "[x]{k=@a",
+        ] {
+            assert_eq!(cite_context(before), None, "{before:?}");
+        }
+        // Only the superset reads citations, and before an attribute block.
+        assert_eq!(context("[@kn", false), None);
+        assert_eq!(context("[@{kn", true), cite(2, true));
     }
 
     #[test]

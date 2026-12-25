@@ -218,10 +218,14 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                     occurrence: node.int_attr("occurrence").unwrap_or(1),
                     range: range.clone(),
                 }),
-                CITE => found.cites.push(Cite {
-                    key: node.str_attr("key").unwrap_or("").to_owned(),
-                    range: range.clone(),
-                }),
+                CITE => {
+                    let key = node.str_attr("key").unwrap_or("");
+                    found.cites.push(Cite {
+                        key: key.to_owned(),
+                        range: range.clone(),
+                        key_range: key_range(text, &range, key),
+                    });
+                }
                 CODE_BLOCK => found.code_blocks.push(range.clone()),
                 HTML_BLOCK | HTML_INLINE => {
                     if node.is(HTML_BLOCK) {
@@ -725,6 +729,28 @@ fn first_heading(document: NodeRef<'_>) -> Option<String> {
         stack.extend(node.children().rev());
     }
     None
+}
+
+/// Where in `text` the cite at `range` writes `key`, `@` and all: after
+/// the start of the cite, white space or the `-` that leaves the author
+/// out. The whole cite if it is not found.
+fn key_range(text: &str, range: &Range<usize>, key: &str) -> Range<usize> {
+    let Some(cite) = text.get(range.clone()) else {
+        return range.clone();
+    };
+    for written in [format!("@{{{key}}}"), format!("@{key}")] {
+        let found = cite.match_indices(written.as_str()).find(|(at, _)| {
+            cite[..*at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| c.is_whitespace() || c == '-')
+        });
+        if let Some((at, _)) = found {
+            let start = range.start + at;
+            return start..start + written.len();
+        }
+    }
+    range.clone()
 }
 
 #[cfg(test)]

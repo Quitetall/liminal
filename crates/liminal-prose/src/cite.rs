@@ -79,6 +79,25 @@ pub fn key(text: &str) -> Option<(&str, usize)> {
     Some((&text[..end], end))
 }
 
+/// Whether `c` may be part of a key written without braces: a letter,
+/// digit or `_`, or punctuation a key holds where one of those follows.
+#[must_use]
+pub fn in_key(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || INNER.contains(&c)
+}
+
+/// `key` as a citation writes it after its `@` with nothing after it:
+/// `knuth84`, or `{Knuth and Plass}` when, without braces, less would be
+/// read as the key.
+#[must_use]
+pub fn named(key: &str) -> String {
+    if self::key(key) == Some((key, key.len())) {
+        key.to_owned()
+    } else {
+        format!("{{{key}}}")
+    }
+}
+
 /// Write one cite of a citation as the Markdown superset writes it: its
 /// prefix and a space, `-` if its author is suppressed, `@`, its key
 /// (in braces if, without them, more or less would be read as the key),
@@ -145,6 +164,21 @@ pub fn html(out: &mut String, cites: &[Cite<'_>], written: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_is_named_in_braces_only_when_it_must_be() {
+        for (key, named_as) in [
+            ("knuth84", "knuth84"),
+            ("https://x.org/a", "https://x.org/a"),
+            ("a.", "{a.}"),
+            ("Knuth and Plass", "{Knuth and Plass}"),
+            ("-a", "{-a}"),
+        ] {
+            assert_eq!(named(key), named_as, "{key:?}");
+        }
+        assert!("a_1:.#$%&-+?<>~/é".chars().all(in_key));
+        assert!(!" ,;[]{}@!".chars().any(in_key));
+    }
 
     #[test]
     fn a_key_holds_punctuation_only_before_a_word_character() {

@@ -120,5 +120,6 @@ pub use rename::{Edits, Rename, RenameError, TextEdit};
 pub use run::{RunBlock, RunReceipts, RunState};
 pub use target::{Target, Via, percent_decode};
 pub use workspace::{
-    Analyzer, Changed, Location, PathCompletion, Reference, Summary, Workspace, WorkspaceOptions,
+    Analyzer, Changed, Location, PathCompletion, Reference, Summary, Work, Workspace,
+    WorkspaceOptions,
 };
