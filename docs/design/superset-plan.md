@@ -83,7 +83,7 @@ Blocks without attributes of their own (paragraph, list, quote, hr, HTML) are wr
 4. Repeated classes are dropped even inside `class=`.
 5. GFM wins: single-tilde strikethrough, table continuation, extended autolinks, footnote indentation, a task list mixing tasks and plain items (pandoc splits it), and a footnote definition ends a definition list as cmark-gfm ends a list there (pandoc joins the lists around it).
 6. A definition list in a list item reads as at the top level. pandoc, after a blank line in an item, reads a second `: b` as a lazy continuation of the first definition, and moves a later term out of the item.
-7. Citations are pandoc `markdown`'s, which `commonmark_x` reads as text; only the bracketed form. Their prefixes and suffixes are text, not inlines, and a part with a second key, or a bracket inside, is no citation (pandoc reads an in-text citation or text in the suffix there).
+7. Citations are pandoc `markdown`'s, which `commonmark_x` reads as text; only the bracketed form. Their prefixes and suffixes are text, not inlines, and a part with a second key, or a bracket inside, is no citation (pandoc reads an in-text citation or text in the suffix there). Of the 11,264 Markdown files of a Cargo registry (2026-12-24), 16 gain a citation under gfmx: 2 copies of a paper, whose 10 citations each name entries of the BibTeX file beside it, and 14 changelogs that write a mention as `[@name]` without a link, which pandoc reads as a citation too and `lim check` reports as L0305.
 
 ## 4. The tree (foundation, done)
 
