@@ -289,7 +289,7 @@ fn changed_keys<'a, V: PartialEq + 'a>(
 }
 
 /// A file to analyse: its name, text and dialect.
-type Work = (String, Arc<str>, &'static dyn Dialect);
+type ToAnalyse = (String, Arc<str>, &'static dyn Dialect);
 
 /// A page of the workspace.
 #[derive(Debug, Clone)]
@@ -862,7 +862,7 @@ impl Workspace {
     /// Analyse `files`, in parallel, but for those whose text and dialect
     /// are those they were analysed with.
     pub(crate) fn analyse(&self, files: Vec<(String, Arc<str>)>) -> Vec<FileAnalysis> {
-        let mut work: Vec<Work> = files
+        let mut work: Vec<ToAnalyse> = files
             .into_iter()
             .filter_map(|(name, text)| {
                 let dialect = self.dialect_for(&name)?;
@@ -884,7 +884,7 @@ impl Workspace {
                 .map(|(name, text, dialect)| analyze(registry, &name, text, dialect, &options))
                 .collect();
         }
-        let mut parts: Vec<Vec<Work>> = (0..threads).map(|_| Vec::new()).collect();
+        let mut parts: Vec<Vec<ToAnalyse>> = (0..threads).map(|_| Vec::new()).collect();
         for (at, file) in work.drain(..).enumerate() {
             parts[at % threads].push(file);
         }
