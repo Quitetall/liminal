@@ -105,8 +105,8 @@ fn problems_are_reported_where_they_are_and_reading_goes_on() {
     let file =
         "@book{a, title = nope}\n@book{b c}\n@misc{c, t = {unclosed}\n@misc{d, t = {fine}}\n";
     let parsed = liminal_grammar::bibtex().parse(file);
-    let problems: Vec<(Code, &str, &str)> = parsed
-        .diagnostics()
+    let diagnostics = parsed.diagnostics();
+    let problems: Vec<(Code, &str, &str)> = diagnostics
         .iter()
         .map(|d| (d.code, &file[d.range.clone()], d.message.as_str()))
         .collect();

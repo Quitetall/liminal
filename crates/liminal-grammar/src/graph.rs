@@ -1213,6 +1213,55 @@ impl<'a> Filler<'a> {
         self.tree.nodes[node as usize].values.len()
     }
 
+    /// The text `inner` computes, made `shape` of it, at a cost of `per`
+    /// for each of its bytes.
+    fn shaped(
+        &mut self,
+        inner: &V,
+        node: u32,
+        it: Option<Value>,
+        span: &Range<usize>,
+        per: usize,
+        shape: impl FnOnce(&str) -> String,
+    ) -> Option<Val> {
+        let text = self.compute(inner, node, it, span)?.into_text();
+        if !self.spend(span, text.len().saturating_mul(per)) {
+            return None;
+        }
+        Some(Val::Text(shape(&text)))
+    }
+
+    /// `(@use NAME "message")`: what `name` computes to is defined as, or
+    /// else the name itself, with the message, its `{text}` the name, as
+    /// a problem at `span`.
+    fn used(
+        &mut self,
+        name: &V,
+        message: Option<&str>,
+        node: u32,
+        it: Option<Value>,
+        span: &Range<usize>,
+    ) -> Option<Val> {
+        let name = self.compute(name, node, it, span)?.into_text();
+        let defined = self.defines.get(&name).map_or(0, String::len);
+        let message = message.unwrap_or("`{text}` is not defined");
+        // The message as it is said: each `{text}` in it the name.
+        let holes = message.matches("{text}").count();
+        let said = message
+            .len()
+            .saturating_add(holes.saturating_mul(name.len()));
+        if !self.spend(span, defined.max(said)) {
+            return None;
+        }
+        Some(if let Some(text) = self.defines.get(&name) {
+            Val::Text(text.clone())
+        } else {
+            let message = message.replace("{text}", &name);
+            self.undefined.push((span.clone(), message));
+            Val::Text(name)
+        })
+    }
+
     fn computed(
         &mut self,
         v: &V,
@@ -1278,47 +1327,20 @@ impl<'a> Filler<'a> {
                 Val::Text(out)
             }
             V::Lower(inner) => {
-                let text = self.compute(inner, node, it, span)?.into_text();
-                if !self.spend(span, text.len()) {
-                    return None;
-                }
-                Val::Text(text.to_lowercase())
+                return self.shaped(inner, node, it, span, 1, str::to_lowercase);
             }
+            // Each end is tested against each character.
             V::Trim(inner, chars) => {
-                let text = self.compute(inner, node, it, span)?.into_text();
-                // Each end is tested against each character.
-                if !self.spend(span, text.len().saturating_mul(chars.len())) {
-                    return None;
-                }
-                Val::Text(text.trim_matches(|c| chars.contains(c)).to_owned())
+                return self.shaped(inner, node, it, span, chars.len(), |text| {
+                    text.trim_matches(|c| chars.contains(c)).to_owned()
+                });
             }
             V::Words(inner) => {
-                let text = self.compute(inner, node, it, span)?.into_text();
-                if !self.spend(span, text.len()) {
-                    return None;
-                }
-                Val::Text(text.split_whitespace().collect::<Vec<_>>().join(" "))
+                return self.shaped(inner, node, it, span, 1, |text| {
+                    text.split_whitespace().collect::<Vec<_>>().join(" ")
+                });
             }
-            V::Use(name, message) => {
-                let name = self.compute(name, node, it, span)?.into_text();
-                let defined = self.defines.get(&name).map_or(0, String::len);
-                let message = message.as_deref().unwrap_or("`{text}` is not defined");
-                // The message as it is said: each `{text}` in it the name.
-                let holes = message.matches("{text}").count();
-                let said = message
-                    .len()
-                    .saturating_add(holes.saturating_mul(name.len()));
-                if !self.spend(span, defined.max(said)) {
-                    return None;
-                }
-                if let Some(text) = self.defines.get(&name) {
-                    Val::Text(text.clone())
-                } else {
-                    let message = message.replace("{text}", &name);
-                    self.undefined.push((span.clone(), message));
-                    Val::Text(name)
-                }
-            }
+            V::Use(name, message) => return self.used(name, message.as_deref(), node, it, span),
             V::Text => {
                 if !self.spend(span, span.len()) {
                     return None;
