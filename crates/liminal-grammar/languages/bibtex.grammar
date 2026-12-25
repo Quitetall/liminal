@@ -1,0 +1,96 @@
+# BibTeX: the references a document cites, one entry each.
+#
+#     @string{acm = "ACM Press"}
+#     @book{knuth84,
+#       author = {Donald E. Knuth},
+#       title = {The {\TeX}book},
+#       publisher = acm,
+#       year = 1984,
+#       month = jan,
+#     }
+#
+# An entry is a record of the language's own, `bibtex.entry`: its key is
+# its id, its type (`book`, `article`) is its class, as a class says what
+# a node of a page is, and each field is a pair, `attr.author`, with the
+# name in lower case. A value is text in braces or
+# quotes, a number, or the name of a `@string` (or a month, `jan` to
+# `dec`), joined by `#`; as in BibTeX, each run of white space in it is
+# one space, none at its ends, and braces inside it are kept. Text between
+# entries is a comment, as in BibTeX, and each entry is written back as it
+# was read.
+
+language bibtex 1
+summary "BibTeX: the works a document cites, each entry a record by its key"
+extensions bib
+
+# White space is skipped, but for the text inside a value's braces or
+# quotes, where it is kept.
+token space /[ \t\r\n]+/ "white space"
+# The words that start the entries BibTeX gives a meaning of their own,
+# in any case: `@String`, `@PREAMBLE`.
+token string_kw /(?i)string/ "`string`"
+token preamble_kw /(?i)preamble/ "`preamble`"
+token comment_kw /(?i)comment/ "`comment`"
+token number /[0-9]+/ number "a number"
+token word /(?:[^\s{}(),="#@\\]|\\[^\s{}])+/ "a word"
+unknown "`{text}` has no meaning in BibTeX"
+
+define jan "January"
+define feb "February"
+define mar "March"
+define apr "April"
+define may "May"
+define jun "June"
+define jul "July"
+define aug "August"
+define sep "September"
+define oct "October"
+define nov "November"
+define dec "December"
+
+items _item skip space
+recover "@"
+
+_item = skip(space, string | preamble | comment | entry
+  | fail("expected an entry, such as `@article{key, …}`, found {found}"))
+
+# `@string{name = value}` names a value for the entries after it.
+string = "@" string_kw ~ ("{" _string expect("}", "expected `}`, found {found}")
+    | "(" _string expect(")", "expected `)`, found {found}"))
+  -> (string :name (@lower $name) (@define (@lower $name) $value))
+_string = name:_word expect("=", "expected `=`, found {found}") value:value
+
+# `@preamble{"…"}` is TeX for the bibliography; it is kept, not used.
+preamble = "@" preamble_kw ~ ("{" value:value "}" | "(" value:value ")")
+  -> (preamble :text $value)
+
+# `@comment{…}`, and any text outside an entry, is a comment.
+comment = "@" comment_kw ~ (_braces | "(" _any* ")") | (!_start _any)+
+
+entry = "@" type:_word &("{" | "(") ~ ("{" _entry expect("}", "expected `,` or `}`, found {found}")
+    | "(" _entry expect(")", "expected `,` or `)`, found {found}"))
+  -> (entry :id $key :class (@lower $type) $fields...)
+_entry = key:expect(_key, "expected the entry's key, found {found}")
+  ("," fields:field)* ","?
+_key = _word | number
+
+field = name:_word expect("=", "expected `=`, found {found}") ~ value:value
+  -> (@pair (@lower $name) $value)
+
+# Pieces joined by `#`.
+value = parts:_piece ("#" ~ parts:expect(_piece, "expected a value after `#`, found {found}"))*
+  -> (@words (@join $parts...))
+_piece = braced | quoted | count | name
+  | fail("expected a value, such as `{text}`, `\"text\"`, a number or a name, found {found}")
+# The text inside, white space at its ends too.
+braced = "{" keep(space, text:_inner*) expect("}", "expected `}`, found {found}") -> (@if $text $text "")
+quoted = "\"" keep(space, text:_quoted*) expect("\"", "expected `\"`, found {found}") -> (@if $text $text "")
+count = n:number -> $n
+name = n:_word -> (@use (@lower $n) "`{text}` is not defined: write it in braces, or define it with `@string`")
+
+_word = word | string_kw | preamble_kw | comment_kw
+_braces = "{" _inner* "}"
+_inner = _word | number | space | "," | "=" | "#" | "@" | "\"" | "(" | ")" | _braces
+_quoted = _word | number | space | "," | "=" | "#" | "@" | "(" | ")" | _braces
+_any = _inner | "{" | "}"
+_start = "@" _word ("{" | "(")

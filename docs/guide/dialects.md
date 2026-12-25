@@ -16,6 +16,9 @@ json@rfc8259         .json           JSON, as specified by RFC 8259
 csv@rfc4180          .csv            Comma-separated values with a header row, as specified by RFC 4180
 tessel@1             .tessel         Tessel, a small language made for Liminal: integer functions that compile to native code
 grammar@1            .grammar        Grammar files, which define a language: its tokens, its rules, and the IR its constructs mean
+interface@1          .iface          Interface files: the functions another language defines, and their types
+bibtex@1             .bib            BibTeX: the works a document cites, each entry a record by its key
+fountain@1           .fountain       Fountain screenplays: scenes, action and dialogue, read as prose
 ```
 
 Each format `lim` reads is a *dialect*. Its id is a name and a version,
@@ -36,6 +39,12 @@ such as `gfm@0.29`. A file's extension picks its dialect.
 | `chess.fen@1` | `.fen`, `.epd` | Chess positions, one a line. Each renders as a board |
 | `tessel@1` | `.tessel` | Tessel, a small language of functions over 64-bit integers, compiled to native code. Defined by a grammar file, `dialects/tessel/tessel.grammar`. Renders as highlighted code |
 | `grammar@1` | `.grammar` | A grammar file, which defines a language Liminal reads at run time. Its problems are L0142. Renders as code |
+| `interface@1` | `.iface` | What a part of a program in another language defines: see [Programs](programs.md) |
+| `bibtex@1` | `.bib` | BibTeX, each entry a record whose id is its key: see [BibTeX](#bibtex) |
+| `fountain@1` | `.fountain` | Fountain screenplays, read as prose: see [Fountain](#fountain) |
+
+Interface files, BibTeX and Fountain are grammar files `lim` carries, as
+a language of your own is one: see [Make a language](make-a-language.md).
 
 To read a file as another dialect, name it with `--dialect`. It takes an
 id, with or without its version (`commonmark`, `chess.pgn@1`), or an
@@ -64,6 +73,67 @@ heading links, such as `[[*Heading]]`, are left as written, with a note.
 A heading's `TODO` or `DONE` keyword and its `:tags:` are shown on the
 page, as small labels before and after its text; its id is made from the
 text alone.
+
+### BibTeX
+
+```text
+@string{mit = "MIT Press"}
+
+@book{sicp,
+  author    = {Harold Abelson and Gerald Jay Sussman},
+  title     = {Structure and Interpretation of Computer Programs},
+  publisher = mit,
+  year      = 1996,
+}
+```
+
+A `.bib` file is read as BibTeX reads it. Each entry is a record: its key
+is its id, its type (`book`) is its class, and its fields are its pairs,
+named in lower case. A value is text in braces or quotes, a number, the
+name of a `@string` or a month (`jan` to `dec`), or such pieces joined
+by `#`; each run of white space in it is one space. Text outside an entry
+is a comment.
+
+- `lim check` reports a name no `@string` defines (`L0141`) and an entry
+  it cannot read (`L0140`), and reads on from the next `@`.
+- A page links to an entry by its key, `[SICP](refs.bib#sicp)`, and
+  `lim check` reports a key the file does not have (`L0302`).
+- `lim query 'class:article attr.year<1980'` finds entries by their type
+  and fields (see [Queries](query.md)).
+- An entry renders as its text, with its key as its id and its type as
+  its class.
+- `lim compile refs.bib --to canonical` writes the file back as it was.
+
+### Fountain
+
+```text
+Title: The Last Lamp
+
+EXT. LIGHTHOUSE - NIGHT #1#
+
+MARA
+(to herself)
+One more night.
+```
+
+A `.fountain` file is a screenplay in [Fountain](https://fountain.io),
+read as prose:
+
+- Its title is its heading, of level 1. Sections (`#` to `###`) are
+  headings of levels 2 to 4, and scene headings of level 2, so the page
+  has an outline in order with sections or without.
+- A scene heading has the class `scene`, and its number, `#1#`, as the
+  pair `number`. Action, dialogue, transitions, centred text, lyrics and
+  synopses are blocks of those classes; in dialogue, the character,
+  parentheticals and speech are blocks of their own, and the second of
+  two speakers marked `^` has the class `dual` too.
+- Notes, `[[…]]`, and the boneyard, `/* … */`, are no part of it.
+
+So a screenplay renders, is queried and links as Markdown does:
+`lim query 'class:scene'` lists its scenes, and a page links to a scene by
+its heading, `play.fountain#ext-lighthouse---night`. A built site sets it out
+as a script. `lim convert play.fountain --to gfmx` writes it as Markdown
+with its classes kept. It cannot be written back as Fountain.
 
 ## Embedding one dialect in another
 

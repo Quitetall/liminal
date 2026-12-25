@@ -322,7 +322,17 @@ macro = name:word -> (@use (@lower $name) "no abbreviation `{text}`")
 ```
 
 A record's `:id` is its id in the graph, so a page links to it as to a
-heading: `refs.rec#knuth84`.
+heading: `refs.rec#knuth84`, and `lim query 'kind:record'` finds it with
+its pairs.
+
+A value can be shaped on the way: `(@lower V)` is `V` in lower case,
+`(@trim V "#")` is `V` without those characters at its ends, and
+`(@words V)` is its words with one space between them. A token the
+rules skip in one place can be read in another: declared without `skip`,
+`space` is hidden in what `skip(space, …)` reads and seen in what
+`keep(space, …)` reads inside it, such as the text inside quotes, so that
+`@words` has its white space to work on. A token declared `skip` is never
+seen.
 
 ## Going further
 
@@ -334,8 +344,10 @@ heading: `refs.rec#knuth84`.
 - Grammars are bounded: a file is read with no recursion of its own,
   and nesting too deep is a mistake, not a crash.
 
-Two grammars in the repository show more:
+Four grammars in the repository show more:
 `dialects/tessel/tessel.grammar`, Tessel's own, with blocks, loops and a
-runtime; and `examples/languages/plumb.grammar`, a language of real
-numbers in words, with a program that calls between C, Tessel, Plumb and
-Rust.
+runtime; `examples/languages/plumb.grammar`, a language of real numbers
+in words, with a program that calls between C, Tessel, Plumb and Rust;
+and the two document languages `lim` carries, in
+`crates/liminal-grammar/languages`: `bibtex.grammar`, records with
+strings, months and `#`, and `fountain.grammar`, screenplays as prose.

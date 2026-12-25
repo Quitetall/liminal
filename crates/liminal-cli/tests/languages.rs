@@ -125,6 +125,64 @@ fn the_ids_of_a_document_language_are_linked_to_once_each() {
     );
 }
 
+/// BibTeX and Fountain, the document languages `lim` carries: a page links
+/// to an entry by its key and to a scene by its heading, a key a file does
+/// not have is said with those it has, and a query finds entries by their
+/// fields and scenes by their class.
+#[test]
+fn the_document_languages_lim_carries_are_linked_to_and_queried() {
+    let project = Project::new("carried", TOY, "fn 1\n");
+    project.write(
+        "refs.bib",
+        include_str!("../../../examples/paper/references.bib"),
+    );
+    project.write(
+        "play.fountain",
+        include_str!("../../../examples/screenplay/the-last-lamp.fountain"),
+    );
+    project.write(
+        "page.md",
+        "# Page\n\n[T](refs.bib#knuth84) [S](play.fountain#the-harbour-from-above) [N](refs.bib#nope)\n",
+    );
+    let checked = project.lim(&["check", "."]);
+    let output = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{output}");
+    let problems: Vec<&str> = output
+        .lines()
+        .filter(|l| l.contains("error[") || l.contains("help:"))
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            "page.md:3:65: error[L0302]: link fragment #nope matches nothing in refs.bib",
+            "  help: link to an id refs.bib has: #knuth84, #shannon48 and #sicp",
+        ],
+        "{output}"
+    );
+
+    let found = project.lim(&[
+        "query",
+        "kind:record attr.year<1980",
+        ".",
+        "--format",
+        "json",
+    ]);
+    assert!(found.status.success(), "{}", said(&found));
+    let found: serde_json::Value = serde_json::from_slice(&found.stdout).unwrap();
+    assert_eq!(found.as_array().map(Vec::len), Some(1), "{found}");
+    assert_eq!(found[0]["file"], "refs.bib");
+    assert_eq!(found[0]["line"], 12);
+    assert_eq!(found[0]["kind"], "record");
+    assert_eq!(found[0]["id"], "shannon48");
+    assert_eq!(found[0]["classes"], serde_json::json!(["article"]));
+    assert_eq!(found[0]["attributes"]["year"], "1948");
+
+    let found = project.lim(&["query", "class:scene", "."]);
+    let output = said(&found);
+    assert!(found.status.success(), "{output}");
+    assert_eq!(output.lines().next(), Some("play.fountain"), "{output}");
+}
+
 #[test]
 fn a_grammar_with_problems_is_said_at_the_key_and_in_the_grammar() {
     let project = Project::new("grammar", &TOY.replace("n:number", "n:digits"), "fn 1\n");

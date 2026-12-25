@@ -56,7 +56,7 @@ documentation or tests.
 | `parse_org` | Org | as `parse_commonmark` |
 | `parse_plaintext` | plain text | as `parse_commonmark` |
 | `parse_tessel` | Tessel | as `parse_commonmark`; written the same from parts as whole; written back byte for byte unless `lim convert` would refuse |
-| `parse_grammar_documents` | a prose grammar and a grammar of records (the first byte picks) | as `parse_commonmark`; the graph keeps to the grammar's schemas and renders; records with no diagnostic written back byte for byte |
+| `parse_grammar_documents` | a prose grammar, a grammar of records, and the BibTeX and Fountain grammars (the first byte picks) | as `parse_commonmark`; the graph keeps to the grammar's schemas and renders; records and BibTeX with no diagnostic written back byte for byte |
 | `pipeline` | any dialect to a site page with every `SiteOptions` on | every graph resolves; link places in the HTML in order; no live raw HTML tag GFM filters; the same HTML and diagnostics rendered in parts |
 | `convert_roundtrip` | each Markdown dialect to itself and one other, and back | no panic; no live raw HTML read back; where `lim convert` reports no loss, the same HTML read back, and the same text written twice |
 | `analyze` | `liminal_workspace::analyze` | every range a slice of the text; line and column round trips; body links in order; anchors are the ids of the rendered page |

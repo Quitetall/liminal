@@ -3,6 +3,20 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-24: BibTeX (`bibtex@1`) and Fountain (`fountain@1`) are grammar
+  files `lim` carries, as interface files are: languages added with no Rust
+  of their own. A BibTeX entry is a record whose id is its key, whose
+  class is its type (a class says what a node is, and BibTeX has a `type`
+  field of its own) and whose pairs are its fields, so a page links to
+  `refs.bib#key` and `lim query` finds entries as the `record` kind; a
+  screenplay is prose, its title its heading. To read them well the
+  parser remembers, for each item, the rules that failed where they
+  failed, so emphasis that may hold emphasis is not tried again for each
+  way the text around it was read (twenty marks that never closed once
+  took a line past its budget); templates gained `(@trim V "chars")`, for
+  Fountain's scene numbers, and `(@words V)`, for BibTeX's white space;
+  and the white space between a language's own items renders as nothing.
+
 - 2026-12-24: A grammar file can make documents: after `->`, a template
   says what a construct is in the graph. With `schema prose` it makes
   `prose@1` kinds, so its files render, convert and are queried as

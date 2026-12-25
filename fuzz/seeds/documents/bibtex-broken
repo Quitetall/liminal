@@ -1,0 +1,4 @@
+@book{a, title = "x" # {y}, month = jan}
+@string(s = {t})
+@book{b, note = s # nope
+@misc(c,)

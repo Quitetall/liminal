@@ -1,8 +1,8 @@
 # liminal.nvim
 
-Neovim support for Liminal: `lim lsp` on Markdown and Org files, Tessel,
-interface files (`.iface`), grammar files and the languages they define,
-and four commands. Needs Neovim 0.11 or later and `lim` on your PATH.
+Neovim support for Liminal: `lim lsp` on Markdown and Org files, BibTeX
+and Fountain, Tessel, interface files (`.iface`), grammar files and the
+languages they define, and four commands. Needs Neovim 0.11 or later and `lim` on your PATH.
 
 - `:LimPreview` builds the site and opens it in your browser.
 - `:LimCheck` checks the whole workspace and fills the quickfix list.
@@ -44,10 +44,12 @@ return {
 The server alone needs no plugin:
 
 ```lua
-vim.filetype.add({ extension = { tessel = "tessel", iface = "iface", grammar = "grammar" } })
+vim.filetype.add({
+  extension = { tessel = "tessel", iface = "iface", grammar = "grammar", fountain = "fountain" },
+})
 vim.lsp.config("liminal", {
   cmd = { "lim", "lsp" },
-  filetypes = { "markdown", "org", "tessel", "iface", "grammar" },
+  filetypes = { "markdown", "org", "tessel", "iface", "grammar", "bib", "fountain" },
   root_markers = { "Liminal.toml", ".git" },
 })
 vim.lsp.enable("liminal")

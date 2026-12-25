@@ -1,0 +1,30 @@
+The works the paper cites. Text outside an entry is a comment.
+
+@string{mit = "MIT Press"}
+
+@book{knuth84,
+  author    = {Donald E. Knuth},
+  title     = {The {\TeX}book},
+  publisher = {Addison-Wesley},
+  year      = 1984,
+}
+
+@article{shannon48,
+  author  = "Claude E. Shannon",
+  title   = "A Mathematical Theory of Communication",
+  journal = {Bell System Technical Journal},
+  volume  = 27,
+  number  = 3,
+  pages   = {379--423},
+  year    = 1948,
+  month   = jul,
+}
+
+@book{sicp,
+  author    = {Harold Abelson and Gerald Jay Sussman},
+  title     = {Structure and Interpretation of Computer Programs},
+  publisher = mit,
+  address   = "Cambridge, " # "Massachusetts",
+  edition   = "Second",
+  year      = 1996,
+}

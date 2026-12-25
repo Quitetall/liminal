@@ -1,8 +1,9 @@
-//! Grammar files that make documents: any text read by a prose grammar
-//! and by a grammar of records parses and lowers to Human IR, whole and in
-//! parts; its graph resolves, keeps to the grammar's schemas, and renders.
-//! A file of records with no diagnostic is written back byte for byte, its
-//! nodes holding their source.
+//! Grammar files that make documents: any text read by a prose grammar,
+//! a grammar of records, and the BibTeX and Fountain grammars `lim`
+//! carries (the first byte picks) parses and lowers to Human IR, whole and
+//! in parts; its graph resolves, keeps to the grammar's schemas, and
+//! renders. A file of records or of BibTeX with no diagnostic is written
+//! back byte for byte, its nodes holding their source.
 
 #![no_main]
 
@@ -70,6 +71,8 @@ struct Fuzzed {
     registry: Registry,
     prose: &'static dyn Dialect,
     records: &'static dyn Dialect,
+    bibtex: &'static dyn Dialect,
+    fountain: &'static dyn Dialect,
 }
 
 fn fuzzed() -> &'static Fuzzed {
@@ -89,6 +92,8 @@ fn fuzzed() -> &'static Fuzzed {
             registry,
             prose,
             records,
+            bibtex: liminal_grammar::bibtex(),
+            fountain: liminal_grammar::fountain(),
         }
     })
 }
@@ -96,8 +101,12 @@ fn fuzzed() -> &'static Fuzzed {
 fuzz_target!(|data: &[u8]| {
     let fuzzed = fuzzed();
     let (dialect, data) = match data.split_first() {
-        Some((pick, rest)) if pick % 2 == 1 => (fuzzed.records, rest),
-        Some((_, rest)) => (fuzzed.prose, rest),
+        Some((pick, rest)) => match pick % 4 {
+            0 => (fuzzed.prose, rest),
+            1 => (fuzzed.records, rest),
+            2 => (fuzzed.bibtex, rest),
+            _ => (fuzzed.fountain, rest),
+        },
         None => (fuzzed.prose, data),
     };
     let text = liminal_fuzz::text(data);
@@ -117,7 +126,8 @@ fuzz_target!(|data: &[u8]| {
     render_into(document, &mut page);
     let rendered = page.finish();
     assert!(rendered.unrendered.is_empty(), "{:?}", rendered.unrendered);
-    if dialect.id() == fuzzed.records.id() && lowered.diagnostics.is_empty() {
+    let own = dialect.id() == fuzzed.records.id() || dialect.id() == fuzzed.bibtex.id();
+    if own && lowered.diagnostics.is_empty() {
         let (written, losses) =
             convert(&fuzzed.registry, document, dialect).expect("the grammar has an emitter");
         assert!(losses.is_empty(), "{losses:?}");

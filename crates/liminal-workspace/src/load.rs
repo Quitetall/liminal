@@ -65,6 +65,8 @@ pub fn dialects() -> Registry {
     registry.register(&liminal_tessel::Tessel);
     registry.register(&liminal_grammar::GrammarFile);
     registry.register(liminal_grammar::interface());
+    registry.register(liminal_grammar::bibtex());
+    registry.register(liminal_grammar::fountain());
     registry.set_fallback(&liminal_plaintext::Text);
     registry
 }

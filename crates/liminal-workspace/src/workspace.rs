@@ -2190,16 +2190,19 @@ impl Workspace {
 }
 
 /// Help for a `#fragment` that matches nothing in `target`: the ids a
-/// link could name there, its headings' and those written, the first few.
+/// link could name there, its headings', those written and those its
+/// dialect gives (a BibTeX entry's key), each once, the first few. A
+/// footnote's are not among them.
 fn ids_to_link(target: &str, anchors: &[Anchor]) -> String {
     const SHOWN: usize = 5;
+    let mut seen = HashSet::new();
     let ids: Vec<String> = anchors
         .iter()
         .filter(|anchor| {
             matches!(
                 anchor.kind,
-                AnchorKind::Slug | AnchorKind::Explicit | AnchorKind::Html
-            )
+                AnchorKind::Slug | AnchorKind::Explicit | AnchorKind::Html | AnchorKind::Other
+            ) && seen.insert(anchor.id.as_str())
         })
         .map(|anchor| format!("#{}", shown_id(&anchor.id)))
         .collect();

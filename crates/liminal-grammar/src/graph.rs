@@ -76,7 +76,8 @@ pub(crate) enum G {
     Hole(FieldRef),
     /// `"text"`.
     Text(String),
-    /// A value, as text: `(@join …)`, `(@lower …)`, `(@use …)`, `$@text`.
+    /// A value, as text: `(@join …)`, `(@lower …)`, `(@trim …)`,
+    /// `(@words …)`, `(@use …)`, `$@text`.
     Value(V),
     /// `(@pair NAME VALUE)`: the pair `attr.NAME` of the node around it.
     Pair(V, V),
@@ -100,6 +101,10 @@ pub(crate) enum V {
     List(Vec<V>),
     Join(Vec<V>),
     Lower(Box<V>),
+    /// `(@trim V "chars")`: the text without these characters at its ends.
+    Trim(Box<V>, String),
+    /// `(@words V)`: the words of the text, one space between each.
+    Words(Box<V>),
     /// What a name was defined as, with the message if it was not.
     Use(Box<V>, Option<String>),
     /// `$@text`: the construct's text.
@@ -120,7 +125,14 @@ enum Ty {
 
 fn ty_of(v: &V) -> Ty {
     match v {
-        V::Hole(_) | V::Str(_) | V::Join(_) | V::Lower(_) | V::Use(..) | V::Text => Ty::Text,
+        V::Hole(_)
+        | V::Str(_)
+        | V::Join(_)
+        | V::Lower(_)
+        | V::Trim(..)
+        | V::Words(_)
+        | V::Use(..)
+        | V::Text => Ty::Text,
         V::Each(_) | V::List(_) => Ty::List,
         V::Int(_) | V::Line => Ty::Int,
         V::Bool(_) => Ty::Bool,
@@ -147,6 +159,25 @@ pub(crate) struct GraphTpl {
     value: Option<V>,
     /// How deep its parts nest.
     pub depth: usize,
+}
+
+/// The value `parts` give where their node is used as one, if they give
+/// one: a hole, text or a value form alone, or an `@if` whose branches
+/// each are one or nothing.
+fn as_value(parts: &[G]) -> Option<V> {
+    match parts {
+        [G::Hole(f)] => Some(V::Hole(*f)),
+        [G::Text(t)] => Some(V::Str(t.clone())),
+        [G::Value(v)] => Some(v.clone()),
+        [G::If(cond, then, otherwise)] => {
+            let branch = |parts: &[G]| match parts {
+                [] => Some(None),
+                parts => as_value(parts).map(|v| Some(Box::new(v))),
+            };
+            Some(V::If(cond.clone(), branch(then)?, branch(otherwise)?))
+        }
+        _ => None,
+    }
 }
 
 /// How deep `parts` nest, with the values in them: what filling them in
@@ -177,7 +208,9 @@ fn depth_of(parts: &[G]) -> usize {
 fn value_depth(v: &V) -> usize {
     match v {
         V::List(items) | V::Join(items) => 1 + items.iter().map(value_depth).max().unwrap_or(0),
-        V::Lower(inner) | V::Use(inner, _) => 1 + value_depth(inner),
+        V::Lower(inner) | V::Trim(inner, _) | V::Words(inner) | V::Use(inner, _) => {
+            1 + value_depth(inner)
+        }
         V::If(_, a, b) => {
             let a = a.as_deref().map_or(0, value_depth);
             let b = b.as_deref().map_or(0, value_depth);
@@ -216,12 +249,7 @@ pub(crate) fn compile(
     if !c.t.problems.is_empty() {
         return Err(c.t.problems);
     }
-    let value = match parts.as_slice() {
-        [G::Hole(f)] => Some(V::Hole(*f)),
-        [G::Text(t)] => Some(V::Str(t.clone())),
-        [G::Value(v)] => Some(v.clone()),
-        _ => None,
-    };
+    let value = as_value(&parts);
     let depth = depth_of(&parts).max(value.as_ref().map_or(0, value_depth));
     Ok(GraphTpl {
         parts,
@@ -330,12 +358,12 @@ impl GraphCompiler<'_, '_> {
                     G::Define(name, value)
                 })
             }
-            Some("@join" | "@lower" | "@use") => self.value(s).map(G::Value),
+            Some("@join" | "@lower" | "@trim" | "@words" | "@use") => self.value(s).map(G::Value),
             Some(h) if h.starts_with('@') => {
                 self.problem(
                     &s.span,
                     format!(
-                        "`{h}` is not a form of a document template: use `@if`, `@unless`, `@each`, `@at`, `@pair`, `@define`, `@join`, `@lower` or `@use`"
+                        "`{h}` is not a form of a document template: use `@if`, `@unless`, `@each`, `@at`, `@pair`, `@define`, `@join`, `@lower`, `@trim`, `@words` or `@use`"
                     ),
                 );
                 None
@@ -574,6 +602,24 @@ impl GraphCompiler<'_, '_> {
                 Some("@lower") if items.len() == 2 => {
                     Some(V::Lower(Box::new(self.value(&items[1])?)))
                 }
+                Some("@words") if items.len() == 2 => {
+                    Some(V::Words(Box::new(self.value(&items[1])?)))
+                }
+                Some("@trim") => {
+                    let chars = match items.get(2).map(|c| &c.kind) {
+                        Some(SexprKind::Str(bytes)) if items.len() == 3 && !bytes.is_empty() => {
+                            String::from_utf8_lossy(bytes).into_owned()
+                        }
+                        _ => {
+                            self.problem(
+                                &s.span,
+                                "`@trim` is `(@trim VALUE \"characters\")`: the value without those characters at its ends",
+                            );
+                            return None;
+                        }
+                    };
+                    Some(V::Trim(Box::new(self.value(&items[1])?), chars))
+                }
                 Some("@use") if (2..=3).contains(&items.len()) => {
                     let name = self.value(&items[1])?;
                     let message = match items.get(2).map(|m| &m.kind) {
@@ -607,7 +653,7 @@ impl GraphCompiler<'_, '_> {
                 Some(h) if h.starts_with('@') => {
                     self.problem(
                         &s.span,
-                        format!("`{h}` gives no value here: use `@join`, `@lower`, `@use`, `@if` or `@unless`"),
+                        format!("`{h}` gives no value here: use `@join`, `@lower`, `@trim`, `@words`, `@use`, `@if` or `@unless`"),
                     );
                     None
                 }
@@ -1167,6 +1213,55 @@ impl<'a> Filler<'a> {
         self.tree.nodes[node as usize].values.len()
     }
 
+    /// The text `inner` computes, made `shape` of it, at a cost of `per`
+    /// for each of its bytes.
+    fn shaped(
+        &mut self,
+        inner: &V,
+        node: u32,
+        it: Option<Value>,
+        span: &Range<usize>,
+        per: usize,
+        shape: impl FnOnce(&str) -> String,
+    ) -> Option<Val> {
+        let text = self.compute(inner, node, it, span)?.into_text();
+        if !self.spend(span, text.len().saturating_mul(per)) {
+            return None;
+        }
+        Some(Val::Text(shape(&text)))
+    }
+
+    /// `(@use NAME "message")`: what `name` computes to is defined as, or
+    /// else the name itself, with the message, its `{text}` the name, as
+    /// a problem at `span`.
+    fn used(
+        &mut self,
+        name: &V,
+        message: Option<&str>,
+        node: u32,
+        it: Option<Value>,
+        span: &Range<usize>,
+    ) -> Option<Val> {
+        let name = self.compute(name, node, it, span)?.into_text();
+        let defined = self.defines.get(&name).map_or(0, String::len);
+        let message = message.unwrap_or("`{text}` is not defined");
+        // The message as it is said: each `{text}` in it the name.
+        let holes = message.matches("{text}").count();
+        let said = message
+            .len()
+            .saturating_add(holes.saturating_mul(name.len()));
+        if !self.spend(span, defined.max(said)) {
+            return None;
+        }
+        Some(if let Some(text) = self.defines.get(&name) {
+            Val::Text(text.clone())
+        } else {
+            let message = message.replace("{text}", &name);
+            self.undefined.push((span.clone(), message));
+            Val::Text(name)
+        })
+    }
+
     fn computed(
         &mut self,
         v: &V,
@@ -1232,32 +1327,20 @@ impl<'a> Filler<'a> {
                 Val::Text(out)
             }
             V::Lower(inner) => {
-                let text = self.compute(inner, node, it, span)?.into_text();
-                if !self.spend(span, text.len()) {
-                    return None;
-                }
-                Val::Text(text.to_lowercase())
+                return self.shaped(inner, node, it, span, 1, str::to_lowercase);
             }
-            V::Use(name, message) => {
-                let name = self.compute(name, node, it, span)?.into_text();
-                let defined = self.defines.get(&name).map_or(0, String::len);
-                let message = message.as_deref().unwrap_or("`{text}` is not defined");
-                // The message as it is said: each `{text}` in it the name.
-                let holes = message.matches("{text}").count();
-                let said = message
-                    .len()
-                    .saturating_add(holes.saturating_mul(name.len()));
-                if !self.spend(span, defined.max(said)) {
-                    return None;
-                }
-                if let Some(text) = self.defines.get(&name) {
-                    Val::Text(text.clone())
-                } else {
-                    let message = message.replace("{text}", &name);
-                    self.undefined.push((span.clone(), message));
-                    Val::Text(name)
-                }
+            // Each end is tested against each character.
+            V::Trim(inner, chars) => {
+                return self.shaped(inner, node, it, span, chars.len(), |text| {
+                    text.trim_matches(|c| chars.contains(c)).to_owned()
+                });
             }
+            V::Words(inner) => {
+                return self.shaped(inner, node, it, span, 1, |text| {
+                    text.split_whitespace().collect::<Vec<_>>().join(" ")
+                });
+            }
+            V::Use(name, message) => return self.used(name, message.as_deref(), node, it, span),
             V::Text => {
                 if !self.spend(span, span.len()) {
                     return None;

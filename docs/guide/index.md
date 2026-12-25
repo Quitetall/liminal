@@ -1,8 +1,8 @@
 # Liminal
 
 Liminal is a compiler for your own writing. You keep plain files in the
-editor you already use: Markdown, Org, plain text, JSON, CSV and chess
-games. Its command, `lim`, reads a directory of them into one graph,
+editor you already use: Markdown, Org, plain text, JSON, CSV, chess
+games, BibTeX and Fountain screenplays. Its command, `lim`, reads a directory of them into one graph,
 checks every link between them, and builds them into a static site.
 
 This guide is a directory of Markdown files too. `lim check` checks it,

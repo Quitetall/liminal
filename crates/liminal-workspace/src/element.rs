@@ -1,6 +1,7 @@
 //! The elements of a page that a query finds (see [`crate::query`]): its
-//! headings, its GFM task list items, and every node an author gave an id,
-//! a class or an attribute, found on the walk of its graph.
+//! headings, its GFM task list items, every node an author gave an id, a
+//! class or an attribute, and the records of a language of its own, such
+//! as BibTeX's entries, found on the walk of its graph.
 //!
 //! An element keeps only what a query asks of it: its kind, place, id,
 //! classes, attributes and a short text. A heading's attributes speak for
@@ -45,11 +46,14 @@ pub enum ElementKind {
     Link,
     /// A table.
     Table,
+    /// A node of a language's own with an id or pairs, such as a BibTeX
+    /// entry, whose key is its id and whose fields are its pairs.
+    Record,
 }
 
 impl ElementKind {
     /// Every kind, in the order the guide lists them.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Heading,
         Self::Task,
         Self::ListItem,
@@ -59,6 +63,7 @@ impl ElementKind {
         Self::Code,
         Self::Link,
         Self::Table,
+        Self::Record,
     ];
 
     /// The kind's name, as `kind:` and the output of `lim query` write it.
@@ -74,6 +79,7 @@ impl ElementKind {
             Self::Code => "code",
             Self::Link => "link",
             Self::Table => "table",
+            Self::Record => "record",
         }
     }
 
@@ -276,18 +282,18 @@ pub(crate) struct Elements {
 
 impl Elements {
     /// Look at `node`, a node of a page whose text is `text` that the
-    /// page renders as content. `attributes` says whether the page may
-    /// have author attributes at all (it has a `{`); `author` whether the
-    /// node's kind carries them.
-    pub(crate) fn visit(&mut self, node: NodeRef<'_>, text: &str, attributes: bool, author: bool) {
+    /// page renders as content. `author` says whether the node's kind
+    /// carries an author's attributes; `record` whether it is a kind of a
+    /// language's own, whose attributes make it a record.
+    pub(crate) fn visit(&mut self, node: NodeRef<'_>, text: &str, author: bool, record: bool) {
         if node.is(ITEM) {
-            self.item(node, text, attributes);
+            self.item(node, text);
             return;
         }
         if node.is(CODE_BLOCK) {
             self.query_block(node, text);
         }
-        if !(attributes && author) {
+        if !(author || record) {
             return;
         }
         if !self.taken.is_empty() && self.taken.contains(&node.id()) {
@@ -319,6 +325,7 @@ impl Elements {
             ),
             LINK | IMAGE => (ElementKind::Link, short_text(node, &[])),
             TABLE => (ElementKind::Table, short_text(node, &[])),
+            _ if record => (ElementKind::Record, short_text(node, &[])),
             _ => return,
         };
         self.found.push(Element {
@@ -336,30 +343,28 @@ impl Elements {
     /// its start gives it attributes. A task also takes the attributes of
     /// a span of nothing but white space that ends its first paragraph, as
     /// `{due=2026-12-31}` after a space writes.
-    fn item(&mut self, node: NodeRef<'_>, text: &str, attributes: bool) {
+    fn item(&mut self, node: NodeRef<'_>, text: &str) {
         let task = node.str_attr("task");
         let mut written: Option<Authored> = None;
-        if attributes {
-            if let Some(first) = node.children().next()
-                && attribute_line_div(first, text)
-                && let Some(found) = authored(first)
-            {
-                self.taken.push(first.id());
-                written = Some(found);
-            }
-            if task.is_some()
-                && let Some(span) = node
-                    .children()
-                    .find(|child| child.is(PARAGRAPH))
-                    .and_then(|paragraph| paragraph.children().next_back())
-                    .filter(|last| last.is(SPAN) && last.text().trim().is_empty())
-                && let Some(found) = authored(span)
-            {
-                self.taken.push(span.id());
-                match &mut written {
-                    Some(written) => merge(written, found),
-                    None => written = Some(found),
-                }
+        if let Some(first) = node.children().next()
+            && attribute_line_div(first, text)
+            && let Some(found) = authored(first)
+        {
+            self.taken.push(first.id());
+            written = Some(found);
+        }
+        if task.is_some()
+            && let Some(span) = node
+                .children()
+                .find(|child| child.is(PARAGRAPH))
+                .and_then(|paragraph| paragraph.children().next_back())
+                .filter(|last| last.is(SPAN) && last.text().trim().is_empty())
+            && let Some(found) = authored(span)
+        {
+            self.taken.push(span.id());
+            match &mut written {
+                Some(written) => merge(written, found),
+                None => written = Some(found),
             }
         }
         if task.is_none() && written.is_none() {

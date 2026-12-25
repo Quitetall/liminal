@@ -30,6 +30,8 @@ write(
 write(root .. '/a.toy', 'fn x\n')
 write(root .. '/bad.tessel', 'fn main() = missing\n')
 write(root .. '/lib.iface', 'fn clamp(x: i64) -> i64\n')
+write(root .. '/refs.bib', '@book{knuth84, publisher = nope}\n')
+write(root .. '/play.fountain', 'INT. ROOM - DAY\n\nShe waits.\n')
 write(root .. '/a.md', '# A\n\nSee [the real part](b.md#real) and [nothing](c.md).\n')
 write(root .. '/b.md', '# B\n\n## Real\n\nText.\n\n- [ ] Write it\n- [x] Read it\n')
 write(root .. '/r.md', '# R\n\n```sh run {#hello}\necho kept\n```\n')
@@ -200,6 +202,8 @@ local function main()
   problem(opened('bad.tessel'), '`missing` is not a variable', 'a Tessel buffer has its problem')
   opened('lib.iface')
   opened('toy.grammar')
+  problem(opened('refs.bib'), '`nope` is not defined', 'a BibTeX buffer has its problem')
+  opened('play.fountain')
   problem(opened('a.toy'), '`x` has no meaning here', "a buffer of the project's language has its problem")
 end
 

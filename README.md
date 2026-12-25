@@ -7,7 +7,8 @@ static site that is quick to load, searchable and accessible.
 
 It reads Markdown (GitHub Flavored, strict CommonMark, or a superset with
 attributes, math and alerts), Org, plain text, CSV and JSON, chess games
-and positions (PGN and FEN), and Tessel programs. `lim dialects` lists them.
+and positions (PGN and FEN), BibTeX, Fountain screenplays, and Tessel
+programs. `lim dialects` lists them.
 
 Under the writing is a compiler for languages. A language is one grammar
 file, which `lim` reads when it starts: no build. Its files are checked

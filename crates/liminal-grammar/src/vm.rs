@@ -3,6 +3,16 @@
 //! It is a parsing machine in the manner of `LPeg`: choices and calls go
 //! on a stack of its own, not Rust's, and what it reads is a flat log of
 //! captures that a failed choice cuts back. `tree` makes nodes of it.
+//!
+//! A rule that fails at a token fails there whatever called it, so each
+//! failure is remembered for the item: a rule tried again where it failed
+//! fails at once. Without this, rules that nest inside each other, such as
+//! emphasis that may hold emphasis, try each other again for every way
+//! the text around them was read, and a line of marks that never close
+//! takes time exponential in its length.
+
+use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::MAX_LEVELS;
 use crate::compile::{Grammar, Kind, Op};
@@ -66,10 +76,69 @@ enum Entry {
         rule: u16,
         field: Option<u16>,
         extra: u16,
+        /// Where the rule was called, and how: what its failure is
+        /// remembered by.
+        key: Tried,
     },
     Field(Option<u16>),
     Mode(u64),
 }
+
+/// A rule called at a token, with the tokens skipped there and whether
+/// what it expects is recorded: all a call's outcome, and the failures it
+/// records, depend on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Tried {
+    rule: u16,
+    pos: u32,
+    mode: u64,
+    quiet: bool,
+}
+
+/// Mixes the small integers of a [`Tried`] into a hash, a multiply each.
+#[derive(Default)]
+struct Mix(u64);
+
+impl Mix {
+    fn add(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(26) ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+impl Hasher for Mix {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.add(u64::from(byte));
+        }
+    }
+
+    fn write_u8(&mut self, n: u8) {
+        self.add(u64::from(n));
+    }
+
+    fn write_u16(&mut self, n: u16) {
+        self.add(u64::from(n));
+    }
+
+    fn write_u32(&mut self, n: u32) {
+        self.add(u64::from(n));
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.add(n);
+    }
+
+    fn finish(&self) -> u64 {
+        // The last multiply leaves the low bits, which pick the bucket,
+        // weakest: fold the high ones in.
+        self.0 ^ (self.0 >> 29)
+    }
+}
+
+/// The most failures one item remembers. Remembering is only a saving:
+/// past this, rules are tried again, as if nothing were remembered, and
+/// the steps an item may take still bound it.
+const MAX_REMEMBERED: usize = 1 << 20;
 
 struct Machine<'a> {
     grammar: &'a Grammar,
@@ -85,6 +154,8 @@ struct Machine<'a> {
     stack: Vec<Entry>,
     furthest: usize,
     wants: Vec<Want>,
+    /// The calls that failed.
+    failed: HashSet<Tried, BuildHasherDefault<Mix>>,
 }
 
 /// Steps one item may take before it is refused as too costly to read.
@@ -111,6 +182,7 @@ pub(crate) fn run(
         stack: Vec::new(),
         furthest: start,
         wants: Vec::new(),
+        failed: HashSet::default(),
     };
     m.run()
 }
@@ -251,9 +323,16 @@ impl Machine<'_> {
         }
     }
 
-    /// Back to the last choice; `false` if there is none.
+    /// Back to the last choice; `false` if there is none. Each call it
+    /// leaves has failed, and is remembered.
     fn fail(&mut self, pc: &mut usize) -> bool {
         while let Some(entry) = self.stack.pop() {
+            if let Entry::Call { key, .. } = entry {
+                if self.failed.len() < MAX_REMEMBERED {
+                    self.failed.insert(key);
+                }
+                continue;
+            }
             if let Entry::Choice {
                 alt,
                 pos,
@@ -406,6 +485,22 @@ impl Machine<'_> {
                 }
                 Op::AbortFurthest => return Err(self.furthest_failure()),
                 Op::Call(rule) => {
+                    let key = Tried {
+                        rule,
+                        pos: as_u32(self.pos),
+                        mode: self.mode,
+                        quiet: self.quiet > 0,
+                    };
+                    // It failed here before and would again. What it
+                    // expects was recorded then; a message it would fill
+                    // in differently now comes after the one recorded at
+                    // its token, and only the first is reported.
+                    if self.failed.contains(&key) {
+                        if !self.fail(&mut pc) {
+                            return Err(self.furthest_failure());
+                        }
+                        continue;
+                    }
                     // A rule that makes a node, or reads operators, is a
                     // level; a hidden rule is a part of the one it is in.
                     if self.is_level(rule) {
@@ -417,6 +512,7 @@ impl Machine<'_> {
                         rule,
                         field: self.field,
                         extra: self.extra,
+                        key,
                     });
                     if self.is_node_rule(rule) {
                         self.caps.push(Cap::Open {
@@ -434,6 +530,7 @@ impl Machine<'_> {
                         rule,
                         field,
                         extra,
+                        ..
                     }) = self.stack.pop()
                     else {
                         unreachable!("a return without a call");
