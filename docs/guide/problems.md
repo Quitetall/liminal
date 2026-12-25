@@ -288,8 +288,9 @@ To fix it, rewrite the text as the message suggests.
 
 ### L0140: code that does not parse (error)
 
-A program in Tessel, or in a language a grammar file defines, does not
-read.
+A program in Tessel, or a file in a language a grammar file defines, a
+language of code or of documents, does not read. A document the grammar
+makes that nests too deep is said here too.
 
 ```text
 s.tessel:1:10: error[L0140]: expected a parameter name, found `{`
@@ -301,7 +302,9 @@ To fix it, correct the syntax at the place given.
 
 The program parses, but it uses a name that is not defined there, defines
 one twice, calls a function with the wrong number of values, or gives a
-value of the wrong type.
+value of the wrong type. In a document language, a name the file uses,
+such as an abbreviation, is defined nowhere: the grammar's `@use` says
+what the problem is called.
 
 ```text
 c.tessel:1:13: error[L0141]: `y` is not a variable here

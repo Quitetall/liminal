@@ -3,6 +3,15 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-24: A grammar file can make documents: after `->`, a template
+  says what a construct is in the graph. With `schema prose` it makes
+  `prose@1` kinds, so its files render, convert and are queried as
+  Markdown's are; any other kind is the language's own, holds the text it
+  was read from, and writes it back unchanged. A grammar does not make raw
+  HTML, front matter or footnotes, whose meaning only their own dialects
+  know. Writing a document language back from a graph of prose is not
+  done: its files are written as Markdown or Org instead.
+
 - 2026-12-24: `lim check` does only the work a problem can come of. It
   renders a page only if a backend says the page may warn (today, TeX
   math), and reads a JSON or CSV file over 256 KiB only for its

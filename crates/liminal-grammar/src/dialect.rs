@@ -1,28 +1,31 @@
 //! A grammar as a Liminal dialect: its files are documents in the graph,
-//! with top-level nodes for its items, HTML for a site, an emitter that
-//! writes them back, and diagnostics from its parser and the IR checker.
+//! with top-level nodes for its items, or what their document templates
+//! make, HTML for a site, an emitter that writes them back, and
+//! diagnostics from its parser and the IR checker.
 //!
 //! A dialect lives as long as the program: [`intern`] keeps one per
 //! grammar text, so reading the same grammar twice costs nothing and an
 //! edited grammar is a new dialect beside the old.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::{Mutex, PoisonError};
 
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
-use liminal_dialect::html::{HtmlBackend, Page, escape_html};
+use liminal_dialect::html::{HtmlAttributes, HtmlBackend, Page, escape_html};
 use liminal_dialect::schema::{AttrDecl, AttrType, KindDecl, Role, Schema};
 use liminal_dialect::view::NodeRef;
 use liminal_dialect::{
-    Code, Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue, Parsed,
-    SourceBasis, SyntaxNode, lower_tree,
+    AuthorAttributes, Code, Diagnostic, Dialect, EmbedLower, Form, HirDocument, HirError, HirValue,
+    Parsed, SourceBasis, SyntaxNode, lower_tree,
 };
 use regex_automata::{Anchored, Input};
 
 use crate::GrammarProblem;
 use crate::compile::{FieldType, Grammar, UNKNOWN};
+use crate::graph::Made;
 use crate::lex::lex;
 use crate::read::ItemKind;
 use crate::syntax::Class;
@@ -41,6 +44,11 @@ struct Names {
     unparsed: &'static str,
     /// Field names, by field id.
     fields: Vec<&'static str>,
+    /// The kinds document templates make, by their place among them.
+    doc_kinds: Vec<&'static str>,
+    /// The attribute names of the kinds of the language's own that
+    /// document templates make.
+    doc_attributes: HashMap<String, &'static str>,
 }
 
 impl Names {
@@ -48,6 +56,12 @@ impl Names {
         node.is(self.text)
             || node.is(self.unparsed)
             || self.kinds.iter().flatten().any(|k| node.is(k))
+            || self
+                .grammar
+                .doc_kinds
+                .iter()
+                .zip(&self.doc_kinds)
+                .any(|(kind, name)| kind.prose.is_none() && node.is(name))
     }
 
     /// Whether `node` is an item whose rule defines a function or data.
@@ -127,48 +141,33 @@ impl GrammarDialect {
             kinds[usize::from(rule)] = Some(leak(format!("{language}.{name}")));
         }
         let fields = grammar.fields.iter().map(|f| leak(f.clone())).collect();
+        let doc_kinds = grammar
+            .doc_kinds
+            .iter()
+            .map(|kind| {
+                kind.prose
+                    .map_or_else(|| leak(kind.name.clone()), |decl| decl.name)
+            })
+            .collect();
+        let mut doc_attributes = HashMap::new();
+        for kind in &grammar.doc_kinds {
+            for (name, _) in &kind.attributes {
+                doc_attributes
+                    .entry(name.clone())
+                    .or_insert_with(|| leak(name.clone()));
+            }
+        }
         let names: &'static Names = Box::leak(Box::new(Names {
             text: leak(format!("{language}.text")),
             unparsed: leak(format!("{language}.unparsed")),
             language,
             kinds,
             fields,
+            doc_kinds,
+            doc_attributes,
             grammar,
         }));
-        let mut decls = Vec::new();
-        let mut covered = Vec::new();
-        for (rule, kind) in names.kinds.iter().enumerate() {
-            let Some(kind) = kind else { continue };
-            let attributes: Vec<AttrDecl> = names.grammar.rules[rule]
-                .attributes
-                .iter()
-                .map(|&(field, ty)| AttrDecl {
-                    name: names.fields[usize::from(field)],
-                    ty: match ty {
-                        FieldType::Bool => AttrType::Bool,
-                        FieldType::String => AttrType::String,
-                        FieldType::StringList => AttrType::StringList,
-                    },
-                    required: ty != FieldType::String,
-                })
-                .collect();
-            decls.push(content_kind(kind, Box::leak(attributes.into_boxed_slice())));
-            covered.push(Covered {
-                kind,
-                attributes: &["*"],
-            });
-        }
-        for kind in [names.text, names.unparsed] {
-            decls.push(content_kind(kind, &[]));
-            covered.push(Covered {
-                kind,
-                attributes: &[],
-            });
-        }
-        covered.push(Covered {
-            kind: "literal",
-            attributes: &[],
-        });
+        let (decls, covered) = own_kinds(names);
         let id = leak(names.grammar.id());
         let html: &'static GrammarHtml = Box::leak(Box::new(GrammarHtml { names }));
         let schema: &'static Schema = Box::leak(Box::new(Schema {
@@ -178,6 +177,11 @@ impl GrammarDialect {
             extensions: &[],
             html,
         }));
+        let schemas: &'static [&'static Schema] = if names.grammar.prose {
+            Box::leak(Box::new([schema, &liminal_prose::PROSE]))
+        } else {
+            Box::leak(Box::new([schema]))
+        };
         let coverage: &'static Coverage = Box::leak(Box::new(Coverage {
             dialect: id,
             kinds: Box::leak(covered.into_boxed_slice()),
@@ -195,7 +199,7 @@ impl GrammarDialect {
             id,
             summary: leak(names.grammar.summary.clone()),
             extensions: Box::leak(extensions.into_boxed_slice()),
-            schemas: Box::leak(Box::new([schema])),
+            schemas,
             emitter,
         }))
     }
@@ -210,6 +214,122 @@ impl GrammarDialect {
     #[must_use]
     pub fn of(dialect: &'static dyn Dialect) -> Option<&'static Self> {
         dialect.as_any()?.downcast_ref::<Self>()
+    }
+}
+
+/// The kinds of a grammar's own schema, and what its emitter writes.
+fn own_kinds(names: &'static Names) -> (Vec<KindDecl>, Vec<Covered>) {
+    // The kinds of the language's own, with their attributes: those of
+    // the items that have no document template, and those document
+    // templates make. One name may be both; an attribute both give
+    // with different types may be either.
+    let mut own: Vec<(&'static str, Vec<AttrDecl>)> = Vec::new();
+    for (rule, kind) in names.kinds.iter().enumerate() {
+        let Some(kind) = kind else { continue };
+        let attributes = own_kind(&mut own, kind);
+        for &(field, ty) in &names.grammar.rules[rule].attributes {
+            declare(
+                attributes,
+                AttrDecl {
+                    name: names.fields[usize::from(field)],
+                    ty: match ty {
+                        FieldType::Bool => AttrType::Bool,
+                        FieldType::String => AttrType::String,
+                        FieldType::StringList => AttrType::StringList,
+                    },
+                    required: ty != FieldType::String,
+                },
+            );
+        }
+    }
+    for (kind, name) in names.grammar.doc_kinds.iter().zip(&names.doc_kinds) {
+        if kind.prose.is_some() {
+            continue;
+        }
+        let attributes = own_kind(&mut own, name);
+        for (attribute, ty) in &kind.attributes {
+            declare(
+                attributes,
+                AttrDecl {
+                    name: names.doc_attributes[attribute],
+                    ty: *ty,
+                    required: false,
+                },
+            );
+        }
+        if kind.author {
+            for attribute in AUTHOR {
+                declare(attributes, *attribute);
+            }
+        }
+    }
+    let mut decls = Vec::new();
+    let mut covered = Vec::new();
+    for (kind, attributes) in own {
+        decls.push(content_kind(kind, Box::leak(attributes.into_boxed_slice())));
+        covered.push(Covered {
+            kind,
+            attributes: &["*"],
+        });
+    }
+    for kind in [names.text, names.unparsed] {
+        decls.push(content_kind(kind, &[]));
+        covered.push(Covered {
+            kind,
+            attributes: &[],
+        });
+    }
+    covered.push(Covered {
+        kind: "literal",
+        attributes: &[],
+    });
+    (decls, covered)
+}
+
+/// The attributes an author may give a kind of a language's own.
+const AUTHOR: &[AttrDecl] = &[
+    AttrDecl {
+        name: "id",
+        ty: AttrType::String,
+        required: false,
+    },
+    AttrDecl {
+        name: "class",
+        ty: AttrType::StringList,
+        required: false,
+    },
+    AttrDecl {
+        name: "attr.*",
+        ty: AttrType::String,
+        required: false,
+    },
+];
+
+/// The attributes of `kind` among the kinds of a language's own, made
+/// empty the first time.
+fn own_kind<'a>(
+    own: &'a mut Vec<(&'static str, Vec<AttrDecl>)>,
+    kind: &'static str,
+) -> &'a mut Vec<AttrDecl> {
+    let at = if let Some(at) = own.iter().position(|(k, _)| *k == kind) {
+        at
+    } else {
+        own.push((kind, Vec::new()));
+        own.len() - 1
+    };
+    &mut own[at].1
+}
+
+/// Declare `attribute` among `attributes`. Declared twice with different
+/// types, it may be either, and need not be there.
+fn declare(attributes: &mut Vec<AttrDecl>, attribute: AttrDecl) {
+    match attributes.iter_mut().find(|a| a.name == attribute.name) {
+        Some(known) if known.ty != attribute.ty => {
+            known.ty = AttrType::Any;
+            known.required = false;
+        }
+        Some(known) => known.required &= attribute.required,
+        None => attributes.push(attribute),
     }
 }
 
@@ -257,13 +377,96 @@ impl Dialect for GrammarDialect {
     }
 }
 
-/// A top-level node: its kind, its data, and the source it holds.
+/// A node of a file's graph: an item, the text between items, or what a
+/// document template made.
 #[derive(Debug)]
 struct Node {
-    kind: &'static str,
+    /// Its kind; `None` for text, a literal.
+    kind: Option<&'static str>,
     attributes: Vec<(&'static str, HirValue)>,
+    /// What the author wrote about it: an id, classes, pairs.
+    id: Option<String>,
+    classes: Vec<String>,
+    pairs: Vec<(String, String)>,
     span: Range<usize>,
-    text: String,
+    /// The text it holds: a literal's, or a kind's that holds text.
+    text: Option<String>,
+    /// Whether the text is the source it was read from: a node of the
+    /// language's own.
+    own: bool,
+    children: Vec<Node>,
+}
+
+impl Node {
+    /// A node that holds the text it was read from, with no children.
+    fn holding(
+        kind: &'static str,
+        attributes: Vec<(&'static str, HirValue)>,
+        span: Range<usize>,
+        text: String,
+    ) -> Self {
+        Self {
+            kind: Some(kind),
+            attributes,
+            id: None,
+            classes: Vec::new(),
+            pairs: Vec::new(),
+            span,
+            text: Some(text),
+            own: true,
+            children: Vec::new(),
+        }
+    }
+
+    /// The node of what a document template made.
+    fn made(names: &Names, made: Made) -> Self {
+        match made {
+            Made::Text { text, span } => Self {
+                kind: None,
+                attributes: Vec::new(),
+                id: None,
+                classes: Vec::new(),
+                pairs: Vec::new(),
+                span,
+                text: Some(text),
+                own: false,
+                children: Vec::new(),
+            },
+            Made::Node(node) => {
+                let decl = &names.grammar.doc_kinds[usize::from(node.index)];
+                let attributes = node
+                    .attributes
+                    .into_iter()
+                    .filter_map(|(name, value)| {
+                        let name = match decl.prose {
+                            Some(prose) => prose
+                                .attributes
+                                .iter()
+                                .find(|a| a.name == name)
+                                .map(|a| a.name),
+                            None => names.doc_attributes.get(&name).copied(),
+                        };
+                        name.map(|name| (name, value))
+                    })
+                    .collect();
+                Self {
+                    kind: Some(names.doc_kinds[usize::from(node.index)]),
+                    attributes,
+                    id: node.id,
+                    classes: node.classes,
+                    pairs: node.pairs,
+                    span: node.span,
+                    text: node.literal,
+                    own: node.own,
+                    children: node
+                        .children
+                        .into_iter()
+                        .map(|child| Self::made(names, child))
+                        .collect(),
+                }
+            }
+        }
+    }
 }
 
 impl SyntaxNode for Node {
@@ -272,15 +475,28 @@ impl SyntaxNode for Node {
     }
 
     fn children(&self) -> &[Self] {
-        &[]
+        &self.children
     }
 
     fn form(&self) -> Form<'_> {
-        Form::Node {
-            name: self.kind,
-            attributes: self.attributes.clone(),
-            literal: Some(&self.text),
+        match self.kind {
+            None => Form::Literal(self.text.as_deref().unwrap_or("")),
+            Some(name) => Form::Node {
+                name,
+                attributes: self.attributes.clone(),
+                literal: self.text.as_deref(),
+            },
         }
+    }
+
+    fn author_attributes(&self) -> Option<AuthorAttributes<'_>> {
+        (self.id.is_some() || !self.classes.is_empty() || !self.pairs.is_empty()).then_some(
+            AuthorAttributes {
+                id: self.id.as_deref(),
+                classes: &self.classes,
+                pairs: &self.pairs,
+            },
+        )
     }
 }
 
@@ -295,10 +511,25 @@ struct Document {
 impl Document {
     fn new(names: &'static Names, source: &str) -> Self {
         let reading = names.grammar.read(source);
-        let nodes = reading
-            .items
-            .into_iter()
-            .map(|item| {
+        let prose = names.grammar.prose;
+        let mut nodes = Vec::new();
+        for item in reading.items {
+            if let Some(made) = item.document {
+                for made in made {
+                    // Text between a document's blocks is no part of it.
+                    if prose && matches!(&made, Made::Text { text, .. } if text.trim().is_empty()) {
+                        continue;
+                    }
+                    nodes.push(Node::made(names, made));
+                }
+                continue;
+            }
+            // Blank lines and comments between a document's items are no
+            // part of it.
+            if prose && item.kind == ItemKind::Text {
+                continue;
+            }
+            nodes.push({
                 let kind = match &item.kind {
                     ItemKind::Rule(rule) => names
                         .grammar
@@ -321,14 +552,10 @@ impl Document {
                             .map(|f| (*f, value))
                     })
                     .collect();
-                Node {
-                    kind,
-                    attributes,
-                    text: source[item.span.clone()].replace('\0', "\u{FFFD}"),
-                    span: item.span,
-                }
-            })
-            .collect();
+                let text = source[item.span.clone()].replace('\0', "\u{FFFD}");
+                Node::holding(kind, attributes, item.span, text)
+            });
+        }
         let start = liminal_dialect::text_start(source);
         Self {
             nodes,
@@ -346,6 +573,9 @@ fn outline_value(value: &HirValue, out: &mut String) {
         }
         HirValue::Bool(b) => {
             let _ = write!(out, "{b}");
+        }
+        HirValue::Integer(i) => {
+            let _ = write!(out, "{i}");
         }
         HirValue::List(items) => {
             out.push('[');
@@ -365,15 +595,44 @@ fn outline_value(value: &HirValue, out: &mut String) {
 
 impl Parsed for Document {
     fn outline(&self) -> String {
+        fn walk(node: &Node, depth: usize, out: &mut String) {
+            let _ = write!(out, "{:indent$}", "", indent = 2 * depth);
+            let Some(kind) = node.kind else {
+                let text = node.text.as_deref().unwrap_or("");
+                let _ = writeln!(out, "{text:?} {}..{}", node.span.start, node.span.end);
+                return;
+            };
+            out.push_str(kind);
+            if let Some(id) = &node.id {
+                let _ = write!(out, " id={id:?}");
+            }
+            if !node.classes.is_empty() {
+                let _ = write!(out, " class={:?}", node.classes);
+            }
+            for (name, value) in &node.attributes {
+                let _ = write!(out, " {name}=");
+                outline_value(value, out);
+            }
+            for (key, value) in &node.pairs {
+                let _ = write!(out, " attr.{key}={value:?}");
+            }
+            let _ = write!(out, " {}..{}", node.span.start, node.span.end);
+            // A node of the language's own holds the text it was read
+            // from, which its line already places.
+            match &node.text {
+                Some(text) if !node.own => {
+                    let _ = writeln!(out, " {text:?}");
+                }
+                _ => out.push('\n'),
+            }
+            for child in &node.children {
+                walk(child, depth + 1, out);
+            }
+        }
         let mut out = String::new();
         let _ = writeln!(out, "document 0..{}", self.source_len);
         for node in &self.nodes {
-            let _ = write!(out, "  {}", node.kind);
-            for (name, value) in &node.attributes {
-                let _ = write!(out, " {name}=");
-                outline_value(value, &mut out);
-            }
-            let _ = writeln!(out, " {}..{}", node.span.start, node.span.end);
+            walk(node, 1, &mut out);
         }
         out
     }
@@ -478,21 +737,30 @@ impl HtmlBackend for GrammarHtml {
             .str_attr("name")
             .map(|name| (name, own && self.names.defines(node)));
         let language = self.names.language;
-        let _ = write!(
-            page.out,
-            "<pre class=\"{language}\"><code class=\"language-{language}\">"
-        );
+        // A document's blank lines and comments show nothing.
+        if self.names.grammar.prose && node.is(self.names.text) {
+            return;
+        }
+        let mut attributes = HtmlAttributes::of(node);
+        attributes.classes.insert(0, Cow::Borrowed(language));
+        page.out.push_str("<pre");
+        attributes.write(&mut page.out);
+        let _ = write!(page.out, "><code class=\"language-{language}\">");
         self.highlight(text, defines, &mut page.out);
         page.out.push_str("</code></pre>\n");
     }
 
-    fn ids(&self, nodes: &[NodeRef<'_>], _page: &Page<'_>) -> Vec<String> {
-        nodes
+    fn ids(&self, nodes: &[NodeRef<'_>], page: &Page<'_>) -> Vec<String> {
+        let mut ids: Vec<String> = nodes
             .iter()
             .filter(|n| self.names.defines(**n) && n.parent().is_some_and(|p| p.is(DOCUMENT)))
             .filter_map(|n| n.str_attr("name"))
             .map(|name| format!("{}-{name}", self.names.language))
-            .collect()
+            .collect();
+        // The ids an author gives: a record's, or a prose node's, at any
+        // depth, as a prose page gives them.
+        ids.extend(liminal_prose::PROSE.html.ids(nodes, page));
+        ids
     }
 }
 
@@ -661,12 +929,12 @@ impl FileDocument {
         let attributes =
             language.map_or_else(Vec::new, |l| vec![("language", HirValue::String(l))]);
         Self {
-            node: Node {
-                kind: GRAMMAR_FILE,
+            node: Node::holding(
+                GRAMMAR_FILE,
                 attributes,
-                span: start..source.len(),
-                text: source[start..].replace('\0', "\u{FFFD}"),
-            },
+                start..source.len(),
+                source[start..].replace('\0', "\u{FFFD}"),
+            ),
             diagnostics,
             canonical: liminal_dialect::marked(source[start..].to_owned()),
         }

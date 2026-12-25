@@ -20,6 +20,7 @@ parse_data) seeds=data max=8192 ;;
 parse_org) seeds=org max=8192 ;;
 parse_plaintext) seeds=text max=8192 ;;
 parse_tessel) seeds=tessel max=8192 ;;
+parse_grammar_documents) seeds=documents max=8192 ;;
 pipeline | analyze) seeds="markdown pipeline" max=8192 ;;
 workspace_ops) seeds=workspace max=16384 ;;
 math) seeds=tex max=2048 ;;

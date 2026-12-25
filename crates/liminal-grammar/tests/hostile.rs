@@ -214,3 +214,109 @@ fn too_many_rules_are_refused() {
         "{problems:?}"
     );
 }
+
+/// A document template that uses what it read twice, inside itself.
+const DOUBLING_DOCUMENT: &str = r#"language toy 1
+schema prose
+token space /[ \t\r\n]+/ skip
+token word /[a-z]+/
+items x
+x = "(" inner:(x | word) ")" -> (span $inner $inner)
+"#;
+
+#[test]
+fn document_templates_that_double_are_stopped_at_a_budget() {
+    let grammar = Grammar::load(DOUBLING_DOCUMENT).expect("the grammar loads");
+    let source = format!("{}a{}", "(".repeat(40), ")".repeat(40));
+    let started = std::time::Instant::now();
+    let reading = small_stack(|| grammar.read(&source));
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    let messages: Vec<&str> = reading
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert!(
+        messages.contains(&"the grammar's document templates make more for this file than is kept"),
+        "{messages:?}"
+    );
+}
+
+/// The line asked of every made node costs no scan of the file before it,
+/// and a file of many items is read in time linear in it.
+#[test]
+fn documents_of_many_items_cost_no_scan_each() {
+    let grammar = Grammar::load(
+        "language toy 1\nschema prose\ntoken newline /\\n/\ntoken word /[a-z ]+/\nitems x skip newline\nx = w:word -> (div :attr.line $@line (paragraph $w))\n",
+    )
+    .expect("the grammar loads");
+    let source: String = (0..20_000).map(|_| "some words here\n").collect();
+    let started = std::time::Instant::now();
+    let reading = grammar.read(&source);
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    assert!(
+        reading.diagnostics.is_empty(),
+        "{:?}",
+        &reading.diagnostics[..1]
+    );
+    assert_eq!(reading.items.len(), 20_000);
+}
+
+/// What is wrong with `source`, read by `grammar` on a small stack in
+/// less than ten seconds.
+fn stopped(grammar: &str, source: &str) -> Vec<String> {
+    let grammar = Grammar::load(grammar).expect("the grammar loads");
+    let started = std::time::Instant::now();
+    let reading = small_stack(|| grammar.read(source));
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    reading.diagnostics.into_iter().map(|d| d.message).collect()
+}
+
+const OVER_BUDGET: &str = "the grammar's document templates make more for this file than is kept";
+
+#[test]
+fn names_defined_to_double_are_stopped_at_a_budget() {
+    // Each item defines `a` as itself twice: 64 items would make 2^64 bytes.
+    let grammar = "language toy 1\ntoken space /[ \\t\\r\\n]+/ skip\ndefine a \"x\"\nitems d\nd = \"d\" -> (thing (@define \"a\" (@join (@use \"a\") (@use \"a\"))))\n";
+    let messages = stopped(grammar, &"d\n".repeat(64));
+    assert!(messages.iter().any(|m| m == OVER_BUDGET), "{messages:?}");
+}
+
+#[test]
+fn tests_of_a_field_in_each_of_its_values_are_charged() {
+    // A test of `$items` for each of them would be quadratic in the file.
+    let grammar = "language toy 1\nschema prose\ntoken space /[ \\t\\r\\n]+/ skip\ntoken word /[a-z]+/\nitems x\nx = items:word+ -> (div (@each $items (@join (@if $items \"a\"))))\n";
+    let messages = stopped(grammar, &"w ".repeat(200_000));
+    assert!(messages.iter().any(|m| m == OVER_BUDGET), "{messages:?}");
+}
+
+#[test]
+fn values_nested_deep_in_deep_documents_fill_on_a_small_stack() {
+    // Each `x` is a value: its text lowered as deep as a template nests,
+    // over the value of the `x` inside it. Values filled in so recurse
+    // through every level of the file.
+    let value = format!("{}$inner{}", "(@lower ".repeat(500), ")".repeat(500));
+    let grammar = format!(
+        "language toy 1\nschema prose\ntoken word /[a-z]+/\nitems item\nitem = v:x -> (paragraph $v)\nx = \"(\" inner:(x | word) \")\" -> {value}\n"
+    );
+    let source = format!("{}a{}", "(".repeat(30), ")".repeat(30));
+    let messages = stopped(&grammar, &source);
+    assert!(messages.len() <= 1, "{messages:?}");
+}
+
+#[test]
+fn messages_that_say_a_long_name_many_times_are_charged() {
+    // Each use of a long name no one defined says it 10,000 times.
+    let message = "{text}".repeat(10_000);
+    let grammar = format!(
+        "language toy 1\ntoken space /[ \\t\\r\\n]+/ skip\ntoken word /[a-z]+/\nitems d\nd = n:word -> (thing (@pair \"x\" (@use $n \"{message}\")))\n"
+    );
+    let name = "a".repeat(100_000);
+    let source = format!("{name}\n").repeat(20);
+    let messages = stopped(&grammar, &source);
+    assert!(
+        messages.iter().any(|m| m == OVER_BUDGET),
+        "{} messages",
+        messages.len()
+    );
+}

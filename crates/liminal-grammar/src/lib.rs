@@ -83,14 +83,60 @@
 //!   (func print ((x i64)) i64 x)
 //! ```
 //!
+//! # Documents
+//!
+//! After `->` comes a document template: what the construct is in the
+//! document graph. A grammar with document templates and no IR templates
+//! is a document language, whose files are not code.
+//!
+//! ```text
+//! schema prose                            # its templates make prose@1 kinds
+//! define jan "January"                    # what (@use jan) gives in every file
+//!
+//! scene = "." ~ text:line -> (heading :level 2 :class "scene" $text)
+//! entry = "@" type:word "{" ~ key:word fields:field* "}"
+//!   -> (entry :id $key :type (@lower $type) $fields...)
+//! field = name:word "=" value:value -> (@pair (@lower $name) $value)
+//! ```
+//!
+//! - `(KIND :name VALUE … CHILD …)` is a node. `KIND` is a prose kind, if
+//!   the grammar says `schema prose`, or one of the language's own,
+//!   `LANGUAGE.KIND`. A node of the language's own holds the text it was
+//!   read from, and has attributes but no children; it renders as code.
+//! - `:id`, `:class` and `:attr.KEY` are what an author writes about a
+//!   node: its durable id, its classes, its pairs. Other names are the
+//!   kind's own attributes: a prose kind's must be declared by `prose@1`,
+//!   with their types; a kind of the language's own gets them from its
+//!   templates.
+//! - A child is `$field` (what the field read: a token's text, a node's
+//!   document), `"text"`, a node, or a value as text.
+//! - A value is `$field` (the text the field read, or the value its one
+//!   node's template gives), `$field...` (a list), `"text"`, a number,
+//!   `true` or `false`, `(@join V…)`, `(@lower V)`, `(@use NAME
+//!   ["message"])` (what `@define` or `define` made `NAME`, or a problem),
+//!   `$@text` or `$@line`.
+//! - `(@pair NAME VALUE)` gives the node around it the pair `attr.NAME`;
+//!   `(@define NAME VALUE)` defines `NAME` for what follows in the file.
+//!   `@if`, `@unless`, `@each` and `@at` are as in IR templates.
+//! - A rule with no document template is what it read, in order: its
+//!   tokens' text and its nodes' documents. A template that is only a
+//!   value, such as `-> $text`, gives that value where its node is one.
+//!
+//! In a prose document the blank lines and comments between items are no
+//! part of it. An item with no document template is a node of the
+//! language's own, as in a language of code.
+//!
 //! # Limits
 //!
 //! Reading keeps no recursion of its own, and nesting deeper than
 //! [`MAX_LEVELS`] (a rule inside a rule, or an operator) is refused, so no
-//! text exhausts the stack.
+//! text exhausts the stack. A document nests nodes at most
+//! [`liminal_dialect::limits::MAX_NESTING`] deep; what is deeper is kept as
+//! text and children, not nodes.
 
 mod compile;
 mod dialect;
+mod graph;
 mod lex;
 mod lower;
 mod read;
@@ -102,6 +148,7 @@ use std::ops::Range;
 
 pub use compile::Grammar;
 pub use dialect::{GrammarDialect, GrammarFile, intern};
+pub use graph::{Made, MadeNode};
 pub use read::{Item, ItemKind, Reading};
 
 /// The grammar of interface files, `interface@1`.

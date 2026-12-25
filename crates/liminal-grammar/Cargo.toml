@@ -11,12 +11,16 @@ publish.workspace = true
 
 [dependencies]
 liminal-dialect.workspace = true
+liminal-hir.workspace = true
 liminal-ir.workspace = true
+liminal-prose.workspace = true
 regex-automata.workspace = true
 
 [dev-dependencies]
 # Plumb's tests compile its programs with both backends and run them.
 liminal-codegen.workspace = true
+# A prose grammar's files are written as Markdown.
+liminal-commonmark.workspace = true
 
 [lints]
 workspace = true

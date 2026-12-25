@@ -415,7 +415,8 @@ impl Registry {
 
     /// Add a dialect that may clash with those known, such as one a
     /// project defines: refused, with why, if a known dialect has its id,
-    /// one of its extensions, or a kind of its schemas.
+    /// one of its extensions, or a kind of its schemas. A schema it shares
+    /// with a known dialect, the same one, such as `prose@1`, is no clash.
     ///
     /// # Errors
     ///
@@ -434,6 +435,13 @@ impl Registry {
             }
         }
         for &schema in dialect.schemas() {
+            if self
+                .schemas
+                .iter()
+                .any(|known| std::ptr::eq(*known, schema))
+            {
+                continue;
+            }
             if self.schemas.iter().any(|known| known.id == schema.id) {
                 return Err(format!("the schema {} is already known", schema.id));
             }

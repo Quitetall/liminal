@@ -150,10 +150,12 @@ codes! {
     /// Org text read in a way other than it may have been meant.
     Org = "L0130", Warning, None;
     /// Code that does not parse: Tessel, or any language a grammar file
-    /// defines.
+    /// defines, a language of code or of documents.
     CodeSyntax = "L0140", Error, None;
     /// Code that parses but does not check: a name that is not defined, a
-    /// value of the wrong type, a call given the wrong number of values.
+    /// value of the wrong type, a call given the wrong number of values,
+    /// or in a document language a name the grammar says to use that is
+    /// not defined.
     CodeCheck = "L0141", Error, None;
     /// A grammar file that does not read.
     Grammar = "L0142", Error, None;

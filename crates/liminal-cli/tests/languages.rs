@@ -93,6 +93,38 @@ fn a_file_of_a_project_language_has_its_problems() {
     );
 }
 
+/// A document language: titles are prose headings, records hold their
+/// text, and both have ids a page links to.
+const NOTES: &str = r#"language toy 1
+summary "Toy notes: titles and records"
+extensions toy
+schema prose
+token space /[ \t\r\n]+/ skip
+token word /[A-Za-z0-9]+/ "a word"
+items _item
+_item = title | record
+title = "=" ~ text:word -> (heading :level 1 :id (@lower $text) $text)
+record = "@" ~ key:word -> (record :id $key)
+"#;
+
+#[test]
+fn the_ids_of_a_document_language_are_linked_to_once_each() {
+    let project = Project::new("document-ids", NOTES, "= Plans\n@ knuth84\n");
+    project.write(
+        "page.md",
+        "[k](a.toy#knuth84) [p](a.toy#plans) [m](a.toy#missing)\n",
+    );
+    let checked = project.lim(&["check", "."]);
+    let said = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{said}");
+    let problems: Vec<&str> = said.lines().filter(|l| l.contains("error[")).collect();
+    assert_eq!(
+        problems,
+        ["page.md:1:37: error[L0302]: link fragment #missing matches nothing in a.toy"],
+        "{said}"
+    );
+}
+
 #[test]
 fn a_grammar_with_problems_is_said_at_the_key_and_in_the_grammar() {
     let project = Project::new("grammar", &TOY.replace("n:number", "n:digits"), "fn 1\n");

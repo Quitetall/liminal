@@ -124,17 +124,19 @@ pub(crate) fn compile_template(
     }
 }
 
-struct TplCompiler<'a> {
-    allowed: &'a HashSet<String>,
-    fields: &'a mut Vec<String>,
-    rules: &'a [String],
-    problems: Vec<GrammarProblem>,
+/// Reads templates' fields and tests; document templates use it too.
+pub(crate) struct TplCompiler<'a> {
+    pub allowed: &'a HashSet<String>,
+    pub fields: &'a mut Vec<String>,
+    pub rules: &'a [String],
+    pub problems: Vec<GrammarProblem>,
     /// How many `@each` are open: `$it` is only inside one.
-    each: usize,
+    pub each: usize,
 }
 
 impl TplCompiler<'_> {
-    fn field(&mut self, s: &Sexpr) -> Option<FieldRef> {
+    /// The field `s` names: `$name`, `$name...` or `$it`.
+    pub(crate) fn field(&mut self, s: &Sexpr) -> Option<FieldRef> {
         let Some(text) = s.as_atom() else {
             self.problems.push(GrammarProblem::new(
                 s.span.clone(),
@@ -184,7 +186,8 @@ impl TplCompiler<'_> {
         Some(FieldRef::Named(u16::try_from(id).unwrap_or(0)))
     }
 
-    fn cond(&mut self, s: &Sexpr) -> Option<Cond> {
+    /// The test `s` is: `$field`, `(@eq …)`, `(@last-is …)` or `(@not …)`.
+    pub(crate) fn cond(&mut self, s: &Sexpr) -> Option<Cond> {
         if s.as_atom().is_some_and(|a| a.starts_with('$')) {
             return self.field(s).map(Cond::Has);
         }

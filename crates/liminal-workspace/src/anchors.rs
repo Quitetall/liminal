@@ -284,17 +284,32 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
             );
         } else {
             // Another dialect's ids, such as Tessel's, at the top-level
-            // node that gives each.
+            // node that gives each: those the walk has not found already,
+            // such as a heading's in a grammar's document, each as many
+            // times as it found them there.
+            let walked = found.anchors.len();
             for node in &nodes {
+                let range = node_range(*node);
+                let mut inside: Vec<&str> = found.anchors[..walked]
+                    .iter()
+                    .filter(|a| range.start <= a.range.start && a.range.end <= range.end)
+                    .map(|a| a.id.as_str())
+                    .collect();
+                let mut other = Vec::new();
                 for id in schema.html.ids(std::slice::from_ref(node), &page) {
-                    found.anchors.push(Anchor {
+                    if let Some(at) = inside.iter().position(|known| *known == id) {
+                        inside.swap_remove(at);
+                        continue;
+                    }
+                    other.push(Anchor {
                         id,
                         kind: AnchorKind::Other,
-                        range: node_range(*node),
+                        range: range.clone(),
                         id_range: None,
                         heading: None,
                     });
                 }
+                found.anchors.extend(other);
             }
         }
     }

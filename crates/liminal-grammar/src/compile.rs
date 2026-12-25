@@ -9,6 +9,7 @@ use liminal_ir::{Sexpr, Unit};
 use regex_automata::{Anchored, Input, meta};
 
 use crate::GrammarProblem;
+use crate::graph::{self, DocKind, GraphTpl};
 use crate::lower::{Tpl, compile_template};
 use crate::syntax::{self, Alt, Assoc, Body, Class, Pat, RESERVED, Span, Spec};
 
@@ -155,6 +156,17 @@ pub struct Grammar {
     pub(crate) program: Vec<Op>,
     pub(crate) messages: Vec<String>,
     pub(crate) templates: Vec<Tpl>,
+    /// The document template of each template's choice, if it has one.
+    pub(crate) graphs: Vec<Option<GraphTpl>>,
+    /// The kinds document templates make.
+    pub(crate) doc_kinds: Vec<DocKind>,
+    /// Whether the grammar's documents are prose: `schema prose`.
+    pub(crate) prose: bool,
+    /// Whether the language is code: it has IR templates or a runtime.
+    /// A language without is a document language, whose files have no IR.
+    pub(crate) code: bool,
+    /// What `@use` finds in every file: `define NAME "text"`.
+    pub(crate) defines: Vec<(String, String)>,
     pub(crate) item_skip: u64,
     pub(crate) recover: Vec<Kind>,
     pub(crate) unknown: String,
@@ -165,6 +177,8 @@ pub struct Grammar {
     pub(crate) item_rules: Vec<u16>,
     /// How deep the deepest template nests.
     pub(crate) template_depth: usize,
+    /// How deep the deepest document template nests.
+    pub(crate) graph_depth: usize,
 }
 
 impl std::fmt::Debug for Grammar {
@@ -315,6 +329,16 @@ struct Compiler<'p> {
     program: Vec<Op>,
     messages: Vec<String>,
     templates: Vec<Tpl>,
+    graphs: Vec<Option<GraphTpl>>,
+    doc_kinds: Vec<DocKind>,
+    /// The language's name, for the kinds of its own its templates make.
+    language: String,
+    /// Whether document templates may make prose kinds.
+    prose: bool,
+    /// Whether any choice has a document template: then a choice that
+    /// reads several things needs no template, as its document is what
+    /// it read.
+    documents: bool,
     ops: Vec<OpInfo>,
     /// What each hidden rule reads, for counting and fields.
     hidden_bodies: HashMap<u16, Vec<Pat>>,
@@ -344,6 +368,11 @@ impl<'p> Compiler<'p> {
             program: Vec::new(),
             messages: Vec::new(),
             templates: Vec::new(),
+            graphs: Vec::new(),
+            doc_kinds: Vec::new(),
+            language: String::new(),
+            prose: false,
+            documents: false,
             ops: Vec::new(),
             hidden_bodies: HashMap::new(),
             too_big: false,
@@ -370,6 +399,19 @@ impl<'p> Compiler<'p> {
             );
         }
         let version = spec.version.clone().map_or_else(String::new, |v| v.0);
+        self.language.clone_from(&language);
+        match &spec.schema {
+            Some((name, _)) if name == "prose" => self.prose = true,
+            Some((name, span)) => self.problem(
+                span.clone(),
+                format!("`{name}` is not a schema a grammar can use: the one there is, is `prose`"),
+            ),
+            None => {}
+        }
+        self.documents = spec.rules.iter().any(|rule| match &rule.body {
+            Body::Alts(alts) => alts.iter().any(|alt| alt.graph.is_some()),
+            Body::Operators { .. } => false,
+        });
         self.tokens_of(&spec);
         // Every quoted word in the rules, and those `recover` names.
         let mut words = Vec::new();
@@ -545,6 +587,11 @@ impl<'p> Compiler<'p> {
             overrides.insert(key.clone(), message.clone());
         }
         let runtime = self.runtime(&spec);
+        let code = !runtime.is_empty()
+            || spec.rules.iter().any(|rule| match &rule.body {
+                Body::Alts(alts) => alts.iter().any(|alt| alt.template.is_some()),
+                Body::Operators { .. } => true,
+            });
         let hidden_kinds = self
             .tokens
             .iter()
@@ -562,6 +609,23 @@ impl<'p> Compiler<'p> {
             return None;
         }
         let template_depth = self.templates.iter().map(Tpl::depth).max().unwrap_or(0);
+        let graph_depth = self
+            .graphs
+            .iter()
+            .flatten()
+            .map(|g| g.depth)
+            .max()
+            .unwrap_or(0);
+        let mut defines = Vec::new();
+        for (name, text, span) in &spec.defines {
+            if defines.iter().any(|(n, _): &(String, String)| n == name) {
+                self.problem(span.clone(), format!("`{name}` is defined twice"));
+            }
+            defines.push((name.clone(), text.clone()));
+        }
+        if !self.problems.is_empty() {
+            return None;
+        }
         Some(Grammar {
             text: self.text,
             language,
@@ -577,6 +641,11 @@ impl<'p> Compiler<'p> {
             program: self.program,
             messages: self.messages,
             templates: self.templates,
+            graphs: self.graphs,
+            doc_kinds: self.doc_kinds,
+            prose: self.prose,
+            code,
+            defines,
             item_skip,
             recover,
             unknown: spec
@@ -587,6 +656,7 @@ impl<'p> Compiler<'p> {
             exposes: spec.builtins,
             item_rules,
             template_depth,
+            graph_depth,
         })
     }
 
@@ -1055,19 +1125,32 @@ impl<'p> Compiler<'p> {
     }
 
     fn alt_template(&mut self, rule: u16, hidden: bool, alt: &Alt) {
+        if hidden && (alt.template.is_some() || alt.graph.is_some()) {
+            self.problem(
+                alt.span.clone(),
+                "a rule whose name starts with `_` makes no node, so it has no template",
+            );
+            return;
+        }
+        if let Some(graph) = &alt.graph {
+            let id = if let Some(t) = &alt.template {
+                self.template(rule, t, &alt.pat, false)
+            } else {
+                self.templates.push(Tpl::empty());
+                self.graphs.push(None);
+                u16::try_from(self.templates.len() - 1).unwrap_or(0)
+            };
+            self.graph(id, graph, &alt.pat);
+            self.emit(Op::Template(id));
+            return;
+        }
         match &alt.template {
-            Some(t) if hidden => {
-                let _ = t;
-                self.problem(
-                    alt.span.clone(),
-                    "a rule whose name starts with `_` makes no node, so it has no template",
-                );
-            }
             Some(t) => {
                 let id = self.template(rule, t, &alt.pat, false);
                 self.emit(Op::Template(id));
             }
             None if !hidden
+                && !self.documents
                 && !matches!(
                     self.count(&alt.pat, false, &mut Vec::new()),
                     Some((1, 1)) | None
@@ -1102,7 +1185,27 @@ impl<'p> Compiler<'p> {
             self.rules[usize::from(rule)].defines = true;
         }
         self.templates.push(tpl);
+        self.graphs.push(None);
         u16::try_from(self.templates.len() - 1).unwrap_or(0)
+    }
+
+    /// Compile the document template of the choice whose template is `id`.
+    fn graph(&mut self, id: u16, sexpr: &Sexpr, pat: &Pat) {
+        let mut allowed = HashSet::new();
+        self.fields_in(pat, &mut allowed, &mut HashSet::new(), 0);
+        let compiled = graph::compile(
+            sexpr,
+            &allowed,
+            &mut self.fields,
+            &self.rule_names,
+            &self.language,
+            self.prose,
+            &mut self.doc_kinds,
+        );
+        match compiled {
+            Ok(tpl) => self.graphs[usize::from(id)] = Some(tpl),
+            Err(problems) => self.problems.extend(problems),
+        }
     }
 
     #[allow(clippy::too_many_lines)] // One arm per kind of pattern.

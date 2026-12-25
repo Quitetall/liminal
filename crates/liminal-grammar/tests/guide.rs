@@ -61,3 +61,28 @@ fn the_language_the_guide_makes_reads_its_file() {
         ]
     );
 }
+
+#[test]
+fn the_document_language_the_guide_makes_reads_its_file() {
+    let grammar = block("language memo 1");
+    let dialect = match liminal_grammar::intern(&grammar) {
+        Ok(dialect) => dialect,
+        Err(problems) => panic!("{problems:?}\n{grammar}"),
+    };
+    let parsed = liminal_dialect::Dialect::parse(dialect, &block("= Plans"));
+    assert!(
+        parsed.diagnostics().is_empty(),
+        "{:?}",
+        parsed.diagnostics()
+    );
+    assert_eq!(parsed.outline(), block("document 0..67"));
+    // The record rules the page shows load in a grammar of their own.
+    let records = [
+        "language rec 1\ntoken space /[ \\t\\r\\n]+/ skip\ntoken word /[A-Za-z0-9_.]+/\nitems record\nbraced = \"{\" text:word* \"}\" -> $text\n",
+        &block("record = "),
+    ]
+    .concat();
+    if let Err(problems) = liminal_grammar::Grammar::load(&records) {
+        panic!("{problems:?}\n{records}");
+    }
+}
