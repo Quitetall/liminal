@@ -145,9 +145,9 @@ fn the_document_languages_lim_carries_are_linked_to_and_queried() {
         "# Page\n\n[T](refs.bib#knuth84) [S](play.fountain#the-harbour-from-above) [N](refs.bib#nope)\n",
     );
     let checked = project.lim(&["check", "."]);
-    let said = said(&checked);
-    assert_eq!(checked.status.code(), Some(4), "{said}");
-    let problems: Vec<&str> = said
+    let output = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{output}");
+    let problems: Vec<&str> = output
         .lines()
         .filter(|l| l.contains("error[") || l.contains("help:"))
         .collect();
@@ -157,7 +157,7 @@ fn the_document_languages_lim_carries_are_linked_to_and_queried() {
             "page.md:3:65: error[L0302]: link fragment #nope matches nothing in refs.bib",
             "  help: link to an id refs.bib has: #knuth84, #shannon48 and #sicp",
         ],
-        "{said}"
+        "{output}"
     );
 
     let found = project.lim(&[
@@ -174,13 +174,13 @@ fn the_document_languages_lim_carries_are_linked_to_and_queried() {
     assert_eq!(found[0]["line"], 12);
     assert_eq!(found[0]["kind"], "record");
     assert_eq!(found[0]["id"], "shannon48");
-    assert_eq!(found[0]["attributes"]["type"], "article");
+    assert_eq!(found[0]["classes"], serde_json::json!(["article"]));
     assert_eq!(found[0]["attributes"]["year"], "1948");
 
     let found = project.lim(&["query", "class:scene", "."]);
-    let said = said(&found);
-    assert!(found.status.success(), "{said}");
-    assert_eq!(said.lines().next(), Some("play.fountain"), "{said}");
+    let output = said(&found);
+    assert!(found.status.success(), "{output}");
+    assert_eq!(output.lines().next(), Some("play.fountain"), "{output}");
 }
 
 #[test]
