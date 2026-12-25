@@ -258,7 +258,8 @@ proptest! {
     }
 
     /// Whatever key and value an author writes, the span's tag has one
-    /// safe attribute whose value stays inside its quotes.
+    /// safe attribute whose value stays inside its quotes, or, for an
+    /// empty `id` or a `class` of white space, none.
     #[test]
     fn no_pair_breaks_out_of_its_tag(
         key in "[A-Za-z_:][A-Za-z0-9_.:-]{0,10}",
@@ -266,6 +267,10 @@ proptest! {
     ) {
         let markdown = format!("[x]{{{key}=\"{value}\"}}\n");
         let out = html(&markdown);
+        if out == "<p><span>x</span></p>\n" {
+            prop_assert!(key == "id" || key == "class", "{key:?}={value:?}");
+            return Ok(());
+        }
         let rest = out.strip_prefix("<p><span ").expect("a span");
         let (name, rest) = rest.split_once("=\"").expect("an attribute");
         prop_assert!(safe(name), "{name:?}");

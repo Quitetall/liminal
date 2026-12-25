@@ -6,7 +6,7 @@ one graph, checks it the way a compiler checks code, and builds it into a
 static site that is quick to load, searchable and accessible.
 
 It reads Markdown (GitHub Flavored, strict CommonMark, or a superset with
-attributes, math and alerts), Org, plain text, CSV and JSON, chess games
+attributes, math, alerts and citations), Org, plain text, CSV and JSON, chess games
 and positions (PGN and FEN), BibTeX, Fountain screenplays, and Tessel
 programs. `lim dialects` lists them.
 

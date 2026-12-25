@@ -604,7 +604,7 @@ enum Markdown {
     #[value(alias = "commonmark@0.31.2")]
     Commonmark,
     // The Markdown superset: GFM with attributes, fenced divs, spans,
-    // definition lists, math and alerts.
+    // definition lists, math, alerts and citations.
     #[value(alias = "gfmx@1")]
     Gfmx,
 }

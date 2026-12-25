@@ -22,21 +22,7 @@ pub(crate) const WAIT: Duration = Duration::from_secs(120);
 
 /// The registry `lim` reads with.
 pub(crate) fn registry() -> Registry {
-    let mut registry = Registry::new();
-    registry.register(&liminal_commonmark::CommonMark);
-    registry.register(&liminal_commonmark::Gfm);
-    registry.register(&liminal_commonmark::Gfmx);
-    registry.register(&liminal_chess::Pgn);
-    registry.register(&liminal_chess::Fen);
-    registry.register(&liminal_plaintext::Text);
-    registry.register(&liminal_org::Org);
-    registry.register(&liminal_data::Json);
-    registry.register(&liminal_data::Csv);
-    registry.register(&liminal_tessel::Tessel);
-    registry.register(&liminal_grammar::GrammarFile);
-    registry.register(liminal_grammar::interface());
-    registry.set_fallback(&liminal_plaintext::Text);
-    registry
+    liminal_workspace::dialects()
 }
 
 /// The `file:` URI of `path`, spelled as the server spells it.

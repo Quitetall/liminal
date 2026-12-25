@@ -962,15 +962,9 @@ name = "liminal-lsp"
 version = "0.3.0"
 dependencies = [
  "camino",
- "liminal-chess",
  "liminal-commonmark",
- "liminal-data",
  "liminal-dialect",
- "liminal-grammar",
- "liminal-org",
- "liminal-plaintext",
  "liminal-scratch",
- "liminal-tessel",
  "liminal-workspace",
  "lsp-server",
  "lsp-types",

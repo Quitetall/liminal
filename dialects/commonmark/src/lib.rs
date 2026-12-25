@@ -612,7 +612,7 @@ impl liminal_dialect::Dialect for Gfmx {
 
     fn summary(&self) -> &'static str {
         "The Markdown superset: GitHub Flavored Markdown with attributes, fenced divs, \
-         bracketed spans, definition lists, TeX math and alerts"
+         bracketed spans, definition lists, TeX math, alerts and citations"
     }
 
     fn extensions(&self) -> &'static [&'static str] {
