@@ -381,6 +381,9 @@ pub struct Cite {
     pub key: String,
     /// The cite: its prefix, key and suffix.
     pub range: Range<usize>,
+    /// Its key as written, `@` and all: `@knuth84`, `@{Knuth and Plass}`.
+    /// The whole cite if the key cannot be found in it.
+    pub key_range: Range<usize>,
 }
 
 /// A footnote reference: `[^label]`.
@@ -937,6 +940,13 @@ fn index(analysis: &FileAnalysis) -> PositionIndex {
             .iter()
             .enumerate()
             .map(|(at, reference)| (reference.range.clone(), Item::FootnoteReference(at))),
+    );
+    items.extend(
+        analysis
+            .cites
+            .iter()
+            .enumerate()
+            .map(|(at, cite)| (cite.key_range.clone(), Item::Cite(at))),
     );
     items.extend(
         analysis

@@ -9,18 +9,24 @@ any editor with a language server client can use it.
 
 - **Problems as you type.** Broken links, `#fragments` that match nothing,
   ids given twice, what a dialect could not read, attributes that do not
-  say what their class declares, and `lim-query` blocks that do not parse. Each problem carries
+  say what their class declares, citations of works no bibliography gives,
+  and `lim-query` blocks that do not parse. Each problem carries
   its code and links to its entry in [Problems](problems.md).
 - **Go to definition.** On a link, go to the file and heading it names; on
-  a footnote reference, go to the note.
+  a footnote reference, go to the note; on a citation's `@key`, go to the
+  work's entry in its BibTeX file.
 - **References.** On a heading, list the links to it. On a link, list the
-  other links to its target. Anywhere else, list the links to the file you
-  are in: its backlinks.
+  other links to its target. On a citation's `@key`, or on an entry of a
+  BibTeX file, list every citation of the work. Anywhere else, list the
+  links to the file you are in: its backlinks.
 - **Hover.** On a link, see the title and first paragraph of its target.
+  On a citation's `@key`, see the work's title, author and year.
   On a code block marked `run`, see the output [`lim run`](run.md) kept
   for it.
 - **Completion.** Paths after `](`, `#fragments` of the target file, and
-  footnote labels. In an attribute block of the Markdown superset, classes,
+  footnote labels. In the Markdown superset, the keys of the workspace's
+  BibTeX files after an `@` in a bracket (see
+  [Citations](writing.md#citations)); and in an attribute block, classes,
   and the attributes and values a class declares under
   [`[classes]`](config.md#classes).
 - **Rename.** Rename a heading, and every `#fragment` that names it

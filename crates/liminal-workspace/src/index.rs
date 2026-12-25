@@ -24,6 +24,8 @@ pub enum Item {
     FootnoteReference(usize),
     /// [`crate::FileAnalysis::code_blocks`].
     CodeBlock(usize),
+    /// [`crate::FileAnalysis::cites`], at its key.
+    Cite(usize),
 }
 
 /// A range-sorted index of [`Item`]s. Items nest: the parent of each entry

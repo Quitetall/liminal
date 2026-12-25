@@ -964,6 +964,7 @@ dependencies = [
  "camino",
  "liminal-commonmark",
  "liminal-dialect",
+ "liminal-prose",
  "liminal-scratch",
  "liminal-workspace",
  "lsp-server",

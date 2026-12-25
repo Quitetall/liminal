@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::str::FromStr;
 
 use liminal_workspace::{
-    CodeKind, CodeSymbol, Encoding, FileAnalysis, Item, Query, Target, Workspace,
+    CodeKind, CodeSymbol, Encoding, FileAnalysis, Item, Query, Target, Work, Workspace,
 };
 use lsp_server::ErrorCode;
 use lsp_types::{
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::convert;
 use crate::fuzzy;
-use crate::server::{Answer, COMMANDS, Server, failure, to_json};
+use crate::server::{Answer, COMMANDS, Server, Spot, failure, to_json};
 
 /// The most workspace symbols answered.
 const MAX_SYMBOLS: usize = 256;
@@ -220,6 +220,9 @@ impl Server {
                 .collect();
             return to_json(locations);
         }
+        if let Some(locations) = self.work_references(&spot, declare) {
+            return to_json(locations);
+        }
         let mut locations: Vec<Location> = Vec::new();
         let mut target: Option<(String, Option<String>)> = None;
         for item in file.at(spot.offset) {
@@ -287,7 +290,7 @@ impl Server {
                     target = Some((spot.name.clone(), Some(anchor.id.clone())));
                     break;
                 }
-                Item::CodeBlock(_) => {}
+                Item::CodeBlock(_) | Item::Cite(_) => {}
             }
         }
         // Nowhere in particular: backlinks to the file.
@@ -296,6 +299,33 @@ impl Server {
             locations.extend(self.location(spot.folder, &reference.file, &reference.range));
         }
         to_json(locations)
+    }
+
+    /// Every cite of the work whose key, or whose record in a
+    /// bibliography, is at `spot`, with the record if `declare`; `None`
+    /// if no work is there.
+    fn work_references(&self, spot: &Spot, declare: bool) -> Option<Vec<Location>> {
+        let workspace = &self.folder(spot.folder)?.loaded.workspace;
+        let file = workspace.file(&spot.name)?;
+        let key = workspace
+            .work_at(&spot.name, spot.offset)
+            .map(str::to_owned)
+            .or_else(|| {
+                file.at(spot.offset)
+                    .into_iter()
+                    .find_map(|item| match item {
+                        Item::Cite(at) => Some(file.cites[at].key.clone()),
+                        _ => None,
+                    })
+            })?;
+        let mut locations: Vec<Location> = Vec::new();
+        if declare && let Some(work) = workspace.work(&key) {
+            locations.extend(self.location(spot.folder, work.file, &work.record.range));
+        }
+        for cite in workspace.citations(&key) {
+            locations.extend(self.location(spot.folder, &cite.file, &cite.range));
+        }
+        Some(locations)
     }
 
     pub(crate) fn hover(&self, params: &lsp_types::HoverParams) -> Answer {
@@ -346,6 +376,12 @@ impl Server {
                     let link = &file.links[index];
                     if let Some(text) = link_hover(workspace, &spot.name, index) {
                         return hover(text, &link.range);
+                    }
+                }
+                Item::Cite(index) => {
+                    let cite = &file.cites[index];
+                    if let Some(work) = workspace.work(&cite.key) {
+                        return hover(work_hover(work), &cite.key_range);
                     }
                 }
                 _ => {}
@@ -655,6 +691,40 @@ fn link_hover(workspace: &Workspace, name: &str, link: usize) -> Option<String> 
     }
 }
 
+/// Who wrote `work` and when, as its record gives them: `Donald E.
+/// Knuth, 1984`.
+pub(crate) fn work_byline(work: Work<'_>) -> Option<String> {
+    let record = work.record;
+    let who = record
+        .attribute("author")
+        .or_else(|| record.attribute("editor"));
+    let when = record
+        .attribute("year")
+        .or_else(|| record.attribute("date"));
+    match (who, when) {
+        (Some(who), Some(when)) => Some(format!("{who}, {when}")),
+        (who, when) => who.or(when).map(str::to_owned),
+    }
+}
+
+/// What a hover over a cite of `work` shows: its title, who wrote it and
+/// when, and its entry in its bibliography.
+fn work_hover(work: Work<'_>) -> String {
+    let mut lines = Vec::new();
+    if let Some(title) = work.record.attribute("title") {
+        lines.push(format!("**{}**", escape(title)));
+    }
+    if let Some(byline) = work_byline(work) {
+        lines.push(escape(&byline));
+    }
+    let entry = match work.record.classes.first() {
+        Some(kind) => format!("@{kind}{{{}}}", work.key),
+        None => work.key.to_owned(),
+    };
+    lines.push(format!("{} in {}", code(&entry), code(work.file)));
+    lines.join("\n\n")
+}
+
 /// Whether `c` ends a line: a hover must not let document text start a
 /// new Markdown block.
 fn breaks_line(c: char) -> bool {
@@ -734,6 +804,7 @@ fn item_range(file: &FileAnalysis, item: Item) -> Option<Range<usize>> {
         Item::FootnoteDefinition(i) => file.footnotes.get(i)?.range.clone(),
         Item::FootnoteReference(i) => file.footnote_references.get(i)?.range.clone(),
         Item::CodeBlock(i) => file.code_blocks.get(i)?.clone(),
+        Item::Cite(i) => file.cites.get(i)?.key_range.clone(),
     })
 }
 

@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 camino.workspace = true
 liminal-dialect.workspace = true
+liminal-prose.workspace = true
 liminal-scratch.workspace = true
 liminal-workspace.workspace = true
 lsp-server.workspace = true

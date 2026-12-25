@@ -150,6 +150,18 @@ pub struct Location {
     pub range: Range<usize>,
 }
 
+/// A work a citation can cite: a record of a bibliography.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Work<'a> {
+    /// Its key.
+    pub key: &'a str,
+    /// The bibliography that gives it.
+    pub file: &'a str,
+    /// Its record there: its entry type is its class, and its fields are
+    /// its attributes.
+    pub record: &'a Element,
+}
+
 /// A link that points at a file, or at an anchor of one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Reference {
@@ -218,8 +230,10 @@ pub struct Workspace {
     /// The bibliographies: the files whose records are works a citation
     /// can cite (see [`is_bibliography`]).
     bibliographies: BTreeSet<String>,
-    /// The key of each work the bibliographies give.
-    works: HashSet<String>,
+    /// Each work the bibliographies give, by key: the bibliography and
+    /// the index of the record among its elements. Where two give a key,
+    /// the first by name has it.
+    works: BTreeMap<String, (String, usize)>,
     /// Whether the root has files this workspace did not read (see
     /// [`Workspace::set_unread`]).
     unread: bool,
@@ -275,7 +289,7 @@ fn changed_keys<'a, V: PartialEq + 'a>(
 }
 
 /// A file to analyse: its name, text and dialect.
-type Work = (String, Arc<str>, &'static dyn Dialect);
+type ToAnalyse = (String, Arc<str>, &'static dyn Dialect);
 
 /// A page of the workspace.
 #[derive(Debug, Clone)]
@@ -570,7 +584,7 @@ impl Workspace {
             incoming: HashMap::new(),
             by_key: HashMap::new(),
             bibliographies: BTreeSet::new(),
-            works: HashSet::new(),
+            works: BTreeMap::new(),
             unread: false,
             tracked: None,
             retarget: false,
@@ -848,7 +862,7 @@ impl Workspace {
     /// Analyse `files`, in parallel, but for those whose text and dialect
     /// are those they were analysed with.
     pub(crate) fn analyse(&self, files: Vec<(String, Arc<str>)>) -> Vec<FileAnalysis> {
-        let mut work: Vec<Work> = files
+        let mut work: Vec<ToAnalyse> = files
             .into_iter()
             .filter_map(|(name, text)| {
                 let dialect = self.dialect_for(&name)?;
@@ -870,7 +884,7 @@ impl Workspace {
                 .map(|(name, text, dialect)| analyze(registry, &name, text, dialect, &options))
                 .collect();
         }
-        let mut parts: Vec<Vec<Work>> = (0..threads).map(|_| Vec::new()).collect();
+        let mut parts: Vec<Vec<ToAnalyse>> = (0..threads).map(|_| Vec::new()).collect();
         for (at, file) in work.drain(..).enumerate() {
             parts[at % threads].push(file);
         }
@@ -1046,14 +1060,15 @@ impl Workspace {
                 continue;
             }
             self.bibliographies.insert(name.clone());
-            self.works.extend(
-                entry
-                    .analysis
-                    .elements
-                    .iter()
-                    .filter(|element| element.kind == ElementKind::Record)
-                    .filter_map(|element| element.id.clone()),
-            );
+            for (index, element) in entry.analysis.elements.iter().enumerate() {
+                if element.kind == ElementKind::Record
+                    && let Some(key) = &element.id
+                {
+                    self.works
+                        .entry(key.clone())
+                        .or_insert_with(|| (name.clone(), index));
+                }
+            }
         }
         changed.problems_changed.extend(
             self.files
@@ -1068,7 +1083,7 @@ impl Workspace {
     fn cite_problems(&self, file: &FileAnalysis, display: &Utf8Path) -> Vec<Problem> {
         file.cites
             .iter()
-            .filter(|cite| !self.works.contains(&cite.key))
+            .filter(|cite| !self.works.contains_key(&cite.key))
             .map(|cite| {
                 let key = shown_key(&cite.key);
                 let problem = Problem::new(
@@ -1076,10 +1091,10 @@ impl Workspace {
                     format!("no bibliography of the workspace gives {key}"),
                 )
                 .in_file(display)
-                .at(key_range(&file.text, &cite.range, &cite.key), &file.lines);
+                .at(cite.key_range.clone(), &file.lines);
                 let files: Vec<&str> = self.bibliographies.iter().map(String::as_str).collect();
                 let near =
-                    crate::near::closest(&cite.key, self.works.iter().map(String::as_str), 1);
+                    crate::near::closest(&cite.key, self.works.keys().map(String::as_str), 1);
                 let help = match (files.split_last(), near.first()) {
                     (None, _) => format!(
                         "add a BibTeX file (.bib) with an entry {key} to the workspace; or, if \
@@ -2054,9 +2069,60 @@ impl Workspace {
         found
     }
 
+    /// The work the bibliographies give under `key`.
+    #[must_use]
+    pub fn work(&self, key: &str) -> Option<Work<'_>> {
+        let (key, (file, index)) = self.works.get_key_value(key)?;
+        let record = self.files.get(file)?.analysis.elements.get(*index)?;
+        Some(Work { key, file, record })
+    }
+
+    /// Every work the bibliographies give, by key.
+    pub fn works(&self) -> impl Iterator<Item = Work<'_>> {
+        self.works.keys().filter_map(|key| self.work(key))
+    }
+
+    /// The key of the record at byte `offset` of file `name`, if it is a
+    /// bibliography.
+    #[must_use]
+    pub fn work_at(&self, name: &str, offset: usize) -> Option<&str> {
+        if !self.bibliographies.contains(name) {
+            return None;
+        }
+        self.files
+            .get(name)?
+            .analysis
+            .elements
+            .iter()
+            .filter(|element| element.kind == ElementKind::Record)
+            .find(|element| element.range.contains(&offset))?
+            .id
+            .as_deref()
+    }
+
+    /// Every cite of the work `key`, at its key, file by file.
+    #[must_use]
+    pub fn citations(&self, key: &str) -> Vec<Location> {
+        self.files
+            .iter()
+            .flat_map(|(name, entry)| {
+                entry
+                    .analysis
+                    .cites
+                    .iter()
+                    .filter(move |cite| cite.key == key)
+                    .map(move |cite| Location {
+                        file: name.clone(),
+                        range: cite.key_range.clone(),
+                    })
+            })
+            .collect()
+    }
+
     /// Where what is at byte `offset` of file `name` is defined: a link's
     /// target file (at its anchor, for a fragment), a footnote
-    /// reference's definition, or a reference link's definition.
+    /// reference's definition, a reference link's definition, or a cited
+    /// work's record.
     #[must_use]
     pub fn definition(&self, name: &str, offset: usize) -> Option<Location> {
         let entry = self.files.get(name)?;
@@ -2094,6 +2160,13 @@ impl Workspace {
                     return Some(Location {
                         file: target.to_owned(),
                         range,
+                    });
+                }
+                Item::Cite(at) => {
+                    let work = self.work(&file.cites[at].key)?;
+                    return Some(Location {
+                        file: work.file.to_owned(),
+                        range: work.record.range.clone(),
                     });
                 }
                 Item::FootnoteReference(at) => {
@@ -2284,32 +2357,7 @@ fn is_bibliography(file: &FileAnalysis) -> bool {
 
 /// `key` as a citation writes it: `@knuth84`, or `@{Knuth and Plass}`.
 fn shown_key(key: &str) -> String {
-    if liminal_prose::cite::key(key) == Some((key, key.len())) {
-        format!("@{key}")
-    } else {
-        format!("@{{{key}}}")
-    }
-}
-
-/// Where in `text` the cite at `range` writes `key`, `@` and all: the
-/// whole cite if it cannot be found.
-fn key_range(text: &str, range: &Range<usize>, key: &str) -> Range<usize> {
-    let Some(cite) = text.get(range.clone()) else {
-        return range.clone();
-    };
-    for written in [format!("@{{{key}}}"), format!("@{key}")] {
-        let found = cite.match_indices(written.as_str()).find(|(at, _)| {
-            cite[..*at]
-                .chars()
-                .next_back()
-                .is_none_or(|c| c.is_whitespace() || c == '-')
-        });
-        if let Some((at, _)) = found {
-            let start = range.start + at;
-            return start..start + written.len();
-        }
-    }
-    range.clone()
+    format!("@{}", liminal_prose::cite::named(key))
 }
 
 fn ids_to_link(target: &str, anchors: &[Anchor]) -> String {
