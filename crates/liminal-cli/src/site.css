@@ -437,6 +437,20 @@ mtr.menv-hdashline { border-top: 0.06em dashed; }
 .org-todo { border-color: var(--note); color: var(--note); }
 .org-done { border-color: var(--tip); color: var(--tip); }
 .org-tags { display: inline-flex; flex-wrap: wrap; gap: 0.3em; margin-left: 0.3em; vertical-align: middle; }
+/* A screenplay (Fountain), set out as a script is: the title page
+   centred, dialogue set in from the action and its speaker further in,
+   transitions at the right. The rules hold for what only a screenplay
+   makes, a dialogue's parts, and for classes that mean the same anywhere. */
+.title-page { text-align: center; margin-bottom: 2em; }
+.title-page > .entry > p { margin: 0.25em 0; }
+.dialogue { margin: 0 12% 1em; }
+.dialogue > div > p { margin: 0; }
+.dialogue > .character { margin-left: 25%; }
+.dialogue > .parenthetical { margin-left: 12%; }
+.transition { text-align: right; }
+.centered { text-align: center; }
+.lyrics { font-style: italic; }
+.synopsis { color: var(--muted); }
 /* Highlighted code. Written by liminal_prose::theme_css() from the
    InspiredGitHub (Seth Lopez) and base16-ocean.dark (Chris Kempson) themes
    that syntect bundles, both MIT (see Liminal's THIRD_PARTY_NOTICES.md).

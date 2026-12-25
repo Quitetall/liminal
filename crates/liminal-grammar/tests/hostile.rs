@@ -320,3 +320,40 @@ fn messages_that_say_a_long_name_many_times_are_charged() {
         messages.len()
     );
 }
+
+/// Emphasis that may hold emphasis, as in most markup: a line of marks
+/// that never close is read in time near its length, not exponential in
+/// the marks, so it is read, not refused as too costly. Twenty such marks
+/// were once enough to refuse a line.
+#[test]
+fn marks_that_never_close_are_read_not_tried_exponentially() {
+    let grammar = Grammar::load(
+        "language marks 1
+schema prose
+token word /[a-z]+/
+token space /[ ]+/
+token newline /\\n/
+items line skip newline
+line = parts:_inline+ -> (paragraph $parts...)
+_inline = both | bold | italic | underline | word | space | \"*\" | \"**\" | \"***\" | \"_\"
+both = \"***\" parts:(!\"***\" _inline)+ \"***\" -> (strong (emph $parts...))
+bold = \"**\" parts:(!\"**\" _inline)+ \"**\" -> (strong $parts...)
+italic = \"*\" parts:(!\"*\" _inline)+ \"*\" -> (emph $parts...)
+underline = \"_\" parts:(!\"_\" _inline)+ \"_\" -> (underline $parts...)
+",
+    )
+    .expect("the grammar loads");
+    // Each mark opens a span the marks after it are tried inside, a level
+    // deeper; the spans that close nest less deep than a document may.
+    for line in ["*a _b **c ***d ".repeat(100), "*_".repeat(100)] {
+        let source = format!("{line}\n");
+        let started = std::time::Instant::now();
+        let reading = grammar.read(&source);
+        assert_eq!(reading.diagnostics, Vec::new());
+        assert_eq!(reading.items.len(), 1);
+        assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    }
+    // Marks that close are spans still.
+    let reading = grammar.read("*a* _b_ **c** ***d***\n");
+    assert_eq!(reading.diagnostics, Vec::new());
+}

@@ -112,7 +112,9 @@
 //!   document), `"text"`, a node, or a value as text.
 //! - A value is `$field` (the text the field read, or the value its one
 //!   node's template gives), `$field...` (a list), `"text"`, a number,
-//!   `true` or `false`, `(@join V…)`, `(@lower V)`, `(@use NAME
+//!   `true` or `false`, `(@join V…)`, `(@lower V)`, `(@trim V "chars")`
+//!   (V without those characters at its ends), `(@words V)` (V's words,
+//!   one space between each), `(@use NAME
 //!   ["message"])` (what `@define` or `define` made `NAME`, or a problem),
 //!   `$@text` or `$@line`.
 //! - `(@pair NAME VALUE)` gives the node around it the pair `attr.NAME`;
@@ -120,7 +122,8 @@
 //!   `@if`, `@unless`, `@each` and `@at` are as in IR templates.
 //! - A rule with no document template is what it read, in order: its
 //!   tokens' text and its nodes' documents. A template that is only a
-//!   value, such as `-> $text`, gives that value where its node is one.
+//!   value, such as `-> $text` or `-> (@if $text $text "")`, gives that
+//!   value where its node is one.
 //!
 //! In a prose document the blank lines and comments between items are no
 //! part of it. An item with no document template is a node of the
@@ -168,6 +171,46 @@ pub fn interface() -> &'static GrammarDialect {
     match intern(INTERFACE_GRAMMAR) {
         Ok(dialect) => dialect,
         Err(problems) => panic!("the interface grammar does not load: {problems:?}"),
+    }
+}
+
+/// The grammar of BibTeX files, `bibtex@1`.
+pub const BIBTEX_GRAMMAR: &str = include_str!("../languages/bibtex.grammar");
+
+/// The dialect of BibTeX files, `bibtex@1` (`.bib`): the references a
+/// document cites, each entry a `bibtex.entry` whose id is its key, with
+/// its type and its fields as pairs. A document language, written as a
+/// grammar file.
+///
+/// # Panics
+///
+/// If its grammar, which is part of Liminal, does not load: a bug its
+/// tests catch.
+#[must_use]
+pub fn bibtex() -> &'static GrammarDialect {
+    match intern(BIBTEX_GRAMMAR) {
+        Ok(dialect) => dialect,
+        Err(problems) => panic!("the BibTeX grammar does not load: {problems:?}"),
+    }
+}
+
+/// The grammar of Fountain screenplays, `fountain@1`.
+pub const FOUNTAIN_GRAMMAR: &str = include_str!("../languages/fountain.grammar");
+
+/// The dialect of Fountain screenplays, `fountain@1` (`.fountain`): scene
+/// headings, action, dialogue and transitions as prose, so a screenplay
+/// renders, converts and is queried as Markdown is. A document language,
+/// written as a grammar file.
+///
+/// # Panics
+///
+/// If its grammar, which is part of Liminal, does not load: a bug its
+/// tests catch.
+#[must_use]
+pub fn fountain() -> &'static GrammarDialect {
+    match intern(FOUNTAIN_GRAMMAR) {
+        Ok(dialect) => dialect,
+        Err(problems) => panic!("the Fountain grammar does not load: {problems:?}"),
     }
 }
 

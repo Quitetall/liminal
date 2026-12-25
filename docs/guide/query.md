@@ -1,7 +1,8 @@
 # Queries
 
-A query finds things across your files: every heading, every task, and
-every node you gave an id, a class or an attribute. You can run one in a
+A query finds things across your files: every heading, every task,
+every node you gave an id, a class or an attribute, and every entry of a
+bibliography. You can run one in a
 terminal with `lim query`, in Neovim with `:LimQuery`, or write one in a
 page as a `lim-query` block, which a built site shows as a table of
 results.
@@ -25,12 +26,14 @@ A query looks at *elements*. These are the elements of a page:
 | `code` | A code block or inline code given an id, class or attribute |
 | `link` | A link or image given them |
 | `table` | A table given them |
+| `record` | An entry of a language's own with an id, a class or fields, such as a BibTeX entry: its key is its id, its type its class and its fields its attributes |
 
 Each element has a kind, an id if it has one, its classes, its
 attributes, and its text: the heading's text, or the first words of the
 rest, up to 120 characters. Classes and attributes come from the Markdown
-superset (`markdown = "gfmx"`, see [Writing](writing.md#attributes));
-headings and tasks are found in plain GFM too.
+superset (`markdown = "gfmx"`, see [Writing](writing.md#attributes)), or
+from a language's grammar, as a screenplay's scenes have the class
+`scene`; headings and tasks are found in plain GFM too.
 
 Attributes on a heading apply to its whole section, from the heading to
 the next heading of its level or above:
@@ -106,6 +109,9 @@ An empty query finds every element.
 | `links-to:design.md#api -path:design.md` | What links to one heading of `design.md`, from elsewhere |
 | `kind:heading linked-from:index.md` | Headings the index links to |
 | `"open question" -class:answered limit:10` | Ten things that mention an open question |
+| `kind:record attr.year<1980 sort:attr.year` | The works a bibliography lists from before 1980, oldest first |
+| `class:article "information theory"` | The articles a bibliography lists that mention information theory |
+| `class:scene path:scripts` | The scene headings of the screenplays under `scripts/` |
 
 ### When a query does not parse
 

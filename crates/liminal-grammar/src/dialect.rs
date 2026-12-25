@@ -737,8 +737,9 @@ impl HtmlBackend for GrammarHtml {
             .str_attr("name")
             .map(|name| (name, own && self.names.defines(node)));
         let language = self.names.language;
-        // A document's blank lines and comments show nothing.
-        if self.names.grammar.prose && node.is(self.names.text) {
+        // A document's blank lines and comments show nothing, and in any
+        // language the blank lines between items show nothing either.
+        if node.is(self.names.text) && (self.names.grammar.prose || text.trim().is_empty()) {
             return;
         }
         let mut attributes = HtmlAttributes::of(node);

@@ -37,8 +37,9 @@ grammar file ──load──▶ Grammar ──read──▶ tree ──template
    time into a `Grammar`: tokens, rules, and a template for each
    construct. `GrammarDialect` makes it a dialect like any other, so its
    files are parsed, lowered and resolved as above. Tessel's grammar is
-   `dialects/tessel/tessel.grammar`; interface files are
-   `interface@1`, a grammar `lim` carries (`crates/liminal-grammar/languages`).
+   `dialects/tessel/tessel.grammar`; interface files (`interface@1`),
+   BibTeX (`bibtex@1`) and Fountain screenplays (`fountain@1`) are
+   grammars `lim` carries (`crates/liminal-grammar/languages`).
 2. **Read.** A recursion-free parsing machine reads a file into a tree,
    with error recovery; the templates turn the tree into IR (`liminal-ir`),
    an s-expression form whose spans are places in the file.

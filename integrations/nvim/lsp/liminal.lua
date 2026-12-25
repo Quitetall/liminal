@@ -2,6 +2,6 @@
 ---@type vim.lsp.Config
 return {
   cmd = { 'lim', 'lsp' },
-  filetypes = { 'markdown', 'org', 'tessel', 'iface', 'grammar' },
+  filetypes = { 'markdown', 'org', 'tessel', 'iface', 'grammar', 'bib', 'fountain' },
   root_markers = { 'Liminal.toml', '.git' },
 }

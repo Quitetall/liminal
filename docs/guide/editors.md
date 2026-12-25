@@ -92,8 +92,9 @@ Liminal:
 3. Pick the `integrations/zed` directory.
 
 The extension runs `lim lsp` on Markdown files. It does not yet run it on
-Tessel, interface files or the languages of a project's grammars, which
-Zed has no language for: for those, use Neovim or another editor below.
+BibTeX, Fountain, Tessel, interface files or the languages of a project's
+grammars, which Zed has no language for: for those, use Neovim or another
+editor below.
 Zed starts no language
 server in a folder it has not been told to trust: if it opens your notes
 in Restricted Mode, choose *Trust and Continue*. It looks for `lim` in
@@ -169,8 +170,9 @@ return {
 }
 ```
 
-The plugin starts `lim lsp` for Markdown and Org buffers, Tessel
-(`.tessel`), interface files (`.iface`) and grammar files (`.grammar`),
+The plugin starts `lim lsp` for Markdown and Org buffers, BibTeX
+(`.bib`), Tessel (`.tessel`), interface files (`.iface`), grammar files
+(`.grammar`) and Fountain screenplays (`.fountain`), the last four of
 which it tells Neovim about, and for the languages named in `languages`:
 a file ending `.plumb` is then of filetype `plumb`. It adds these
 commands:
@@ -196,10 +198,12 @@ require("liminal").setup({
 Without a plugin manager, the server alone needs no plugin:
 
 ```lua
-vim.filetype.add({ extension = { tessel = "tessel", iface = "iface", grammar = "grammar" } })
+vim.filetype.add({
+  extension = { tessel = "tessel", iface = "iface", grammar = "grammar", fountain = "fountain" },
+})
 vim.lsp.config("liminal", {
   cmd = { "lim", "lsp" },
-  filetypes = { "markdown", "org", "tessel", "iface", "grammar" },
+  filetypes = { "markdown", "org", "tessel", "iface", "grammar", "bib", "fountain" },
   root_markers = { "Liminal.toml", ".git" },
 })
 vim.lsp.enable("liminal")
@@ -213,7 +217,7 @@ Configure your editor's language server client with:
 |---|---|
 | Command | `lim lsp` |
 | Transport | standard input and output |
-| Files | Markdown (`.md`, `.markdown`), Org (`.org`), Tessel (`.tessel`), interface files (`.iface`), and the languages of a project's grammars |
+| Files | Markdown (`.md`, `.markdown`), Org (`.org`), BibTeX (`.bib`), Fountain (`.fountain`), Tessel (`.tessel`), interface files (`.iface`), and the languages of a project's grammars |
 | Root | the nearest directory with a `Liminal.toml` |
 
 The server counts positions in UTF-8 when the client can, and else in

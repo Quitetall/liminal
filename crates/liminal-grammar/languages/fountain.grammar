@@ -1,0 +1,120 @@
+# Fountain: screenplays in plain text (fountain.io).
+#
+#     Title: Big Fish
+#
+#     EXT. SWAMP - DAY
+#
+#     A boat drifts through the reeds.
+#
+#     EDWARD (V.O.)
+#     (quietly)
+#     There are some fish that cannot be caught.
+#
+#     CUT TO:
+#
+# A screenplay is a prose document. Its title is its heading, of level 1;
+# the sections that outline it (`#` to `###`) are headings of levels 2 to
+# 4, and its scene headings are of level 2, so the headings are in order
+# with sections or without. Action, dialogue and transitions are `div`s
+# of their class around paragraphs, with a dialogue's character,
+# parentheticals and speech each a `div` of its own; the second of two
+# characters who speak at once (`^`) is in a `div` of class `dual` too.
+# Line breaks inside an element are kept. Notes (`[[…]]`) and the
+# boneyard (`/* … */`) are no part of it.
+
+language fountain 1
+summary "Fountain screenplays: scenes, action and dialogue, read as prose"
+extensions fountain
+schema prose
+
+token newline /\r\n|\n|\r/ "the end of the line"
+token note /\[\[(?s:.)*?\]\]/ comment
+token boneyard /\/\*(?s:.)*?\*\// comment
+# Whole lines whose shape says what they are.
+token scene_line /(?mi)^[ \t]*(?:int\.?\/ext|i\/e|int|ext|est)[. ](?:[^\r\n#]*[^ \t\r\n#])?/ "a scene heading"
+token scene_number /#[0-9A-Za-z.\-]+#/ "a scene number"
+token transition_line /(?m)^[ \t]*[A-Z0-9'\-]*[A-Z][A-Z0-9 .'\-]*TO:/ "a transition"
+token character_line /(?m)^[ \t]*[A-Z0-9_'\-]*[A-Z](?:[A-Z0-9._'\-]|[ \t]+[A-Z0-9._'\-])*(?:[ \t]*\([^)\r\n]*\))?/ "a character's name"
+token parenthetical_line /\([^\r\n]*\)/ "a parenthetical"
+token page_break /(?m)^[ \t]*={3,}[ \t]*/ "a page break"
+# The keys of the title page: the first, at the start of the file, and
+# the others; `Title` before others of the same length.
+token first_title /\A(?i:title):/ "a title page"
+token title_key /\A[A-Za-z][A-Za-z ]*:/ "a title page"
+token title_line /(?mi)^title:/ "a key"
+token key /(?m)^[A-Za-z][A-Za-z ]*:/ "a key"
+token space /[ \t]+/ "a space"
+# Text, which starts with no space and no mark a line can start with, and
+# ends before a `#`, which may start a scene number.
+token text /[^ \t*_\\\r\n.!@>~=#\[\/^<(:](?:[^ \t*_\\\r\n\[\/<^:#]|[ \t]+[^ \t*_\\\r\n\[\/<^:#])*/ "text"
+unknown "`{text}` has no meaning in a screenplay"
+
+items _item skip newline
+
+_item = title_page | scene | forced_scene | transition | centered | forced_transition
+  | page | section | synopsis | lyrics | dialogue | forced_action | action
+
+# The title page: `Key: value` lines at the start, a value maybe on
+# indented lines after its key. The title is the screenplay's heading.
+title_page = &(first_title | title_key) entries:(title | first_entry) (newline entries:(title | entry))*
+  -> (div :class "title-page" $entries...)
+title = (first_title | title_line) space? &(_inline | newline space) _value
+  -> (heading :level 1 :class "title" $parts...)
+first_entry = k:(title_key | first_title) _value -> (div :class "entry" (paragraph (strong $k) $parts...))
+entry = k:(key | title_line) _value -> (div :class "entry" (paragraph (strong $k) $parts...))
+_value = (parts:_line | newline space parts:_line)? (parts:break space parts:_line)*
+
+# A scene heading: a line that starts `INT`, `EXT`, `EST`, `INT./EXT` or
+# `I/E`, with a blank line after it, or one forced with `.`. A number at
+# its end, `#1A#`, is its pair `number`.
+scene = s:scene_line parts:(!_tail _inline)* space? (n:scene_number space?)? &_blank
+  -> (heading :level 2 :class "scene" (@if $n (@pair "number" (@trim $n "#"))) $s $parts...)
+forced_scene = "." !"." parts:(!_tail _inline)+ space? (n:scene_number space?)? &_blank
+  -> (heading :level 2 :class "scene" (@if $n (@pair "number" (@trim $n "#"))) $parts...)
+_tail = space? (scene_number space?)? _end
+
+transition = t:transition_line space? &_blank -> (div :class "transition" (paragraph $t))
+centered = ">" space? parts:(!(space? "<" space? &_end) _inline)+ space? "<" space? &_end -> (div :class "centered" (paragraph $parts...))
+forced_transition = ">" space? parts:_line &_end -> (div :class "transition" (paragraph $parts...))
+
+page = page_break &_end -> (thematic-break)
+
+# Sections and synopses outline the screenplay; they are not printed.
+section = "###" space? parts:_line -> (heading :level 4 :class "section" $parts...)
+  | "##" space? parts:_line -> (heading :level 3 :class "section" $parts...)
+  | "#" space? parts:_line -> (heading :level 2 :class "section" $parts...)
+synopsis = "=" !"=" space? parts:_line -> (div :class "synopsis" (paragraph $parts...))
+
+lyrics = "~" space? parts:_line (parts:break "~" space? parts:_line)* -> (div :class "lyrics" (paragraph $parts...))
+
+# A character's name, then what they say, with no blank line between.
+dialogue = name:(character_line | forced_name) space? dual:"^"? space? newline lines:_speech (newline lines:_speech)*
+  -> (div :class (@if $dual "dialogue dual" "dialogue")
+       (div :class "character" (paragraph $name))
+       $lines...)
+forced_name = "@" parts:_line -> $parts
+_speech = parenthetical | speech
+parenthetical = space? p:parenthetical_line space? &_end -> (div :class "parenthetical" (paragraph $p))
+speech = parts:_line (parts:break !parenthetical parts:_line)* -> (div :class "speech" (paragraph $parts...))
+
+forced_action = "!" parts:_line (parts:break parts:_line)* -> (div :class "action" (paragraph $parts...))
+action = parts:_line (parts:break parts:_line)* -> (div :class "action" (paragraph $parts...))
+
+break = newline &_more -> (hard-break)
+# A line goes on what is before it if it starts as a line can.
+_more = _plain
+_end = newline | eof
+_blank = newline space? (newline | eof) | eof
+_line = _inline+
+
+# Emphasis: `*italic*`, `**bold**`, `***both***`, `_underline_`; `\*`
+# is a star.
+_inline = both | bold | italic | underline | escaped | _plain
+both = "***" parts:(!"***" _inline)+ "***" -> (strong (emph $parts...))
+bold = "**" parts:(!"**" _inline)+ "**" -> (strong $parts...)
+italic = "*" parts:(!"*" _inline)+ "*" -> (emph $parts...)
+underline = "_" parts:(!"_" _inline)+ "_" -> (underline $parts...)
+escaped = "\\" c:("*" | "_" | "\\") -> $c
+_plain = text | space | _mark | _line_token | scene_number | "*" | "**" | "***" | "_" | "\\" | "^" | "<" | "[" | "/" | ":"
+_mark = "." | "!" | "@" | ">" | "~" | "=" | "#" | "##" | "###" | "("
+_line_token = scene_line | transition_line | character_line | parenthetical_line | page_break | title_line | key

@@ -117,7 +117,8 @@ Examples:
   lim check --message-format json";
 
 const QUERY_ABOUT: &str = "\
-Find headings, tasks and nodes with classes or attributes across a directory.
+Find headings, tasks, records and nodes with classes or attributes across a
+directory.
 
 Reads the directory as `lim check` does and writes what QUERY finds: a
 table on a terminal, else the path of each file with a match. Exits 0 with
@@ -309,7 +310,7 @@ enum Cmd {
         strict: bool,
     },
     #[command(
-        about = "Find headings, tasks and nodes with classes or attributes",
+        about = "Find headings, tasks, records and nodes with classes or attributes",
         long_about = QUERY_ABOUT,
         after_help = QUERY_EXAMPLES,
     )]

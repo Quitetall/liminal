@@ -8,7 +8,7 @@ lim <COMMAND> [OPTIONS]
 |---|---|
 | [`lim init`](#lim-init) | Start a site in a directory |
 | [`lim check`](#lim-check) | Report a directory's problems, and write nothing |
-| [`lim query`](#lim-query) | Find headings, tasks and nodes with classes or attributes |
+| [`lim query`](#lim-query) | Find headings, tasks, records and nodes with classes or attributes |
 | [`lim build`](#lim-build) | Build a directory into a site |
 | [`lim serve`](#lim-serve) | Build, serve and rebuild a site on this machine |
 | [`lim fmt`](#lim-fmt) | Format Markdown files in place |

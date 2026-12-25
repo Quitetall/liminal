@@ -55,7 +55,7 @@ abbrev = "@abbrev" ~ name:word "=" value:braced
 record = "@" kind:word "{" ~ key:word fields:field* "}"
   -> (record :id $key :type (@lower $kind) $fields...)
 field = name:word "=" ~ (value:braced | value:macro) -> (@pair (@lower $name) $value)
-braced = "{" text:word* "}" -> $text
+braced = "{" text:word* "}" -> (@if $text $text "")
 macro = name:word -> (@use (@lower $name) "no abbreviation `{text}`")
 "#;
 
@@ -124,7 +124,7 @@ fn a_prose_grammar_reads_its_files_as_prose() {
 #[test]
 fn a_grammar_of_records_defines_and_uses_names_and_writes_its_files_back() {
     let rec = dialect(REC);
-    let file = "@abbrev acm = {ACM Press}\n@book{knuth84 publisher = acm title = {The TeXbook}\n  note = std}\n@book{x title = nope}\n";
+    let file = "@abbrev acm = {ACM Press}\n@book{knuth84 publisher = acm title = {The TeXbook}\n  note = std}\n@book{x title = nope edition = {}}\n";
     let parsed = rec.parse(file);
     let problems: Vec<(Code, &str)> = parsed
         .diagnostics()
@@ -136,10 +136,10 @@ fn a_grammar_of_records_defines_and_uses_names_and_writes_its_files_back() {
     assert_eq!(diagnostics[0].message, "no abbreviation `nope`");
     assert_eq!(
         parsed.outline(),
-        "document 0..114
+        "document 0..127
   rec.abbrev name=\"acm\" 0..26
   rec.record id=\"knuth84\" type=\"book\" attr.note=\"the standard\" attr.publisher=\"ACM Press\" attr.title=\"The TeXbook\" 26..92
-  rec.record id=\"x\" type=\"book\" attr.title=\"nope\" 92..114
+  rec.record id=\"x\" type=\"book\" attr.edition=\"\" attr.title=\"nope\" 92..127
 "
     );
     // Each record holds its lines, so the file is written back as it was.
@@ -214,7 +214,7 @@ fn document_templates_that_are_wrong_are_refused_when_the_grammar_loads() {
         ),
         (
             "x = w:word -> (@nope $w)",
-            "`@nope` is not a form of a document template: use `@if`, `@unless`, `@each`, `@at`, `@pair`, `@define`, `@join`, `@lower` or `@use`",
+            "`@nope` is not a form of a document template: use `@if`, `@unless`, `@each`, `@at`, `@pair`, `@define`, `@join`, `@lower`, `@trim`, `@words` or `@use`",
         ),
         (
             "x = a | b\na = w:word -> (thing :n 1)\nb = \"z\" w:word -> (thing :n \"one\")",

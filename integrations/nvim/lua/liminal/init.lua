@@ -11,7 +11,7 @@ local M = {}
 M.options = { lim = 'lim', enable = true, languages = {} }
 
 --- The filetypes the server starts for, before a project's own languages.
-M.filetypes = { 'markdown', 'org', 'tessel', 'iface', 'grammar' }
+M.filetypes = { 'markdown', 'org', 'tessel', 'iface', 'grammar', 'bib', 'fountain' }
 
 --- The running Liminal client for a buffer, if any.
 ---@param bufnr? integer

@@ -93,6 +93,9 @@ struct KindFacts {
     /// Whether the HTML carries an id its author gives it: one of
     /// [`AUTHOR_KINDS`] other than a heading, whose ids are found apart.
     author: bool,
+    /// Whether it is a kind of a language's own, not of prose, whose ids
+    /// and pairs make it a record (see [`crate::element::ElementKind`]).
+    record: bool,
 }
 
 /// The [`KindFacts`] of each kind of a view, found once per kind by
@@ -119,6 +122,7 @@ impl<'r> Kinds<'r> {
             content: role(self.registry, node) == Role::Content,
             href: href_attribute(self.registry, node),
             author: !node.is(HEADING) && AUTHOR_KINDS.contains(&node.kind()),
+            record: liminal_prose::PROSE.kind(node.kind()).is_none(),
         };
         if self.known.len() <= at {
             self.known.resize(at + 1, None);
@@ -174,8 +178,6 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
     let mut kinds = Kinds::new(registry);
     let mut headings: Vec<NodeRef<'_>> = Vec::new();
     let mut first_paragraph = None;
-    // Classes are written in braces, `{.name}` or `{class=name}`.
-    let classes = text.contains('{');
     let mut seen_classes: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut elements = crate::element::Elements::default();
     // (node, rendered as content, inside a footnote)
@@ -230,7 +232,9 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                 }
                 _ => {}
             }
-            if classes && let Some(HirValue::List(values)) = node.attr(author::CLASS) {
+            // Classes are written in braces, `{.name}`, or given by a
+            // grammar's templates.
+            if let Some(HirValue::List(values)) = node.attr(author::CLASS) {
                 for value in values {
                     if let HirValue::String(class) = value
                         && seen_classes.insert(class.clone())
@@ -239,8 +243,9 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                     }
                 }
             }
-            let author_kind = kinds.of(node).author;
-            elements.visit(node, text, classes, author_kind);
+            let facts = kinds.of(node);
+            let author_kind = facts.author;
+            elements.visit(node, text, author_kind, facts.record);
             if author_kind && let Some(id) = node.str_attr(author::ID).filter(|id| !id.is_empty()) {
                 found.anchors.push(Anchor {
                     id: id.to_owned(),
