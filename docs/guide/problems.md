@@ -498,6 +498,22 @@ docs/o.org:2:1: note[L0304]: Org heading and search links are not resolved; left
 
 To fix it, link to the file itself, or to a heading's id with `#id`.
 
+### L0305: a citation of a work no bibliography has (error)
+
+A citation in the Markdown superset (`[see @knuth84, p. 3]`) names a work
+by its key, and no BibTeX file (`.bib`) of the workspace gives an entry
+that key. Keys match exactly, case and all. The problem is at the key.
+
+```text
+docs/paper.md:3:17: error[L0305]: no bibliography of the workspace gives @shanon48
+  help: did you mean @shannon48? A key must match exactly, case and all
+```
+
+The help names the closest key, or, with none close, the bibliography to
+add the entry to. With no bibliography at all, it says to add one; and if
+the brackets were not meant as a citation, write `\[` for the `[`:
+`\[@name]` is text.
+
 ## L04xx: building a site
 
 ### L0401: a duplicate id in a page (error)

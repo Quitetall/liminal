@@ -38,6 +38,7 @@ mod alert;
 mod attrs;
 mod autolink;
 mod blocks;
+mod cite;
 mod deflist;
 mod div;
 mod emit;
@@ -277,6 +278,29 @@ pub enum Kind {
         /// The TeX between the dollars, as written.
         tex: String,
     },
+    /// A `gfmx@1` citation, Pandoc's bracketed form: `[see @knuth84,
+    /// p. 3; -@sicp]`, with its text as written, brackets and all, on one
+    /// line: a line break, with the spaces and tabs around it, is a
+    /// space. Its children are [`Kind::Cite`]s, one for each work, in the
+    /// order written.
+    Citation(String),
+    /// One work a [`Kind::Citation`] cites.
+    Cite(Cite),
+}
+
+/// One work a [`Kind::Citation`] cites, a [`Kind::Cite`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cite {
+    /// The work's key in a bibliography, without its `@` or braces.
+    pub key: String,
+    /// The text written before the key, as written, without the white
+    /// space at its ends: `see`. Markdown in it is not read.
+    pub prefix: String,
+    /// The text written after the key, as written, without the white
+    /// space at its end: `, p. 3`. Markdown in it is not read.
+    pub suffix: String,
+    /// Written `-@key`: the author is left out, as the text names them.
+    pub suppress_author: bool,
 }
 
 /// The type of a GitHub alert.
@@ -386,6 +410,8 @@ impl Kind {
             Kind::Definition => "definition",
             Kind::Span => "span",
             Kind::Math { .. } => "math",
+            Kind::Citation(_) => "citation",
+            Kind::Cite(_) => "cite",
         }
     }
 }
@@ -476,6 +502,8 @@ pub fn outline(node: &Node) -> String {
             Kind::Alert(kind) => write!(out, " type={}", kind.name()),
             Kind::DefinitionItem { tight } => write!(out, " tight={tight}"),
             Kind::Math { display, tex } => write!(out, " display={display} {tex:?}"),
+            Kind::Citation(text) => write!(out, " {text:?}"),
+            Kind::Cite(one) => write!(out, " {:?}", cite::written_one(one)),
             _ => Ok(()),
         };
         if let Some(attributes) = &node.attrs {

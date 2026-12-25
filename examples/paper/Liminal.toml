@@ -1,0 +1,12 @@
+# A paper and the works it cites. `lim check --strict` says when a
+# citation's key is not in references.bib, and `lim build` writes the
+# paper's page.
+
+[site]
+title = "Paper"
+lang = "en"
+
+[build]
+out = "site"
+# The Markdown superset, which reads citations: [see @knuth84, p. 3].
+markdown = "gfmx"

@@ -309,6 +309,7 @@ fn every_code_is_produced() {
             ("src/latin.md", b"# Caf\xe9\n"),
             ("src/fm.md", b"---\ndraft: maybe\n---\n# F\n"),
             ("src/math.md", b"$\\nocommand{x}$\n"),
+            ("src/cites.md", b"# C\n\n[see @nobody, p. 3]\n"),
         ],
     );
     {
@@ -331,8 +332,8 @@ fn every_code_is_produced() {
         ],
         0,
         &[
-            "L0002", "L0004", "L0301", "L0302", "L0303", "L0304", "L0401", "L0403", "L0404",
-            "L0408", "L0410",
+            "L0002", "L0004", "L0301", "L0302", "L0303", "L0304", "L0305", "L0401", "L0403",
+            "L0404", "L0408", "L0410",
         ],
     );
     seen.extend(codes);

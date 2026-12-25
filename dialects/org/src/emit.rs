@@ -42,9 +42,9 @@ use std::fmt::Write as _;
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    BLOCK_QUOTE, CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HEADING,
-    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE,
-    STRONG, THEMATIC_BREAK, UNDERLINE,
+    BLOCK_QUOTE, CITATION, CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK,
+    HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN,
+    STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
 };
 
 use crate::inline::{
@@ -242,6 +242,7 @@ fn is_inline(node: NodeRef<'_>) -> bool {
                 | FOOTNOTE_REFERENCE
                 | SPAN
                 | MATH
+                | CITATION
         )
 }
 
@@ -1071,7 +1072,7 @@ impl<'v> Writer<'_, '_> {
                     }
                 }
                 IMAGE => text(toks, &alt_text(node)),
-                HTML_INLINE => text(toks, node.own_literal().unwrap_or("")),
+                HTML_INLINE | CITATION => text(toks, node.own_literal().unwrap_or("")),
                 FOOTNOTE_REFERENCE => text(toks, &footnote_mark(node)),
                 _ => {
                     let children = self.out.content_children(node);
@@ -1111,7 +1112,7 @@ impl<'v> Writer<'_, '_> {
                     out.push(Event::Close);
                 }
                 IMAGE => push_text(out, &alt_text(node)),
-                HTML_INLINE => push_text(out, node.own_literal().unwrap_or("")),
+                HTML_INLINE | CITATION => push_text(out, node.own_literal().unwrap_or("")),
                 FOOTNOTE_REFERENCE => push_text(out, &footnote_mark(node)),
                 _ => self.events(&children(), out),
             }
@@ -1251,7 +1252,7 @@ impl<'v> Writer<'_, '_> {
                     out.push(Event::Close);
                 }
                 IMAGE => push_text(out, &alt_text(node)),
-                HTML_INLINE => push_text(out, node.own_literal().unwrap_or("")),
+                HTML_INLINE | CITATION => push_text(out, node.own_literal().unwrap_or("")),
                 FOOTNOTE_REFERENCE => push_text(out, &footnote_mark(node)),
                 _ => {
                     if !self.written_events(&children(), lost, link, heading, out) {

@@ -282,7 +282,8 @@ impl Renderer {
                 self.out.push_str("</li>");
                 self.cr();
             }
-            Kind::FrontMatter(_) => {}
+            // A citation writes its cites.
+            Kind::FrontMatter(_) | Kind::Cite(_) => {}
             Kind::Strike => self.inline(node, "<del>", "</del>"),
             Kind::Footnotes => {
                 self.cr();
@@ -307,6 +308,17 @@ impl Renderer {
                 &mut self.out,
             ),
             Kind::Math { display, tex } => liminal_prose::math_html(tex, *display, &mut self.out),
+            Kind::Citation(text) => {
+                let cites: Vec<_> = node
+                    .children
+                    .iter()
+                    .filter_map(|child| match &child.kind {
+                        Kind::Cite(cite) => Some(crate::cite::view(cite)),
+                        _ => None,
+                    })
+                    .collect();
+                liminal_prose::cite::html(&mut self.out, &cites, text);
+            }
         }
     }
 

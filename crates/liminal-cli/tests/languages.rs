@@ -183,6 +183,79 @@ fn the_document_languages_lim_carries_are_linked_to_and_queried() {
     assert_eq!(output.lines().next(), Some("play.fountain"), "{output}");
 }
 
+/// The lines of `lim check`'s problems and their help.
+fn problem_lines(output: &str) -> Vec<&str> {
+    output
+        .lines()
+        .filter(|l| l.contains("error[") || l.contains("help:"))
+        .collect()
+}
+
+#[test]
+fn citations_name_works_of_the_bibliographies() {
+    let project = Project::new("cited", TOY, "fn 1\n");
+    project.write(
+        "Liminal.toml",
+        "[languages]\ngrammars = [\"toy.grammar\"]\n\n[build]\nmarkdown = \"gfmx\"\n",
+    );
+    project.write(
+        "page.md",
+        "# Page\n\n[@knuth84] [see @shanon48, p. 3; @sicp]\n",
+    );
+    let checked = project.lim(&["check", "."]);
+    let output = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{output}");
+    let help = |key: &str| {
+        format!(
+            "  help: add a BibTeX file (.bib) with an entry @{key} to the workspace; or, if \
+             this is not a citation, write \\[ for its [ to keep it as text"
+        )
+    };
+    assert_eq!(
+        problem_lines(&output),
+        [
+            "page.md:3:2: error[L0305]: no bibliography of the workspace gives @knuth84",
+            &help("knuth84"),
+            "page.md:3:17: error[L0305]: no bibliography of the workspace gives @shanon48",
+            &help("shanon48"),
+            "page.md:3:34: error[L0305]: no bibliography of the workspace gives @sicp",
+            &help("sicp"),
+        ],
+        "{output}"
+    );
+
+    project.write(
+        "refs.bib",
+        include_str!("../../../examples/paper/references.bib"),
+    );
+    let checked = project.lim(&["check", "."]);
+    let output = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{output}");
+    assert_eq!(
+        problem_lines(&output),
+        [
+            "page.md:3:17: error[L0305]: no bibliography of the workspace gives @shanon48",
+            "  help: did you mean @shannon48? A key must match exactly, case and all",
+        ],
+        "{output}"
+    );
+
+    project.write(
+        "page.md",
+        "# Page\n\n[@knuth84] [see @shannon48, p. 3; @nobody]\n",
+    );
+    let checked = project.lim(&["check", "."]);
+    let output = said(&checked);
+    assert_eq!(
+        problem_lines(&output),
+        [
+            "page.md:3:35: error[L0305]: no bibliography of the workspace gives @nobody",
+            "  help: add an entry @nobody to refs.bib",
+        ],
+        "{output}"
+    );
+}
+
 #[test]
 fn a_grammar_with_problems_is_said_at_the_key_and_in_the_grammar() {
     let project = Project::new("grammar", &TOY.replace("n:number", "n:digits"), "fn 1\n");

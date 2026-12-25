@@ -146,6 +146,9 @@ pub struct FileAnalysis {
     pub unused_footnotes: Vec<FootnoteDefinition>,
     /// The footnote references, in source order.
     pub footnote_references: Vec<FootnoteReference>,
+    /// The works the page cites, each cite of each citation, in source
+    /// order.
+    pub cites: Vec<Cite>,
     /// The classes the author gave the page's nodes (`{.name}` in gfmx),
     /// each once, in order of first use.
     pub classes: Vec<String>,
@@ -369,6 +372,15 @@ pub struct FootnoteDefinition {
     pub range: Range<usize>,
     /// Its text, as plain text on one line.
     pub text: String,
+}
+
+/// A work a page cites: `@knuth84` in a citation, `[see @knuth84, p. 3]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cite {
+    /// The work's key in a bibliography.
+    pub key: String,
+    /// The cite: its prefix, key and suffix.
+    pub range: Range<usize>,
 }
 
 /// A footnote reference: `[^label]`.
@@ -676,6 +688,7 @@ fn analyze_untimed(
         headings: walked.headings,
         footnotes: walked.footnotes,
         footnote_references: walked.footnote_references,
+        cites: walked.cites,
         code_blocks: walked.code_blocks,
         duplicate_ids: walked.duplicate_ids,
         classes: walked.classes,

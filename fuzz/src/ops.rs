@@ -16,7 +16,9 @@
 //! ```
 //!
 //! Names are made root-relative and `/`-separated: empty, `.` and `..`
-//! parts are dropped, as a caller of the workspace gives them.
+//! parts are dropped, as a caller of the workspace gives them. Markdown is
+//! read as GFM, or as the superset, `gfmx@1`, when the text before the
+//! first operation is `gfmx` (see [`superset`]).
 
 /// One operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,15 @@ fn name(raw: &str) -> Option<String> {
         .filter(|part| !part.is_empty() && *part != "." && *part != "..")
         .collect();
     (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Whether `text` reads Markdown as the superset: its text before the
+/// first operation is `gfmx`.
+#[must_use]
+pub fn superset(text: &str) -> bool {
+    text.split('\x01')
+        .next()
+        .is_some_and(|head| head.trim() == "gfmx")
 }
 
 /// The operations of `text`.

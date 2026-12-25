@@ -16,7 +16,7 @@ use crate::analysis::{
 };
 use crate::code::CodeKind;
 use crate::config::{AttributeType, ClassDecl};
-use crate::element::Element;
+use crate::element::{Element, ElementKind};
 use crate::index::Item;
 use crate::run::RunReceipts;
 use crate::target::{
@@ -215,6 +215,11 @@ pub struct Workspace {
     /// that when names change only the links they could change are
     /// resolved again.
     by_key: HashMap<String, BTreeSet<String>>,
+    /// The bibliographies: the files whose records are works a citation
+    /// can cite (see [`is_bibliography`]).
+    bibliographies: BTreeSet<String>,
+    /// The key of each work the bibliographies give.
+    works: HashSet<String>,
     /// Whether the root has files this workspace did not read (see
     /// [`Workspace::set_unread`]).
     unread: bool,
@@ -564,6 +569,8 @@ impl Workspace {
             dirs: BTreeMap::new(),
             incoming: HashMap::new(),
             by_key: HashMap::new(),
+            bibliographies: BTreeSet::new(),
+            works: HashSet::new(),
             unread: false,
             tracked: None,
             retarget: false,
@@ -1014,7 +1021,82 @@ impl Workspace {
                 self.relink(&name, &old, changed);
             }
         }
+        self.gather_works(changed);
         self.after(changed);
+    }
+
+    /// Gather the works of the bibliographies again if a file that
+    /// changed is or was one. The problems of every file that cites may
+    /// change then.
+    fn gather_works(&mut self, changed: &mut Changed) {
+        let touched = changed.files.iter().any(|name| {
+            self.bibliographies.contains(name)
+                || self
+                    .files
+                    .get(name)
+                    .is_some_and(|entry| is_bibliography(&entry.analysis))
+        });
+        if !touched {
+            return;
+        }
+        self.bibliographies.clear();
+        self.works.clear();
+        for (name, entry) in &self.files {
+            if !is_bibliography(&entry.analysis) {
+                continue;
+            }
+            self.bibliographies.insert(name.clone());
+            self.works.extend(
+                entry
+                    .analysis
+                    .elements
+                    .iter()
+                    .filter(|element| element.kind == ElementKind::Record)
+                    .filter_map(|element| element.id.clone()),
+            );
+        }
+        changed.problems_changed.extend(
+            self.files
+                .iter()
+                .filter(|(_, entry)| !entry.analysis.cites.is_empty())
+                .map(|(name, _)| name.clone()),
+        );
+    }
+
+    /// The problems of the cites of `file`, shown as `display`: each key
+    /// no bibliography gives.
+    fn cite_problems(&self, file: &FileAnalysis, display: &Utf8Path) -> Vec<Problem> {
+        file.cites
+            .iter()
+            .filter(|cite| !self.works.contains(&cite.key))
+            .map(|cite| {
+                let key = shown_key(&cite.key);
+                let problem = Problem::new(
+                    Code::UnknownCitation,
+                    format!("no bibliography of the workspace gives {key}"),
+                )
+                .in_file(display)
+                .at(key_range(&file.text, &cite.range, &cite.key), &file.lines);
+                let files: Vec<&str> = self.bibliographies.iter().map(String::as_str).collect();
+                let near =
+                    crate::near::closest(&cite.key, self.works.iter().map(String::as_str), 1);
+                let help = match (files.split_last(), near.first()) {
+                    (None, _) => format!(
+                        "add a BibTeX file (.bib) with an entry {key} to the workspace; or, if \
+                         this is not a citation, write \\[ for its [ to keep it as text"
+                    ),
+                    (Some(_), Some(near)) => format!(
+                        "did you mean {}? A key must match exactly, case and all",
+                        shown_key(near)
+                    ),
+                    (Some((last, [])), None) => format!("add an entry {key} to {last}"),
+                    (Some((last, first)), None) => {
+                        format!("add an entry {key} to {} or {last}", first.join(", "))
+                    }
+                };
+                problem.with_help(help)
+            })
+            .collect()
     }
 
     /// The linkers of files whose anchors changed, and the other files of
@@ -1864,6 +1946,7 @@ impl Workspace {
             found.extend(class_problems(file, &display, &self.options.classes));
         }
         found.extend(self.program_problems(name, &display));
+        found.extend(self.cite_problems(file, &display));
         // As `lim build` lists them: by where each starts, and at one
         // place, the file's own, then links', ids', and fragments'.
         found.sort_by_key(|problem| problem.span.as_ref().map(|span| span.range.start));
@@ -2193,6 +2276,42 @@ impl Workspace {
 /// link could name there, its headings', those written and those its
 /// dialect gives (a BibTeX entry's key), each once, the first few. A
 /// footnote's are not among them.
+/// Whether `file` is a bibliography: a BibTeX file, whose entries are
+/// works a citation can cite.
+fn is_bibliography(file: &FileAnalysis) -> bool {
+    file.dialect == liminal_grammar::bibtex().id()
+}
+
+/// `key` as a citation writes it: `@knuth84`, or `@{Knuth and Plass}`.
+fn shown_key(key: &str) -> String {
+    if liminal_prose::cite::key(key) == Some((key, key.len())) {
+        format!("@{key}")
+    } else {
+        format!("@{{{key}}}")
+    }
+}
+
+/// Where in `text` the cite at `range` writes `key`, `@` and all: the
+/// whole cite if it cannot be found.
+fn key_range(text: &str, range: &Range<usize>, key: &str) -> Range<usize> {
+    let Some(cite) = text.get(range.clone()) else {
+        return range.clone();
+    };
+    for written in [format!("@{{{key}}}"), format!("@{key}")] {
+        let found = cite.match_indices(written.as_str()).find(|(at, _)| {
+            cite[..*at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| c.is_whitespace() || c == '-')
+        });
+        if let Some((at, _)) = found {
+            let start = range.start + at;
+            return start..start + written.len();
+        }
+    }
+    range.clone()
+}
+
 fn ids_to_link(target: &str, anchors: &[Anchor]) -> String {
     const SHOWN: usize = 5;
     let mut seen = HashSet::new();

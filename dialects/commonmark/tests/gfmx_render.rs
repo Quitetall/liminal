@@ -124,6 +124,17 @@ fn math_is_a_span_with_its_tex_escaped() {
     );
 }
 
+/// With no bibliography formatted, a citation is a span of its keys
+/// holding its text as written, on one line, as pandoc writes it.
+#[test]
+fn a_citation_is_a_span_of_its_keys_and_its_text() {
+    assert_eq!(
+        html("[see @a&b, p. <3>;\n  -@{c.}]\n"),
+        "<p><span class=\"citation\" data-cites=\"a&amp;b c.\">\
+         [see @a&amp;b, p. &lt;3&gt;; -@{c.}]</span></p>\n"
+    );
+}
+
 #[test]
 fn spans_and_inline_elements_take_attributes() {
     assert_eq!(

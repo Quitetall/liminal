@@ -21,14 +21,25 @@ use std::sync::Arc;
 
 use camino::Utf8PathBuf;
 use libfuzzer_sys::fuzz_target;
+use liminal_commonmark::{Gfm, Gfmx};
+use liminal_dialect::Dialect;
 use liminal_fuzz::ops::{self, Op};
 use liminal_workspace::{Target, Via, Workspace, WorkspaceOptions, dialects};
 
-fn options() -> WorkspaceOptions {
-    WorkspaceOptions {
-        root: Some(Utf8PathBuf::from("/w/site")),
-        ..WorkspaceOptions::default()
+/// A workspace at `/w/site`, reading Markdown as the superset if
+/// `superset`.
+fn site(superset: bool) -> Workspace {
+    let mut workspace = Workspace::new(
+        dialects(),
+        WorkspaceOptions {
+            root: Some(Utf8PathBuf::from("/w/site")),
+            ..WorkspaceOptions::default()
+        },
+    );
+    if superset {
+        workspace.read_as(Gfm.id(), &Gfmx);
     }
+    workspace
 }
 
 /// The pages and their texts.
@@ -84,7 +95,8 @@ fn answers(workspace: &Workspace) -> Vec<String> {
 
 fuzz_target!(|data: &[u8]| {
     let text = liminal_fuzz::text(data);
-    let mut workspace = Workspace::new(dialects(), options());
+    let superset = ops::superset(&text);
+    let mut workspace = site(superset);
     let mut excluded = Vec::new();
     for op in ops::parse(&text) {
         match op {
@@ -177,7 +189,7 @@ fuzz_target!(|data: &[u8]| {
     }
 
     // The same files, all at once.
-    let mut fresh = Workspace::new(dialects(), options());
+    let mut fresh = site(superset);
     for path in &excluded {
         fresh.exclude(path);
     }

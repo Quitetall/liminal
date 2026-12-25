@@ -18,8 +18,9 @@
 use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_prose::kinds::{
-    CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HTML_BLOCK, HTML_INLINE,
-    IMAGE, LINK, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE, STRONG, THEMATIC_BREAK, UNDERLINE,
+    CITATION, CODE, CODE_BLOCK, EMPH, FOOTNOTE_REFERENCE, FRONT_MATTER, HARD_BREAK, HTML_BLOCK,
+    HTML_INLINE, IMAGE, LINK, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE, STRONG, THEMATIC_BREAK,
+    UNDERLINE,
 };
 
 use crate::fold;
@@ -201,7 +202,9 @@ impl Emitter for TextEmitter {
             }
             match node.kind() {
                 SOFT_BREAK | HARD_BREAK => writer.line_break(node, out),
-                CODE | HTML_INLINE => writer.other(node.own_literal().unwrap_or("")),
+                // A citation is its text as written; coverage reports it
+                // lost.
+                CODE | HTML_INLINE | CITATION => writer.other(node.own_literal().unwrap_or("")),
                 // A footnote reference is its number in brackets, as HTML
                 // shows it, in the paragraph it is in.
                 FOOTNOTE_REFERENCE => writer.other(&match node.int_attr("number") {

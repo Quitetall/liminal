@@ -56,6 +56,7 @@ pub mod glob;
 mod index;
 pub mod interop;
 mod load;
+pub mod near;
 pub mod query;
 pub mod reading;
 mod rename;
@@ -102,9 +103,9 @@ impl fmt::Display for Problems {
 impl std::error::Error for Problems {}
 
 pub use analysis::{
-    AnalyzeOptions, Anchor, AnchorKind, Body, DATA_DETAIL_BYTES, FileAnalysis, FootnoteDefinition,
-    FootnoteReference, FrontMatter, Heading, Link, LinkDefinition, LinkKind, LinkSyntax, Render,
-    SUMMARY_CHARS, SharedNode, analyze,
+    AnalyzeOptions, Anchor, AnchorKind, Body, Cite, DATA_DETAIL_BYTES, FileAnalysis,
+    FootnoteDefinition, FootnoteReference, FrontMatter, Heading, Link, LinkDefinition, LinkKind,
+    LinkSyntax, Render, SUMMARY_CHARS, SharedNode, analyze,
 };
 pub use code::{Code, CodeKind, CodeSymbol, CodeUse};
 pub use element::{Element, ElementKind, QueryBlock, TEXT_CHARS};

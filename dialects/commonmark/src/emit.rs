@@ -60,10 +60,11 @@ use liminal_dialect::emit::{Coverage, Covered, Emission, Emitter};
 use liminal_dialect::view::NodeRef;
 use liminal_dialect::{HirValue, author};
 use liminal_prose::kinds::{
-    ALERT, BLOCK_QUOTE, CODE, CODE_BLOCK, DEFINITION, DEFINITION_ITEM, DEFINITION_LIST, DIV, EMPH,
-    FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES, FRONT_MATTER, HARD_BREAK, HEADING,
-    HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH, SOFT_BREAK, SPAN, STRIKE,
-    STRONG, TABLE, TABLE_CELL, TABLE_ROW, TERM, THEMATIC_BREAK, UNDERLINE,
+    ALERT, BLOCK_QUOTE, CITATION, CITE, CODE, CODE_BLOCK, DEFINITION, DEFINITION_ITEM,
+    DEFINITION_LIST, DIV, EMPH, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FOOTNOTES, FRONT_MATTER,
+    HARD_BREAK, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, ITEM, LINK, LIST, MATH, PARAGRAPH,
+    SOFT_BREAK, SPAN, STRIKE, STRONG, TABLE, TABLE_CELL, TABLE_ROW, TERM, THEMATIC_BREAK,
+    UNDERLINE,
 };
 use liminal_prose::{tagfilter_block, tagfilter_inline};
 
@@ -174,6 +175,8 @@ const GFM_COVERED: &[Covered] = &[
     covered(DEFINITION_ITEM, &["tight"]),
     covered(TERM, &[]),
     covered(DEFINITION, &[]),
+    covered(CITATION, &[]),
+    covered(CITE, &["key", "prefix", "suffix", "suppress-author"]),
     covered(FRONT_MATTER, &["format"]),
 ];
 
@@ -222,6 +225,8 @@ const GFMX_COVERED: &[Covered] = &[
     covered(DEFINITION_ITEM, &["tight"]),
     covered(TERM, &[]),
     covered(DEFINITION, &[]),
+    covered(CITATION, &[]),
+    covered(CITE, &["key", "prefix", "suffix", "suppress-author"]),
     covered(FRONT_MATTER, &["format"]),
 ];
 
@@ -342,6 +347,7 @@ fn is_inline(node: NodeRef<'_>) -> bool {
                 | FOOTNOTE_REFERENCE
                 | SPAN
                 | MATH
+                | CITATION
         )
 }
 
@@ -2590,8 +2596,74 @@ impl Writer<'_, '_> {
                 out.push(raw("</span>"));
                 true
             }
+            CITATION => {
+                let cites = liminal_prose::cite::of(node);
+                let written = self.citation_written(node, &cites);
+                if ext && self.citation_reads_back(&written, &cites) {
+                    let mut citation = leaf(Kind::Citation(written));
+                    citation.children = cites
+                        .iter()
+                        .map(|cite| {
+                            leaf(Kind::Cite(crate::Cite {
+                                key: cite.key.to_owned(),
+                                prefix: cite.prefix.to_owned(),
+                                suffix: cite.suffix.to_owned(),
+                                suppress_author: cite.suppress_author,
+                            }))
+                        })
+                        .collect();
+                    out.push(citation);
+                } else {
+                    push_text(out, &written);
+                }
+                true
+            }
             _ => false,
         }
+    }
+
+    /// The text to write for `citation`, whose cites are `cites`: its text
+    /// as written, if it is one line and, in `gfmx@1`, reads back as
+    /// them; else as the superset writes them.
+    fn citation_written(
+        &self,
+        citation: NodeRef<'_>,
+        cites: &[liminal_prose::cite::Cite<'_>],
+    ) -> String {
+        if let Some(text) = citation.own_literal()
+            && !text.is_empty()
+            && !text.contains(['\n', '\r'])
+            && (!self.flavor.ext() || self.citation_reads_back(text, cites))
+        {
+            return text.to_owned();
+        }
+        let mut written = String::new();
+        liminal_prose::cite::write_citation(&mut written, cites.iter().copied());
+        written
+    }
+
+    /// Whether `written`, a citation as the superset writes it, reads back
+    /// as one with just `cites`.
+    fn citation_reads_back(&self, written: &str, cites: &[liminal_prose::cite::Cite<'_>]) -> bool {
+        let map = SourceMap {
+            segs: &[(0, 0)],
+            base: 0,
+        };
+        let cx = inlines::Context {
+            refmap: &RefMap::new(),
+            reference_budget: &std::cell::Cell::new(0),
+            footnotes: &FootnoteMap::new(),
+            flavor: self.flavor,
+        };
+        let parsed = inlines::parse(written, &map, &cx, &mut None);
+        let [only] = parsed.as_slice() else {
+            return false;
+        };
+        matches!(only.kind, Kind::Citation(_))
+            && only.children.len() == cites.len()
+            && only.children.iter().zip(cites).all(|(child, cite)| {
+                matches!(&child.kind, Kind::Cite(read) if crate::cite::view(read) == *cite)
+            })
     }
 
     /// How `written`, read back as a paragraph's text, renders compared
@@ -2813,6 +2885,7 @@ impl Writer<'_, '_> {
                 }
                 SPAN => self.span(node, context, out),
                 MATH => self.math(node, context.escapes, out),
+                CITATION => self.citation(node, context.escapes, out),
                 LINK => self.link(node, context, out),
                 IMAGE => {
                     let spec = self.spec(node);
@@ -2972,6 +3045,39 @@ impl Writer<'_, '_> {
     /// Write math: in `gfmx@1`, between dollars where it reads back, else
     /// as the raw HTML it renders to with its TeX as text; in GFM and
     /// CommonMark as GitHub writes it, `` $`…`$ ``.
+    /// Write a citation: in `gfmx@1` as it is written, `[see @a, p. 3]`,
+    /// if that reads back as its cites, else as the superset writes them;
+    /// in GFM and CommonMark as that text, which is reported.
+    fn citation(&mut self, node: NodeRef<'_>, escapes: Escapes, out: &mut String) {
+        let cites = liminal_prose::cite::of(node);
+        let written = self.citation_written(node, &cites);
+        if !self.flavor.ext() {
+            self.emission.lose(
+                node,
+                "a citation is written as its text, which reads back as text",
+            );
+            escape_text(&written, false, false, escapes, out);
+            return;
+        }
+        if !self.citation_reads_back(&written, &cites) {
+            self.emission.lose(
+                node,
+                "this citation would not read back as its cites; it is written as its \
+                 text, which reads back as text",
+            );
+            escape_text(&written, false, false, escapes, out);
+            return;
+        }
+        if node.own_literal() != Some(written.as_str()) {
+            self.emission.lose(
+                node,
+                "this citation's text does not read back as its cites; they are written \
+                 as the superset writes them",
+            );
+        }
+        out.push_str(&written);
+    }
+
     fn math(&mut self, node: NodeRef<'_>, escapes: Escapes, out: &mut String) {
         let tex = node.own_literal().unwrap_or("");
         let display = node.bool_attr("display") == Some(true);

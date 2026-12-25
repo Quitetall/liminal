@@ -117,6 +117,42 @@ fn edits_republish_only_the_files_whose_problems_change() {
     client.shutdown();
 }
 
+/// A citation's key is looked up in every bibliography: when one changes,
+/// the pages that cite have their problems again.
+#[test]
+fn a_bibliography_that_changes_republishes_the_pages_that_cite() {
+    let mut client = Client::new(&[
+        ("Liminal.toml", "[build]\nmarkdown = \"gfmx\"\n"),
+        ("a.md", "# A\n\nAs [@knuth84, p. 3] says.\n"),
+        ("b.md", "# B\n\nNo citations.\n"),
+        ("refs.bib", "@book{knuth, title = {T}}\n"),
+    ]);
+    client.wait_loaded();
+    let problems = client.problems("a.md");
+    assert_eq!(problems.len(), 1, "{problems:#?}");
+    assert_eq!(problems[0]["code"], "L0305");
+    // At `@knuth84`, not the whole cite.
+    assert_eq!(problems[0]["range"]["start"]["character"], 4);
+    assert_eq!(problems[0]["range"]["end"]["character"], 12);
+    let message = problems[0]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("did you mean @knuth?"), "{message}");
+    client.open("refs.bib");
+    client.settle();
+    let before = client.published.len();
+    client.change(
+        "refs.bib",
+        2,
+        json!([{ "text": "@book{knuth84, title = {T}}\n" }]),
+    );
+    assert_eq!(client.codes("a.md"), NONE);
+    let since: Vec<&String> = client.published[before..].iter().collect();
+    assert!(
+        !since.contains(&&client.uri("b.md")),
+        "b.md was republished: {since:?}"
+    );
+    client.shutdown();
+}
+
 #[test]
 fn incremental_edits_count_utf16_and_utf8_columns() {
     for encoding in ["utf-16", "utf-8"] {

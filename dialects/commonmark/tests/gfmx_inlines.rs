@@ -353,6 +353,23 @@ const PANDOC: &[(&str, &str)] = &[
         "[x](u){.a} [y](u) {.b}\n",
         r#"[["para", ["link", {"classes": ["a"]}, "u", "", ["text", "x"]], ["text", " "], ["link", {}, "u", "", ["text", "y"]], ["span", {"classes": ["b"]}, ["text", " "]]]]"#,
     ),
+    // A link, a reference link, a bracketed span and a reference
+    // definition come before a citation.
+    (
+        "[@a](u) and [@a]{.x}\n",
+        r#"[["para", ["link", {}, "u", "", ["text", "@a"]], ["text", " and "], ["span", {"classes": ["x"]}, ["text", "@a"]]]]"#,
+    ),
+    (
+        "[@a][r]\n\n[r]: v\n",
+        r#"[["para", ["link", {}, "v", "", ["text", "@a"]]]]"#,
+    ),
+    ("[@a]: u\n", "[]"),
+    // A key in code, after a letter, or a part without one is no
+    // citation.
+    (
+        "[`@a`] [x@a] [@a; c]\n",
+        r#"[["para", ["text", "["], ["code", {}, "@a"], ["text", "] [x@a] [@a; c]"]]]"#,
+    ),
 ];
 
 /// `(markdown, lim's normal form, deviation)`: what lim reads otherwise
@@ -361,6 +378,18 @@ const DEVIATIONS: &[(&str, &str, u32)] = &[
     // A run with nothing before it stays text; pandoc drops it.
     ("*{.x}a*\n", r#"[["para", ["emph", ["text", "{.x}a"]]]]"#, 1),
     ("{.b} c\n", r#"[["para", ["text", "{.b} c"]]]"#, 1),
+    // Citations, which pandoc's `markdown` reads and its `commonmark_x`
+    // does not.
+    (
+        "[see @a, p. 3; -@b] and [@{a.b.}].\n",
+        r#"[["para", ["cite", ["see", "a", ", p. 3", false], ["", "b", "", true]], ["text", " and "], ["cite", ["", "a.b.", "", false]], ["text", "."]]]"#,
+        7,
+    ),
+    (
+        "[*see* @a,\n`p;3`]\n",
+        r#"[["para", ["cite", ["*see*", "a", ", `p;3`", false]]]]"#,
+        7,
+    ),
 ];
 
 fn lim(markdown: &str) -> String {
@@ -407,7 +436,10 @@ fn deviations_read_as_listed() {
 /// attributes.
 fn has_superset(node: &Node) -> bool {
     node.attrs.is_some()
-        || matches!(node.kind, Kind::Span | Kind::Math { .. })
+        || matches!(
+            node.kind,
+            Kind::Span | Kind::Math { .. } | Kind::Citation(_)
+        )
         || node.children.iter().any(has_superset)
 }
 
