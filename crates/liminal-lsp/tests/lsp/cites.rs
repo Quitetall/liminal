@@ -1,5 +1,6 @@
 //! Citation keys in the Markdown superset: completion, definition, hover
-//! and references, from a page to a BibTeX file and back.
+//! and references, from a page to a bibliography and back: a BibTeX
+//! file, or a CSL-JSON file the settings list.
 
 use serde_json::{Value, json};
 
@@ -65,7 +66,7 @@ fn places(client: &Client, answer: &Value) -> Vec<(String, u64)> {
         .iter()
         .map(|location| {
             let uri = location["uri"].as_str().unwrap_or_default();
-            let name = ["paper.md", "other.md", "refs.bib"]
+            let name = ["paper.md", "other.md", "refs.bib", "refs.json"]
                 .into_iter()
                 .find(|name| client.uri(name) == uri)
                 .unwrap_or(uri);
@@ -94,7 +95,9 @@ fn keys_complete_after_an_at_in_a_bracket() {
     assert_eq!(labels, ["knuth84", "shannon48"]);
     let knuth = &items[0];
     assert_eq!(knuth["detail"], "Donald E. Knuth, 1984");
-    assert_eq!(knuth["documentation"], "The {\\TeX}book");
+    // The title as the bibliography's CSL item has it: TeX read, and in
+    // sentence case.
+    assert_eq!(knuth["documentation"], "The TeXbook");
     assert_eq!(knuth["textEdit"]["newText"], "knuth84");
     // The edit replaces what is written of the key.
     let answer = complete(&mut client, 6, 8);
@@ -148,7 +151,7 @@ fn a_key_goes_to_its_entry_and_shows_its_work() {
     let hover = client.request("textDocument/hover", client.at("paper.md", line, column));
     assert_eq!(
         hover["contents"]["value"],
-        "**The {\\\\TeX}book**\n\nDonald E. Knuth, 1984\n\n`@book{knuth84}` in `refs.bib`"
+        "**The TeXbook**\n\nDonald E. Knuth, 1984\n\n`@knuth84` in `refs.bib`"
     );
     assert_eq!(
         hover["range"],
@@ -185,5 +188,51 @@ fn references_are_the_cites_of_a_work() {
         references(&mut client, "refs.bib", find(BIB, "Donald", 0), false),
         cites
     );
+    client.shutdown();
+}
+
+const JSON: &str = r#"[
+  {
+    "id": "turing36",
+    "type": "article-journal",
+    "title": "On Computable Numbers, with an Application to the <i>Entscheidungsproblem</i>",
+    "author": [{"family": "Turing", "given": "Alan M."}],
+    "issued": {"date-parts": [[1936]]}
+  },
+  {"title": "no id"}
+]
+"#;
+
+#[test]
+fn a_csl_json_file_the_settings_list_gives_works() {
+    let mut client = Client::new(&[
+        (
+            "Liminal.toml",
+            "[build]\nmarkdown = \"gfmx\"\n\n[cite]\nbibliography = [\"refs.json\"]\n",
+        ),
+        ("paper.md", "# Paper\n\nAs [@turing36] shows, [@knuth84].\n"),
+        ("refs.json", JSON),
+        ("refs.bib", BIB),
+    ]);
+    client.wait_loaded();
+    let paper = "# Paper\n\nAs [@turing36] shows, [@knuth84].\n";
+    let (line, column) = find(paper, "@turing36", 2);
+    let hover = client.request("textDocument/hover", client.at("paper.md", line, column));
+    assert_eq!(
+        hover["contents"]["value"],
+        "**On Computable Numbers, with an Application to the Entscheidungsproblem**\n\n\
+         Alan M. Turing, 1936\n\n`@turing36` in `refs.json`"
+    );
+    let answer = client.request(
+        "textDocument/definition",
+        client.at("paper.md", line, column),
+    );
+    assert_eq!(places(&client, &answer), [("refs.json".to_owned(), 1)]);
+    let mut params = client.at("refs.json", 5, 10);
+    params["context"] = json!({ "includeDeclaration": false });
+    let answer = client.request("textDocument/references", params);
+    assert_eq!(places(&client, &answer), [("paper.md".to_owned(), 2)]);
+    // The item without an id is a problem of the file.
+    assert_eq!(client.codes("refs.json"), ["L0306"]);
     client.shutdown();
 }

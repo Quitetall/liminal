@@ -1,0 +1,1 @@
+[{"id": "a", "type": "book", "title": "A <i>b</i>", "author": [{"family": "F", "given": "G"}], "issued": {"date-parts": [[2020, 1]]}}, {"title": "no id"}, 3]

@@ -16,7 +16,7 @@ use crate::analysis::{
 };
 use crate::code::CodeKind;
 use crate::config::{AttributeType, ClassDecl};
-use crate::element::{Element, ElementKind};
+use crate::element::Element;
 use crate::index::Item;
 use crate::run::RunReceipts;
 use crate::target::{
@@ -58,6 +58,9 @@ pub struct WorkspaceOptions {
     /// The source files of each program `[programs]` declares, by name:
     /// the functions they share are checked (see [`crate::interop`]).
     pub programs: Vec<Vec<String>>,
+    /// The CSL-JSON files `[cite] bibliography` lists, by name (see
+    /// [`crate::AnalyzeOptions::bibliographies`]).
+    pub bibliographies: Vec<String>,
 }
 
 /// What an update changed, so the site builder can render again only the
@@ -150,16 +153,16 @@ pub struct Location {
     pub range: Range<usize>,
 }
 
-/// A work a citation can cite: a record of a bibliography.
+/// A work a citation can cite: an entry of a BibTeX file, or an item of
+/// a CSL-JSON file `[cite] bibliography` lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Work<'a> {
     /// Its key.
     pub key: &'a str,
     /// The bibliography that gives it.
     pub file: &'a str,
-    /// Its record there: its entry type is its class, and its fields are
-    /// its attributes.
-    pub record: &'a Element,
+    /// It there: where it is written, and it as a CSL item.
+    pub item: &'a liminal_cite::Item,
 }
 
 /// A link that points at a file, or at an anchor of one.
@@ -227,12 +230,12 @@ pub struct Workspace {
     /// that when names change only the links they could change are
     /// resolved again.
     by_key: HashMap<String, BTreeSet<String>>,
-    /// The bibliographies: the files whose records are works a citation
-    /// can cite (see [`is_bibliography`]).
+    /// The bibliographies: the files whose works a citation can cite (see
+    /// [`FileAnalysis::bibliography`]).
     bibliographies: BTreeSet<String>,
     /// Each work the bibliographies give, by key: the bibliography and
-    /// the index of the record among its elements. Where two give a key,
-    /// the first by name has it.
+    /// the index of the work among its works ([`FileAnalysis::works`]).
+    /// Where two give a key, the first by name has it.
     works: BTreeMap<String, (String, usize)>,
     /// Whether the root has files this workspace did not read (see
     /// [`Workspace::set_unread`]).
@@ -518,6 +521,7 @@ pub struct Analyzer {
     runs: Option<Arc<RunReceipts>>,
     render: Render,
     bare_data_over: Option<usize>,
+    bibliographies: Arc<[String]>,
 }
 
 impl std::fmt::Debug for Analyzer {
@@ -559,6 +563,7 @@ impl Analyzer {
             runs: self.runs.as_deref(),
             render: self.render,
             bare_data_over: self.bare_data_over,
+            bibliographies: &self.bibliographies,
         }
     }
 }
@@ -709,6 +714,7 @@ impl Workspace {
             runs: self.options.runs.clone(),
             render: self.options.render,
             bare_data_over: self.options.bare_data_over,
+            bibliographies: self.options.bibliographies.clone().into(),
         }
     }
 
@@ -719,6 +725,7 @@ impl Workspace {
             runs: self.options.runs.as_deref(),
             render: self.options.render,
             bare_data_over: self.options.bare_data_over,
+            bibliographies: &self.options.bibliographies,
         }
     }
 
@@ -1048,7 +1055,7 @@ impl Workspace {
                 || self
                     .files
                     .get(name)
-                    .is_some_and(|entry| is_bibliography(&entry.analysis))
+                    .is_some_and(|entry| entry.analysis.bibliography)
         });
         if !touched {
             return;
@@ -1056,18 +1063,14 @@ impl Workspace {
         self.bibliographies.clear();
         self.works.clear();
         for (name, entry) in &self.files {
-            if !is_bibliography(&entry.analysis) {
+            if !entry.analysis.bibliography {
                 continue;
             }
             self.bibliographies.insert(name.clone());
-            for (index, element) in entry.analysis.elements.iter().enumerate() {
-                if element.kind == ElementKind::Record
-                    && let Some(key) = &element.id
-                {
-                    self.works
-                        .entry(key.clone())
-                        .or_insert_with(|| (name.clone(), index));
-                }
+            for (index, work) in entry.analysis.works.iter().enumerate() {
+                self.works
+                    .entry(work.key.clone())
+                    .or_insert_with(|| (name.clone(), index));
             }
         }
         changed.problems_changed.extend(
@@ -1097,16 +1100,18 @@ impl Workspace {
                     crate::near::closest(&cite.key, self.works.keys().map(String::as_str), 1);
                 let help = match (files.split_last(), near.first()) {
                     (None, _) => format!(
-                        "add a BibTeX file (.bib) with an entry {key} to the workspace; or, if \
-                         this is not a citation, write \\[ for its [ to keep it as text"
+                        "add a BibTeX file (.bib) with an entry {key} to the workspace, or list \
+                         a CSL-JSON file with an item {key} under `[cite] bibliography` in \
+                         Liminal.toml; or, if this is not a citation, write \\[ for its [ to \
+                         keep it as text"
                     ),
                     (Some(_), Some(near)) => format!(
                         "did you mean {}? A key must match exactly, case and all",
                         shown_key(near)
                     ),
-                    (Some((last, [])), None) => format!("add an entry {key} to {last}"),
+                    (Some((last, [])), None) => format!("add {key} to {last}"),
                     (Some((last, first)), None) => {
-                        format!("add an entry {key} to {} or {last}", first.join(", "))
+                        format!("add {key} to {} or {last}", first.join(", "))
                     }
                 };
                 problem.with_help(help)
@@ -2073,8 +2078,8 @@ impl Workspace {
     #[must_use]
     pub fn work(&self, key: &str) -> Option<Work<'_>> {
         let (key, (file, index)) = self.works.get_key_value(key)?;
-        let record = self.files.get(file)?.analysis.elements.get(*index)?;
-        Some(Work { key, file, record })
+        let item = self.files.get(file)?.analysis.works.get(*index)?;
+        Some(Work { key, file, item })
     }
 
     /// Every work the bibliographies give, by key.
@@ -2082,22 +2087,15 @@ impl Workspace {
         self.works.keys().filter_map(|key| self.work(key))
     }
 
-    /// The key of the record at byte `offset` of file `name`, if it is a
-    /// bibliography.
+    /// The key of the work written at byte `offset` of file `name`, if it
+    /// is a bibliography.
     #[must_use]
     pub fn work_at(&self, name: &str, offset: usize) -> Option<&str> {
-        if !self.bibliographies.contains(name) {
-            return None;
-        }
-        self.files
-            .get(name)?
-            .analysis
-            .elements
-            .iter()
-            .filter(|element| element.kind == ElementKind::Record)
-            .find(|element| element.range.contains(&offset))?
-            .id
-            .as_deref()
+        let works = &self.files.get(name)?.analysis.works;
+        // The works are in source order, and none holds another.
+        let after = works.partition_point(|work| work.range.start <= offset);
+        let work = works.get(after.checked_sub(1)?)?;
+        work.range.contains(&offset).then_some(work.key.as_str())
     }
 
     /// Every cite of the work `key`, at its key, file by file.
@@ -2166,7 +2164,7 @@ impl Workspace {
                     let work = self.work(&file.cites[at].key)?;
                     return Some(Location {
                         file: work.file.to_owned(),
-                        range: work.record.range.clone(),
+                        range: work.item.range.clone(),
                     });
                 }
                 Item::FootnoteReference(at) => {
@@ -2345,21 +2343,15 @@ impl Workspace {
     }
 }
 
-/// Help for a `#fragment` that matches nothing in `target`: the ids a
-/// link could name there, its headings', those written and those its
-/// dialect gives (a BibTeX entry's key), each once, the first few. A
-/// footnote's are not among them.
-/// Whether `file` is a bibliography: a BibTeX file, whose entries are
-/// works a citation can cite.
-fn is_bibliography(file: &FileAnalysis) -> bool {
-    file.dialect == liminal_grammar::bibtex().id()
-}
-
 /// `key` as a citation writes it: `@knuth84`, or `@{Knuth and Plass}`.
 fn shown_key(key: &str) -> String {
     format!("@{}", liminal_prose::cite::named(key))
 }
 
+/// Help for a `#fragment` that matches nothing in `target`: the ids a
+/// link could name there, its headings', those written and those its
+/// dialect gives (a BibTeX entry's key), each once, the first few. A
+/// footnote's are not among them.
 fn ids_to_link(target: &str, anchors: &[Anchor]) -> String {
     const SHOWN: usize = 5;
     let mut seen = HashSet::new();

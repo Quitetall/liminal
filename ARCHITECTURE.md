@@ -66,6 +66,7 @@ grammar file ──load──▶ Grammar ──read──▶ tree ──template
 | `liminal-codegen` | Backends: Cranelift, and LLVM IR text for `clang`; targets |
 | `liminal-dialect` | The `Dialect` trait, the registry, the pipeline, the HTML backend, emitters, streaming, limits |
 | `liminal-prose` | `prose@1`, the schema Markdown, Org and plain text share, and its HTML |
+| `liminal-cite` | Bibliographies: a BibTeX entry as a CSL item, as Pandoc converts one; CSL-JSON items with where each is written; a work in a few words |
 | `liminal-hir` | Human IR and the reserved kind and attribute names |
 | `liminal-cir` | Resolving to a graph, node ids, provenance, `GraphView`, workspace merge, debug JSON |
 | `liminal-effect` | Requests for outside work and the receipts that come back |

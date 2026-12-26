@@ -137,12 +137,25 @@ A citation is Pandoc's: in brackets, works separated by `;`, each an `@`
 and a key with text before and after it, such as `see` and `, p. 3`.
 `-@key` leaves the author's name out. A key is letters, digits and `_`,
 with punctuation such as `:` or `.` inside it; any other key is written
-in braces, `@{https://example.com/a?b}`. The keys name entries of the
-BibTeX files (`.bib`) of the workspace, and
+in braces, `@{https://example.com/a?b}`. The keys name works of the
+bibliographies of the workspace: the entries of its BibTeX files (`.bib`),
+and the items of the CSL-JSON files `Liminal.toml` lists, as Zotero and
+Pandoc export them:
+
+```toml
+[cite]
+bibliography = ["references.json"]
+```
+
 [`L0305`](problems.md#l0305-a-citation-of-a-work-no-bibliography-has-error)
 reports a key none of them has. In an editor, [`lim lsp`](editors.md)
 completes keys after `@`, goes from a key to its entry, and shows the
 work's title, author and year over it.
+
+A BibTeX entry is read as Pandoc reads one: its TeX is read (`{\"o}` is
+ö, `\emph{x}` is italic), its names are split into given and family
+names and particles, and an English title is kept in sentence case, but
+for words in braces or with capitals inside, such as `{GPU}` or `iPhone`.
 
 Only the bracketed form is a citation: `@name` alone is text, as a mention
 on GitHub is. A link, a reference link or a bracketed span comes first,

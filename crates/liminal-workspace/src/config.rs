@@ -53,6 +53,8 @@ pub struct Config {
     pub nav: NavConfig,
     /// `[links]`: which links are not checked.
     pub links: LinksConfig,
+    /// `[cite]`: the bibliographies citations cite.
+    pub cite: CiteConfig,
     /// `[classes]`: what each class an author gives nodes declares of
     /// their attributes, by class name.
     pub classes: BTreeMap<String, ClassDecl>,
@@ -219,6 +221,15 @@ pub struct LinksConfig {
     /// into a deployed site or another one, such as `"*.html"` or
     /// `"/docs/**"` (see [`crate::glob`]). A leading `/` is optional.
     pub ignore: Vec<String>,
+}
+
+/// `[cite]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CiteConfig {
+    /// The CSL-JSON files whose items are works a citation can cite, each
+    /// a path from the root with `/` between its parts. A BibTeX file
+    /// (`.bib`) is a bibliography without being listed.
+    pub bibliography: Vec<String>,
 }
 
 /// `[classes.NAME]`: what the nodes an author gives the class `NAME`
@@ -450,6 +461,14 @@ const SECTIONS: &[(&str, &[Key])] = &[
         &[("order", Kind::List, "order = [\"index.md\", \"guide.md\"]")],
     ),
     ("links", &[("ignore", Kind::List, "ignore = [\"*.html\"]")]),
+    (
+        "cite",
+        &[(
+            "bibliography",
+            Kind::List,
+            "bibliography = [\"references.json\"]",
+        )],
+    ),
     ("classes", &[]),
     ("programs", &[]),
     (
@@ -742,6 +761,27 @@ impl Reader<'_> {
             ("scripts", "enabled", Read::Flag(flag)) => config.scripts.enabled = Some(flag),
             ("nav", "order", Read::List(list)) => config.nav.order = list,
             ("links", "ignore", Read::List(list)) => config.links.ignore = list,
+            ("cite", "bibliography", Read::List(list)) => {
+                let mut listed: Vec<String> = Vec::new();
+                for file in list {
+                    if let Some(why) = outside_root(Utf8Path::new(&file)) {
+                        self.problem(
+                            Code::ConfigValue,
+                            at.clone(),
+                            format!("`[cite] bibliography` {why}: {file}"),
+                            "name a CSL-JSON file inside the directory being built, such as \
+                             \"references.json\""
+                                .to_owned(),
+                        );
+                        continue;
+                    }
+                    let file = file.trim_start_matches("./").replace('\\', "/");
+                    if !listed.contains(&file) {
+                        listed.push(file);
+                    }
+                }
+                self.config.cite.bibliography = listed;
+            }
             ("run", key, value) => self.keep_run(key, at, value),
             _ => {}
         }

@@ -446,6 +446,18 @@ fn every_code_is_produced() {
     ));
     seen.extend(expect(&classes, &["query", "kind:nope"], 2, &["L0804"]));
 
+    let cited = scratch(
+        "cited",
+        &[
+            (
+                "Liminal.toml",
+                b"[build]\nmarkdown = \"gfmx\"\n\n[cite]\nbibliography = [\"refs.json\"]\n",
+            ),
+            ("refs.json", b"{}\n"),
+        ],
+    );
+    seen.extend(expect(&cited, &["check"], 4, &["L0306"]));
+
     let elsewhere: BTreeSet<&str> = ELSEWHERE.iter().map(|(code, _)| *code).collect();
     let missing: Vec<&str> = Code::ALL
         .iter()

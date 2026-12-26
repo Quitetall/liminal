@@ -202,7 +202,15 @@ codes! {
     /// A citation's key that no bibliography of the workspace gives an
     /// entry.
     UnknownCitation = "L0305", Error, Some(
-        "cite a key a BibTeX file (.bib) of the workspace gives an entry, or add the entry"
+        "cite a key a bibliography of the workspace gives, or add the work to one: an entry \
+         of a BibTeX file (.bib), or an item of a CSL-JSON file `[cite] bibliography` lists"
+    );
+    /// A file `[cite] bibliography` lists that is not a CSL-JSON
+    /// bibliography, or an item of one without the key a citation names
+    /// it by.
+    NotABibliography = "L0306", Error, Some(
+        "list a CSL-JSON file, an array of items each with an \"id\"; a BibTeX file (.bib) \
+         is a bibliography without being listed"
     );
 
     /// An id given to more than one element of a page.

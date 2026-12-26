@@ -130,6 +130,27 @@ The stylesheets of every page.
 ignore = ["first-edition/*.html", "/copilot/**"]
 ```
 
+## `[cite]`
+
+The bibliographies [citations](writing.md#citations) name works of. A
+BibTeX file (`.bib`) is one without being listed; a CSL-JSON file, the
+form Zotero and Pandoc export, is one when it is listed here.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `bibliography` | list of paths | CSL-JSON files, from the root: each an array of items, whose `id`s are the keys citations name. |
+
+```toml
+[cite]
+bibliography = ["references.json"]
+```
+
+A path that names no file of the directory is a problem at the key
+([L0409](problems.md#l0409-a-file-the-settings-name-that-the-site-does-not-have-error)),
+and so is a file that is not read as JSON, and an item with no `id`
+([L0306](problems.md#l0306-a-bibliography-that-is-not-one-error)).
+When two bibliographies give a key, the first by path has it.
+
 ## `[classes]`
 
 Declares classes, the `.name` an attribute block gives a node in the

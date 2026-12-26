@@ -1,0 +1,17 @@
+[package]
+name = "liminal-cite"
+description = "Bibliographies for citations: BibTeX entries as CSL items, and CSL-JSON files read with where each item is."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+liminal-data.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

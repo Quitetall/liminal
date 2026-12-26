@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 camino.workspace = true
+liminal-cite.workspace = true
 liminal-dialect.workspace = true
 liminal-prose.workspace = true
 liminal-scratch.workspace = true

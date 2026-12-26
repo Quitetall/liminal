@@ -3,6 +3,19 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-25: A work a citation cites is a CSL item, wherever it is
+  written. A new internal crate, `liminal-cite`, converts a BibTeX entry
+  to one as Pandoc does (TeX read, names split with their particles, an
+  English title in sentence case), written from the biblatex manual and
+  Pandoc's output on a fixture, never its code, which is GPL; the fixture
+  and Pandoc's CSL-JSON of it are a test, with the few deviations
+  listed. A CSL-JSON file is a bibliography when `[cite] bibliography`
+  lists it, since JSON alone does not say it is one; one that is not, or
+  an item with no `id`, is `L0306`. Each file's items are made when it
+  is read, so an edit converts only its own. The CSL processor that will
+  format them is weavon-citeproc, chosen over hayagriva, whose
+  citationberg fails `cargo deny` on quick-xml 0.38.
+
 - 2026-12-24: Citations are pandoc Markdown's bracketed form,
   `[see @knuth84, p. 3; -@sicp]`, in `gfmx@1` only; `@name` alone stays
   text, as a GitHub mention does. A `citation` holds its text as written,

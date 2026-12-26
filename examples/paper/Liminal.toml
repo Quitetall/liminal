@@ -1,5 +1,5 @@
 # A paper and the works it cites. `lim check --strict` says when a
-# citation's key is not in references.bib, and `lim build` writes the
+# citation's key is in neither bibliography, and `lim build` writes the
 # paper's page.
 
 [site]
@@ -10,3 +10,8 @@ lang = "en"
 out = "site"
 # The Markdown superset, which reads citations: [see @knuth84, p. 3].
 markdown = "gfmx"
+
+[cite]
+# A CSL-JSON file, as Zotero exports one, is a bibliography when it is
+# listed; references.bib is one without being listed.
+bibliography = ["more-references.json"]
