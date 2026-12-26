@@ -119,7 +119,7 @@ mod tests {
             ["3", r#"{"title": "no id"}"#]
         );
         let (items, unread) = super::items(r#"{"id": "a"}"#);
-        assert!(items.is_empty());
+        assert_eq!(items, [] as [Item; 0]);
         assert_eq!(unread.len(), 1);
     }
 }

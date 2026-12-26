@@ -96,52 +96,50 @@ fn one(name: &str) -> Option<Value> {
         return None;
     }
     let mut out = Map::new();
-    if name == "others" {
-        out.insert("literal".into(), Value::String("others".into()));
-        return Some(Value::Object(out));
-    }
-    if whole_braced(name) {
+    if name == "others" || whole_braced(name) {
         out.insert("literal".into(), Value::String(text(name)));
         return Some(Value::Object(out));
     }
+    let parts = parts(name)?;
+    let mut family = text(&parts.family);
+    // A family name that starts in lowercase words, `{van} Gogh`, keeps
+    // them as a particle that is never dropped.
+    if let Some(at) = particle_end(&family) {
+        let rest = family.split_off(at + 1);
+        family.truncate(at);
+        out.insert("non-dropping-particle".into(), Value::String(family));
+        family = rest;
+    }
+    for (key, value) in [
+        ("family", family),
+        ("given", text(&parts.given)),
+        ("dropping-particle", text(&parts.von)),
+        ("suffix", text(&parts.suffix)),
+    ] {
+        if !value.is_empty() {
+            out.insert(key.into(), Value::String(value));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// The parts of a name as BibTeX writes them, in TeX.
+struct Parts {
+    given: String,
+    von: String,
+    family: String,
+    suffix: String,
+}
+
+/// The parts of the name `name`, in one of BibTeX's three forms; `None`
+/// if it has none.
+fn parts(name: &str) -> Option<Parts> {
     let parts: Vec<&str> = split_outside(name, |c| c == ',')
         .into_iter()
         .map(str::trim)
         .collect();
-    // A tie, `Donald~E.`, joins words as a space does.
-    let words = |part: &str| -> Vec<String> {
-        split_outside(part, |c| c.is_whitespace() || c == '~')
-            .into_iter()
-            .filter(|word| !word.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
-    let (given, von, family, suffix) = match parts.as_slice() {
-        [whole] => {
-            let words = words(whole);
-            let last = words.len().saturating_sub(1);
-            let von_start = words[..last].iter().position(|word| lowercase(word));
-            match von_start {
-                Some(von_start) => {
-                    let von_end = (von_start..last)
-                        .rev()
-                        .find(|&at| lowercase(&words[at]))
-                        .unwrap_or(von_start);
-                    (
-                        words[..von_start].join(" "),
-                        words[von_start..=von_end].join(" "),
-                        words[von_end + 1..].join(" "),
-                        String::new(),
-                    )
-                }
-                None => (
-                    words[..last].join(" "),
-                    String::new(),
-                    words[last..].join(" "),
-                    String::new(),
-                ),
-            }
-        }
+    match parts.as_slice() {
+        [whole] => Some(first_von_last(&words(whole))),
         [before, rest @ ..] => {
             let (suffix, given) = match rest {
                 [given] => (String::new(), (*given).to_owned()),
@@ -155,22 +153,65 @@ fn one(name: &str) -> Option<Value> {
             } else {
                 None
             };
-            match von_end {
-                Some(von_end) => (
-                    given,
-                    words[..=von_end].join(" "),
-                    words[von_end + 1..].join(" "),
-                    suffix,
-                ),
-                None => (given, String::new(), words.join(" "), suffix),
-            }
+            let (von, family) = match von_end {
+                Some(von_end) => (words[..=von_end].join(" "), words[von_end + 1..].join(" ")),
+                None => (String::new(), words.join(" ")),
+            };
+            Some(Parts {
+                given,
+                von,
+                family,
+                suffix,
+            })
         }
-        [] => return None,
+        [] => None,
+    }
+}
+
+/// The words of `part`: a tie, `Donald~E.`, joins words as a space does.
+fn words(part: &str) -> Vec<String> {
+    split_outside(part, |c| c.is_whitespace() || c == '~')
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The parts of a name written `First von Last`: the last word is the
+/// family name, and the lowercase words before it, from the first to the
+/// last, are the `von` part.
+fn first_von_last(words: &[String]) -> Parts {
+    let last = words.len().saturating_sub(1);
+    let (given, von, family) = match words[..last].iter().position(|word| lowercase(word)) {
+        Some(von_start) => {
+            let von_end = (von_start..last)
+                .rev()
+                .find(|&at| lowercase(&words[at]))
+                .unwrap_or(von_start);
+            (
+                words[..von_start].join(" "),
+                words[von_start..=von_end].join(" "),
+                words[von_end + 1..].join(" "),
+            )
+        }
+        None => (
+            words[..last].join(" "),
+            String::new(),
+            words[last..].join(" "),
+        ),
     };
-    let mut family = text(&family);
-    // A family name that starts in lowercase words, `{van} Gogh`, keeps
-    // them as a particle that is never dropped.
-    let mut particle_end = None;
+    Parts {
+        given,
+        von,
+        family,
+        suffix: String::new(),
+    }
+}
+
+/// Where the lowercase words a family name starts with end: the space
+/// after the last, if a word that is not lowercase follows.
+fn particle_end(family: &str) -> Option<usize> {
+    let mut end = None;
     let mut start = 0;
     for (at, _) in family.match_indices(' ') {
         if !family[start..at]
@@ -180,29 +221,10 @@ fn one(name: &str) -> Option<Value> {
         {
             break;
         }
-        particle_end = Some(at);
+        end = Some(at);
         start = at + 1;
     }
-    if let Some(at) = particle_end {
-        let particle = family[..at].to_owned();
-        family = family[at + 1..].to_owned();
-        out.insert("non-dropping-particle".into(), Value::String(particle));
-    }
-    let (given, von, suffix) = (text(&given), text(&von), text(&suffix));
-    if [&family, &given, &von, &suffix].iter().all(|part| part.is_empty()) && out.is_empty() {
-        return None;
-    }
-    for (key, value) in [
-        ("family", family),
-        ("given", given),
-        ("dropping-particle", von),
-        ("suffix", suffix),
-    ] {
-        if !value.is_empty() {
-            out.insert(key.into(), Value::String(value));
-        }
-    }
-    Some(Value::Object(out))
+    end
 }
 
 /// Whether `name` is one braced group.

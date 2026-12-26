@@ -100,13 +100,17 @@ pub(crate) fn read(tex: &str) -> Rich {
                 at += 1;
             }
             '-' => {
+                // TeX's ligatures, from the left: `---` an em dash, `--`
+                // an en dash. The whole run at once, so a long one is read
+                // once.
                 let run = chars[at..].iter().take_while(|&&c| c == '-').count();
-                match run {
-                    1 => out.push(('-', set)),
+                out.extend(std::iter::repeat_n(('\u{2014}', set), run / 3));
+                match run % 3 {
                     2 => out.push(('\u{2013}', set)),
-                    _ => out.push(('\u{2014}', set)),
+                    1 => out.push(('-', set)),
+                    _ => {}
                 }
-                at += run.min(3);
+                at += run;
             }
             '`' => {
                 if chars.get(at + 1) == Some(&'`') {
@@ -380,13 +384,14 @@ fn accented(chars: &[char], at: usize, mark: char, set: Set, out: &mut Rich) -> 
         }
     };
     match base {
-        Some(base) => match compose(base, mark) {
-            Some(composed) => out.push((composed, set)),
-            None => {
+        Some(base) => {
+            if let Some(composed) = compose(base, mark) {
+                out.push((composed, set));
+            } else {
                 out.push((base, set));
                 out.push((mark, set));
             }
-        },
+        }
         None => out.push((mark, set)),
     }
     out.extend(rest.iter().map(|&c| (c, set)));
@@ -539,6 +544,7 @@ mod tests {
             text("a--b---c ``q'' `s' it's\n  \t end  "),
             "a\u{2013}b\u{2014}c \u{201c}q\u{201d} \u{201c}s\u{201d} it\u{2019}s end"
         );
+        assert_eq!(text("a----b-----c"), "a\u{2014}-b\u{2014}\u{2013}c");
     }
 
     #[test]

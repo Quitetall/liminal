@@ -60,6 +60,6 @@ fn a_csl_json_file_of_many_items_reads_in_time_near_its_length() {
     let started = Instant::now();
     let (items, unread) = liminal_cite::csljson::items(&text);
     assert!(started.elapsed() < Duration::from_secs(10));
-    assert!(unread.is_empty());
+    assert_eq!(unread, [] as [liminal_cite::csljson::Unread; 0]);
     assert_eq!(items.last().map(|item| item.key.as_str()), Some("last"));
 }

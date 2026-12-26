@@ -27,6 +27,8 @@ fn deviations() -> Vec<(&'static str, &'static str, Value)> {
         // that in CSL, and `@conference` is BibTeX's other name for
         // `@inproceedings`.
         ("cf", "type", json!("paper-conference")),
+        // and so keeps its book's title, as a paper in proceedings does.
+        ("cf", "container-title", json!("Conf")),
         ("misc", "type", json!("document")),
         ("webby", "type", json!("document")),
         ("m2", "type", json!("document")),

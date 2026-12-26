@@ -283,13 +283,13 @@ fn a_csl_json_file_the_settings_list_is_a_bibliography() {
     assert_eq!(
         problem_lines(&output),
         [
-            "page.md:3:26: error[L0305]: no bibliography of the workspace gives @nobody",
+            "page.md:3:25: error[L0305]: no bibliography of the workspace gives @nobody",
             "  help: add @nobody to refs.bib or refs.json",
-            "refs.json:1:118: error[L0306]: this item has no `id`, the key a citation names \
+            "refs.json:1:83: error[L0306]: this item has no `id`, the key a citation names \
              it by",
             "  help: list a CSL-JSON file, an array of items each with an \"id\"; a BibTeX file \
              (.bib) is a bibliography without being listed",
-            "refs.json:1:138: error[L0306]: an item of a CSL-JSON bibliography is an object",
+            "refs.json:1:103: error[L0306]: an item of a CSL-JSON bibliography is an object",
             "  help: list a CSL-JSON file, an array of items each with an \"id\"; a BibTeX file \
              (.bib) is a bibliography without being listed",
         ],
@@ -306,14 +306,14 @@ fn a_csl_json_file_the_settings_list_is_a_bibliography() {
     let lines = problem_lines(&output);
     assert!(
         lines.contains(
-            &"Liminal.toml:9:1: error[L0409]: `[cite] bibliography` lists gone.json, which is no \
+            &"Liminal.toml:8:1: error[L0409]: `[cite] bibliography` lists gone.json, which is no \
               file of the directory being read"
         ),
         "{output}"
     );
     assert!(
         lines.iter().any(|line| line.starts_with(
-            "Liminal.toml:9:1: error[L0306]: `[cite] bibliography` lists page.md, which is read \
+            "Liminal.toml:8:1: error[L0306]: `[cite] bibliography` lists page.md, which is read \
              as gfmx@"
         )),
         "{output}"

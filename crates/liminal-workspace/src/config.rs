@@ -1843,7 +1843,7 @@ mod tests {
             config.problems[7].help.as_deref(),
             Some(
                 "the sections are [site], [build], [style], [scripts], [nav], [links], \
-                 [classes], [programs], [languages] and [run]"
+                 [cite], [classes], [programs], [languages] and [run]"
             )
         );
         assert_eq!(
