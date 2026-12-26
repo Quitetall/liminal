@@ -47,16 +47,34 @@ const TAGS: [&str; 13] = [
 fn check(formatted: &Formatted, count: usize) {
     assert_eq!(formatted.citations.len(), count);
     assert_eq!(formatted.noted.len(), count);
+    let bibliography = formatted.bibliography(Some("refs"));
+    let notes = formatted.notes_html();
     let pieces = formatted
         .citations
         .iter()
         .chain(&formatted.notes)
         .chain(&formatted.entries)
-        .chain(formatted.bibliography(Some("refs")).iter())
-        .chain(formatted.notes_html().iter());
+        .chain(&bibliography)
+        .chain(&notes);
     for piece in pieces {
-        let lower = piece.to_ascii_lowercase();
-        assert!(!lower.contains("href=\"javascript:"), "{piece}");
+        // Each link's URL as a browser reads it has a safe scheme or none.
+        for (at, _) in piece.match_indices("href=\"") {
+            let url = &piece[at + "href=\"".len()..];
+            let url = &url[..url.find('"').unwrap_or(url.len())];
+            assert!(
+                !url.chars()
+                    .any(|c| c.is_ascii_whitespace() || c.is_ascii_control()),
+                "{url:?} in {piece}"
+            );
+            let head = url.find(['/', '?', '#']).map_or(url, |end| &url[..end]);
+            if let Some(end) = head.find(':') {
+                let scheme = head[..end].to_ascii_lowercase();
+                assert!(
+                    matches!(scheme.as_str(), "http" | "https" | "mailto" | "ftp"),
+                    "{url:?} in {piece}"
+                );
+            }
+        }
         for (at, _) in piece.match_indices('<') {
             let tag = piece[at + 1..]
                 .trim_start_matches('/')

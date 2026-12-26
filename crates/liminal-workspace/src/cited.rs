@@ -67,20 +67,11 @@ pub fn format_citations(
     if file.citations.is_empty() {
         return (None, Vec::new());
     }
-    // The Markdown superset keeps a cite's prefix and suffix as written,
-    // backslash escapes and character references and all.
     let markdown = file.dialect.starts_with("gfmx@");
-    let text = |written: &str| -> Cow<'_, str> {
-        if markdown && written.contains(['\\', '&']) {
-            Cow::Owned(liminal_commonmark::unescape(written))
-        } else {
-            Cow::Borrowed(written)
-        }
-    };
     let words: Vec<(Cow<'_, str>, Cow<'_, str>)> = file
         .cites
         .iter()
-        .map(|cite| (text(&cite.prefix), text(&cite.suffix)))
+        .map(|cite| (text(markdown, &cite.prefix), text(markdown, &cite.suffix)))
         .collect();
     let citations: Vec<liminal_cite::Citation<'_>> = file
         .citations
@@ -134,5 +125,16 @@ pub fn format_citations(
                  written: {why}"
             ))],
         ),
+    }
+}
+
+/// The text of a cite's prefix or suffix `written`, which the Markdown
+/// superset (if `markdown`) keeps as written, backslash escapes and
+/// character references and all.
+fn text(markdown: bool, written: &str) -> Cow<'_, str> {
+    if markdown && written.contains(['\\', '&']) {
+        Cow::Owned(liminal_commonmark::unescape(written))
+    } else {
+        Cow::Borrowed(written)
     }
 }

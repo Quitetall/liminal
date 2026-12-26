@@ -324,9 +324,9 @@ fn read_back(blocks: &[Block], groups: &[bool]) -> Formatted {
             continue;
         };
         if !group {
-            let notes = writer.notes.len();
+            let before = writer.notes.len();
             out.push(html_of(&mut writer, inlines));
-            noted.push(writer.notes.len() > notes);
+            noted.push(writer.notes.len() > before);
             continue;
         }
         // A footnote's citations, each in a paragraph of its note.

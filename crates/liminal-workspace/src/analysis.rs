@@ -580,12 +580,12 @@ fn body(
     blocks: &[QueryBlock],
     cited: &Cited<'_>,
 ) -> Arc<Body> {
-    let at: std::collections::HashMap<(usize, usize), usize> = links
+    let at: HashMap<(usize, usize), usize> = links
         .iter()
         .enumerate()
         .map(|(at, link)| ((link.range.start, link.range.end), at))
         .collect();
-    let spelled: std::collections::HashMap<(usize, usize), &Range<usize>> = html_hrefs
+    let spelled: HashMap<(usize, usize), &Range<usize>> = html_hrefs
         .iter()
         .map(|(noted, place)| ((noted.start, noted.end), place))
         .collect();
@@ -1057,7 +1057,7 @@ fn shared_nodes(
         return shared;
     }
     let ids: HashSet<NodeId> = shared.iter().map(|node| node.id).collect();
-    let payloads: std::collections::HashMap<NodeId, ContentHash> = graph
+    let payloads: HashMap<NodeId, ContentHash> = graph
         .nodes
         .iter()
         .filter(|node| ids.contains(&node.id))

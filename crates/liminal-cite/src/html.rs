@@ -236,16 +236,22 @@ pub(crate) const NOTE: &str = "citation-note-";
 pub(crate) const NOTE_REFERENCE: &str = "citation-noteref-";
 
 /// Whether `url` is one a page may link to: a web, mail or FTP address,
-/// one relative to the page without a scheme, or a fragment.
+/// one relative to the page without a scheme, or a fragment. A browser
+/// drops the spaces and control characters around a URL, and the tabs and
+/// line breaks inside it, before it reads the scheme, so a URL with a space
+/// or a control character is none (`" javascript:…"`, `"java\tscript:…"`).
+/// A colon before the first `/`, `?` or `#` ends a scheme.
 fn safe(url: &str) -> bool {
-    let scheme_end = url.find(|c: char| !(c.is_ascii_alphanumeric() || "+-.".contains(c)));
-    match scheme_end {
-        Some(end) if url[end..].starts_with(':') && end > 0 => {
-            let scheme = url[..end].to_ascii_lowercase();
-            matches!(scheme.as_str(), "http" | "https" | "mailto" | "ftp")
-        }
-        _ => true,
+    if url.chars().any(|c| c == ' ' || c.is_ascii_control()) {
+        return false;
     }
+    let head = url.find(['/', '?', '#']).map_or(url, |end| &url[..end]);
+    head.find(':').is_none_or(|end| {
+        matches!(
+            head[..end].to_ascii_lowercase().as_str(),
+            "http" | "https" | "mailto" | "ftp"
+        )
+    })
 }
 
 /// Append `text` to `out` with `&`, `<`, `>` and `"` escaped, and each
@@ -329,6 +335,24 @@ mod tests {
         assert_eq!(html(&[link("JavaScript:alert(1)", "J")]), "J");
         assert_eq!(html(&[link("data:text/html,x", "D")]), "D");
         assert_eq!(html(&[link("a/b:c", "R")]), "<a href=\"a/b:c\">R</a>");
+        assert_eq!(
+            html(&[link("mailto:a@b.org", "M")]),
+            "<a href=\"mailto:a@b.org\">M</a>"
+        );
+        // What a browser reads as a script, once it drops spaces, control
+        // characters, tabs and line breaks.
+        for url in [
+            " javascript:alert(1)",
+            " javascript://x%0aalert(1)",
+            "java\tscript:alert(1)",
+            "javascript\n:alert(1)",
+            "\u{1}javascript:alert(1)",
+            "https://x.org/\r",
+            "vbscript:x",
+            "javascript:/x",
+        ] {
+            assert_eq!(html(&[link(url, "S")]), "S", "{url:?}");
+        }
     }
 
     #[test]
