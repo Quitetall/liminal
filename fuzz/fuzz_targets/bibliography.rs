@@ -15,8 +15,20 @@ use serde_json::Value;
 /// The fields that are read as more than text: names, dates, pages,
 /// titles and the ones a CSL type depends on.
 const FIELDS: [&str; 14] = [
-    "author", "editor", "title", "subtitle", "booktitle", "journal", "date", "year", "month",
-    "day", "pages", "number", "type", "langid",
+    "author",
+    "editor",
+    "title",
+    "subtitle",
+    "booktitle",
+    "journal",
+    "date",
+    "year",
+    "month",
+    "day",
+    "pages",
+    "number",
+    "type",
+    "langid",
 ];
 
 fn registry() -> &'static Registry {
@@ -64,8 +76,8 @@ fuzz_target!(|data: &[u8]| {
             }
         }
         _ => {
-            let kind = ["article", "book", "thesis", "misc", "inproceedings"]
-                [usize::from(pick / 3) % 5];
+            let kind =
+                ["article", "book", "thesis", "misc", "inproceedings"][usize::from(pick / 3) % 5];
             let fields: Vec<(String, String)> = FIELDS
                 .iter()
                 .map(|field| ((*field).to_owned(), text.to_owned()))
