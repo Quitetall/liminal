@@ -8,6 +8,8 @@
 //! ```text
 //! cargo test --release -p liminal-cite --test format_bench -- --ignored --nocapture
 //! ```
+//!
+//! The budgets, and the times measured, are in `BENCH.md`.
 
 use std::time::{Duration, Instant};
 
@@ -86,10 +88,7 @@ fn one_citation_and_many() {
         return;
     }
     for (single, page) in times {
-        assert!(
-            single < Duration::from_millis(20),
-            "one citation {single:?}"
-        );
-        assert!(page < Duration::from_millis(500), "a page {page:?}");
+        assert!(single < Duration::from_millis(5), "one citation {single:?}");
+        assert!(page < Duration::from_millis(100), "a page {page:?}");
     }
 }
