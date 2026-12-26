@@ -39,7 +39,11 @@ pub fn format_pages(
             .collect();
         running
             .into_iter()
-            .flat_map(|thread| thread.join().unwrap_or_else(std::panic::resume_unwind))
+            .flat_map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
             .collect()
     })
 }
