@@ -22,6 +22,7 @@ parse_plaintext) seeds=text max=8192 ;;
 parse_tessel) seeds=tessel max=8192 ;;
 parse_grammar_documents) seeds=documents max=8192 ;;
 bibliography) seeds=bibliography max=8192 ;;
+cite_format) seeds=cite max=8192 ;;
 pipeline | analyze) seeds="markdown pipeline" max=8192 ;;
 workspace_ops) seeds=workspace max=16384 ;;
 math) seeds=tex max=2048 ;;

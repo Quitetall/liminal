@@ -130,7 +130,7 @@ read [see @sicp, preface; @knuth84, p. 3].
 ```
 
 ```html
-<p>Knuth set his books in TeX <span class="citation" data-cites="knuth84">[-@knuth84]</span>, …</p>
+<p>Knuth set his books in TeX <span class="citation" data-cites="knuth84">(<a href="#ref-knuth84" role="doc-biblioref">1984</a>)</span>, …</p>
 ```
 
 A citation is Pandoc's: in brackets, works separated by `;`, each an `@`
@@ -160,9 +160,49 @@ for words in braces or with capitals inside, such as `{GPU}` or `iPhone`.
 Only the bracketed form is a citation: `@name` alone is text, as a mention
 on GitHub is. A link, a reference link or a bracketed span comes first,
 so `[@a](u)` is a link, and `[x@a]` or a bracket with a part that has no
-key is text. The text before and after a key is kept as written: Markdown
-in it is not read. `lim` does not format citations in a bibliography
-style yet: a citation is shown as written, as above.
+key is text. The text before and after a key is read as text: a
+backslash escape or a character reference in it is read, but not
+emphasis or a link.
+
+#### Bibliographies
+
+A site formats each page's citations in a CSL style, as Pandoc does with
+`--citeproc`, and lists the works the page cites in a bibliography at the
+end of the page. Each citation links to its work's entry (`#ref-knuth84`).
+The style is the one [`[cite] style`](config.md#cite) names, any of the
+thousands of the [Zotero Style Repository](https://www.zotero.org/styles),
+or else an author-date style much like Chicago's:
+
+```html
+<div id="refs" class="references csl-bib-body hanging-indent" role="list">
+<div id="ref-knuth84" class="csl-entry" role="listitem">Knuth, Donald E. 1984. <em>The TeXbook</em>. Addison-Wesley.</div>
+</div>
+```
+
+To put the bibliography somewhere else, such as under a heading of its
+own, write a div with the id `refs` there; the entries go at its end,
+after anything written in it:
+
+```markdown
+## References
+
+::: {#refs}
+:::
+```
+
+A note style, such as Chicago's notes and bibliography, writes each
+citation in the text as a note, numbered from 1 in a list of its own at
+the end of the page, after the footnotes, which keep their own numbers.
+As Pandoc does, the space before the note's number goes and the
+punctuation after it comes before it: `as Knuth says [@knuth84].` is
+`as Knuth says.¹`. A citation inside a footnote stays in the footnote,
+written as the style writes a note's text.
+
+`lim check` reports what the citation processor warns of as
+[`L0308`](problems.md#l0308-citations-not-formatted-as-their-style-says-warning),
+such as a work whose date is not a date. `lim compile` and `lim convert`
+write a citation as written, as above, since a single file has no
+bibliography.
 
 Superscript, subscript, smart punctuation, emoji and pandoc's own heading
 ids are not part of the superset. A stray `{#x}` that attaches to nothing

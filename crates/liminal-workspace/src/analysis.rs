@@ -1,7 +1,7 @@
 //! One file's analysis: what the workspace keeps of a file once it has
 //! been read, lowered and resolved.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -82,6 +82,14 @@ pub struct Body {
     /// [`FileAnalysis::query_blocks`], in order: a site builder writes the
     /// query's results there.
     pub queries: Vec<(Range<usize>, usize)>,
+    /// Where each citation is written in [`Body::html`], as written, with
+    /// its index in [`FileAnalysis::citations`], in order: a site builder
+    /// writes it there formatted in a CSL style.
+    pub citations: Vec<(Range<usize>, usize)>,
+    /// Where the div whose id is `refs` is written in [`Body::html`], if
+    /// the page has one ([`FileAnalysis::refs`]): a site builder writes
+    /// the page's bibliography at its end.
+    pub refs: Option<Range<usize>>,
 }
 
 /// A node shared across pages that the page holds, such as a chess
@@ -152,6 +160,14 @@ pub struct FileAnalysis {
     /// The works the page cites, each cite of each citation, in source
     /// order.
     pub cites: Vec<Cite>,
+    /// The citations the page shows, in the order Pandoc reads them, which
+    /// a citation style numbers and disambiguates them in: those in the
+    /// text in source order, with a footnote's where the text first refers
+    /// to it, and then those of footnotes the text does not refer to.
+    pub citations: Vec<Citation>,
+    /// The first div whose id is `refs` (`::: {#refs}`), where the page's
+    /// bibliography goes, as in Pandoc.
+    pub refs: Option<Range<usize>>,
     /// Whether the file is a bibliography: a BibTeX file, or a CSL-JSON
     /// file `[cite] bibliography` lists (see
     /// [`AnalyzeOptions::bibliographies`]).
@@ -395,6 +411,25 @@ pub struct Cite {
     /// Its key as written, `@` and all: `@knuth84`, `@{Knuth and Plass}`.
     /// The whole cite if the key cannot be found in it.
     pub key_range: Range<usize>,
+    /// The text written before the key, such as `see`, as written.
+    pub prefix: String,
+    /// The text written after the key, such as `, p. 3`, as written.
+    pub suffix: String,
+    /// Written `-@key`: the author is left out, for a work whose author
+    /// the text around it names.
+    pub suppress_author: bool,
+}
+
+/// A citation the page shows: `[see @knuth84, p. 3; -@sicp]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Citation {
+    /// The citation.
+    pub range: Range<usize>,
+    /// Its cites: these of [`FileAnalysis::cites`], in order.
+    pub cites: Range<usize>,
+    /// The footnote it is in, by its index in [`FileAnalysis::footnotes`];
+    /// `None` for a citation in the text.
+    pub footnote: Option<usize>,
 }
 
 /// A footnote reference: `[^label]`.
@@ -543,13 +578,14 @@ fn body(
     links: &[Link],
     html_hrefs: &[(Range<usize>, Range<usize>)],
     blocks: &[QueryBlock],
+    cited: &Cited<'_>,
 ) -> Arc<Body> {
-    let at: std::collections::HashMap<(usize, usize), usize> = links
+    let at: HashMap<(usize, usize), usize> = links
         .iter()
         .enumerate()
         .map(|(at, link)| ((link.range.start, link.range.end), at))
         .collect();
-    let spelled: std::collections::HashMap<(usize, usize), &Range<usize>> = html_hrefs
+    let spelled: HashMap<(usize, usize), &Range<usize>> = html_hrefs
         .iter()
         .map(|(noted, place)| ((noted.start, noted.end), place))
         .collect();
@@ -563,20 +599,88 @@ fn body(
             Some((html, *at.get(&(source.start, source.end))?))
         })
         .collect();
-    let mut queries: Vec<(Range<usize>, usize)> = rendered
-        .marked
-        .into_iter()
-        .filter_map(|(html, source)| {
-            let at = blocks.iter().position(|block| block.range == source)?;
-            Some((html, at))
-        })
+    let citation_at: HashMap<(usize, usize), usize> = cited
+        .citations
+        .iter()
+        .enumerate()
+        .map(|(at, citation)| ((citation.range.start, citation.range.end), at))
         .collect();
+    let mut queries: Vec<(Range<usize>, usize)> = Vec::new();
+    let mut citations: Vec<(Range<usize>, usize)> = Vec::new();
+    let mut refs = None;
+    for (html, source) in rendered.marked {
+        if let Some(at) = blocks.iter().position(|block| block.range == source) {
+            queries.push((html, at));
+        } else if let Some(&at) = citation_at.get(&(source.start, source.end)) {
+            citations.push((html, at));
+        } else if cited.refs == Some(&source) {
+            refs = Some(html);
+        }
+    }
     queries.sort_by_key(|(html, _)| html.start);
+    citations.sort_by_key(|(html, _)| html.start);
     Arc::new(Body {
         html: rendered.html,
         hrefs,
         queries,
+        citations,
+        refs,
     })
+}
+
+/// A page's citations and the div its bibliography goes in.
+struct Cited<'a> {
+    citations: &'a [Citation],
+    refs: Option<&'a Range<usize>>,
+}
+
+/// `citations`, in source order, in the order Pandoc reads them (see
+/// [`FileAnalysis::citations`]): a footnote's citations where the text
+/// first refers to it by one of `references`, and those of a footnote of
+/// `footnotes` the text does not refer to (a footnote referred to only
+/// from another, or a page's that does not need its footnotes referred
+/// to) after the rest, in the footnotes' order.
+fn reading_order(
+    citations: Vec<Citation>,
+    footnotes: &[FootnoteDefinition],
+    references: &[FootnoteReference],
+) -> Vec<Citation> {
+    if citations.iter().all(|citation| citation.footnote.is_none()) {
+        return citations;
+    }
+    let in_a_footnote = |at: usize| footnotes.iter().any(|note| note.range.contains(&at));
+    // Where the text first refers to each footnote.
+    let mut first: BTreeMap<usize, usize> = BTreeMap::new();
+    for reference in references {
+        if in_a_footnote(reference.range.start) {
+            continue;
+        }
+        if let Some(note) = footnotes
+            .iter()
+            .position(|note| note.label == reference.label)
+        {
+            first
+                .entry(note)
+                .and_modify(|at| *at = (*at).min(reference.range.start))
+                .or_insert(reference.range.start);
+        }
+    }
+    // Each citation's place: where it is in the text, or where its
+    // footnote is referred to, or after the text, by footnote; then its
+    // order among those at the place.
+    let mut placed: Vec<((usize, usize, usize), Citation)> = citations
+        .into_iter()
+        .enumerate()
+        .map(|(order, citation)| {
+            let (at, note) = match citation.footnote {
+                None => (citation.range.start, 0),
+                Some(note) => first.get(&note).map_or((usize::MAX, note), |&at| (at, 0)),
+            };
+            ((at, note, order), citation)
+        })
+        .collect();
+    placed.sort_by_key(|(place, _)| *place);
+    placed.into_iter().map(|(_, citation)| citation).collect()
 }
 
 /// Analyse the file `name` (relative to the workspace root,
@@ -640,6 +744,11 @@ fn analyze_untimed(
             Ok(view) => {
                 if let Some(document) = view.document_at(name) {
                     walked = crate::anchors::walk(registry, &text, document);
+                    walked.citations = reading_order(
+                        std::mem::take(&mut walked.citations),
+                        &walked.footnotes,
+                        &walked.footnote_references,
+                    );
                     query_problems(name, &walked.query_blocks, &lines, &mut problems);
                     if crate::run::may_hold_runs(&text) {
                         run_blocks = runs_of(document, name, options.runs, &lines, &mut problems);
@@ -647,6 +756,10 @@ fn analyze_untimed(
                     let marked = Marked {
                         queries: &walked.query_blocks,
                         runs: &run_blocks,
+                        cited: Cited {
+                            citations: &walked.citations,
+                            refs: walked.refs.as_ref(),
+                        },
                     };
                     let render = |site, problems: &mut Vec<Problem>| {
                         render_body(registry, name, document, site, &marked, &lines, problems)
@@ -675,11 +788,16 @@ fn analyze_untimed(
     let org = dialect.id().split('@').next() == Some("org");
     let (found_links, definitions) = find_links(&text, org, &walked);
     let body = rendered.map(|rendered| {
+        let cited = Cited {
+            citations: &walked.citations,
+            refs: walked.refs.as_ref(),
+        };
         body(
             rendered,
             &found_links,
             &walked.html_hrefs,
             &walked.query_blocks,
+            &cited,
         )
     });
     let prose = registry
@@ -712,6 +830,8 @@ fn analyze_untimed(
         footnotes: walked.footnotes,
         footnote_references: walked.footnote_references,
         cites: walked.cites,
+        citations: walked.citations,
+        refs: walked.refs,
         bibliography,
         works,
         code_blocks: walked.code_blocks,
@@ -848,12 +968,14 @@ fn runs_of(
     blocks
 }
 
-/// The code blocks a page's body is rendered with something of its own
-/// for: query blocks, whose results a site writes in their place, and
-/// blocks marked `run`, whose output goes after them.
+/// What a page's body is rendered with something of its own for: query
+/// blocks, whose results a site writes in their place; blocks marked
+/// `run`, whose output goes after them; and citations, which a site
+/// formats, with the div the bibliography goes in.
 struct Marked<'a> {
     queries: &'a [QueryBlock],
     runs: &'a [RunBlock],
+    cited: Cited<'a>,
 }
 
 /// The page of `document`, rendered for a site with `site`, noting where
@@ -877,10 +999,19 @@ fn render_body(
         .map(|block| block.range.clone())
         .chain(marked.runs.iter().map(|block| block.range.clone()))
         .collect();
+    let citations = marked
+        .cited
+        .citations
+        .iter()
+        .map(|citation| citation.range.clone())
+        .collect();
+    let refs = marked.cited.refs.cloned().into_iter().collect();
     let mut page = Page::new(registry, Links::Verbatim)
         .with_heading_ids()
         .with_site(site)
-        .with_marks(marks);
+        .with_marks(marks)
+        .with_marks_of(liminal_prose::kinds::CITATION, citations)
+        .with_marks_of(liminal_prose::kinds::DIV, refs);
     render_into(document, &mut page);
     let mut rendered = page.finish();
     crate::run::insert_outputs(&mut rendered, marked.runs);
@@ -926,7 +1057,7 @@ fn shared_nodes(
         return shared;
     }
     let ids: HashSet<NodeId> = shared.iter().map(|node| node.id).collect();
-    let payloads: std::collections::HashMap<NodeId, ContentHash> = graph
+    let payloads: HashMap<NodeId, ContentHash> = graph
         .nodes
         .iter()
         .filter(|node| ids.contains(&node.id))

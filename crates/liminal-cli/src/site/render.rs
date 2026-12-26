@@ -326,14 +326,16 @@ fn site_href(workspace: &Workspace, page: &str, link: &Link, target: &Target) ->
 
 /// The body of the page `name` writes to `page`, with each link that
 /// points at a page of the site written as the site has it (see
-/// [`site_href`]), and each `lim-query` block whose query parses written
-/// as a table of what it finds among `pages`, the pages the site writes
-/// (see [`query_table`]).
+/// [`site_href`]), each `lim-query` block whose query parses written as a
+/// table of what it finds among `pages`, the pages the site writes (see
+/// [`query_table`]), and, with its citations `formatted`, each citation as
+/// its style writes it and the bibliography (see [`bibliography`]).
 pub(super) fn body(
     workspace: &Workspace,
     name: &str,
     page: &str,
     pages: &BTreeMap<String, PageInfo>,
+    formatted: Option<&liminal_cite::Formatted>,
 ) -> String {
     let Some(file) = workspace.file(name) else {
         return String::new();
@@ -341,46 +343,142 @@ pub(super) fn body(
     let Some(body) = &file.body else {
         return String::new();
     };
+    let mut edits: Vec<(Range<usize>, Edit)> = body
+        .hrefs
+        .iter()
+        .map(|(range, link)| (range.clone(), Edit::Href(*link)))
+        .chain(
+            body.queries
+                .iter()
+                .map(|(range, block)| (range.clone(), Edit::Query(*block))),
+        )
+        .collect();
+    if formatted.is_some() {
+        edits.extend(
+            body.citations
+                .iter()
+                .map(|(range, citation)| (range.clone(), Edit::Citation(*citation))),
+        );
+        // The bibliography goes at the end of the div `refs`, before its
+        // end tag.
+        if let Some(refs) = &body.refs
+            && let Some(end) = body.html[refs.clone()].rfind("</div>")
+        {
+            let at = refs.start + end;
+            edits.push((at..at, Edit::Bibliography));
+        }
+    }
+    edits.sort_by_key(|(range, _)| (range.start, range.end));
     let mut html = String::with_capacity(body.html.len() + 64);
     let mut at = 0;
-    let mut queries = body.queries.iter().peekable();
-    for (range, link) in &body.hrefs {
-        // The query blocks before this link: a code block holds no link.
-        while let Some((block, index)) = queries.next_if(|(block, _)| block.start < range.start) {
-            html.push_str(&body.html[at..block.start]);
-            query_table(
-                &mut html,
-                workspace,
-                page,
-                &file.query_blocks[*index],
-                pages,
-            );
-            at = block.end;
+    for (range, edit) in edits {
+        // A code block holds no link or citation, nor a citation a link.
+        if range.start < at {
+            continue;
         }
-        let Some(target) = workspace.target(name, *link) else {
-            continue;
-        };
-        let Some(href) = site_href(workspace, page, &file.links[*link], target) else {
-            continue;
-        };
-        let Range { start, end } = range.clone();
-        html.push_str(&body.html[at..start]);
-        escape_href(&href, &mut html);
-        at = end;
-    }
-    for (block, index) in queries {
-        html.push_str(&body.html[at..block.start]);
-        query_table(
-            &mut html,
-            workspace,
-            page,
-            &file.query_blocks[*index],
-            pages,
-        );
-        at = block.end;
+        html.push_str(&body.html[at..range.start]);
+        at = range.start;
+        match edit {
+            Edit::Href(link) => {
+                let Some(target) = workspace.target(name, link) else {
+                    continue;
+                };
+                let Some(href) = site_href(workspace, page, &file.links[link], target) else {
+                    continue;
+                };
+                escape_href(&href, &mut html);
+            }
+            Edit::Query(block) => {
+                query_table(&mut html, workspace, page, &file.query_blocks[block], pages);
+            }
+            Edit::Citation(index) => {
+                let Some(formatted) = formatted else {
+                    continue;
+                };
+                if let Some(end) = citation(&mut html, &body.html, range.end, formatted, index) {
+                    at = end;
+                }
+                continue;
+            }
+            Edit::Bibliography => {
+                if let Some(entries) = formatted.and_then(|formatted| formatted.bibliography(None))
+                {
+                    html.push_str(&entries);
+                }
+                continue;
+            }
+        }
+        at = range.end;
     }
     html.push_str(&body.html[at..]);
+    if let Some(formatted) = formatted {
+        bibliography(&mut html, file, formatted);
+    }
     html
+}
+
+/// Write citation `index` of `formatted`, which `body` holds up to `end`,
+/// after `html`, the body so far. A reference to a note is written as
+/// Pandoc writes one: the white space before it goes, and the punctuation
+/// after it comes before it. Where the body goes on after it, or `None`
+/// if `formatted` does not have it.
+fn citation(
+    html: &mut String,
+    body: &str,
+    end: usize,
+    formatted: &liminal_cite::Formatted,
+    index: usize,
+) -> Option<usize> {
+    let citation = formatted.citations.get(index)?;
+    if formatted.noted.get(index) != Some(&true) {
+        html.push_str(citation);
+        return Some(end);
+    }
+    html.truncate(html.trim_end_matches([' ', '\n']).len());
+    let after = &body[end..];
+    let moved = after.len()
+        - after
+            .trim_start_matches(['.', ',', ';', ':', '!', '?'])
+            .len();
+    html.push_str(&after[..moved]);
+    html.push_str(citation);
+    Some(end + moved)
+}
+
+/// What a site writes into a page's body in place of what it was
+/// rendered with.
+enum Edit {
+    /// A link's destination, by its index in [`FileAnalysis::links`].
+    Href(usize),
+    /// A query block's results, by its index in
+    /// [`FileAnalysis::query_blocks`].
+    Query(usize),
+    /// A citation formatted, by its index in [`FileAnalysis::citations`].
+    Citation(usize),
+    /// The bibliography, at the end of the div `refs`.
+    Bibliography,
+}
+
+/// Append to the body `html` of the page of `file` what its citations,
+/// `formatted`, add after it: the notes a note style writes them in, and
+/// the bibliography if the page has no div `refs` for it, with the id
+/// `refs` unless something else of the page has it.
+fn bibliography(html: &mut String, file: &FileAnalysis, formatted: &liminal_cite::Formatted) {
+    let mut add = |part: String| {
+        if !html.is_empty() && !html.ends_with('\n') {
+            html.push('\n');
+        }
+        html.push_str(&part);
+    };
+    if let Some(notes) = formatted.notes_html() {
+        add(notes);
+    }
+    if file.refs.is_none() {
+        let taken = file.anchors.iter().any(|anchor| anchor.id == "refs");
+        if let Some(entries) = formatted.bibliography((!taken).then_some("refs")) {
+            add(entries);
+        }
+    }
 }
 
 /// The most attribute columns a query block's table has.

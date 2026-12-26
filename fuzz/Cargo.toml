@@ -153,3 +153,10 @@ path = "fuzz_targets/bibliography.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "cite_format"
+path = "fuzz_targets/cite_format.rs"
+test = false
+doc = false
+bench = false

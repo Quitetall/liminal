@@ -19,12 +19,13 @@ use liminal_dialect::schema::Role;
 use liminal_dialect::{HirValue, Registry, author, raw_html};
 use liminal_hir::reserved;
 use liminal_prose::kinds::{
-    ALERT, CITE, CODE, CODE_BLOCK, DIV, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE, FRONT_MATTER,
-    HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH, SPAN, TABLE,
+    ALERT, CITATION, CITE, CODE, CODE_BLOCK, DIV, FOOTNOTE_DEFINITION, FOOTNOTE_REFERENCE,
+    FRONT_MATTER, HEADING, HTML_BLOCK, HTML_INLINE, IMAGE, LINK, PARAGRAPH, SPAN, TABLE,
 };
 
 use crate::analysis::{
-    Anchor, AnchorKind, Cite, FootnoteDefinition, FootnoteReference, Heading, SUMMARY_CHARS,
+    Anchor, AnchorKind, Citation, Cite, FootnoteDefinition, FootnoteReference, Heading,
+    SUMMARY_CHARS,
 };
 use crate::text::{cut, plain_text, slug_text};
 
@@ -50,6 +51,10 @@ pub(crate) struct Walked {
     pub(crate) footnote_references: Vec<FootnoteReference>,
     /// Each cite of each citation.
     pub(crate) cites: Vec<Cite>,
+    /// Each citation, in source order.
+    pub(crate) citations: Vec<Citation>,
+    /// The first div whose id is `refs`, where a page's bibliography goes.
+    pub(crate) refs: Option<Range<usize>>,
     pub(crate) code_blocks: Vec<Range<usize>>,
     /// Raw HTML blocks and front matter, where no link definition is.
     pub(crate) opaque: Vec<Range<usize>>,
@@ -182,11 +187,12 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
     let mut first_paragraph = None;
     let mut seen_classes: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut elements = crate::element::Elements::default();
-    // (node, rendered as content, inside a footnote)
-    let mut stack: Vec<(NodeRef<'_>, bool, bool)> = document
+    // (node, rendered as content, the footnote it is in by its index in
+    // `found.footnotes`)
+    let mut stack: Vec<(NodeRef<'_>, bool, Option<usize>)> = document
         .children()
         .rev()
-        .map(|node| (node, kinds.of(node).content, false))
+        .map(|node| (node, kinds.of(node).content, None))
         .collect();
     while let Some((node, content, in_footnote)) = stack.pop() {
         if node.is_shared() {
@@ -205,7 +211,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
             match node.kind() {
                 HEADING => headings.push(node),
                 FOOTNOTE_DEFINITION => {
-                    in_footnote = true;
+                    in_footnote = Some(found.footnotes.len());
                     found.footnotes.push(FootnoteDefinition {
                         label: node.str_attr("label").unwrap_or("").to_owned(),
                         number: node.int_attr("number").unwrap_or(0),
@@ -218,12 +224,29 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                     occurrence: node.int_attr("occurrence").unwrap_or(1),
                     range: range.clone(),
                 }),
+                CITATION => found.citations.push(Citation {
+                    range: range.clone(),
+                    cites: found.cites.len()..found.cites.len(),
+                    footnote: in_footnote,
+                }),
                 CITE => {
                     let key = node.str_attr("key").unwrap_or("");
+                    // A cite is a child of its citation, which the walk
+                    // has just passed.
+                    if let Some(citation) = found.citations.last_mut()
+                        && citation.cites.end == found.cites.len()
+                        && citation.range.start <= range.start
+                        && range.end <= citation.range.end
+                    {
+                        citation.cites.end += 1;
+                    }
                     found.cites.push(Cite {
                         key: key.to_owned(),
                         range: range.clone(),
                         key_range: key_range(text, &range, key),
+                        prefix: node.str_attr("prefix").unwrap_or("").to_owned(),
+                        suffix: node.str_attr("suffix").unwrap_or("").to_owned(),
+                        suppress_author: node.bool_attr("suppress-author") == Some(true),
                     });
                 }
                 CODE_BLOCK => found.code_blocks.push(range.clone()),
@@ -234,7 +257,7 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
                     in_raw_html(text, node, &range, &mut found);
                 }
                 FRONT_MATTER => found.opaque.push(range.clone()),
-                PARAGRAPH if first_paragraph.is_none() && !in_footnote => {
+                PARAGRAPH if first_paragraph.is_none() && in_footnote.is_none() => {
                     let words = plain_text(node);
                     if !words.is_empty() {
                         first_paragraph = Some(words);
@@ -257,6 +280,9 @@ pub(crate) fn walk(registry: &Registry, text: &str, document: NodeRef<'_>) -> Wa
             let author_kind = facts.author;
             elements.visit(node, text, author_kind, facts.record);
             if author_kind && let Some(id) = node.str_attr(author::ID).filter(|id| !id.is_empty()) {
+                if id == "refs" && node.is(DIV) && found.refs.is_none() {
+                    found.refs = Some(range.clone());
+                }
                 found.anchors.push(Anchor {
                     id: id.to_owned(),
                     kind: AnchorKind::Explicit,

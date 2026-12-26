@@ -230,6 +230,10 @@ pub struct CiteConfig {
     /// a path from the root with `/` between its parts. A BibTeX file
     /// (`.bib`) is a bibliography without being listed.
     pub bibliography: Vec<String>,
+    /// The CSL style (`.csl`) a site formats citations and bibliographies
+    /// in, a path from the root; `None` for the citation processor's
+    /// default author-date style.
+    pub style: Option<String>,
 }
 
 /// `[classes.NAME]`: what the nodes an author gives the class `NAME`
@@ -463,11 +467,14 @@ const SECTIONS: &[(&str, &[Key])] = &[
     ("links", &[("ignore", Kind::List, "ignore = [\"*.html\"]")]),
     (
         "cite",
-        &[(
-            "bibliography",
-            Kind::List,
-            "bibliography = [\"references.json\"]",
-        )],
+        &[
+            (
+                "bibliography",
+                Kind::List,
+                "bibliography = [\"references.json\"]",
+            ),
+            ("style", Kind::Text, "style = \"chicago-author-date.csl\""),
+        ],
     ),
     ("classes", &[]),
     ("programs", &[]),
@@ -664,6 +671,21 @@ impl Reader<'_> {
 
     /// Keep `value`, read for `[cite] key`.
     fn keep_cite(&mut self, key: &str, at: Range<usize>, value: Read) {
+        if let ("style", Read::Text(text)) = (key, &value) {
+            if let Some(why) = outside_root(Utf8Path::new(text)) {
+                self.problem(
+                    Code::ConfigValue,
+                    at,
+                    format!("`[cite] style` {why}: {text}"),
+                    "name a CSL style inside the directory being built, such as \
+                     \"chicago-author-date.csl\""
+                        .to_owned(),
+                );
+            } else {
+                self.config.cite.style = Some(text.trim_start_matches("./").replace('\\', "/"));
+            }
+            return;
+        }
         if let ("bibliography", Read::List(list)) = (key, value) {
             let help = "name a CSL-JSON file inside the directory being built, such as \
                         \"references.json\"";

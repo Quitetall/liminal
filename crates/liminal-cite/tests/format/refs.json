@@ -1,0 +1,40 @@
+[
+  {
+    "id": "knuth84",
+    "type": "book",
+    "title": "The TeXbook",
+    "author": [{"family": "Knuth", "given": "Donald E."}],
+    "issued": {"date-parts": [[1984]]},
+    "publisher": "Addison-Wesley",
+    "publisher-place": "Reading, MA"
+  },
+  {
+    "id": "turing36",
+    "type": "article-journal",
+    "title": "On Computable Numbers, with an Application to the <i>Entscheidungsproblem</i>",
+    "author": [{"family": "Turing", "given": "Alan M."}],
+    "container-title": "Proceedings of the London Mathematical Society",
+    "volume": "s2-42",
+    "issue": "1",
+    "page": "230-265",
+    "issued": {"date-parts": [[1936]]},
+    "DOI": "10.1112/plms/s2-42.1.230"
+  },
+  {
+    "id": "doe20a",
+    "type": "report",
+    "title": "Small caps and <span style=\"font-variant:small-caps;\">Names</span>",
+    "author": [{"family": "Doe", "given": "Jane"}, {"family": "Roe", "given": "Richard"}],
+    "issued": {"date-parts": [[2020]]},
+    "publisher": "Institute",
+    "URL": "javascript:alert(1)"
+  },
+  {
+    "id": "doe20b",
+    "type": "webpage",
+    "title": "A second work of the same year",
+    "author": [{"family": "Doe", "given": "Jane"}, {"family": "Roe", "given": "Richard"}],
+    "issued": {"date-parts": [[2020, 5, 1]]},
+    "URL": "https://example.org/doe?a=1&b=2"
+  }
+]

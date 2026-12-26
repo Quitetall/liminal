@@ -1,6 +1,6 @@
 # A paper and the works it cites. `lim check --strict` says when a
 # citation's key is in neither bibliography, and `lim build` writes the
-# paper's page.
+# paper's page, its citations formatted and its references listed.
 
 [site]
 title = "Paper"
@@ -15,3 +15,7 @@ markdown = "gfmx"
 # A CSL-JSON file, as Zotero exports one, is a bibliography when it is
 # listed; references.bib is one without being listed.
 bibliography = ["more-references.json"]
+# The citations and the bibliography are written in an author-date style
+# much like Chicago's. To write them in another, name its CSL file, such
+# as one from https://www.zotero.org/styles:
+# style = "ieee.csl"

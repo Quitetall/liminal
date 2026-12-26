@@ -229,6 +229,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "castaway"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "cc"
 version = "1.2.67"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -327,6 +336,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
+name = "compact_str"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "79fcda08c33bb58b97008b2cdada6622500e949e060f5913361763121abd2416"
+dependencies = [
+ "castaway",
+ "cfg-if",
+ "itoa",
+ "static_assertions",
+ "zmij",
+]
+
+[[package]]
 name = "constant_time_eq"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -361,6 +383,16 @@ name = "cozy-chess-types"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "276b4804775347af35852c80665ad23d62a9ee742a14656e7da6a7b1cee74ee9"
+
+[[package]]
+name = "cpu-time"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9e393a7668fe1fad3075085b86c781883000b4ede868f43627b34a87c8b7ded"
+dependencies = [
+ "libc",
+ "winapi",
+]
 
 [[package]]
 name = "cpufeatures"
@@ -589,6 +621,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "exacl"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8de9e551ced9d700a31dacb8b168129640240fcd7a279a3fa4d59608b84ebcae"
+dependencies = [
+ "bitflags 2.13.1",
+ "log",
+ "scopeguard",
+ "uuid",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -808,6 +852,9 @@ version = "0.3.0"
 dependencies = [
  "liminal-data",
  "serde_json",
+ "weavon-ast",
+ "weavon-citeproc",
+ "weavon-core",
 ]
 
 [[package]]
@@ -821,6 +868,7 @@ dependencies = [
  "clap_mangen",
  "liminal-chess",
  "liminal-cir",
+ "liminal-cite",
  "liminal-codegen",
  "liminal-commonmark",
  "liminal-data",
@@ -1144,6 +1192,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nix"
+version = "0.31.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
+dependencies = [
+ "bitflags 2.13.1",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1421,6 +1481,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
 name = "serde"
 version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1529,6 +1595,12 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "static_assertions"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "str_indices"
@@ -1823,6 +1895,125 @@ dependencies = [
 ]
 
 [[package]]
+name = "weavon-ast"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94164a54f0a312094eebb399676906f4a19e7d943484a1a269959acc5b2e7340"
+dependencies = [
+ "weavon-ast-core",
+]
+
+[[package]]
+name = "weavon-ast-core"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a5ccb6ff20e5dd0bd57d12b923a33f55138cf3633e727fbd91b36ab9377cb37"
+dependencies = [
+ "compact_str",
+]
+
+[[package]]
+name = "weavon-buildutil"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e9e9c83b4065d0a5272bc6a5e396cc16d5180dba904a0144004ac2e8daea86"
+dependencies = [
+ "flate2",
+ "zopfli",
+]
+
+[[package]]
+name = "weavon-citeproc"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d59339fdc5e8a9df812e959e7a92c1daba0591663cf28d4c0fab7d29564b9ad"
+dependencies = [
+ "weavon-ast",
+ "weavon-buildutil",
+ "weavon-core",
+ "weavon-data",
+]
+
+[[package]]
+name = "weavon-core"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f95a5c5767f46a0b5c3c2f73832f09b0b47f7515c22527d1d5cd706a11db137"
+dependencies = [
+ "cpu-time",
+ "exacl",
+ "getrandom",
+ "nix",
+ "rustix",
+ "weavon-ast",
+ "weavon-buildutil",
+ "weavon-data",
+ "weavon-layout",
+ "weavon-scene",
+ "weavon-templates",
+]
+
+[[package]]
+name = "weavon-data"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "275b257e2ed0b600f8edf99389b7f9063bb72e4d84da543eb70b5748c230390d"
+dependencies = [
+ "flate2",
+ "weavon-buildutil",
+]
+
+[[package]]
+name = "weavon-layout"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db8bdec96948c0e79ccc9e7c5da36fb0e2d983d780d427dccc14c324c9444783"
+dependencies = [
+ "weavon-layout-core",
+]
+
+[[package]]
+name = "weavon-layout-core"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "382ae4bf5b0d81b2ee5843d6ae0ff706a0968a9da0243bfd5d429fd04e1c5fc5"
+
+[[package]]
+name = "weavon-scene"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7af11a59a568854b8583b685e0e75922749c1b29432d1afb7d65861cff494095"
+dependencies = [
+ "weavon-ast",
+]
+
+[[package]]
+name = "weavon-templates"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a965430ac1d9f9c0276e6c6c5bec15389d89a61b80b889f448ef535b28d43a61"
+dependencies = [
+ "weavon-ast",
+ "weavon-layout",
+]
+
+[[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1830,6 +2021,12 @@ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
  "windows-sys",
 ]
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "windows-link"
@@ -1875,3 +2072,15 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zopfli"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
+dependencies = [
+ "bumpalo",
+ "crc32fast",
+ "log",
+ "simd-adler32",
+]

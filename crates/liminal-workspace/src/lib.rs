@@ -49,6 +49,7 @@
 
 mod analysis;
 mod anchors;
+mod cited;
 pub mod code;
 pub mod config;
 mod element;
@@ -103,10 +104,11 @@ impl fmt::Display for Problems {
 impl std::error::Error for Problems {}
 
 pub use analysis::{
-    AnalyzeOptions, Anchor, AnchorKind, Body, Cite, DATA_DETAIL_BYTES, FileAnalysis,
+    AnalyzeOptions, Anchor, AnchorKind, Body, Citation, Cite, DATA_DETAIL_BYTES, FileAnalysis,
     FootnoteDefinition, FootnoteReference, FrontMatter, Heading, Link, LinkDefinition, LinkKind,
     LinkSyntax, Render, SUMMARY_CHARS, SharedNode, analyze,
 };
+pub use cited::{format_citations, format_pages};
 pub use code::{Code, CodeKind, CodeSymbol, CodeUse};
 pub use element::{Element, ElementKind, QueryBlock, TEXT_CHARS};
 pub use index::{Item, PositionIndex};

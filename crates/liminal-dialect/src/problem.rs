@@ -212,6 +212,18 @@ codes! {
         "list a CSL-JSON file, an array of items each with an \"id\"; a BibTeX file (.bib) \
          is a bibliography without being listed"
     );
+    /// A file `[cite] style` names that is not a CSL style.
+    NotAStyle = "L0307", Error, Some(
+        "name a CSL style (.csl), such as one of the Zotero Style Repository's: XML whose \
+         root is <style> in the CSL namespace"
+    );
+    /// A page's citations that the citation processor could not format,
+    /// or formatted with a warning, such as of a date that is not one.
+    CitationsNotFormatted = "L0308", Warning, Some(
+        "give each variable the style shows a value of its kind in the works the page \
+         cites: a date such as `issued` a CSL date, {\"date-parts\": [[2020]]}, and a name \
+         such as `author` a list of names"
+    );
 
     /// An id given to more than one element of a page.
     DuplicateId = "L0401", Error, Some("give each element an id of its own");
