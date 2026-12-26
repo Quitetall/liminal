@@ -242,7 +242,9 @@ fn a_query_finds_the_sections_that_cite_a_work() {
     assert_eq!(texts("kind:heading cites:k"), ["A", "One", "Two"]);
     assert_eq!(texts("kind:heading cites:@j"), ["A", "Two"]);
     assert_eq!(texts("kind:heading -cites:k,j"), ["Three"]);
-    let output = project.lim(&["query", "cites:"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("`cites:` needs the key of a work"));
+    // An @ alone names no work.
+    let output = project.lim(&["query", "cites:@"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("`cites:` needs the key of a work"), "{said}");
 }
