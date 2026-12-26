@@ -662,6 +662,31 @@ impl Reader<'_> {
         }
     }
 
+    /// Keep `value`, read for `[cite] key`.
+    fn keep_cite(&mut self, key: &str, at: Range<usize>, value: Read) {
+        if let ("bibliography", Read::List(list)) = (key, value) {
+            let mut listed: Vec<String> = Vec::new();
+            for file in list {
+                if let Some(why) = outside_root(Utf8Path::new(&file)) {
+                    self.problem(
+                        Code::ConfigValue,
+                        at.clone(),
+                        format!("`[cite] bibliography` {why}: {file}"),
+                        "name a CSL-JSON file inside the directory being built, such as \
+                         \"references.json\""
+                            .to_owned(),
+                    );
+                    continue;
+                }
+                let file = file.trim_start_matches("./").replace('\\', "/");
+                if !listed.contains(&file) {
+                    listed.push(file);
+                }
+            }
+            self.config.cite.bibliography = listed;
+        }
+    }
+
     /// Keep `value`, read for `[section] key`.
     fn keep(&mut self, section: &str, key: &str, at: Range<usize>, value: Read) {
         let config = &mut self.config;
@@ -761,27 +786,7 @@ impl Reader<'_> {
             ("scripts", "enabled", Read::Flag(flag)) => config.scripts.enabled = Some(flag),
             ("nav", "order", Read::List(list)) => config.nav.order = list,
             ("links", "ignore", Read::List(list)) => config.links.ignore = list,
-            ("cite", "bibliography", Read::List(list)) => {
-                let mut listed: Vec<String> = Vec::new();
-                for file in list {
-                    if let Some(why) = outside_root(Utf8Path::new(&file)) {
-                        self.problem(
-                            Code::ConfigValue,
-                            at.clone(),
-                            format!("`[cite] bibliography` {why}: {file}"),
-                            "name a CSL-JSON file inside the directory being built, such as \
-                             \"references.json\""
-                                .to_owned(),
-                        );
-                        continue;
-                    }
-                    let file = file.trim_start_matches("./").replace('\\', "/");
-                    if !listed.contains(&file) {
-                        listed.push(file);
-                    }
-                }
-                self.config.cite.bibliography = listed;
-            }
+            ("cite", key, value) => self.keep_cite(key, at, value),
             ("run", key, value) => self.keep_run(key, at, value),
             _ => {}
         }
