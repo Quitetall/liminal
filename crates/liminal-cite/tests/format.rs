@@ -34,7 +34,7 @@ fn cite<'a>(key: &'a str, prefix: &'a str, suffix: &'a str) -> Cite<'a> {
     }
 }
 
-fn citation<'a>(cites: Vec<Cite<'a>>, note: Option<usize>) -> Citation<'a> {
+fn citation(cites: Vec<Cite<'_>>, note: Option<usize>) -> Citation<'_> {
     Citation { cites, note }
 }
 
