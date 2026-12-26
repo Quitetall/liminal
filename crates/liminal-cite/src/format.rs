@@ -72,7 +72,7 @@ pub struct Citation<'a> {
     pub note: Option<usize>,
 }
 
-/// A page's citations and bibliography, formatted (see [`format`]).
+/// A page's citations and bibliography, formatted (see [`format()`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Formatted {
     /// The HTML of each citation, in the order given: a span of class

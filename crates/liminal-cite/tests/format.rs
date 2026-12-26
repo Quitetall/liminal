@@ -1,6 +1,6 @@
 //! Citations and bibliographies are formatted as Pandoc formats them: for
 //! the citations of `format/author-date.md` and `format/note.md`, with the
-//! works of `format/refs.json`, the HTML [`liminal_cite::format`] gives is
+//! works of `format/refs.json`, the HTML [`liminal_cite::format()`] gives is
 //! Pandoc's, but for how a note style's notes are numbered and linked:
 //! Liminal keeps them apart from a page's footnotes.
 //!

@@ -1,5 +1,5 @@
 //! A page's citations formatted in a CSL style, with its bibliography, as
-//! a site shows them (see [`liminal_cite::format`]).
+//! a site shows them (see [`liminal_cite::format()`]).
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
