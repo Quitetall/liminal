@@ -803,6 +803,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "liminal-cite"
+version = "0.3.0"
+dependencies = [
+ "liminal-data",
+ "serde_json",
+]
+
+[[package]]
 name = "liminal-cli"
 version = "0.3.0"
 dependencies = [
@@ -962,6 +970,7 @@ name = "liminal-lsp"
 version = "0.3.0"
 dependencies = [
  "camino",
+ "liminal-cite",
  "liminal-commonmark",
  "liminal-dialect",
  "liminal-prose",
@@ -1054,6 +1063,7 @@ dependencies = [
  "camino",
  "liminal-chess",
  "liminal-cir",
+ "liminal-cite",
  "liminal-commonmark",
  "liminal-data",
  "liminal-dialect",

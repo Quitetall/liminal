@@ -319,20 +319,18 @@ fn works(workspace: &Workspace, range: lsp_types::Range, braced: bool) -> Vec<Co
             } else {
                 liminal_prose::cite::named(work.key)
             };
+            let summary = liminal_cite::summary(&work.item.csl);
             let mut item = item(
                 work.key.to_owned(),
                 CompletionItemKind::REFERENCE,
-                crate::navigation::work_byline(work),
+                summary.byline,
                 insert.clone(),
                 range,
                 format!("{index:08}"),
             );
             // What is filtered is what the edit replaces: the brace too.
             item.filter_text = Some(insert);
-            item.documentation = work
-                .record
-                .attribute("title")
-                .map(|title| Documentation::String(title.to_owned()));
+            item.documentation = summary.title.map(Documentation::String);
             item
         })
         .collect()

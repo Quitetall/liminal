@@ -13,7 +13,7 @@ use liminal_dialect::{Code, Dialect, Problem, Receipt, Registry, pipeline};
 use liminal_hir::reserved;
 use liminal_id::{ContentHash, NodeId};
 
-use crate::element::{Element, QueryBlock};
+use crate::element::{Element, ElementKind, QueryBlock};
 use crate::index::{Item, PositionIndex};
 use crate::run::{RunBlock, RunReceipts};
 use crate::syntax;
@@ -43,6 +43,9 @@ pub struct AnalyzeOptions<'a> {
     /// is not kept. Data has no other problem. `None` reads every data file
     /// whole; `lim check` gives [`DATA_DETAIL_BYTES`].
     pub bare_data_over: Option<usize>,
+    /// The CSL-JSON files `[cite] bibliography` lists, by name: each is a
+    /// bibliography whose items are works (see [`FileAnalysis::works`]).
+    pub bibliographies: &'a [String],
 }
 
 /// The longest data file `lim check` reads whole: a longer one is read only
@@ -149,6 +152,14 @@ pub struct FileAnalysis {
     /// The works the page cites, each cite of each citation, in source
     /// order.
     pub cites: Vec<Cite>,
+    /// Whether the file is a bibliography: a BibTeX file, or a CSL-JSON
+    /// file `[cite] bibliography` lists (see
+    /// [`AnalyzeOptions::bibliographies`]).
+    pub bibliography: bool,
+    /// The works a bibliography gives, in source order, each as a CSL
+    /// item: a BibTeX file's entries, as Pandoc converts them, and a
+    /// CSL-JSON file's items.
+    pub works: Vec<liminal_cite::Item>,
     /// The classes the author gave the page's nodes (`{.name}` in gfmx),
     /// each once, in order of first use.
     pub classes: Vec<String>,
@@ -675,6 +686,15 @@ fn analyze_untimed(
         .primary_schema(dialect)
         .is_some_and(|schema| schema.id == liminal_prose::PROSE.id);
     let code = crate::Code::of(dialect, &text);
+    let (bibliography, works) = works_of(
+        name,
+        dialect,
+        &text,
+        &walked.elements,
+        options,
+        &lines,
+        &mut problems,
+    );
     let mut analysis = FileAnalysis {
         // Before the walk's parts are moved in.
         unused_footnotes: unused_footnotes(dialect, &text, &walked),
@@ -692,6 +712,8 @@ fn analyze_untimed(
         footnotes: walked.footnotes,
         footnote_references: walked.footnote_references,
         cites: walked.cites,
+        bibliography,
+        works,
         code_blocks: walked.code_blocks,
         duplicate_ids: walked.duplicate_ids,
         classes: walked.classes,
@@ -721,6 +743,49 @@ fn analyze_untimed(
     });
     analysis.by_id = by_id;
     analysis
+}
+
+/// Whether the file `name`, read with `dialect`, is a bibliography, and
+/// the works it gives: each entry of a BibTeX file, whose `elements` are
+/// its entries, and each item of a CSL-JSON file `options` lists, whose
+/// problems are added to `problems`.
+fn works_of(
+    name: &str,
+    dialect: &'static dyn Dialect,
+    text: &str,
+    elements: &[Element],
+    options: &AnalyzeOptions<'_>,
+    lines: &LineIndex,
+    problems: &mut Vec<Problem>,
+) -> (bool, Vec<liminal_cite::Item>) {
+    if dialect.id() == liminal_grammar::bibtex().id() {
+        let works = elements
+            .iter()
+            .filter(|element| element.kind == ElementKind::Record)
+            .filter_map(|element| {
+                let key = element.id.as_deref()?;
+                let kind = element.classes.first().map_or("misc", String::as_str);
+                Some(liminal_cite::Item {
+                    key: key.to_owned(),
+                    range: element.range.clone(),
+                    csl: liminal_cite::bibtex::item(kind, key, &element.attributes),
+                })
+            })
+            .collect();
+        return (true, works);
+    }
+    if dialect.id() != liminal_data::Json.id()
+        || !options.bibliographies.iter().any(|listed| listed == name)
+    {
+        return (false, Vec::new());
+    }
+    let (works, unread) = liminal_cite::csljson::items(text);
+    problems.extend(unread.into_iter().map(|unread| {
+        Problem::new(Code::NotABibliography, unread.message)
+            .in_file(name)
+            .at(unread.range, lines)
+    }));
+    (true, works)
 }
 
 /// The problem of each query block of `blocks` whose query does not parse,

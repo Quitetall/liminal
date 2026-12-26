@@ -290,6 +290,9 @@ pub struct Loaded {
     walk_problems: Vec<Problem>,
     /// Problems of the languages `[languages]` names.
     language_problems: Vec<Problem>,
+    /// Problems of the bibliographies `[cite] bibliography` lists: each
+    /// the workspace does not have, or has but not as CSL-JSON.
+    cite_problems: Vec<Problem>,
     /// Problems of single files, by name: too large, or not UTF-8.
     file_problems: BTreeMap<String, Problem>,
     /// Whether the last walk stopped at [`LoadOptions::max_files`].
@@ -552,6 +555,7 @@ impl Loaded {
                             .collect()
                     })
                     .collect(),
+                bibliographies: config.cite.bibliography.clone(),
             },
         );
         if options.markdown != Markdown::Gfm {
@@ -565,6 +569,7 @@ impl Loaded {
             skip,
             walk_problems: Vec::new(),
             language_problems,
+            cite_problems: Vec::new(),
             file_problems: BTreeMap::new(),
             truncated: false,
             runs_read: false,
@@ -603,13 +608,15 @@ impl Loaded {
     }
 
     /// The problems of reading the directory: names that are not UTF-8,
-    /// patterns given that matched nothing, and files copied because they
-    /// are too large or not UTF-8. The settings' own problems are not
-    /// among them (see [`Config::problems`]).
+    /// patterns given that matched nothing, files copied because they are
+    /// too large or not UTF-8, and listed bibliographies the workspace does
+    /// not have as CSL-JSON. The settings' own problems are not among them
+    /// (see [`Config::problems`]).
     #[must_use]
     pub fn problems(&self) -> Vec<Problem> {
         self.language_problems
             .iter()
+            .chain(&self.cite_problems)
             .chain(&self.walk_problems)
             .chain(self.file_problems.values())
             .cloned()
@@ -796,7 +803,44 @@ impl Loaded {
             removed,
             Some(left_out),
         ));
+        self.cite_problems = self.bibliography_problems();
         Ok(changed_runs)
+    }
+
+    /// The problems of the bibliographies `[cite] bibliography` lists:
+    /// each the workspace does not have, and each it has that is not
+    /// read as JSON or BibTeX.
+    fn bibliography_problems(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        for name in &self.config.cite.bibliography {
+            let problem = match self.workspace.file(name) {
+                Some(file) if file.bibliography => continue,
+                Some(file) => Problem::new(
+                    Code::NotABibliography,
+                    format!(
+                        "`[cite] bibliography` lists {name}, which is read as {}, not as \
+                         CSL-JSON",
+                        file.dialect
+                    ),
+                ),
+                None if self.workspace.contains(name) => Problem::new(
+                    Code::NotABibliography,
+                    format!(
+                        "`[cite] bibliography` lists {name}, which is copied as it is, not \
+                         read as CSL-JSON"
+                    ),
+                ),
+                None => Problem::new(
+                    Code::SiteFileNotFound,
+                    format!(
+                        "`[cite] bibliography` lists {name}, which is no file of the directory \
+                         being read"
+                    ),
+                ),
+            };
+            problems.push(self.config.problem_with("cite", "bibliography", problem));
+        }
+        problems
     }
 }
 

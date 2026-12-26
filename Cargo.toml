@@ -69,6 +69,7 @@ liminal-org = { path = "dialects/org" }
 liminal-data = { path = "dialects/data" }
 liminal-tessel = { path = "dialects/tessel" }
 liminal-prose = { path = "crates/liminal-prose" }
+liminal-cite = { path = "crates/liminal-cite" }
 liminal-dialect = { path = "crates/liminal-dialect" }
 liminal-effect = { path = "crates/liminal-effect" }
 liminal-workspace = { path = "crates/liminal-workspace" }

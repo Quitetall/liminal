@@ -1,0 +1,14 @@
+[
+  {
+    "id": "turing36",
+    "type": "article-journal",
+    "title": "On computable numbers, with an application to the <i>Entscheidungsproblem</i>",
+    "author": [{ "family": "Turing", "given": "Alan M." }],
+    "container-title": "Proceedings of the London Mathematical Society",
+    "volume": "s2-42",
+    "issue": "1",
+    "page": "230-265",
+    "DOI": "10.1112/plms/s2-42.1.230",
+    "issued": { "date-parts": [[1936]] }
+  }
+]

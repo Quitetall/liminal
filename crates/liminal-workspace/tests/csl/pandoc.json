@@ -1,0 +1,1017 @@
+[
+  {
+    "DOI": "10.1/abc",
+    "URL": "https://x.org/a",
+    "author": [
+      {
+        "family": "Last",
+        "given": "First"
+      },
+      {
+        "dropping-particle": "von",
+        "family": "Der",
+        "given": "Jean"
+      },
+      {
+        "family": "Smith",
+        "given": "John",
+        "suffix": "Jr."
+      },
+      {
+        "literal": "Acme Corporation"
+      }
+    ],
+    "container-title": "J. of Things",
+    "id": "art",
+    "issue": "2",
+    "issued": {
+      "date-parts": [
+        [
+          2020,
+          3
+        ]
+      ]
+    },
+    "page": "12-34",
+    "title": "A GPU study of Örsted’s TeX work: The <i>very</i> best–and $x^2$ tests",
+    "title-short": "A GPU study of Örsted’s TeX work",
+    "type": "article-journal",
+    "volume": "4"
+  },
+  {
+    "ISBN": "978-0",
+    "author": [
+      {
+        "family": "Public",
+        "given": "Jane Q."
+      },
+      {
+        "literal": "others"
+      }
+    ],
+    "collection-title": "Lecture notes",
+    "edition": "2nd",
+    "id": "bk",
+    "issued": {
+      "date-parts": [
+        [
+          1999
+        ]
+      ]
+    },
+    "publisher": "ACM Press",
+    "publisher-place": "New York",
+    "title": "Book title",
+    "type": "book",
+    "volume": "7"
+  },
+  {
+    "id": "bl",
+    "issued": {
+      "date-parts": [
+        [
+          2001
+        ]
+      ]
+    },
+    "publisher": "Leaflet",
+    "title": "A booklet",
+    "type": "pamphlet"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "A."
+      }
+    ],
+    "chapter-number": "3",
+    "container-title": "The book",
+    "editor": [
+      {
+        "family": "Editor",
+        "given": "E."
+      }
+    ],
+    "id": "ib",
+    "issued": {
+      "date-parts": [
+        [
+          2002
+        ]
+      ]
+    },
+    "page": "5-9",
+    "publisher": "Pub",
+    "title": "The chapter",
+    "type": "chapter"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "B."
+      }
+    ],
+    "container-title": "The collection",
+    "editor": [
+      {
+        "family": "Editor",
+        "given": "C."
+      },
+      {
+        "family": "Editor",
+        "given": "D."
+      }
+    ],
+    "id": "ic",
+    "issued": {
+      "date-parts": [
+        [
+          2003
+        ]
+      ]
+    },
+    "publisher": "Pub",
+    "title": "In a collection",
+    "type": "chapter"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "C."
+      }
+    ],
+    "container-title": "Proc. Of conf",
+    "id": "ip",
+    "issued": {
+      "date-parts": [
+        [
+          2004
+        ]
+      ]
+    },
+    "page": "1-10",
+    "publisher": "Org",
+    "publisher-place": "Paris",
+    "title": "A paper",
+    "type": "paper-conference"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "D."
+      }
+    ],
+    "id": "cf",
+    "issued": {
+      "date-parts": [
+        [
+          2005
+        ]
+      ]
+    },
+    "title": "Conference paper",
+    "type": ""
+  },
+  {
+    "id": "mn",
+    "issued": {
+      "date-parts": [
+        [
+          2006
+        ]
+      ]
+    },
+    "publisher": "Org Inc",
+    "title": "The manual",
+    "type": "book"
+  },
+  {
+    "author": [
+      {
+        "family": "Student",
+        "given": "E."
+      }
+    ],
+    "genre": "Master’s thesis",
+    "id": "ms",
+    "issued": {
+      "date-parts": [
+        [
+          2007
+        ]
+      ]
+    },
+    "publisher": "Uni",
+    "title": "My thesis",
+    "type": "thesis"
+  },
+  {
+    "author": [
+      {
+        "family": "Student",
+        "given": "F."
+      }
+    ],
+    "genre": "PhD thesis",
+    "id": "phd",
+    "issued": {
+      "date-parts": [
+        [
+          2008
+        ]
+      ]
+    },
+    "publisher": "Uni",
+    "title": "My dissertation",
+    "type": "thesis"
+  },
+  {
+    "author": [
+      {
+        "family": "Person",
+        "given": "G."
+      }
+    ],
+    "id": "misc",
+    "issued": {
+      "date-parts": [
+        [
+          2009
+        ]
+      ]
+    },
+    "note": "Accessed",
+    "publisher": "https://y.org",
+    "title": "Something",
+    "type": ""
+  },
+  {
+    "editor": [
+      {
+        "family": "Editor",
+        "given": "H."
+      }
+    ],
+    "id": "pr",
+    "issued": {
+      "date-parts": [
+        [
+          2010
+        ]
+      ]
+    },
+    "publisher": "Pub",
+    "title": "Proceedings volume",
+    "type": "book"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "I."
+      }
+    ],
+    "genre": "Memo",
+    "id": "tr",
+    "issued": {
+      "date-parts": [
+        [
+          2011
+        ]
+      ]
+    },
+    "number": "TR-1",
+    "publisher": "Inst",
+    "title": "Tech report",
+    "type": "report"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "J."
+      }
+    ],
+    "id": "un",
+    "issued": {
+      "date-parts": [
+        [
+          2012
+        ]
+      ]
+    },
+    "note": "In preparation",
+    "title": "Draft",
+    "type": "manuscript"
+  },
+  {
+    "URL": "https://z.org",
+    "accessed": {
+      "date-parts": [
+        [
+          2020,
+          1,
+          2
+        ]
+      ]
+    },
+    "author": [
+      {
+        "family": "Author",
+        "given": "K."
+      }
+    ],
+    "id": "on",
+    "issued": {
+      "date-parts": [
+        [
+          2019,
+          5,
+          6
+        ]
+      ]
+    },
+    "title": "Web page",
+    "type": "webpage"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "L."
+      }
+    ],
+    "container-title": "Biblatex J",
+    "id": "dt",
+    "issued": {
+      "date-parts": [
+        [
+          2018,
+          4
+        ],
+        [
+          2019,
+          2
+        ]
+      ]
+    },
+    "title": "Dated",
+    "type": "article-journal"
+  },
+  {
+    "author": [
+      {
+        "family": "Autor",
+        "given": "M."
+      }
+    ],
+    "id": "ger",
+    "issued": {
+      "date-parts": [
+        [
+          2013
+        ]
+      ]
+    },
+    "language": "de-DE",
+    "title": "Ein Buch über Dinge",
+    "type": "book"
+  },
+  {
+    "author": [
+      {
+        "family": "Descartes",
+        "given": "René"
+      },
+      {
+        "family": "Erdős",
+        "given": "Paul"
+      },
+      {
+        "family": "Çelik",
+        "given": "Ali"
+      },
+      {
+        "family": "Müller",
+        "given": "Jörg"
+      }
+    ],
+    "container-title": "J",
+    "id": "acc",
+    "issued": {
+      "date-parts": [
+        [
+          2014
+        ]
+      ]
+    },
+    "title": "Accents: É à ô ñ ü ç ß ø å ł — “quoted” and “single”",
+    "title-short": "Accents",
+    "type": "article-journal"
+  },
+  {
+    "author": [
+      {
+        "family": "Author",
+        "given": "N."
+      }
+    ],
+    "edition": "3",
+    "id": "num",
+    "issued": {
+      "date-parts": [
+        [
+          2015,
+          12
+        ]
+      ]
+    },
+    "title": "Numbers",
+    "type": "book"
+  },
+  {
+    "author": [
+      {
+        "dropping-particle": "van",
+        "family": "Beethoven",
+        "given": "Ludwig"
+      },
+      {
+        "dropping-particle": "de",
+        "family": "La Fontaine",
+        "given": "Jean"
+      },
+      {
+        "family": "Sartre",
+        "given": "Jean-Paul"
+      },
+      {
+        "family": "Gogh",
+        "given": "Vincent",
+        "non-dropping-particle": "van"
+      },
+      {
+        "dropping-particle": "de la",
+        "family": "Vallée Poussin",
+        "given": "Charles Louis Xavier Joseph"
+      }
+    ],
+    "container-title": "Journal Of The Year",
+    "id": "caps",
+    "issued": {
+      "date-parts": [
+        [
+          2020
+        ]
+      ]
+    },
+    "title": "Using GPU and iPhone in NASA’s work? Yes! A study. Of Things and <b>bold</b> or <i>it</i> and Double https://u.org",
+    "type": "article-journal"
+  },
+  {
+    "ISBN": "1",
+    "ISSN": "2",
+    "abstract": "An abstract.",
+    "editor": [
+      {
+        "family": "One",
+        "given": "Ed"
+      },
+      {
+        "family": "Two",
+        "given": "Ed"
+      },
+      {
+        "literal": "others"
+      }
+    ],
+    "id": "ed",
+    "issued": {
+      "date-parts": [
+        [
+          2021
+        ]
+      ]
+    },
+    "keyword": "a, b",
+    "number-of-pages": "300",
+    "title": "Edited",
+    "translator": [
+      {
+        "family": "Translator",
+        "given": "T."
+      }
+    ],
+    "type": "book"
+  },
+  {
+    "author": [
+      {
+        "family": "A"
+      }
+    ],
+    "container-title": "J",
+    "id": "shortt",
+    "issued": {
+      "date-parts": [
+        [
+          2020,
+          7
+        ]
+      ]
+    },
+    "title": "Main title: A subtitle: Ignored?",
+    "title-short": "Main",
+    "type": "article-journal"
+  },
+  {
+    "id": "nojournal",
+    "title": "Only title",
+    "type": "article-journal"
+  },
+  {
+    "URL": "https://s.org",
+    "id": "webby",
+    "issued": {
+      "date-parts": [
+        [
+          2022
+        ]
+      ]
+    },
+    "title": "Site",
+    "type": ""
+  },
+  {
+    "collection-number": "12",
+    "collection-title": "Ser",
+    "id": "b1",
+    "issued": {
+      "date-parts": []
+    },
+    "status": "forthcoming",
+    "title": "T",
+    "type": "book"
+  },
+  {
+    "id": "b2",
+    "issued": {
+      "date-parts": []
+    },
+    "number-of-volumes": "3",
+    "title": "Main",
+    "type": "book",
+    "version": "2.0",
+    "volume-title": "T"
+  },
+  {
+    "container-title": "JT",
+    "id": "a1",
+    "issue": "4, Spring",
+    "issued": {
+      "date-parts": []
+    },
+    "page": "1-2, 5",
+    "title": "T",
+    "type": "article-journal"
+  },
+  {
+    "container-title": "BT",
+    "event": "ET",
+    "event-place": "Rome",
+    "id": "p1",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "publisher": "O; P",
+    "title": "T",
+    "type": "paper-conference"
+  },
+  {
+    "genre": "PhD thesis",
+    "id": "t1",
+    "issued": {
+      "date-parts": [
+        [
+          2001
+        ]
+      ]
+    },
+    "publisher": "I",
+    "title": "T",
+    "type": "thesis"
+  },
+  {
+    "genre": "Diploma thesis",
+    "id": "t2",
+    "issued": {
+      "date-parts": [
+        [
+          2002
+        ]
+      ]
+    },
+    "publisher": "S",
+    "publisher-place": "A",
+    "title": "T",
+    "type": "thesis"
+  },
+  {
+    "genre": "technical report",
+    "id": "r1",
+    "issued": {
+      "date-parts": [
+        [
+          2003
+        ]
+      ]
+    },
+    "number": "5",
+    "publisher": "I",
+    "title": "T",
+    "type": "report"
+  },
+  {
+    "id": "w1",
+    "issued": {
+      "date-parts": [
+        [
+          2004
+        ]
+      ]
+    },
+    "title": "T",
+    "type": ""
+  },
+  {
+    "id": "l1",
+    "issued": {
+      "date-parts": [
+        [
+          2005
+        ]
+      ]
+    },
+    "language": "en-GB",
+    "title": "The title",
+    "type": "book"
+  },
+  {
+    "id": "l2",
+    "issued": {
+      "date-parts": [
+        [
+          2006
+        ]
+      ]
+    },
+    "language": "fr-FR",
+    "title": "Le Titre",
+    "type": "book"
+  },
+  {
+    "id": "l3",
+    "issued": {
+      "date-parts": [
+        [
+          2007
+        ]
+      ]
+    },
+    "title": "The title",
+    "type": "book"
+  },
+  {
+    "id": "l4",
+    "issued": {
+      "date-parts": [
+        [
+          2008
+        ]
+      ]
+    },
+    "title": "Der titel",
+    "type": "book"
+  },
+  {
+    "id": "l5",
+    "issued": {
+      "date-parts": [
+        [
+          2009
+        ]
+      ]
+    },
+    "language": "en-US",
+    "title": "The title here",
+    "type": "book"
+  },
+  {
+    "URL": "https://arxiv.org/abs/1234",
+    "annote": "Ann",
+    "container-title": "J & K",
+    "id": "x1",
+    "issued": {
+      "date-parts": [
+        [
+          2010
+        ]
+      ]
+    },
+    "note": "See <i>this</i>",
+    "title": "A & b < c",
+    "type": "article-journal"
+  },
+  {
+    "id": "m2",
+    "issued": {
+      "date-parts": [
+        [
+          2011
+        ]
+      ]
+    },
+    "publisher": "Org; Pub",
+    "title": "T",
+    "type": ""
+  },
+  {
+    "author": [
+      {
+        "family": "Y",
+        "given": "X."
+      }
+    ],
+    "edition": "2",
+    "editor": [
+      {
+        "family": "B",
+        "given": "A."
+      },
+      {
+        "family": "D",
+        "given": "C."
+      }
+    ],
+    "id": "e1",
+    "issued": {
+      "date-parts": [
+        [
+          2012,
+          2
+        ]
+      ]
+    },
+    "title": "T",
+    "type": "book"
+  },
+  {
+    "container-title": "Book: A sub: Bsub",
+    "id": "c1",
+    "issued": {
+      "date-parts": [
+        [
+          2013
+        ]
+      ]
+    },
+    "title": "Chap",
+    "type": "chapter"
+  },
+  {
+    "author": [
+      {
+        "family": "Knuth",
+        "given": "Donald E."
+      }
+    ],
+    "container-title": "T&J",
+    "id": "tie",
+    "issued": {
+      "date-parts": [
+        [
+          1984,
+          1
+        ]
+      ]
+    },
+    "title": "Ties and ındices & 5% of $\\alpha$ or $x$",
+    "type": "article-journal"
+  },
+  {
+    "author": [
+      {
+        "family": "Y",
+        "given": "X."
+      }
+    ],
+    "id": "concat",
+    "issued": {
+      "date-parts": [
+        [
+          1990
+        ]
+      ]
+    },
+    "title": "Quoted ACM press title",
+    "type": "book"
+  },
+  {
+    "author": [
+      {
+        "literal": "Barnes and Noble"
+      },
+      {
+        "dropping-particle": "Christopher",
+        "family": "Ma"
+      },
+      {
+        "family": "Laval",
+        "given": "Ann",
+        "non-dropping-particle": "de"
+      }
+    ],
+    "container-title": "J",
+    "id": "nested",
+    "issued": {
+      "date-parts": [
+        [
+          1995
+        ]
+      ]
+    },
+    "title": "A Nested GPU Group title",
+    "type": "article-journal"
+  },
+  {
+    "container-title": "Big book",
+    "id": "subs",
+    "issued": {
+      "date-parts": [
+        [
+          1996
+        ]
+      ]
+    },
+    "title": "Chapter title: With a subtitle",
+    "title-short": "Chapter title",
+    "type": "chapter"
+  },
+  {
+    "collection-number": "42",
+    "collection-title": "Lecture notes in computer science",
+    "container-title": "Proceedings of the ACM conference on things",
+    "id": "proc2",
+    "issued": {
+      "date-parts": [
+        [
+          1997
+        ]
+      ]
+    },
+    "title": "On the thing",
+    "type": "paper-conference"
+  },
+  {
+    "id": "loc1",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "publisher": "P",
+    "title": "T",
+    "type": "book"
+  },
+  {
+    "id": "tr2",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "publisher": "I",
+    "title": "T",
+    "type": "report"
+  },
+  {
+    "id": "case1",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "The art of things",
+    "type": "book"
+  },
+  {
+    "id": "case2",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "Long-term effects of self-driving",
+    "type": "book"
+  },
+  {
+    "id": "case3",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "Rock–paper games",
+    "type": "book"
+  },
+  {
+    "id": "case4",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "Input/output systems",
+    "type": "book"
+  },
+  {
+    "id": "case5",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "O’brien’s law and e-mail x-ray",
+    "type": "book"
+  },
+  {
+    "id": "case6",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "Self-GPU-based tests",
+    "type": "book"
+  },
+  {
+    "id": "case7",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "A (very) odd \"quoted\" title",
+    "type": "book"
+  },
+  {
+    "id": "case8",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "Word.dotted name and u.s. policy",
+    "type": "book"
+  },
+  {
+    "id": "case9",
+    "issued": {
+      "date-parts": [
+        [
+          2000
+        ]
+      ]
+    },
+    "title": "The 2nd try. 3D things and iPhones",
+    "type": "book"
+  }
+]

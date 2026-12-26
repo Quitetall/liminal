@@ -501,18 +501,38 @@ To fix it, link to the file itself, or to a heading's id with `#id`.
 ### L0305: a citation of a work no bibliography has (error)
 
 A citation in the Markdown superset (`[see @knuth84, p. 3]`) names a work
-by its key, and no BibTeX file (`.bib`) of the workspace gives an entry
-that key. Keys match exactly, case and all. The problem is at the key.
+by its key, and no bibliography of the workspace gives that key: no BibTeX
+file (`.bib`) has an entry with it, and no CSL-JSON file
+[`[cite] bibliography`](config.md#cite) lists has an item with it as its
+`id`. Keys match exactly, case and all. The problem is at the key.
 
 ```text
 docs/paper.md:3:17: error[L0305]: no bibliography of the workspace gives @shanon48
   help: did you mean @shannon48? A key must match exactly, case and all
 ```
 
-The help names the closest key, or, with none close, the bibliography to
-add the entry to. With no bibliography at all, it says to add one; and if
-the brackets were not meant as a citation, write `\[` for the `[`:
+The help names the closest key, or, with none close, the bibliographies
+to add the work to. With no bibliography at all, it says to add one; and
+if the brackets were not meant as a citation, write `\[` for the `[`:
 `\[@name]` is text.
+
+### L0306: a bibliography that is not one (error)
+
+[`[cite] bibliography`](config.md#cite) in `Liminal.toml` lists a file
+that is not a CSL-JSON bibliography: one read as something other than
+JSON, or copied as it is. Or a listed file is JSON but not CSL-JSON: it
+is not an array of objects, or an item has no `id`, the key a citation
+names it by. The problem is at the key in `Liminal.toml`, or at the
+value in the file.
+
+```text
+refs.json:4:3: error[L0306]: this item has no `id`, the key a citation names it by
+  help: list a CSL-JSON file, an array of items each with an "id"; a BibTeX file (.bib) is a bibliography without being listed
+```
+
+To fix it, give the item an `id`, or list the CSL-JSON file your
+reference manager exports (in Zotero, *Export* as *CSL JSON*). A BibTeX
+file need not be listed.
 
 ## L04xx: building a site
 
@@ -636,8 +656,9 @@ price, escape them (`\$5`) or put the text in a code span.
 
 ### L0409: a file the settings name that the site does not have (error)
 
-`[site] head`, `[site] footer` or `[site] favicon` in `Liminal.toml` names
-a path that is no file in the directory being built. The text of `head`
+`[site] head`, `[site] footer`, `[site] favicon` or `[cite] bibliography`
+in `Liminal.toml` names a path that is no file in the directory being
+built. The text of `head`
 and `footer` goes into every page, so a symbolic link that leads out of
 the directory, or to a file or directory whose name starts with `.`, such
 as `.env`, is refused too, as is anything but a regular file.

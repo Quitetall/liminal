@@ -301,9 +301,9 @@ impl Server {
         to_json(locations)
     }
 
-    /// Every cite of the work whose key, or whose record in a
-    /// bibliography, is at `spot`, with the record if `declare`; `None`
-    /// if no work is there.
+    /// Every cite of the work whose key, or whose entry or item in a
+    /// bibliography, is at `spot`, with the entry or item if `declare`;
+    /// `None` if no work is there.
     fn work_references(&self, spot: &Spot, declare: bool) -> Option<Vec<Location>> {
         let workspace = &self.folder(spot.folder)?.loaded.workspace;
         let file = workspace.file(&spot.name)?;
@@ -320,7 +320,7 @@ impl Server {
             })?;
         let mut locations: Vec<Location> = Vec::new();
         if declare && let Some(work) = workspace.work(&key) {
-            locations.extend(self.location(spot.folder, work.file, &work.record.range));
+            locations.extend(self.location(spot.folder, work.file, &work.item.range));
         }
         for cite in workspace.citations(&key) {
             locations.extend(self.location(spot.folder, &cite.file, &cite.range));
@@ -691,37 +691,19 @@ fn link_hover(workspace: &Workspace, name: &str, link: usize) -> Option<String> 
     }
 }
 
-/// Who wrote `work` and when, as its record gives them: `Donald E.
-/// Knuth, 1984`.
-pub(crate) fn work_byline(work: Work<'_>) -> Option<String> {
-    let record = work.record;
-    let who = record
-        .attribute("author")
-        .or_else(|| record.attribute("editor"));
-    let when = record
-        .attribute("year")
-        .or_else(|| record.attribute("date"));
-    match (who, when) {
-        (Some(who), Some(when)) => Some(format!("{who}, {when}")),
-        (who, when) => who.or(when).map(str::to_owned),
-    }
-}
-
-/// What a hover over a cite of `work` shows: its title, who wrote it and
-/// when, and its entry in its bibliography.
+/// What a hover over a cite of `work` shows: its title, who made it and
+/// when, and its key and bibliography.
 fn work_hover(work: Work<'_>) -> String {
+    let summary = liminal_cite::summary(&work.item.csl);
     let mut lines = Vec::new();
-    if let Some(title) = work.record.attribute("title") {
-        lines.push(format!("**{}**", escape(title)));
+    if let Some(title) = summary.title {
+        lines.push(format!("**{}**", escape(&title)));
     }
-    if let Some(byline) = work_byline(work) {
+    if let Some(byline) = summary.byline {
         lines.push(escape(&byline));
     }
-    let entry = match work.record.classes.first() {
-        Some(kind) => format!("@{kind}{{{}}}", work.key),
-        None => work.key.to_owned(),
-    };
-    lines.push(format!("{} in {}", code(&entry), code(work.file)));
+    let key = format!("@{}", liminal_prose::cite::named(work.key));
+    lines.push(format!("{} in {}", code(&key), code(work.file)));
     lines.join("\n\n")
 }
 

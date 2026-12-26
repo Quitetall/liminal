@@ -207,8 +207,9 @@ fn citations_name_works_of_the_bibliographies() {
     assert_eq!(checked.status.code(), Some(4), "{output}");
     let help = |key: &str| {
         format!(
-            "  help: add a BibTeX file (.bib) with an entry @{key} to the workspace; or, if \
-             this is not a citation, write \\[ for its [ to keep it as text"
+            "  help: add a BibTeX file (.bib) with an entry @{key} to the workspace, or list a \
+             CSL-JSON file with an item @{key} under `[cite] bibliography` in Liminal.toml; \
+             or, if this is not a citation, write \\[ for its [ to keep it as text"
         )
     };
     assert_eq!(
@@ -250,8 +251,71 @@ fn citations_name_works_of_the_bibliographies() {
         problem_lines(&output),
         [
             "page.md:3:35: error[L0305]: no bibliography of the workspace gives @nobody",
-            "  help: add an entry @nobody to refs.bib",
+            "  help: add @nobody to refs.bib",
         ],
+        "{output}"
+    );
+}
+
+#[test]
+fn a_csl_json_file_the_settings_list_is_a_bibliography() {
+    let project = Project::new("csl-json", TOY, "fn 1\n");
+    let settings = |list: &str| {
+        format!(
+            "[languages]\ngrammars = [\"toy.grammar\"]\n\n[build]\nmarkdown = \"gfmx\"\n\n\
+             [cite]\nbibliography = [{list}]\n"
+        )
+    };
+    project.write("Liminal.toml", &settings("\"refs.json\""));
+    project.write("page.md", "# Page\n\n[@turing36] [@knuth84] [@nobody]\n");
+    project.write(
+        "refs.json",
+        "[{\"id\": \"turing36\", \"type\": \"article-journal\", \"title\": \"On Computable \
+         Numbers\"}, {\"title\": \"no id\"}, 7]\n",
+    );
+    project.write(
+        "refs.bib",
+        include_str!("../../../examples/paper/references.bib"),
+    );
+    let checked = project.lim(&["check", "."]);
+    let output = said(&checked);
+    assert_eq!(checked.status.code(), Some(4), "{output}");
+    assert_eq!(
+        problem_lines(&output),
+        [
+            "page.md:3:25: error[L0305]: no bibliography of the workspace gives @nobody",
+            "  help: add @nobody to refs.bib or refs.json",
+            "refs.json:1:83: error[L0306]: this item has no `id`, the key a citation names \
+             it by",
+            "  help: list a CSL-JSON file, an array of items each with an \"id\"; a BibTeX file \
+             (.bib) is a bibliography without being listed",
+            "refs.json:1:103: error[L0306]: an item of a CSL-JSON bibliography is an object",
+            "  help: list a CSL-JSON file, an array of items each with an \"id\"; a BibTeX file \
+             (.bib) is a bibliography without being listed",
+        ],
+        "{output}"
+    );
+
+    // A file the settings list that is missing, or is not JSON.
+    project.write(
+        "Liminal.toml",
+        &settings("\"gone.json\", \"page.md\", \"refs.json\""),
+    );
+    let checked = project.lim(&["check", "."]);
+    let output = said(&checked);
+    let lines = problem_lines(&output);
+    assert!(
+        lines.contains(
+            &"Liminal.toml:8:1: error[L0409]: `[cite] bibliography` lists gone.json, which is no \
+              file of the directory being read"
+        ),
+        "{output}"
+    );
+    assert!(
+        lines.iter().any(|line| line.starts_with(
+            "Liminal.toml:8:1: error[L0306]: `[cite] bibliography` lists page.md, which is read \
+             as gfmx@"
+        )),
         "{output}"
     );
 }

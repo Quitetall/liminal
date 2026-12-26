@@ -32,6 +32,8 @@ formt = "formt"
 confg = "confg"
 # LLVM's `fcmp olt`, ordered less-than, in the LLVM backend.
 olt = "olt"
+# BibTeX's and CSL's `annote` field, a note on a work.
+annote = "annote"
 
 [files]
 extend-exclude = [
@@ -49,6 +51,9 @@ extend-exclude = [
   "dialects/commonmark/tests/data/gfm-*.json",
   # Fuzz seeds: those examples and test data again, one input a file.
   "fuzz/seeds/**",
+  # A BibTeX file and Pandoc's CSL-JSON of it, as written: titles and names
+  # in other languages, and fields named as tests of their mapping.
+  "crates/liminal-workspace/tests/csl/**",
   # Generated: crate names and the crates' licence texts, word for word.
   "THIRD_PARTY_LICENSES.md",
 ]
