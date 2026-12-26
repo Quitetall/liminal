@@ -534,6 +534,40 @@ To fix it, give the item an `id`, or list the CSL-JSON file your
 reference manager exports (in Zotero, *Export* as *CSL JSON*). A BibTeX
 file need not be listed.
 
+### L0307: a citation style that is not one (error)
+
+[`[cite] style`](config.md#cite) in `Liminal.toml` names a file that is
+not a CSL style: its root is not `<style>` in the CSL namespace, or the
+style does not parse. The problem is at the key, with the citation
+processor's reason. Until it is fixed, citations are formatted in the
+default author-date style.
+
+```text
+Liminal.toml:6:9: error[L0307]: `[cite] style` names chicago.csl, which is not a CSL style: …
+  help: name a CSL style (.csl), such as one of the Zotero Style Repository's: XML whose root is <style> in the CSL namespace
+```
+
+To fix it, name a `.csl` file such as one downloaded from the
+[Zotero Style Repository](https://www.zotero.org/styles). A style that is
+missing is [L0409](#l0409-a-file-the-settings-name-that-the-site-does-not-have-error).
+
+### L0308: citations not formatted as their style says (warning)
+
+The citation processor formatted a page's citations but warned of
+something it could not show, or could not format them at all, in which
+case they are shown as written. A warning comes from a work whose
+variable is not of the kind the style shows it as: a date that is not a
+CSL date, or a name variable that is not a list of names. The problem is
+at the page's first citation.
+
+```text
+paper.md:3:6: warning[L0308]: a citation of this page is not formatted as its style says: date element for variable with non-date value title
+  help: give each variable the style shows a value of its kind in the works the page cites: a date such as `issued` a CSL date, {"date-parts": [[2020]]}, and a name such as `author` a list of names
+```
+
+To fix it, correct the work in its bibliography, or the style if it
+shows a variable as what it is not.
+
 ## L04xx: building a site
 
 ### L0401: a duplicate id in a page (error)
@@ -656,12 +690,13 @@ price, escape them (`\$5`) or put the text in a code span.
 
 ### L0409: a file the settings name that the site does not have (error)
 
-`[site] head`, `[site] footer`, `[site] favicon` or `[cite] bibliography`
-in `Liminal.toml` names a path that is no file in the directory being
-built. The text of `head`
-and `footer` goes into every page, so a symbolic link that leads out of
-the directory, or to a file or directory whose name starts with `.`, such
-as `.env`, is refused too, as is anything but a regular file.
+`[site] head`, `[site] footer`, `[site] favicon`, `[cite] bibliography`
+or `[cite] style` in `Liminal.toml` names a path that is no file in the
+directory being built. The text of `head` and `footer` goes into every
+page, and the style is read to format citations, so for those a symbolic
+link that leads out of the directory, or to a file or directory whose name
+starts with `.`, such as `.env`, is refused too, as is anything but a
+regular file.
 
 ```text
 Liminal.toml:2:1: error[L0409]: `[site] head` names parts/head.html, which is no file in the directory being built

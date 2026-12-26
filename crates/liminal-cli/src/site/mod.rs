@@ -91,7 +91,9 @@ use liminal_dialect::html::SiteOptions;
 use liminal_dialect::{Code, Problem};
 pub use liminal_workspace::Markdown;
 use liminal_workspace::config::IndexPages;
-use liminal_workspace::{Body, Changed, LoadOptions, Loaded, Render, Rules, Target, Workspace};
+use liminal_workspace::{
+    Body, Changed, FileAnalysis, LoadOptions, Loaded, Render, Rules, Target, Workspace,
+};
 
 use self::frame::{
     DEFAULT_STYLE, Frame, NOT_FOUND, PageHead, SCRIPT, SiteParts, base_name, base_url, dir_of,
@@ -317,6 +319,7 @@ pub fn check_site(options: &BuildOptions) -> Result<Built> {
         shared: Shared::default(),
         layout: Layout::default(),
         problems: BTreeMap::new(),
+        citations: BTreeMap::new(),
         search: BTreeMap::new(),
         collided: false,
     };
@@ -401,6 +404,10 @@ pub struct SiteBuilder {
     layout: Layout,
     /// Each page's problems, at the last build.
     problems: BTreeMap<String, Vec<Problem>>,
+    /// Each page's citations, formatted at the last build (`None` if they
+    /// could not be), with the problems formatting them found: those of
+    /// each page with citations.
+    citations: BTreeMap<String, Cited>,
     /// Each page's entry in the search index, at the last build, with the
     /// body, page and title it was made from.
     search: BTreeMap<String, SearchEntry>,
@@ -411,6 +418,10 @@ pub struct SiteBuilder {
     /// of its name, which must then replace it).
     collided: bool,
 }
+
+/// A page's citations, formatted (`None` if they could not be), and the
+/// problems formatting them found.
+type Cited = (Option<Arc<liminal_cite::Formatted>>, Vec<Problem>);
 
 /// A page's entry in the search index, and what it was made from.
 #[derive(Debug)]
@@ -461,6 +472,7 @@ impl SiteBuilder {
             shared: Shared::default(),
             layout: Layout::default(),
             problems: BTreeMap::new(),
+            citations: BTreeMap::new(),
             search: BTreeMap::new(),
             collided: false,
         };
@@ -516,9 +528,11 @@ impl SiteBuilder {
                 .chain(&what.removed);
             for name in again {
                 self.problems.remove(name);
+                self.citations.remove(name);
             }
         } else {
             self.problems.clear();
+            self.citations.clear();
         }
         let (mut built, outputs) = self.make(affected.as_ref())?;
         self.collided = collided(&mut built, &outputs);
@@ -537,9 +551,11 @@ impl SiteBuilder {
     /// breadcrumbs show a page, title or order that changed, or whose
     /// previous or next page changed; those that a page whose title,
     /// place or draft status changed links to or shares nodes with; and
-    /// those with a query block, when what a query may find changed. `None`
-    /// for every page, when what all pages share changed, such as the
-    /// stylesheets.
+    /// those with a query block, when what a query may find changed; and
+    /// those with citations whose problems may have changed, as they do
+    /// when the bibliographies change. `None` for every page, when what
+    /// all pages share changed, such as the stylesheets or the citation
+    /// style.
     fn affected(&self, what: &Changed) -> Option<Affected> {
         let workspace = &self.loaded.workspace;
         let layout = self.layout(&mut Vec::new(), &mut Vec::new());
@@ -610,6 +626,20 @@ impl SiteBuilder {
                     .cloned(),
             );
         }
+        // A page's citations are formatted with the works it cites: when
+        // the bibliographies change, the problems of every page that cites
+        // may, and so may its citations and bibliography.
+        names.extend(
+            what.problems_changed
+                .iter()
+                .filter(|name| layout.pages.contains_key(*name))
+                .filter(|name| {
+                    workspace
+                        .file(name)
+                        .is_some_and(|file| !file.citations.is_empty())
+                })
+                .cloned(),
+        );
         for name in shown {
             if let Some(file) = workspace.file(name) {
                 for at in 0..file.links.len() {
@@ -641,6 +671,7 @@ impl SiteBuilder {
             written,
             shared,
             layout,
+            citations,
             ..
         } = self;
         let workspace = &loaded.workspace;
@@ -654,7 +685,10 @@ impl SiteBuilder {
                     let _reading = liminal_workspace::reading::reading(name);
                     let info = &pages[name];
                     let file = workspace.file(name).expect("a page of the workspace");
-                    let body = render::body(workspace, name, &info.page, pages);
+                    let formatted = citations
+                        .get(name)
+                        .and_then(|(formatted, _)| formatted.as_deref());
+                    let body = render::body(workspace, name, &info.page, pages, formatted);
                     let toc = render::toc(file, info);
                     html.reserve(body.len() + 8192);
                     let head = PageHead {
@@ -796,6 +830,7 @@ impl SiteBuilder {
             not_found: !written.contains(NOT_FOUND) && !assets.contains(NOT_FOUND),
             feed: site.feed == Some(true) && site.base_url.is_some(),
             scripts: options.scripts(),
+            cite_style: self.cite_style(diagnostics),
         };
         Layout {
             pages,
@@ -825,6 +860,28 @@ impl SiteBuilder {
                 None
             }
         }
+    }
+
+    /// The CSL style `[cite] style` names, read from the root, if the site
+    /// may read it (see [`read_partial`]) and it is one. Else a problem in
+    /// `diagnostics`.
+    fn cite_style(&self, diagnostics: &mut Vec<Problem>) -> Option<liminal_cite::Style> {
+        let path = self.options.config.cite.style.as_deref()?;
+        let problem = match read_partial(&self.options.root, path) {
+            Ok(text) => match liminal_cite::Style::read(&text) {
+                Ok(style) => return Some(style),
+                Err(why) => Problem::new(
+                    Code::NotAStyle,
+                    format!("`[cite] style` names {path}, which is not a CSL style: {why}"),
+                ),
+            },
+            Err(why) => Problem::new(
+                Code::SiteFileNotFound,
+                format!("`[cite] style` names {path}, {why}"),
+            ),
+        };
+        diagnostics.push(self.options.config.problem_with("cite", "style", problem));
+        None
     }
 
     /// The site's icon: `[site] favicon`, a URL or a file the site copies,
@@ -919,6 +976,37 @@ impl SiteBuilder {
             }
         }
         diagnostics.append(&mut pages_said);
+        // Each page's citations, formatted in the site's style: those of
+        // pages not formatted since they changed, together.
+        let citing: Vec<&FileAnalysis> = pages
+            .keys()
+            .filter_map(|name| workspace.file(name))
+            .filter(|file| !file.citations.is_empty())
+            .collect();
+        self.citations
+            .retain(|name, _| citing.iter().any(|file| file.name == *name));
+        let fresh: Vec<&FileAnalysis> = citing
+            .iter()
+            .filter(|file| !self.citations.contains_key(&file.name))
+            .copied()
+            .collect();
+        let formatted = liminal_workspace::format_pages(
+            workspace,
+            &fresh,
+            site.cite_style.as_ref(),
+            options.config.site.lang.as_deref(),
+            &|name| crate::config::under(root, name),
+        );
+        for (file, (formatted, problems)) in fresh.iter().zip(formatted) {
+            self.citations
+                .insert(file.name.clone(), (formatted.map(Arc::new), problems));
+        }
+        for (name, (_, problems)) in &self.citations {
+            if !problems.is_empty() {
+                in_file.insert(name.clone());
+                diagnostics.extend(problems.iter().cloned());
+            }
+        }
         if !drafts.is_empty() {
             for file in workspace
                 .files()

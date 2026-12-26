@@ -458,6 +458,31 @@ fn every_code_is_produced() {
     );
     seen.extend(expect(&cited, &["check"], 4, &["L0306"]));
 
+    // A style that is not one; then one that shows a title as a date.
+    let styled = scratch(
+        "styled",
+        &[
+            (
+                "Liminal.toml",
+                b"[build]\nmarkdown = \"gfmx\"\n\n[cite]\nstyle = \"s.csl\"\n",
+            ),
+            ("s.csl", b"<style/>\n"),
+            ("refs.bib", b"@book{k, title = {T}, year = 2020}\n"),
+            ("a.md", b"# A\n\nText [@k].\n"),
+        ],
+    );
+    seen.extend(expect(&styled, &["check"], 4, &["L0307"]));
+    std::fs::write(
+        styled.join("s.csl"),
+        "<style xmlns=\"http://purl.org/net/xbiblio/csl\" class=\"in-text\" version=\"1.0\">\n\
+         <info><title>Dates</title><id>dates</id>\
+         <updated>2026-12-25T00:00:00+00:00</updated></info>\n\
+         <citation><layout><date variable=\"title\" form=\"text\"/></layout></citation>\n\
+         </style>\n",
+    )
+    .unwrap();
+    seen.extend(expect(&styled, &["check"], 0, &["L0308"]));
+
     let elsewhere: BTreeSet<&str> = ELSEWHERE.iter().map(|(code, _)| *code).collect();
     let missing: Vec<&str> = Code::ALL
         .iter()

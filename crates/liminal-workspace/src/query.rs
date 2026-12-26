@@ -15,6 +15,7 @@
 //! | `attr.KEY<V`, `<=`, `>`, `>=` | has `KEY` with a value before or after `V`: compared as numbers when both are, else as text, so ISO dates compare as dates |
 //! | `links-to:PATH`, `links-to:PATH#ID` | holds a link to the file `PATH` (to its id `ID`); a heading holds its section's links |
 //! | `linked-from:PATH` | is linked to from the file `PATH`: by its id, or as part of a page linked without one |
+//! | `cites:KEY` | holds a citation of the work `KEY` (`@KEY` too); a heading holds its section's citations |
 //! | `text:WORD`, or `WORD` alone | has `WORD` in its text, in any case |
 //!
 //! A comma in a value means any of them: `class:task,bug`. A value in
@@ -118,6 +119,8 @@ enum Test {
     /// Paths, each with a fragment or none.
     LinksTo(Vec<(String, Option<String>)>),
     LinkedFrom(Vec<String>),
+    /// The keys of works.
+    Cites(Vec<String>),
     /// Words, in lower case.
     Text(Vec<String>),
 }
@@ -148,8 +151,8 @@ enum SortField {
 }
 
 /// The fields a term can name before `:`.
-const FIELDS: &str = "class, kind, path, id, links-to, linked-from, text, sort and limit, \
-                      and attr.KEY";
+const FIELDS: &str = "class, kind, path, id, links-to, linked-from, cites, text, sort and \
+                      limit, and attr.KEY";
 
 /// One element a query found: the file it is in and the element.
 #[derive(Debug, Clone, Copy)]
@@ -385,9 +388,8 @@ impl Parser<'_> {
                     }
                     return Ok(Step::Shaped);
                 }
-                "class" | "id" | "path" | "text" | "links-to" | "linked-from" | "kind" => {
-                    field(name, self.values(written, head)?)?
-                }
+                "class" | "id" | "path" | "text" | "links-to" | "linked-from" | "cites"
+                | "kind" => field(name, self.values(written, head)?)?,
                 _ => {
                     return Err(QueryError::new(
                         head..name_end,
@@ -461,6 +463,21 @@ fn field(name: &str, values: Vec<Value>) -> Result<Test, QueryError> {
                 kinds.push(kind);
             }
             Test::Kind(kinds)
+        }
+        "cites" => {
+            let mut keys = Vec::with_capacity(values.len());
+            for (value, at) in values {
+                let key = value.strip_prefix('@').unwrap_or(&value);
+                if key.is_empty() {
+                    return Err(QueryError::new(
+                        at,
+                        "`cites:` needs the key of a work",
+                        "write the key a citation names it by: cites:knuth84",
+                    ));
+                }
+                keys.push(key.to_owned());
+            }
+            Test::Cites(keys)
         }
         "links-to" => {
             let mut targets = Vec::with_capacity(values.len());
@@ -729,6 +746,17 @@ impl<'w> Run<'w> {
                             })
                     })
                 })
+            }
+            Test::Cites(keys) => {
+                // The cites are in source order, and none holds another.
+                let extent = element.extent();
+                let from = file
+                    .cites
+                    .partition_point(|cite| cite.range.start < extent.start);
+                file.cites[from..]
+                    .iter()
+                    .take_while(|cite| cite.range.start < extent.end)
+                    .any(|cite| cite.range.end <= extent.end && keys.contains(&cite.key))
             }
             Test::LinkedFrom(_) => self.linked_from[at]
                 .as_ref()

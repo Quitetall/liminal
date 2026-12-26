@@ -200,11 +200,12 @@ pub struct Rendered {
     /// has no provenance), the problem's code, and why. A site builder
     /// reports each.
     pub warnings: Vec<(std::ops::Range<usize>, crate::Code, String)>,
-    /// Each node asked for with [`Page::with_marks`] that was rendered: the
-    /// bytes of [`Rendered::html`] it was written to, from its first tag
-    /// (a line ending before it is not part of it), and the bytes of the
-    /// source it was read from. A site builder that writes something else
-    /// in a node's place, such as a query's results, finds it there.
+    /// Each node asked for with [`Page::with_marks`] or
+    /// [`Page::with_marks_of`] that was rendered, in the order its HTML
+    /// ends: the bytes of [`Rendered::html`] it was written to, from its
+    /// first tag (a line ending before it is not part of it), and the bytes
+    /// of the source it was read from. A site builder that writes something
+    /// else in a node's place, such as a query's results, finds it there.
     pub marked: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 
@@ -224,10 +225,12 @@ pub struct Page<'a> {
     site: SiteOptions,
     hrefs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
     warnings: Vec<(std::ops::Range<usize>, crate::Code, String)>,
-    /// The source ranges of the nodes whose HTML to note, sorted.
-    marks: Vec<std::ops::Range<usize>>,
-    /// Whether a marked node is being rendered: nodes inside it are not
-    /// marked again.
+    /// The source ranges of the nodes whose HTML to note, sorted, each
+    /// with the kind of node it is for, or `None` for the outermost node
+    /// of any kind (see [`Page::with_marks`] and [`Page::with_marks_of`]).
+    marks: Vec<(std::ops::Range<usize>, Option<&'static str>)>,
+    /// Whether a node marked with [`Page::with_marks`] is being rendered:
+    /// nodes inside it are not marked so again.
     marking: bool,
     marked: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
@@ -615,13 +618,54 @@ impl<'a> Page<'a> {
 
     /// This page, noting where the HTML of each node read from one of the
     /// source ranges `sources` is written (see [`Rendered::marked`]). Of
-    /// nodes read from the same range, the outermost is noted.
+    /// nodes read from the same range, the outermost is noted, and no node
+    /// inside a node noted so is noted with these marks.
     #[must_use]
-    pub fn with_marks(mut self, mut sources: Vec<std::ops::Range<usize>>) -> Self {
-        sources.sort_by_key(|range| (range.start, range.end));
-        sources.dedup();
-        self.marks = sources;
+    pub fn with_marks(self, sources: Vec<std::ops::Range<usize>>) -> Self {
+        self.marked_as(sources.into_iter().map(|range| (range, None)))
+    }
+
+    /// This page, noting where the HTML of each node of kind `kind` read
+    /// from one of the source ranges `sources` is written (see
+    /// [`Rendered::marked`]), such as a citation whose paragraph holds it
+    /// alone and was read from the same range. Each is noted, inside
+    /// another node noted or not.
+    #[must_use]
+    pub fn with_marks_of(self, kind: &'static str, sources: Vec<std::ops::Range<usize>>) -> Self {
+        self.marked_as(sources.into_iter().map(|range| (range, Some(kind))))
+    }
+
+    /// This page, with the marks `marks` too.
+    fn marked_as(
+        mut self,
+        marks: impl Iterator<Item = (std::ops::Range<usize>, Option<&'static str>)>,
+    ) -> Self {
+        self.marks.extend(marks);
+        self.marks
+            .sort_by_key(|(range, kind)| (range.start, range.end, *kind));
+        self.marks.dedup();
         self
+    }
+
+    /// Whether `node`, read from `source`, is to be noted: a mark of its
+    /// kind is for its range, or a mark of any kind is and no node noted
+    /// for such a mark is being rendered. Whether it is noted for one of
+    /// any kind, too.
+    fn mark_of(&self, node: NodeRef<'_>, source: &std::ops::Range<usize>) -> Option<bool> {
+        let from = self
+            .marks
+            .partition_point(|(range, _)| (range.start, range.end) < (source.start, source.end));
+        let (mut any, mut own) = (false, false);
+        for (_, kind) in self.marks[from..]
+            .iter()
+            .take_while(|(range, _)| range == source)
+        {
+            match kind {
+                Some(kind) => own |= node.is(kind),
+                None => any |= !self.marking,
+            }
+        }
+        (any || own).then_some(any)
     }
 
     /// This page, with ids for its headings (see [`Page::heading_id`]).
@@ -700,17 +744,17 @@ impl<'a> Page<'a> {
             self.unrendered.insert(node.kind().to_owned());
             return;
         }
-        let mark = (!self.marks.is_empty() && !self.marking)
-            .then(|| source_range(node))
-            .filter(|source| {
-                self.marks
-                    .binary_search_by_key(&(source.start, source.end), |range| {
-                        (range.start, range.end)
-                    })
-                    .is_ok()
-            });
+        let mark = if self.marks.is_empty() {
+            None
+        } else {
+            let source = source_range(node);
+            self.mark_of(node, &source).map(|any| (source, any))
+        };
         let start = self.out.len();
-        self.marking |= mark.is_some();
+        // Whether this node is noted for a mark of any kind, and so starts
+        // marking, which nodes inside it do not do again.
+        let starts_marking = mark.as_ref().is_some_and(|(_, any)| *any);
+        self.marking |= starts_marking;
         self.depth += 1;
         if let Some(schema) = self.registry.schema_for_kind(node.kind()) {
             schema.html.node(node, self);
@@ -719,8 +763,10 @@ impl<'a> Page<'a> {
             self.children(node);
         }
         self.depth -= 1;
-        if let Some(source) = mark {
-            self.marking = false;
+        if let Some((source, _)) = mark {
+            if starts_marking {
+                self.marking = false;
+            }
             let lead = self.out[start..].len() - self.out[start..].trim_start_matches('\n').len();
             self.marked.push((start + lead..self.out.len(), source));
         }

@@ -71,6 +71,9 @@ pub(super) struct SiteParts {
     /// Whether the site writes `search-index.json` and pages carry the
     /// built-in script.
     pub(super) scripts: bool,
+    /// The CSL style `[cite] style` names, if it names one; else pages
+    /// format their citations in the citation processor's default style.
+    pub(super) cite_style: Option<liminal_cite::Style>,
 }
 
 /// The text of a partial, `[site] head` or `[site] footer`, which goes

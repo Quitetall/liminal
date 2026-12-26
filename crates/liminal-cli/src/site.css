@@ -365,7 +365,19 @@ th { font-weight: 600; background: var(--panel); }
 .markdown-alert-warning .markdown-alert-title { color: var(--warning); }
 .markdown-alert-caution { border-color: var(--caution); }
 .markdown-alert-caution .markdown-alert-title { color: var(--caution); }
-.footnotes { font-size: 0.875em; color: var(--muted); border-top: 1px solid var(--line); margin-top: 2em; padding-top: 1em; }
+.footnotes, .citation-notes { font-size: 0.875em; color: var(--muted); border-top: 1px solid var(--line); margin-top: 2em; padding-top: 1em; }
+/* A bibliography in a CSL style: its entries, each hung from its first
+   line if the style says so, and the parts a style lays out apart (a
+   number in the margin, the text beside it, a block, an indented line). */
+.csl-bib-body { margin: 2em 0 1em; }
+.csl-entry { clear: both; margin-bottom: 0.5em; }
+.csl-bib-body[data-entry-spacing="0"] .csl-entry { margin-bottom: 0; }
+.csl-bib-body[data-line-spacing="2"] { line-height: 2; }
+.hanging-indent .csl-entry { padding-left: 2em; text-indent: -2em; }
+.csl-left-margin { float: left; min-width: 2em; padding-right: 0.5em; }
+.csl-right-inline { margin-left: 2.5em; }
+.csl-indent { margin-left: 2em; }
+.smallcaps { font-variant: small-caps; }
 .math.display { display: block; overflow-x: auto; margin: 0 0 1em; }
 code.math-error { color: var(--caution); }
 /* MathML layout, from pulldown-latex 0.8.0's styles.css (MIT). */
@@ -414,7 +426,7 @@ mtr.menv-hdashline { border-top: 0.06em dashed; }
    page's font may still take one from an emoji font, as Chromium on Linux
    does, so a font of symbols comes first: it also draws every piece of a
    board alike. */
-.chess-board td, .footnote-backref {
+.chess-board td, .footnote-backref, .citation-note-backref {
   font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans", system-ui, sans-serif;
   font-variant-emoji: text;
 }

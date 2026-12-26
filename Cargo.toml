@@ -49,6 +49,10 @@ cranelift-frontend = { version = "0.139", default-features = false, features = [
 cranelift-module = { version = "0.139", default-features = false, features = ["std"] }
 cranelift-object = { version = "0.139", default-features = false }
 target-lexicon = "0.13" # target triples, as Cranelift takes them
+# citations: CSL styles, as Pandoc's citeproc formats them
+weavon-citeproc = "=0.3.2"
+weavon-ast = "=0.3.2"
+weavon-core = "=0.3.2"
 
 # ---- internal ----
 liminal-id = { path = "crates/liminal-id" }

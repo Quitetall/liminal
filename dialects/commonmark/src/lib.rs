@@ -58,6 +58,7 @@ pub use attrs::Attributes;
 pub use emit::{CommonMarkEmitter, EMITTER, GFM_EMITTER, GFMX_EMITTER, GfmEmitter, GfmxEmitter};
 pub use html::{to_html, to_html_gfm};
 pub use lower::{lower, lower_gfm, lower_with};
+pub use scan::unescape;
 
 /// Which Markdown the parser reads: CommonMark; GFM, which is CommonMark
 /// with the GFM extensions on; or the superset, which is GFM with more.

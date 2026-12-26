@@ -67,6 +67,7 @@ does.
 | `attr.KEY<VALUE`, `<=`, `>`, `>=` | has `KEY` with a value before or after `VALUE` |
 | `links-to:PATH`, `links-to:PATH#ID` | holds a link to the file `PATH`, or to its id `ID` |
 | `linked-from:PATH` | is linked to from the file `PATH` |
+| `cites:KEY` | holds a citation of the work `KEY`; `cites:@KEY` too |
 | `text:WORD`, or `WORD` alone | has `WORD` in its text, in any case |
 
 - A `-` before a term negates it: `-attr.status=done`, `-path:archive`.
@@ -87,6 +88,10 @@ does.
   links as `lim check` resolves them. A heading holds the links of its
   section. `linked-from:` finds the elements a link names by its id, and
   every element of a page a link points at without a `#fragment`.
+- `cites:` takes the key a [citation](writing.md#citations) names a work
+  by, matched exactly, case and all. A heading holds the citations of its
+  section, so `kind:heading cites:knuth84` finds the sections that cite
+  it.
 
 Two more terms shape the results:
 
@@ -109,6 +114,7 @@ An empty query finds every element.
 | `links-to:design.md#api -path:design.md` | What links to one heading of `design.md`, from elsewhere |
 | `kind:heading linked-from:index.md` | Headings the index links to |
 | `"open question" -class:answered limit:10` | Ten things that mention an open question |
+| `kind:heading cites:knuth84,sicp` | The sections that cite either work |
 | `kind:record attr.year<1980 sort:attr.year` | The works a bibliography lists from before 1980, oldest first |
 | `class:article "information theory"` | The articles a bibliography lists that mention information theory |
 | `class:scene path:scripts` | The scene headings of the screenplays under `scripts/` |

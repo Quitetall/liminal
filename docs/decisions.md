@@ -3,6 +3,21 @@
 One dated line each, newest first. The decision records before 2026-12-22 are
 at the `archive/governance` tag (`docs/adr/`).
 
+- 2026-12-25: A site formats each page's citations and bibliography in a
+  CSL style with weavon-citeproc 0.3.2 (MIT or Apache-2.0), a port of
+  Pandoc's citeproc, pinned exactly with weavon-ast and weavon-core. Its
+  private formatting functions are not reachable, so each page runs its
+  whole citeproc filter over a document of the page's citations alone, in
+  memory, with a deadline of 10 seconds; the HTML is written from the
+  result by `liminal-cite` itself, after Pandoc's HTML, with only safe
+  link schemes kept. The style is `[cite] style`, read like the partials
+  and checked when read (`L0307`), or else weavon's own author-date
+  style; the language is `[site] lang`. A note style's notes are a list of
+  their own after the footnotes, which keep cmark-gfm's numbers. The
+  bibliography goes in the page's `#refs` div, nested so that its list
+  role holds only entries, or else at the end. The processor's warnings
+  are `L0308`. `lim compile` keeps a citation as written.
+
 - 2026-12-25: A work a citation cites is a CSL item, wherever it is
   written. A new internal crate, `liminal-cite`, converts a BibTeX entry
   to one as Pandoc does (TeX read, names split with their particles, an

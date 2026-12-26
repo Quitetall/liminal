@@ -4,7 +4,8 @@
 //! A BibTeX entry is converted to a CSL item ([`bibtex::item`]) as Pandoc
 //! converts one, and a CSL-JSON bibliography is read with where each item
 //! is written ([`csljson::items`]). [`summary`] says what a work is in a
-//! few words, for an editor to show.
+//! few words, for an editor to show. [`format`] writes a page's citations
+//! and its bibliography in a CSL style ([`Style`]), as Pandoc does.
 
 use std::ops::Range;
 
@@ -12,6 +13,8 @@ use serde_json::Value;
 
 mod case;
 mod dates;
+mod format;
+mod html;
 mod names;
 mod summary;
 mod tex;
@@ -19,6 +22,7 @@ mod tex;
 pub mod bibtex;
 pub mod csljson;
 
+pub use format::{Citation, Cite, Formatted, Style, format};
 pub use summary::{Summary, summary};
 
 /// A work of a bibliography: its key, where it is written, and it as a

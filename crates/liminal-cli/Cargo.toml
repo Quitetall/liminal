@@ -35,6 +35,7 @@ clap_mangen.workspace = true
 liminal-cir.workspace = true
 liminal-codegen.workspace = true
 liminal-chess.workspace = true
+liminal-cite.workspace = true
 liminal-commonmark.workspace = true
 liminal-data.workspace = true
 liminal-dialect.workspace = true

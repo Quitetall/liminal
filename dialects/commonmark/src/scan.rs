@@ -66,8 +66,10 @@ pub(crate) fn decode_entity(s: &str) -> Option<(String, usize)> {
     Some((ENTITIES[at].1.to_owned(), i + 1))
 }
 
-/// Remove backslash escapes and decode character references.
-pub(crate) fn unescape(s: &str) -> String {
+/// `s` as text, as CommonMark reads it: its backslash escapes removed and
+/// its character references decoded. `\*a\* &amp; b` is `*a* & b`.
+#[must_use]
+pub fn unescape(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;

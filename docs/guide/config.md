@@ -132,24 +132,31 @@ ignore = ["first-edition/*.html", "/copilot/**"]
 
 ## `[cite]`
 
-The bibliographies [citations](writing.md#citations) name works of. A
-BibTeX file (`.bib`) is one without being listed; a CSL-JSON file, the
-form Zotero and Pandoc export, is one when it is listed here.
+The bibliographies [citations](writing.md#citations) name works of, and
+the style a site formats them in. A BibTeX file (`.bib`) is a
+bibliography without being listed; a CSL-JSON file, the form Zotero and
+Pandoc export, is one when it is listed here.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `bibliography` | list of paths | CSL-JSON files, from the root: each an array of items, whose `id`s are the keys citations name. |
+| `style` | path | A CSL style (`.csl`), from the root, that a site formats citations and bibliographies in. Without it, an author-date style much like Chicago's. |
 
 ```toml
 [cite]
 bibliography = ["references.json"]
+style = "styles/ieee.csl"
 ```
 
 A path that names no file of the directory is a problem at the key
 ([L0409](problems.md#l0409-a-file-the-settings-name-that-the-site-does-not-have-error)),
 and so is a file that is not read as JSON, and an item with no `id`
-([L0306](problems.md#l0306-a-bibliography-that-is-not-one-error)).
-When two bibliographies give a key, the first by path has it.
+([L0306](problems.md#l0306-a-bibliography-that-is-not-one-error)), and a
+style that is not one
+([L0307](problems.md#l0307-a-citation-style-that-is-not-one-error)).
+When two bibliographies give a key, the first by path has it. The
+language of `[site] lang` is the language citations are written in, its
+terms and dates; without it, the style's own, or else US English.
 
 ## `[classes]`
 

@@ -58,6 +58,7 @@ documentation or tests.
 | `parse_tessel` | Tessel | as `parse_commonmark`; written the same from parts as whole; written back byte for byte unless `lim convert` would refuse |
 | `parse_grammar_documents` | a prose grammar, a grammar of records, and the BibTeX and Fountain grammars (the first byte picks) | as `parse_commonmark`; the graph keeps to the grammar's schemas and renders; records and BibTeX with no diagnostic written back byte for byte |
 | `bibliography` | a BibTeX file, a CSL-JSON file, or the text as every field of an entry (the first byte picks) | each entry a CSL item whose `id` is its key, its range the entry; each CSL-JSON item's range its object; every item summarized |
+| `cite_format` | citations formatted in a CSL style: the text as a CSL-JSON bibliography whose works are all cited, as a style, or as the text around a cite and its key and language (the first byte picks) | no panic; a citation's HTML for each citation, a `citation` span; every tag one the formatter writes, so text stays text; no `javascript:` link |
 | `pipeline` | any dialect to a site page with every `SiteOptions` on | every graph resolves; link places in the HTML in order; no live raw HTML tag GFM filters; the same HTML and diagnostics rendered in parts |
 | `convert_roundtrip` | each Markdown dialect to itself and one other, and back | no panic; no live raw HTML read back; where `lim convert` reports no loss, the same HTML read back, and the same text written twice |
 | `analyze` | `liminal_workspace::analyze` | every range a slice of the text; line and column round trips; body links in order; anchors are the ids of the rendered page |
@@ -75,7 +76,7 @@ without it they read `gfmx@1` and GFM.
 
 `fuzz/seeds/` holds inputs from the repository's own examples, guide,
 spec examples and dialect tests, one a file, by family: `markdown`,
-`chess`, `data`, `org`, `text`, `tessel`, `documents`, `tex`, `workspace`, `query`, `lsp`,
+`chess`, `data`, `org`, `text`, `tessel`, `documents`, `bibliography`, `cite`, `tex`, `workspace`, `query`, `lsp`,
 `serve`, and `pipeline` (the other dialects behind their selector). A
 file named `found-…` is an input a fuzz run or a property test found a
 bug with, minimized, kept so that every run tries it again. The held-out conformance corpus is
