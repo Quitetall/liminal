@@ -15,7 +15,7 @@
 //! problem at that key, and the key is left out; a file that is not TOML
 //! stops the command.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use anyhow::{Context, Result};
@@ -665,26 +665,42 @@ impl Reader<'_> {
     /// Keep `value`, read for `[cite] key`.
     fn keep_cite(&mut self, key: &str, at: Range<usize>, value: Read) {
         if let ("bibliography", Read::List(list)) = (key, value) {
-            let mut listed: Vec<String> = Vec::new();
-            for file in list {
-                if let Some(why) = outside_root(Utf8Path::new(&file)) {
-                    self.problem(
-                        Code::ConfigValue,
-                        at.clone(),
-                        format!("`[cite] bibliography` {why}: {file}"),
-                        "name a CSL-JSON file inside the directory being built, such as \
-                         \"references.json\""
-                            .to_owned(),
-                    );
-                    continue;
-                }
-                let file = file.trim_start_matches("./").replace('\\', "/");
-                if !listed.contains(&file) {
-                    listed.push(file);
-                }
-            }
-            self.config.cite.bibliography = listed;
+            let help = "name a CSL-JSON file inside the directory being built, such as \
+                        \"references.json\"";
+            // Each file once, by its name from the root.
+            let mut seen = BTreeSet::new();
+            self.config.cite.bibliography = self
+                .inside_root("cite", "bibliography", &at, list, help)
+                .into_iter()
+                .map(|file| file.trim_start_matches("./").replace('\\', "/"))
+                .filter(|file| seen.insert(file.clone()))
+                .collect();
         }
+    }
+
+    /// The files of `list`, the value of `[section] key`, that are inside
+    /// the root; each other is a problem at `at`, with `help`.
+    fn inside_root(
+        &mut self,
+        section: &str,
+        key: &str,
+        at: &Range<usize>,
+        list: Vec<String>,
+        help: &str,
+    ) -> Vec<String> {
+        let mut inside = Vec::with_capacity(list.len());
+        for file in list {
+            match outside_root(Utf8Path::new(&file)) {
+                Some(why) => self.problem(
+                    Code::ConfigValue,
+                    at.clone(),
+                    format!("`[{section}] {key}` {why}: {file}"),
+                    help.to_owned(),
+                ),
+                None => inside.push(file),
+            }
+        }
+        inside
     }
 
     /// Keep `value`, read for `[section] key`.
@@ -694,20 +710,10 @@ impl Reader<'_> {
             ("site", "title", Read::Text(text)) => config.site.title = Some(text),
             ("site", "lang", Read::Text(text)) => config.site.lang = Some(text),
             ("languages", "grammars", Read::List(list)) => {
-                let (inside, outside): (Vec<_>, Vec<_>) = list
-                    .into_iter()
-                    .partition(|file| outside_root(Utf8Path::new(file)).is_none());
-                config.languages.grammars = inside;
-                for file in outside {
-                    let why = outside_root(Utf8Path::new(&file)).unwrap_or_default();
-                    self.problem(
-                        Code::ConfigValue,
-                        at.clone(),
-                        format!("`[languages] grammars` {why}: {file}"),
-                        "name a grammar file inside the project, such as \"languages/toy.grammar\""
-                            .to_owned(),
-                    );
-                }
+                let help =
+                    "name a grammar file inside the project, such as \"languages/toy.grammar\"";
+                self.config.languages.grammars =
+                    self.inside_root("languages", "grammars", &at, list, help);
             }
             ("site", "description", Read::Text(text)) => config.site.description = Some(text),
             ("site", "favicon", Read::Text(text)) => config.site.favicon = Some(text),
