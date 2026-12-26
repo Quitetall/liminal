@@ -395,7 +395,7 @@ pub(super) fn body(
                 let Some(formatted) = formatted else {
                     continue;
                 };
-                if let Some(end) = citation(&mut html, &body.html, range, formatted, index) {
+                if let Some(end) = citation(&mut html, &body.html, range.end, formatted, index) {
                     at = end;
                 }
                 continue;
@@ -417,7 +417,7 @@ pub(super) fn body(
     html
 }
 
-/// Write citation `index` of `formatted`, which `body` holds at `range`,
+/// Write citation `index` of `formatted`, which `body` holds up to `end`,
 /// after `html`, the body so far. A reference to a note is written as
 /// Pandoc writes one: the white space before it goes, and the punctuation
 /// after it comes before it. Where the body goes on after it, or `None`
@@ -425,24 +425,24 @@ pub(super) fn body(
 fn citation(
     html: &mut String,
     body: &str,
-    range: Range<usize>,
+    end: usize,
     formatted: &liminal_cite::Formatted,
     index: usize,
 ) -> Option<usize> {
     let citation = formatted.citations.get(index)?;
     if formatted.noted.get(index) != Some(&true) {
         html.push_str(citation);
-        return Some(range.end);
+        return Some(end);
     }
     html.truncate(html.trim_end_matches([' ', '\n']).len());
-    let after = &body[range.end..];
+    let after = &body[end..];
     let moved = after.len()
         - after
             .trim_start_matches(['.', ',', ';', ':', '!', '?'])
             .len();
     html.push_str(&after[..moved]);
     html.push_str(citation);
-    Some(range.end + moved)
+    Some(end + moved)
 }
 
 /// What a site writes into a page's body in place of what it was

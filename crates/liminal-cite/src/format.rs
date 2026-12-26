@@ -175,7 +175,7 @@ pub fn format(
     let mut context = Context::pure();
     context.set_deadline(Some(Instant::now() + DEADLINE));
     let mut doc = Pandoc::default();
-    let items = Value::Array(works.iter().map(|&work| work.clone()).collect());
+    let items = Value::Array(works.iter().copied().cloned().collect());
     write(&mut context, BIBLIOGRAPHY_FILE, &items.to_string())?;
     doc.meta.insert(
         "bibliography",

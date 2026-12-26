@@ -39,11 +39,7 @@ pub fn format_pages(
             .collect();
         running
             .into_iter()
-            .flat_map(|thread| {
-                thread
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
+            .flat_map(|thread| thread.join().unwrap_or_else(std::panic::resume_unwind))
             .collect()
     })
 }
@@ -68,7 +64,7 @@ pub fn format_citations(
         return (None, Vec::new());
     }
     let markdown = file.dialect.starts_with("gfmx@");
-    let words: Vec<(Cow<'_, str>, Cow<'_, str>)> = file
+    let affixes: Vec<(Cow<'_, str>, Cow<'_, str>)> = file
         .cites
         .iter()
         .map(|cite| (text(markdown, &cite.prefix), text(markdown, &cite.suffix)))
@@ -79,7 +75,7 @@ pub fn format_citations(
         .map(|citation| liminal_cite::Citation {
             cites: file.cites[citation.cites.clone()]
                 .iter()
-                .zip(&words[citation.cites.clone()])
+                .zip(&affixes[citation.cites.clone()])
                 .map(|(cite, (prefix, suffix))| liminal_cite::Cite {
                     key: &cite.key,
                     prefix,

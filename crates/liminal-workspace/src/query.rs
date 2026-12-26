@@ -828,6 +828,7 @@ impl Query {
                     Test::Path(globs) => {
                         Some(globs.iter().any(|glob| path_matches(glob, &file.name)))
                     }
+                    Test::Cites(_) if file.cites.is_empty() => Some(false),
                     _ => None,
                 });
             }

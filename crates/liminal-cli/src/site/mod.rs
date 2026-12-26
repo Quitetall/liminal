@@ -983,8 +983,12 @@ impl SiteBuilder {
             .filter_map(|name| workspace.file(name))
             .filter(|file| !file.citations.is_empty())
             .collect();
-        self.citations
-            .retain(|name, _| citing.iter().any(|file| file.name == *name));
+        self.citations.retain(|name, _| {
+            pages.contains_key(name)
+                && workspace
+                    .file(name)
+                    .is_some_and(|file| !file.citations.is_empty())
+        });
         let fresh: Vec<&FileAnalysis> = citing
             .iter()
             .filter(|file| !self.citations.contains_key(&file.name))

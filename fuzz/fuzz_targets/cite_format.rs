@@ -38,8 +38,9 @@ fn cite<'a>(key: &'a str, prefix: &'a str, suffix: &'a str, suppress_author: boo
 }
 
 /// The tags the HTML of citations and bibliographies is written with.
-const TAGS: [&str; 13] = [
-    "span", "a", "em", "strong", "u", "del", "sup", "sub", "code", "div", "section", "ol", "li",
+const TAGS: [&str; 14] = [
+    "span", "a", "em", "strong", "u", "del", "sup", "sub", "code", "br", "div", "section", "ol",
+    "li",
 ];
 
 /// Every piece of `formatted`, which formats `count` citations, is HTML

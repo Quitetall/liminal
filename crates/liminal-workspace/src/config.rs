@@ -672,18 +672,17 @@ impl Reader<'_> {
     /// Keep `value`, read for `[cite] key`.
     fn keep_cite(&mut self, key: &str, at: Range<usize>, value: Read) {
         if let ("style", Read::Text(text)) = (key, &value) {
-            match outside_root(Utf8Path::new(text)) {
-                Some(why) => self.problem(
+            if let Some(why) = outside_root(Utf8Path::new(text)) {
+                self.problem(
                     Code::ConfigValue,
                     at,
                     format!("`[cite] style` {why}: {text}"),
                     "name a CSL style inside the directory being built, such as \
                      \"chicago-author-date.csl\""
                         .to_owned(),
-                ),
-                None => {
-                    self.config.cite.style = Some(text.trim_start_matches("./").replace('\\', "/"));
-                }
+                );
+            } else {
+                self.config.cite.style = Some(text.trim_start_matches("./").replace('\\', "/"));
             }
             return;
         }
